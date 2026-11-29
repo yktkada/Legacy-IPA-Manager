@@ -8,7 +8,7 @@ For **v1.1.0** release notes, see [GitHub Releases (v1.1.0)](https://github.com/
 
 ---
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-11-29
 
 [English](#120-english) | [简体中文](#120-zh)
 

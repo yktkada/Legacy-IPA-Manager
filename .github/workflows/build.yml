@@ -39,34 +39,50 @@ jobs:
           path: tests/IdeviceGui.Tests/bin/Release/net10.0-windows/TestResults/
           if-no-files-found: ignore
 
-      - name: Build and package
+      - name: Build and package (.tar.zst, zstd -9)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command zstd -ErrorAction SilentlyContinue)) {
+            choco install zstandard -y --no-progress | Out-Null
+            $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+          }
           $toolkit = (Resolve-Path 'toolkit').Path
           $dist = Join-Path $PWD 'dist'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
-
           $proj = "IdeviceGui/prototype/IdeviceGui/IdeviceGui.csproj"
+
+          function New-ReleaseArchive([string]$OutDir, [string]$ArchiveName) {
+            $stage = Join-Path $dist "Legacy IPA Manager"
+            Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force -Path $stage | Out-Null
+            Copy-Item "$OutDir\*" $stage -Recurse -Force
+            Get-ChildItem $stage -Recurse -File -Filter '*.pdb' | Remove-Item -Force
+            Copy-Item LICENSE,COPYRIGHT,THIRD_PARTY_NOTICES.md,CHANGELOG.md,README.md,README.zh-CN.md,USER-GUIDE.md,使用指南.md,ASSETS.md $stage -Force
+            Copy-Item 'assets' (Join-Path $stage 'assets') -Recurse -Force
+            Copy-Item 'toolkit\*' $stage -Recurse -Force
+            Get-ChildItem $stage -Recurse -File | ForEach-Object {
+              $rel = $_.FullName.Substring($stage.Length).TrimStart('\')
+              $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+              "$hash  $rel"
+            } | Sort-Object | Set-Content (Join-Path $stage 'SHA256SUMS.txt') -Encoding ASCII
+            $outFile = Join-Path $dist $ArchiveName
+            tar -C $dist -cf - "Legacy IPA Manager" | zstd -9 -T0 -f -o $outFile
+            if ($LASTEXITCODE -ne 0) { throw "Failed creating $ArchiveName" }
+          }
+
+          # 1. Recommended (framework-dependent)
           dotnet build $proj -c Release --nologo -p:ToolkitDir="$toolkit"
-          $out = "IdeviceGui/prototype/IdeviceGui/bin/Release/net10.0-windows"
-          $stage = Join-Path $dist "Legacy IPA Manager"
-          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "$out\*" $stage -Recurse -Force
-          Get-ChildItem $stage -Recurse -File -Filter '*.pdb' | Remove-Item -Force
-          Copy-Item LICENSE,COPYRIGHT,THIRD_PARTY_NOTICES.md,CHANGELOG.md,README.md,README.zh-CN.md,USER-GUIDE.md,使用指南.md,ASSETS.md $stage -Force
-          Copy-Item 'assets' (Join-Path $stage 'assets') -Recurse -Force
-          Copy-Item 'toolkit\*' $stage -Recurse -Force
-          Get-ChildItem $stage -Recurse -File | ForEach-Object {
-            $rel = $_.FullName.Substring($stage.Length).TrimStart('\')
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-            "$hash  $rel"
-          } | Sort-Object | Set-Content (Join-Path $stage 'SHA256SUMS.txt') -Encoding ASCII
-          Compress-Archive -Path $stage -DestinationPath (Join-Path $dist "Legacy-IPA-Manager-Windows.zip") -Force
+          New-ReleaseArchive "IdeviceGui/prototype/IdeviceGui/bin/Release/net10.0-windows" "Legacy-IPA-Manager-Windows-win-x64-recommended.tar.zst"
+
+          # 2. Self-contained (.NET 10 runtime bundled)
+          $scOut = Join-Path $dist "_sc_out"
+          dotnet publish $proj -c Release -r win-x64 --self-contained true --nologo -p:ToolkitDir="$toolkit" -o $scOut
+          New-ReleaseArchive $scOut "Legacy-IPA-Manager-Windows-win-x64-self-contained.tar.zst"
+          Remove-Item $scOut -Recurse -Force -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4
         with:
           name: Legacy-IPA-Manager-Windows
-          path: dist/*.zip
+          path: dist/*.tar.zst
           if-no-files-found: error

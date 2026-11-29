@@ -599,7 +599,7 @@ public sealed class PerfOptimizationDownloadTests
     public async Task DownloadEngine_DbError_SurfacesFailureInsteadOfNoSources()
     {
         using var ws = new TestWorkspace("dl-dberr");
-        var aria2 = Aria2Verifier.Verify(@"D:\Working\idevice-toolkit");
+        var aria2 = Aria2Verifier.Verify(IdeviceIndexDownloadTests.ResolveToolkitDir());
         Assert.True(aria2.Ok, aria2.Message);
 
         var snapshots = new List<DownloadProgressSnapshot>();

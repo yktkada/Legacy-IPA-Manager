@@ -19,7 +19,7 @@ public sealed class IdeviceIndexDownloadTests
 {
     private static string ToolkitDir { get; } = ResolveToolkitDir();
 
-    private static string ResolveToolkitDir()
+    internal static string ResolveToolkitDir()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)

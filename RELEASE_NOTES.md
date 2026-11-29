@@ -2,6 +2,36 @@
 
 IPA library manager, compatibility analyzer, and multi-device installer for legacy iOS devices on Windows.
 
+## v1.2.0
+
+### English
+
+This release introduces a brand-new **Fluent** visual style, along with numerous bug fixes, performance optimizations, and feature improvements.
+
+#### Highlights
+- **Fluent Visual Style & Live Theme Switching**: Added the Fluent theme (with Windows 11 Mica) alongside Classic mode, Light/Dark/System appearance, accent color presets, and click-spring feedback—all switching live without restarting (only language changes require a restart).
+- **Smoother Scrolling & Queue Progress**: Improved large-list scrolling and icon loading smoothness across both `IdeviceGui` and `IdeviceIndex`, and added a live transfer progress bar with pulse animation for queued items.
+- **Reliability & Startup Fixes**: Added automatic backup and recovery for corrupted library databases, removed unnecessary startup UAC prompts, and fixed `0xc0000142` errors when opening folders or license files.
+- **Open Index Schema & Unified Licensing**: Added public JSON index format documentation ([docs/INDEX-SCHEMA.md](docs/INDEX-SCHEMA.md)) and examples ([examples/index/](examples/index/)), unified both About pages, and consolidated third-party notices into `LICENSES/` ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+
+- **Full Changelog**: [CHANGELOG.md](CHANGELOG.md)
+- **User Guide**: [USER-GUIDE.md](USER-GUIDE.md)
+
+### 简体中文
+
+此版本带来了全新的 **Fluent** 视觉风格，并包含大量 Bug 修复、性能优化与功能改进。
+
+#### 更新亮点
+- **全新 Fluent 视觉风格与实时换肤**：新增 Fluent 主题（支持 Windows 11 Mica）与经典主题切换，支持浅色/深色/跟随系统、强调色预设与点击缩放反馈，修改后立即生效（仅切换界面语言需重启）。
+- **大列表滚动优化与队列进度条**：优化 `IdeviceGui` 与 `IdeviceIndex` 大型列表的滚动与图标加载流畅度，并为设备队列新增实时传输进度条与脉冲动画。
+- **稳定性与启动体验修复**：新增损坏资料库自动备份与重建恢复、移除不必要的启动 UAC 弹窗，并修复打开目录或许可文件时偶发 `0xc0000142` 的问题。
+- **开放索引规范与许可归档**：提供第三方索引接入 JSON 规范（[docs/INDEX-SCHEMA.md](docs/INDEX-SCHEMA.md)）与示例（[examples/index/](examples/index/)），统一双端「关于」页面并归档第三方许可至 `LICENSES/`（[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
+
+- **完整更新日志**：[CHANGELOG.md](CHANGELOG.md)
+- **使用指南**：[使用指南.md](使用指南.md)
+
+---
+
 ## v1.1.0
 
 ### Highlights

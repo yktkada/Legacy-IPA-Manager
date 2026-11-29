@@ -3,379 +3,282 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:IdeviceGui.Views"
         xmlns:res="clr-namespace:IdeviceGui.Resources"
+        xmlns:theme="clr-namespace:IdeviceShared"
         Title="Legacy IPA Manager" Height="760" Width="1180" MinHeight="720"
         Icon="pack://application:,,,/IdeviceGui;component/app.ico"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
-        <!-- 2026-11-01 用户定：选中改灰（蓝只留给双击 armed），单元格去掉焦点黑框 -->
-        <SolidColorBrush x:Key="SelectedRowBrush" Color="#FFE6E6E6" />
-        <!-- 2026-11-02 用户定：绿色 = 队列安装成功后的临时提示（行底色 / 组行图标列底色） -->
-        <SolidColorBrush x:Key="InstalledRowBrush" Color="#FFD9F2D9" />
-        <SolidColorBrush x:Key="ArmedRowBrush" Color="#FF2F6FD0" />
-        <SolidColorBrush x:Key="FailedRowBrush" Color="#FFFFD9D9" />
-        <SolidColorBrush x:Key="InstallWaitingRowBrush" Color="#FFB4D2F0" />
-        <SolidColorBrush x:Key="InstallActiveRowBrush" Color="#FF7FA9DC" />
-        <SolidColorBrush x:Key="UninstallWaitingRowBrush" Color="#FFFFDD85" />
-        <SolidColorBrush x:Key="UninstallActiveRowBrush" Color="#FFEDB93F" />
-        <SolidColorBrush x:Key="PausedRowBrush" Color="#FFD0D0D0" />
 
         <Style x:Key="LibraryRowStyle" TargetType="DataGridRow">
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="UseLayoutRounding" Value="True" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+            <Setter Property="Foreground" Value="{Binding EffectiveRowForeground}" />
+            <Setter Property="Opacity" Value="{Binding EffectiveRowOpacity}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
+            <Setter Property="BorderThickness" Value="{Binding EffectiveRowBorderThickness}" />
             <Style.Triggers>
-                <!-- 文件已删除：明确置灰（整行降不透明度+灰底灰字）；优先级最低 -->
-                <DataTrigger Binding="{Binding IsMissing}" Value="True">
-                    <Setter Property="Background" Value="#FFECECEC" />
-                    <Setter Property="Foreground" Value="#FF888888" />
-                    <Setter Property="Opacity" Value="0.62" />
-                </DataTrigger>
-                <!-- 选中：整行灰；文字前景由 LibraryCellStyle 按普通黑/缺失灰决定 -->
-                <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="{StaticResource SelectedRowBrush}" />
+                <!-- 悬停轻高亮（仅默认空闲行；优先级低于缺失/选中/操作色） -->
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
                 </Trigger>
-                <!-- 文件行：统一操作色；组行不铺行色，组行状态只画在 icon 列 -->
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsGroup}" Value="False" />
-                        <Condition Binding="{Binding Visual}" Value="Failed" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="{StaticResource FailedRowBrush}" />
-                </MultiDataTrigger>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsGroup}" Value="False" />
-                        <Condition Binding="{Binding Visual}" Value="UninstallActive" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="{StaticResource UninstallActiveRowBrush}" />
-                </MultiDataTrigger>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsGroup}" Value="False" />
-                        <Condition Binding="{Binding Visual}" Value="InstallActive" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="{StaticResource InstallActiveRowBrush}" />
-                </MultiDataTrigger>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsGroup}" Value="False" />
-                        <Condition Binding="{Binding Visual}" Value="Paused" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="{StaticResource PausedRowBrush}" />
-                </MultiDataTrigger>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsGroup}" Value="False" />
-                        <Condition Binding="{Binding Visual}" Value="UninstallWaiting" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="{StaticResource UninstallWaitingRowBrush}" />
-                </MultiDataTrigger>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsGroup}" Value="False" />
-                        <Condition Binding="{Binding Visual}" Value="InstallWaiting" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="{StaticResource InstallWaitingRowBrush}" />
-                </MultiDataTrigger>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsGroup}" Value="False" />
-                        <Condition Binding="{Binding Visual}" Value="Succeeded" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="{StaticResource InstalledRowBrush}" />
-                </MultiDataTrigger>
-                <!-- 组行上下边线 -->
-                <DataTrigger Binding="{Binding IsGroup}" Value="True">
-                    <Setter Property="BorderBrush" Value="#FFC8C8C8" />
-                    <Setter Property="BorderThickness" Value="0,1,0,0" />
+                <!-- 文件已删除：灰底（低于选中与操作色） -->
+                <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Theme_MissingRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding IsGroupEnd}" Value="True">
-                    <Setter Property="BorderBrush" Value="#FFC8C8C8" />
-                    <Setter Property="BorderThickness" Value="0,0,0,1" />
+                <!-- 选中：整行灰 -->
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
+                </Trigger>
+                <!-- 文件行操作色 / 待确认 / 多选 / 分隔线：单触发器直绑预解析冻结画刷，消除 7 个 Enum MultiDataTrigger -->
+                <DataTrigger Binding="{Binding HasCustomRowBackground}" Value="True">
+                    <Setter Property="Background" Value="{Binding EffectiveRowBackground}" />
                 </DataTrigger>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding IsGroup}" Value="True" />
-                        <Condition Binding="{Binding IsGroupEnd}" Value="True" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="BorderThickness" Value="0,1,0,1" />
-                </MultiDataTrigger>
-                <!-- 单击待确认最高优先级 -->
-                <DataTrigger Binding="{Binding IsArmed}" Value="True">
-                    <Setter Property="Background" Value="{StaticResource ArmedRowBrush}" />
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
-                    <Setter Property="Opacity" Value="1.0" />
-                </DataTrigger>
-                <!-- 多选选中：复用 armed 蓝色；只由多选模式设置 -->
-                <DataTrigger Binding="{Binding IsMultiSelected}" Value="True">
-                    <Setter Property="Background" Value="{StaticResource ArmedRowBrush}" />
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
-                    <Setter Property="Opacity" Value="1.0" />
-                </DataTrigger>
-                <!-- 多选追加的「隐藏但已选」行上方分隔线；必须最后，避免被组行/三色覆盖 -->
+                <!-- 多选追加的「隐藏但已选」行上方分隔线 -->
                 <DataTrigger Binding="{Binding IsAppendedSeparator}" Value="True">
                     <Setter Property="Height" Value="1" />
                     <Setter Property="MinHeight" Value="1" />
                     <Setter Property="MaxHeight" Value="1" />
-                    <Setter Property="Background" Value="#FFE0E0E0" />
-                    <Setter Property="BorderBrush" Value="#FFC8C8C8" />
                     <Setter Property="BorderThickness" Value="0,1,0,0" />
                     <Setter Property="IsHitTestVisible" Value="False" />
                     <Setter Property="Focusable" Value="False" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-        <!-- 设备应用行样式：直接复制 LibraryRowStyle 的颜色/armed 逻辑（2026-11-06 用户要求复制粘贴 + 注释）。
-             不绑定 IsGroup / IsGroupEnd，设备应用没有组行。 -->
+        <Style x:Key="LibraryRowHeaderStyle" TargetType="DataGridRowHeader">
+            <Setter Property="Width" Value="7" />
+            <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridRowHeader">
+                        <Grid Width="7" Background="{TemplateBinding Background}" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                            <Border x:Name="ExpandedBar"
+                                    Width="3"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Stretch"
+                                    CornerRadius="{Binding RowHeaderBarCornerRadius}"
+                                    Margin="{Binding RowHeaderBarMargin}"
+                                    Background="{DynamicResource Theme_SelectedAccentPillBrush}"
+                                    Visibility="{Binding RowHeaderBarVisibility}"
+                                    SnapsToDevicePixels="True" />
+                            <Ellipse x:Name="CollapsedDot"
+                                     Width="4"
+                                     Height="4"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     Fill="{DynamicResource Theme_SelectedAccentPillBrush}"
+                                     Visibility="{Binding RowHeaderDotVisibility}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- 设备应用行样式 -->
         <Style x:Key="DeviceAppRowStyle" TargetType="DataGridRow">
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
             <Style.Triggers>
                 <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="{StaticResource SelectedRowBrush}" />
-                    <Setter Property="Foreground" Value="#FF000000" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
                 </Trigger>
                 <DataTrigger Binding="{Binding Visual}" Value="Failed">
-                    <Setter Property="Background" Value="{StaticResource FailedRowBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_FailedRowBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Visual}" Value="UninstallActive">
-                    <Setter Property="Background" Value="{StaticResource UninstallActiveRowBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_UninstallActiveRowBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Visual}" Value="InstallActive">
-                    <Setter Property="Background" Value="{StaticResource InstallActiveRowBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_InstallActiveRowBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Visual}" Value="Paused">
-                    <Setter Property="Background" Value="{StaticResource PausedRowBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_PausedRowBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Visual}" Value="UninstallWaiting">
-                    <Setter Property="Background" Value="{StaticResource UninstallWaitingRowBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_UninstallWaitingRowBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Visual}" Value="InstallWaiting">
-                    <Setter Property="Background" Value="{StaticResource InstallWaitingRowBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_InstallWaitingRowBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Visual}" Value="Succeeded">
-                    <Setter Property="Background" Value="{StaticResource InstalledRowBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_InstalledRowBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsArmed}" Value="True">
-                    <Setter Property="Background" Value="{StaticResource ArmedRowBrush}" />
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_ArmedRowBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_ArmedTextBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsMultiSelected}" Value="True">
-                    <Setter Property="Background" Value="{StaticResource ArmedRowBrush}" />
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_ArmedRowBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_ArmedTextBrush}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-        <!-- 设备应用单元格：必须把单元格背景设为透明，否则 DataGrid 默认选中蓝会盖住整行颜色。
-             2026-11-06 实测：之前只设 RowStyle，单击看到的是系统选中蓝，不是 armed 深蓝。 -->
         <Style x:Key="DeviceAppCellStyle" TargetType="DataGridCell">
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#FF000000" />
-            <Setter Property="TextElement.Foreground" Value="#FF000000" />
-            <Setter Property="BorderBrush" Value="#FFC8C8C8" />
-            <Setter Property="BorderThickness" Value="0,0,0.5,0" />
+            <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
+            <Setter Property="BorderThickness" Value="{DynamicResource Theme_CellSeparatorThickness}" />
+            <Setter Property="Padding" Value="{DynamicResource Theme_CellPadding}" />
             <Style.Triggers>
                 <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
-                    <Setter Property="TextElement.Foreground" Value="#FFFFFFFF" />
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
                 </Trigger>
                 <DataTrigger Binding="{Binding IsArmed}" Value="True">
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
-                    <Setter Property="TextElement.Foreground" Value="#FFFFFFFF" />
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_ArmedTextBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Theme_ArmedTextBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsMultiSelected}" Value="True">
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
-                    <Setter Property="TextElement.Foreground" Value="#FFFFFFFF" />
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_ArmedTextBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Theme_ArmedTextBrush}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-        <!-- 设备应用文字：DataGridTextColumn 的 TextBlock 不继承 DataGridCell.Foreground，
-             这里显式给 ElementStyle，多选/armed 时把字刷白。 -->
+        <Style x:Key="DeviceAppIconCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource DeviceAppCellStyle}">
+            <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
         <Style x:Key="DeviceAppTextStyle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="#FF000000" />
+            <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding IsArmed}" Value="True">
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_ArmedTextBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsMultiSelected}" Value="True">
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_ArmedTextBrush}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="LibraryCellStyle" TargetType="DataGridCell">
-            <!-- 只去焦点黑框；背景透明让整行颜色透上来；
-                 前景**在单元格上显式设黑**（左键选中/键盘焦点时 WPF 默认会把字刷白，实测右键黑、左键白），
-                 armed（深蓝）时由 DataTrigger 改成白字；
-                 竖向分割线：右侧 0.5 DIP 细线（与横向行线同色 #C8C8C8） -->
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#FF000000" />
-            <Setter Property="BorderBrush" Value="#FFC8C8C8" />
-            <Setter Property="BorderThickness" Value="0,0,0.5,0" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsMissing}" Value="True">
-                    <Setter Property="Foreground" Value="#FF888888" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsArmed}" Value="True">
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsMultiSelected}" Value="True">
-                    <Setter Property="Foreground" Value="#FFFFFFFF" />
-                </DataTrigger>
-            </Style.Triggers></Style>
+            <Setter Property="Foreground" Value="{Binding EffectiveRowForeground}" />
+            <Setter Property="TextElement.Foreground" Value="{Binding EffectiveRowForeground}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
+            <Setter Property="BorderThickness" Value="{DynamicResource Theme_CellSeparatorThickness}" />
+            <Setter Property="Padding" Value="{DynamicResource Theme_CellPadding}" />
+            <Setter Property="Template" Value="{DynamicResource Theme_DataGridCellTemplate}" />
+        </Style>
         <!-- 勾列 / 图标列不画竖向分割线（2026-11-02 用户定） -->
         <Style x:Key="LibraryCellStyleNoSeparator" TargetType="DataGridCell" BasedOn="{StaticResource LibraryCellStyle}">
             <Setter Property="BorderThickness" Value="0" />
         </Style>
-        <!-- ✓ 列（2026-11-02 用户定）：**打勾的行 → 勾列整格绿底**（与安装成功同色），勾本身仍是黑色。
-             优先于选中灰；armed（深蓝）时让位，避免蓝行里亮一块绿。 -->
+        <!-- ✓ 列：默认卡片底；不受选中/待确认/多选染色影响；同版本绿底不覆盖 -->
         <Style x:Key="LibraryInstalledCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource LibraryCellStyleNoSeparator}">
-            <!-- 勾列独立：默认白底；同版本绿底；armed/操作色都不得覆盖。 -->
-            <Setter Property="Background" Value="#FFFFFFFF" />
-            <Setter Property="Foreground" Value="#FF000000" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsMissing}" Value="True">
-                    <Setter Property="Background" Value="#FFECECEC" />
-                    <Setter Property="Foreground" Value="#FF888888" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsInstalledTicked}" Value="True">
-                    <Setter Property="Background" Value="{StaticResource InstalledRowBrush}" />
-                    <Setter Property="Foreground" Value="#FF000000" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsGroupInstalledTicked}" Value="True">
-                    <Setter Property="Background" Value="{StaticResource InstalledRowBrush}" />
-                    <Setter Property="Foreground" Value="#FF000000" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding IsArmed}" Value="True">
-                    <Setter Property="Foreground" Value="#FF000000" />
-                </DataTrigger>
-            </Style.Triggers>
+            <Setter Property="Background" Value="{Binding EffectiveInstalledCellBrush}" />
+            <Setter Property="Foreground" Value="{Binding EffectiveInstalledCellForeground}" />
+            <Setter Property="TextElement.Foreground" Value="{Binding EffectiveInstalledCellForeground}" />
+            <Setter Property="Padding" Value="0" />
         </Style>
-        <!-- 图标列（2026-11-02 用户定）：**默认白底**；只有组行按成员聚合状态整格染色
-             （黄=在队列 / 红=失败 / 绿=安装成功，放在「N 个」那一格），个数照常显示、文字 #4A4A4A。 -->
+        <!-- 图标列：默认卡片底；不受选中/待确认/多选染色影响；组行按 GroupVisual 聚合状态整格染色 -->
         <Style x:Key="LibraryIconCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource LibraryCellStyleNoSeparator}">
-            <!-- 文件行白底；组行背景由 GroupIconBrush 给出（只按匹配已安装版本成员聚合）。 -->
-            <Setter Property="Background" Value="{Binding GroupIconBrush}" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsMissing}" Value="True">
-                    <Setter Property="Background" Value="#FFECECEC" />
-                </DataTrigger>
-            </Style.Triggers>
+            <Setter Property="Background" Value="{Binding EffectiveIconCellBrush}" />
+            <Setter Property="Padding" Value="0" />
         </Style>
-        <!-- 图标列模板（2026-11-01）：文件行显示图标（尺寸=行高、居中、正方形）；组行显示个数。
-             底色由 LibraryIconCellStyle 负责（2026-11-02：默认白，组行按状态整格染色）。 -->
+        <!-- 图标列模板（2026-11-01）：文件行显示图标（居中正方形，靠固定列宽与行高约束，省掉 RelativeSource AncestorType）；组行显示个数。 -->
         <DataTemplate x:Key="IconCellTemplate">
-            <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
                 <Image Source="{Binding Icon}" Stretch="Uniform"
-                       Width="{Binding DataContext.LibraryRowHeight, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                       Height="{Binding DataContext.LibraryRowHeight, RelativeSource={RelativeSource AncestorType=DataGrid}}">
-                    <Image.Style>
-                        <Style TargetType="Image">
-                            <Setter Property="Visibility" Value="Visible" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsGroup}" Value="True">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Image.Style>
-                </Image>
-                <!-- 组行：组内个数（2026-11-01：从名称列拆出来放图标列）；
-                     2026-11-02 用户定：组行图标列整格染色时「N 个」文字**略微加深**（#4A4A4A，不用纯黑） -->
-                <TextBlock Text="{Binding GroupText}" FontSize="11" Foreground="#FF4A4A4A"
-                           HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsGroup}" Value="True">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                       Visibility="{Binding IconVisibility}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding GroupText}" FontSize="11" Foreground="{DynamicResource Theme_TextSecondaryBrush}"
+                           Visibility="{Binding GroupCountVisibility}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
         </DataTemplate>
 
-        <!-- ✓ 列模板（2026-11-02 用户定）：文件行只显示勾；**组行 = 勾在上、展开三角在下（两行同时显示）**。
-             勾 11 DIP、三角 9 DIP（三角改更大的字形 ▶/▼ 抵消字号变小）；`◐` 已废弃。
-             勾 = 设备上装着「同 BundleId + 同版本」；组行 = 任一成员已装（LibraryInstalledStates）。 -->
+        <!-- ✓ 列模板（2026-11-02 用户定）：文件行只显示勾；**组行 = 勾在上、展开三角在下（两行同时显示）**。 -->
         <DataTemplate x:Key="InstalledCellTemplate">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                <!-- 勾（文件行：已装；组行：任一成员已装） -->
                 <TextBlock Text="✓" FontSize="11" FontFamily="Segoe UI Symbol"
-                           HorizontalAlignment="Center">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding InstalledState}" Value="Yes">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                                <!-- 2026-11-06：其他版本也显示 ✓；绿色只由同版本勾列底色表达。 -->
-                                <DataTrigger Binding="{Binding InstalledState}" Value="OtherVersion">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-                <!-- 展开三角（只有组行）：折叠 ▶ / 展开 ▼（不旋转、大小不变） -->
-                <TextBlock FontSize="9" Foreground="#FF808080" FontFamily="Segoe UI Symbol"
-                           HorizontalAlignment="Center">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Setter Property="Text" Value="▶" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsGroup}" Value="True">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding IsCollapsed}" Value="False">
-                                    <Setter Property="Text" Value="▼" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                           Visibility="{Binding InstalledTickVisibility}"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding CollapseTriangleGlyph}" FontSize="9"
+                           Foreground="{DynamicResource Theme_TextMutedBrush}" FontFamily="Segoe UI Symbol"
+                           Visibility="{Binding CollapseTriangleVisibility}"
+                           HorizontalAlignment="Center" />
             </StackPanel>
         </DataTemplate>
 
         <Style x:Key="QueueItemStyle" TargetType="ListBoxItem">
-            <!-- 2026-11-01 用户定：队列行高 24 DIP、垂直居中、选中灰底黑字 -->
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Foreground" Value="#FF000000" />
+            <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
             <Setter Property="Height" Value="30" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Padding" Value="4,0" />
-            <Setter Property="Background" Value="{Binding RowBrush}" />
+            <Setter Property="Padding" Value="{DynamicResource Theme_QueueItemPadding}" />
+            <Setter Property="Margin" Value="{DynamicResource Theme_QueueItemMargin}" />
+            <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+            <Setter Property="Template" Value="{DynamicResource Theme_QueueItemTemplate}" />
             <Style.Triggers>
+                <DataTrigger Binding="{Binding Visual}" Value="Failed">
+                    <Setter Property="Background" Value="{DynamicResource Theme_FailedRowBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Visual}" Value="UninstallActive">
+                    <Setter Property="Background" Value="{DynamicResource Theme_UninstallActiveRowBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Visual}" Value="InstallActive">
+                    <Setter Property="Background" Value="{DynamicResource Theme_InstallActiveRowBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Visual}" Value="Paused">
+                    <Setter Property="Background" Value="{DynamicResource Theme_PausedRowBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Visual}" Value="UninstallWaiting">
+                    <Setter Property="Background" Value="{DynamicResource Theme_UninstallWaitingRowBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Visual}" Value="InstallWaiting">
+                    <Setter Property="Background" Value="{DynamicResource Theme_InstallWaitingRowBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Visual}" Value="Succeeded">
+                    <Setter Property="Background" Value="{DynamicResource Theme_InstalledRowBrush}" />
+                </DataTrigger>
                 <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="{StaticResource SelectedRowBrush}" />
-                    <Setter Property="Foreground" Value="#FF000000" />
+                    <Setter Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
                 </Trigger>
             </Style.Triggers>
         </Style>
     </Window.Resources>
-    <DockPanel Margin="12">
+    <DockPanel Margin="{DynamicResource Theme_MainDockMargin}">
 
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
-            <Button x:Name="AddRootButton" Content="{x:Static res:Strings.Main_Toolbar_AddRoot}" Padding="12,4" Click="OnAddRootClick"
-                    ToolTip="{x:Static res:Strings.Main_Toolbar_AddRootToolTip}" />
+            <Border Style="{DynamicResource Theme_SegmentedGroupBorderStyle}">
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="AddRootButton"
+                            Style="{DynamicResource Theme_AddRootIconButtonStyle}"
+                            IsEnabled="{Binding IsLibraryInteractive}"
+                            Click="OnAddRootClick"
+                            AutomationProperties.Name="{x:Static res:Strings.Main_Toolbar_AddRoot}"
+                            ToolTip="{x:Static res:Strings.Main_Toolbar_AddRootToolTip}" />
+                    <Border Width="1" Margin="0,5" Background="{DynamicResource Theme_BorderBrush}"
+                            Visibility="{DynamicResource Theme_FluentOnlyVisibility}" />
+                    <Button x:Name="IncrementalScanButton"
+                            Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
+                            IsEnabled="{Binding IsLibraryInteractive}"
+                            Content="{x:Static res:Strings.Main_Library_IncrementalScan}"
+                            Command="{Binding RescanCommand}"
+                            theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.ScanIncremental}"
+                            ToolTip="{x:Static res:Strings.Main_Library_IncrementalScanToolTip}" />
+                </StackPanel>
+            </Border>
             <Button x:Name="OpenIndexButton" Content="{x:Static res:Strings.Main_Toolbar_OpenIndex}" Click="OnOpenIndexClick"
-                    Padding="12,4" Margin="8,0,0,0"
+                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.IndexBrowse}"
+                    Height="{DynamicResource Theme_ToolbarControlHeight}" Padding="12,0" Margin="8,0,0,0"
                     ToolTip="{x:Static res:Strings.Main_Toolbar_OpenIndexToolTip}" />
-            <Button x:Name="InstallToButton" Content="{x:Static res:Strings.Main_Toolbar_InstallTo}" Click="OnInstallToMenuClick"
-                    IsEnabled="{Binding HasSelectedDevice}"
-                    Padding="12,4" Margin="8,0,0,0" FontWeight="Bold" />
-            <Button x:Name="LogToggleButton" Content="{x:Static res:Strings.Main_Toolbar_HideLog}" Click="OnToggleLogClick"
-                    Padding="12,4" Margin="8,0,0,0"
-                    ToolTip="{x:Static res:Strings.Main_Toolbar_LogToggleToolTip}" />
             <!-- 设置入口（2026-11-02 用户定：工具条最右，独立窗口） -->
             <Button x:Name="SettingsButton" Content="{x:Static res:Strings.Main_Toolbar_Settings}" Click="OnOpenSettingsClick"
-                    Padding="12,4" Margin="8,0,0,0"
+                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Settings}"
+                    Height="{DynamicResource Theme_ToolbarControlHeight}" Padding="12,0" Margin="8,0,0,0"
                     ToolTip="{x:Static res:Strings.Main_Toolbar_SettingsToolTip}" />
 
             <!-- 「更多 ▾」紧跟按钮（留更大间距、不贴最右）；无在线/选中设备时隐藏 -->
@@ -430,8 +333,12 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Button Grid.Column="0" Content="{x:Static res:Strings.Main_Device_Refresh}" Command="{Binding RefreshDevicesCommand}" Padding="12,4"
-                    VerticalAlignment="Top" ToolTip="{x:Static res:Strings.Main_Device_RefreshToolTip}" />
+            <Button Grid.Column="0" x:Name="RefreshDevicesButton"
+                    Style="{DynamicResource Theme_RefreshIconButtonStyle}"
+                    Command="{Binding RefreshDevicesCommand}"
+                    VerticalAlignment="Top"
+                    AutomationProperties.Name="{x:Static res:Strings.Main_Device_Refresh}"
+                    ToolTip="{x:Static res:Strings.Main_Device_RefreshToolTip}" />
             <TabControl Grid.Column="1" x:Name="DeviceTabs" Margin="8,0,0,0"
                         ItemsSource="{Binding Devices}"
                         SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
@@ -451,21 +358,19 @@
                 <!-- 只用作切换条：模板里不渲染内容区，队列仍在中栏显示当前焦点设备 -->
                 <TabControl.Template>
                     <ControlTemplate TargetType="TabControl">
-                        <Border Background="Transparent" BorderBrush="#FFDDDDDD" BorderThickness="1"
-                                CornerRadius="3" Padding="4,2">
-                            <TabPanel IsItemsHost="True" />
-                        </Border>
+                        <TabPanel IsItemsHost="True" />
                     </ControlTemplate>
                 </TabControl.Template>
                 <TabControl.ItemContainerStyle>
                     <Style TargetType="TabItem">
-                        <Setter Property="Padding" Value="4,2" />
-                        <Setter Property="Margin" Value="0" />
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                        <Setter Property="Template" Value="{DynamicResource Theme_DeviceTabTemplate}" />
+                        <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
                         <Style.Triggers>
-                            <!-- 离线设备（2026-11-02 用户定）：置灰，并自动排到最后（排序在 ViewModel 里做） -->
+                            <!-- 离线设备（2026-11-02 用户定；2026-11-27 改灰前景 + 斜体，保持 ClearType 可读性）：置灰并排到最后 -->
                             <DataTrigger Binding="{Binding Device.Online}" Value="False">
-                                <Setter Property="Foreground" Value="#FF9A9A9A" />
-                                <Setter Property="Opacity" Value="0.55" />
+                                <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
+                                <Setter Property="FontStyle" Value="Italic" />
                                 <Setter Property="ToolTip" Value="{x:Static res:Strings.Main_Device_OfflineToolTip}" />
                             </DataTrigger>
                         </Style.Triggers>
@@ -473,44 +378,60 @@
                 </TabControl.ItemContainerStyle>
                 <TabControl.ItemTemplate>
                     <DataTemplate>
-                        <!-- 设备页签（2026-11-06 定稿）：
-                             最左固定当前状态块（不叠文字）；后面是每任务一块的进度条；文字直接叠在进度条上。
-                             不再使用半透明百分比遮罩。 -->
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="20" Height="20" Margin="0,0,4,0"
+                            <Border Grid.Column="0" Width="20" Height="20" Margin="0,0,6,0"
                                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                                    CornerRadius="2"
-                                    Background="{Binding CurrentStatusBrush}"
+                                    CornerRadius="4"
+                                    BorderBrush="{DynamicResource Theme_SurfaceCardBrush}"
+                                    BorderThickness="1"
                                     Visibility="{Binding CurrentStatusVisible, Converter={StaticResource BoolToVisibility}}"
-                                    ToolTip="{x:Static res:Strings.Main_Device_CurrentJobStatusToolTip}" />
-                            <Grid Grid.Column="1">
-                                <ItemsControl ItemsSource="{Binding TabBlocks}" Panel.ZIndex="0">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <UniformGrid Rows="1" />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Rectangle Fill="{Binding Brush}" Stroke="#FFFFFFFF" StrokeThickness="0.5" />
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <TextBlock Text="{Binding Header}" VerticalAlignment="Center" Margin="4,0,4,0"
-                                           Panel.ZIndex="1" Foreground="#FF111111"
-                                           TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding Display}" />
-                            </Grid>
+                                    ToolTip="{x:Static res:Strings.Main_Device_CurrentJobStatusToolTip}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="Failed">
+                                                <Setter Property="Background" Value="{DynamicResource Theme_FailedRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="UninstallActive">
+                                                <Setter Property="Background" Value="{DynamicResource Theme_UninstallActiveRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="InstallActive">
+                                                <Setter Property="Background" Value="{DynamicResource Theme_InstallActiveRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="Paused">
+                                                <Setter Property="Background" Value="{DynamicResource Theme_PausedRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="UninstallWaiting">
+                                                <Setter Property="Background" Value="{DynamicResource Theme_UninstallWaitingRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="InstallWaiting">
+                                                <Setter Property="Background" Value="{DynamicResource Theme_InstallWaitingRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="Succeeded">
+                                                <Setter Property="Background" Value="{DynamicResource Theme_InstalledRowBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            </Border>
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding TabHeader}"
+                                       VerticalAlignment="Center"
+                                       Margin="{DynamicResource Theme_CjkOpticalOffset}"
+                                       Panel.ZIndex="1"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Display}" />
                         </Grid>
                     </DataTemplate>
                 </TabControl.ItemTemplate>
             </TabControl>
             <TextBlock Grid.Column="1" Text="{x:Static res:Strings.Main_Device_NoOnlineDevices}" Margin="8,0,0,0" VerticalAlignment="Center"
-                       Foreground="#FF888888">
+                       Foreground="{DynamicResource Theme_TextMutedBrush}">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Visibility" Value="Collapsed" />
@@ -524,7 +445,7 @@
             </TextBlock>
         </Grid>
 
-        <Grid DockPanel.Dock="Bottom" Margin="0,10,0,0"
+        <Grid DockPanel.Dock="Bottom" Margin="0,5,0,0"
               Visibility="{Binding ShowBottomStatusBar, Converter={StaticResource BoolToVisibility}}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -536,17 +457,21 @@
                           Padding="8,2" FontSize="11"
                           VerticalAlignment="Center"
                           ToolTip="{Binding StatusHoverSummary}" />
-            <Popup PlacementTarget="{Binding ElementName=StatusHistoryButton}"
+            <Popup x:Name="StatusHistoryPopup"
+                   PlacementTarget="{Binding ElementName=StatusHistoryButton}"
                    Placement="Top"
+                   HorizontalOffset="{DynamicResource Theme_StatusPopupHOffset}"
+                   VerticalOffset="{DynamicResource Theme_StatusPopupVOffset}"
                    StaysOpen="False"
+                   Opened="OnStatusHistoryPopupOpened"
+                   theme:ThemeEffects.PopupPassThrough="True"
                    IsOpen="{Binding Path=IsChecked, ElementName=StatusHistoryButton, Mode=TwoWay}"
                    AllowsTransparency="True">
-                <Border Background="#FFFFFFFF" BorderBrush="#FFB0B0B0" BorderThickness="1"
-                        Padding="10,8" MinWidth="340" MaxWidth="660" MaxHeight="280">
+                <ContentControl Style="{DynamicResource Theme_StatusPopupBorderStyle}" MinWidth="340" MaxWidth="660" MaxHeight="280">
                     <StackPanel>
                         <TextBlock Text="{x:Static res:Strings.Main_Status_HistoryTitle}"
                                    FontWeight="Bold" FontSize="12" Margin="0,0,0,6" />
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="225">
+                        <ScrollViewer x:Name="StatusHistoryScrollViewer" VerticalScrollBarVisibility="Auto" MaxHeight="225">
                             <ItemsControl ItemsSource="{Binding StatusHistory}"
                                           Focusable="False" IsHitTestVisible="False">
                                 <ItemsControl.ItemTemplate>
@@ -555,10 +480,10 @@
                                                    TextWrapping="Wrap" Margin="0,2" FontSize="12">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="#FF1E7A1E" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource Theme_SuccessTextBrush}" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding IsErrorNotice}" Value="True">
-                                                            <Setter Property="Foreground" Value="#FFC00000" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource Theme_ErrorTextBrush}" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -569,7 +494,7 @@
                             </ItemsControl>
                         </ScrollViewer>
                     </StackPanel>
-                </Border>
+                </ContentControl>
             </Popup>
             <TextBlock x:Name="StatusText"
                        Grid.Column="1"
@@ -582,10 +507,10 @@
                        FontWeight="Bold">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="#FF1E7A1E" />
+                        <Setter Property="Foreground" Value="{DynamicResource Theme_SuccessTextBrush}" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding StatusIsError}" Value="True">
-                                <Setter Property="Foreground" Value="#FFC00000" />
+                                <Setter Property="Foreground" Value="{DynamicResource Theme_ErrorTextBrush}" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -603,80 +528,134 @@
                 <ColumnDefinition x:Name="RightColumn" Width="28*" MinWidth="240" />
             </Grid.ColumnDefinitions>
 
-            <GroupBox Grid.Column="0" Padding="4" Margin="0,0,0,0">
+            <GroupBox Grid.Column="0" Style="{DynamicResource Theme_SectionCardStyle}">
                 <DockPanel>
-                    <!-- 2026-11-07 用户定：所有资料库操作集中到一条 WrapPanel，宽屏一行、窄屏自动换行 -->
-                    <WrapPanel x:Name="LibraryToolbar" DockPanel.Dock="Top" Orientation="Horizontal"
-                               Margin="0,0,0,6" HorizontalAlignment="Stretch"
-                               TextElement.FontSize="12" TextElement.FontFamily="Microsoft YaHei UI">
+                    <!-- 2026-11-07 用户定：所有左栏操作集中到同一个 WrapPanel（资料库与「此设备」共享，宽屏单行、窄屏自动换行） -->
+                    <views:ResponsiveToolbarWrapPanel x:Name="LibraryToolbar" DockPanel.Dock="Top" Orientation="Horizontal"
+                               Margin="0,0,0,-2" HorizontalAlignment="Stretch"
+                               SearchTarget="{Binding ElementName=LibrarySearchBorder}"
+                               SearchMinWidth="96" SearchMaxWidth="160"
+                               TextElement.FontSize="12" TextElement.FontFamily="{DynamicResource Theme_ToolbarFontFamily}">
                         <!-- 2026-11-07 用户定：资料库固定最左，设备应用切换紧随其后；
                              两个键用 SharedSizeGroup 按最长文字自动等宽，切换时位置不变。 -->
-                        <Grid Grid.IsSharedSizeScope="True" Margin="0,0,6,6" VerticalAlignment="Center">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" SharedSizeGroup="LeftModeSwitch" />
-                                <ColumnDefinition Width="Auto" SharedSizeGroup="LeftModeSwitch" />
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" x:Name="LibraryModeButton" Content="{x:Static res:Strings.Main_Library_ModeTitle}"
-                                    FontSize="12" Height="24" Padding="8,0" VerticalAlignment="Center"
-                                    FontWeight="Bold" Click="OnLibraryModeClick"
-                                    ToolTip="{x:Static res:Strings.Main_Library_ModeTitle}">
-                                <Button.ContextMenu>
-                                    <ContextMenu>
-                                        <MenuItem Header="{x:Static res:Strings.Main_Library_RowHeightSmall}" Click="OnRowHeightSmall" />
-                                        <MenuItem Header="{x:Static res:Strings.Main_Library_RowHeightMedium}" Click="OnRowHeightMedium" />
-                                        <MenuItem Header="{x:Static res:Strings.Main_Library_RowHeightLarge}" Click="OnRowHeightLarge" />
-                                    </ContextMenu>
-                                </Button.ContextMenu>
-                            </Button>
-                            <Button Grid.Column="1" x:Name="DeviceAppsModeButton" Content="{x:Static res:Strings.Main_DeviceApps_ModeTitle}"
-                                    FontSize="12" Height="24" Padding="8,0" VerticalAlignment="Center"
-                                    IsEnabled="{Binding HasSelectedDevice}"
-                                    Click="OnDeviceAppsModeClick"
-                                    ToolTip="{x:Static res:Strings.Main_DeviceApps_ModeToolTip}" />
-                        </Grid>
-                        <Button x:Name="MultiSelectButton" Content="{Binding MultiSelectButtonText}" FontSize="12"
-                                Click="OnToggleMultiSelectClick" Height="24" Padding="8,0"
-                                Margin="0,0,6,6" VerticalAlignment="Center"
+                        <Border Style="{DynamicResource Theme_SegmentedGroupBorderStyle}" Margin="0,0,6,6">
+                            <Grid Grid.IsSharedSizeScope="True">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="LeftModeSwitch" />
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="LeftModeSwitch" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" x:Name="LibraryModeButton" Content="{x:Static res:Strings.Main_Library_ModeTitle}"
+                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
+                                        theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Library}"
+                                        Tag="Active" Click="OnLibraryModeClick"
+                                        ToolTip="{x:Static res:Strings.Main_Library_ModeTitle}">
+                                    <Button.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="{x:Static res:Strings.Main_Library_RowHeightSmall}" Click="OnRowHeightSmall" />
+                                            <MenuItem Header="{x:Static res:Strings.Main_Library_RowHeightMedium}" Click="OnRowHeightMedium" />
+                                            <MenuItem Header="{x:Static res:Strings.Main_Library_RowHeightLarge}" Click="OnRowHeightLarge" />
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <Button Grid.Column="1" x:Name="DeviceAppsModeButton" Content="{x:Static res:Strings.Main_DeviceApps_ModeTitle}"
+                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
+                                        theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.DeviceApps}"
+                                        IsEnabled="{Binding HasSelectedDevice}"
+                                        Click="OnDeviceAppsModeClick"
+                                        ToolTip="{x:Static res:Strings.Main_DeviceApps_ModeToolTip}" />
+                            </Grid>
+                        </Border>
+                        <Button x:Name="MultiSelectButton"
+                                Style="{DynamicResource Theme_MultiSelectIconButtonStyle}"
+                                IsEnabled="{Binding IsLibraryFilterInteractive}"
+                                Click="OnToggleMultiSelectClick"
+                                Margin="0,0,6,6"
+                                AutomationProperties.Name="{x:Static res:Strings.Main_Library_MultiSelectAccessibleName}"
                                 ToolTip="{x:Static res:Strings.Main_Library_MultiSelectToolTip}" />
-                        <ComboBox x:Name="GroupFilterCombo" MinWidth="84" FontSize="12" Height="24"
-                                  VerticalAlignment="Center" Margin="0,0,6,6"
-                                  ItemsSource="{Binding GroupFilterOptions}"
+                        <ComboBox x:Name="GroupFilterCombo" MinWidth="84"
+                                  Style="{DynamicResource Theme_ToolbarComboBoxStyle}"
+                                  Margin="0,0,6,6"
+                                  IsEnabled="{Binding IsLibraryFilterInteractive}"
+                                  ItemsSource="{Binding GroupComboOptions}"
                                   DisplayMemberPath="Name"
                                   SelectedValuePath="Name"
                                   SelectedValue="{Binding ActiveGroupName, Mode=TwoWay}"
+                                  SelectionChanged="OnGroupFilterSelectionChanged"
+                                  PreviewKeyDown="OnGroupFilterPreviewKeyDown"
+                                  PreviewMouseLeftButtonUp="OnGroupFilterPreviewMouseLeftButtonUp"
+                                  DropDownClosed="OnGroupFilterDropDownClosed"
+                                  LostKeyboardFocus="OnGroupFilterLostKeyboardFocus"
                                   ToolTip="{x:Static res:Strings.Main_Library_SwitchGroupToolTip}">
                             <ComboBox.ItemContainerStyle>
-                                <Style TargetType="ComboBoxItem">
+                                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
                                     <Setter Property="IsEnabled" Value="{Binding IsSelectable}" />
                                 </Style>
                             </ComboBox.ItemContainerStyle>
                         </ComboBox>
-                        <Button x:Name="ManageGroupsButton" Content="{x:Static res:Strings.Main_Library_ManageGroups}" FontSize="12"
-                                Click="OnManageGroupsClick" Height="24" Padding="8,0"
-                                Margin="0,0,6,6" VerticalAlignment="Center"
-                                ToolTip="{x:Static res:Strings.Main_Library_ManageGroupsToolTip}" />
-                        <Button x:Name="IncrementalScanButton" IsEnabled="{Binding IsLibraryInteractive}" Content="{x:Static res:Strings.Main_Library_IncrementalScan}" FontSize="12" Command="{Binding RescanCommand}"
-                                Height="24" Padding="8,0" Margin="0,0,6,6" VerticalAlignment="Center"
-                                ToolTip="{x:Static res:Strings.Main_Library_IncrementalScanToolTip}" />
-                        <Button x:Name="RescanAllButton" IsEnabled="{Binding IsLibraryInteractive}" Content="{x:Static res:Strings.Main_Library_FullRescan}" FontSize="12" Command="{Binding RescanAllCommand}"
-                                Height="24" Padding="8,0" Margin="0,0,6,6" VerticalAlignment="Center"
-                                ToolTip="{x:Static res:Strings.Main_Library_FullRescanToolTip}" />
-                        <ComboBox x:Name="CompatFilterCombo" FontSize="12" Height="24"
-                                  VerticalAlignment="Center" Margin="0,0,6,6"
+                        <ComboBox x:Name="CompatFilterCombo"
+                                  Style="{DynamicResource Theme_ToolbarComboBoxStyle}"
+                                  Margin="0,0,6,6"
+                                  IsEnabled="{Binding IsLibraryFilterInteractive}"
                                   ItemsSource="{Binding CompatFilterOptions}" DisplayMemberPath="Label"
                                   SelectedValuePath="Mode" SelectedValue="{Binding CompatFilterMode, Mode=TwoWay}"
                                   ToolTip="{x:Static res:Strings.Main_Library_CompatFilterToolTip}" />
-                        <Border x:Name="LibrarySearchBorder" Width="136" Height="24"
-                                Margin="0,0,6,6" VerticalAlignment="Center"
-                                BorderBrush="#FFABADB3" BorderThickness="1" Background="#FFFFFFFF"
-                                ToolTip="{x:Static res:Strings.Main_Library_SearchToolTip}">
+                        <Border x:Name="AdvancedFilterGroupBorder" Style="{DynamicResource Theme_SegmentedGroupBorderStyle}" Margin="0,0,6,6">
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox x:Name="AdvancedFilterToggle"
+                                          Style="{DynamicResource Theme_SegmentedInnerCheckStyle}"
+                                          IsEnabled="{Binding IsLibraryFilterInteractive}"
+                                          AutomationProperties.Name="{x:Static res:Strings.Main_Library_AdvancedFilterToggleName}"
+                                          IsChecked="{Binding AdvancedFilterEnabled, Mode=TwoWay}"
+                                          ToolTip="{x:Static res:Strings.Main_Library_AdvancedFilterToggleToolTip}" />
+                                <Border Width="1" Margin="0,5" Background="{DynamicResource Theme_BorderBrush}"
+                                        Visibility="{DynamicResource Theme_FluentOnlyVisibility}" />
+                                <Button x:Name="AdvancedFilterButton" Content="{x:Static res:Strings.Main_Library_AdvancedFilterButton}"
+                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
+                                        IsEnabled="{Binding IsLibraryFilterInteractive}"
+                                        theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Filter}"
+                                        Click="OnAdvancedFilterClick"
+                                        ToolTip="{x:Static res:Strings.Main_Library_AdvancedFilterToolTip}" />
+                            </StackPanel>
+                        </Border>
+                        <ComboBox x:Name="BundleModeCombo"
+                                  Style="{DynamicResource Theme_ToolbarComboBoxStyle}"
+                                  Margin="0,0,6,6"
+                                  IsEnabled="{Binding IsLibraryFilterInteractive}"
+                                  ItemsSource="{Binding BundleDisplayOptions}" DisplayMemberPath="Label"
+                                  SelectedValuePath="Mode" SelectedValue="{Binding LibraryBundleDisplayMode, Mode=TwoWay}"
+                                  ToolTip="{x:Static res:Strings.Main_Library_BundleModeToolTip}" />
+                        <ContentControl x:Name="LibrarySearchBorder" MinWidth="96" MaxWidth="160"
+                                        Style="{DynamicResource Theme_SearchBoxBorderStyle}"
+                                        Margin="0,0,6,6"
+                                        ToolTip="{x:Static res:Strings.Main_Library_SearchToolTip}">
                             <Grid>
-                                <TextBox x:Name="SearchBox" Margin="4,0,18,0" FontSize="12" VerticalContentAlignment="Center"
-                                         BorderThickness="0" Background="Transparent"
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0" IsHitTestVisible="False">
+                                    <TextBlock x:Name="SearchPlaceholder"
+                                               Text="{x:Static res:Strings.Main_Search_Placeholder}"
+                                               Margin="7,0,2,0" FontSize="12" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Theme_TextMutedBrush}" />
+                                </Grid>
+                                <TextBox x:Name="SearchBox" Grid.Column="0"
+                                         Style="{DynamicResource Theme_SearchTextBoxStyle}"
+                                         Margin="6,0,2,0" FontSize="12"
                                          TextChanged="OnSearchTextChanged" />
-                                <Button x:Name="SearchOptionsButton" Content="▾" Width="18" Padding="0"
-                                        HorizontalAlignment="Right" VerticalAlignment="Stretch"
-                                        Background="Transparent" BorderThickness="0" FontSize="10"
+                                <Grid Grid.Column="1" Visibility="{DynamicResource Theme_FluentOnlyVisibility}">
+                                    <Button x:Name="SearchClearButton"
+                                            Style="{DynamicResource Theme_SubtleButtonStyle}"
+                                            Content="✕" Width="18" Height="22" Padding="0" FontSize="10"
+                                            VerticalAlignment="Center" Visibility="Collapsed"
+                                            Click="OnClearSearchClick"
+                                            ToolTip="{x:Static res:Strings.Main_Search_ClearToolTip}" />
+                                </Grid>
+                                <Button x:Name="SearchOptionsButton" Grid.Column="2"
+                                        Style="{DynamicResource Theme_SubtleButtonStyle}"
+                                        Content="▾" Width="20" Height="22" Padding="0"
+                                        VerticalAlignment="Center" FontSize="10"
                                         Click="OnSearchOptionsClick" ToolTip="{x:Static res:Strings.Main_Library_SearchOptionsToolTip}">
                                     <Button.ContextMenu>
                                 <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
@@ -716,52 +695,63 @@
                             </Button.ContextMenu>
                                 </Button>
                             </Grid>
+                        </ContentControl>
+                        <Border x:Name="LibraryCountBadge" Style="{DynamicResource Theme_CountBadgeStyle}" Margin="{DynamicResource Theme_CountBadgeMargin}">
+                            <TextBlock x:Name="LibraryCount" FontSize="12"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource Theme_TextSecondaryBrush}"
+                                       Text="{Binding LibraryCountText}" />
                         </Border>
-                        <CheckBox x:Name="AdvancedFilterToggle" Height="24" VerticalContentAlignment="Center"
-                                  Margin="2,0,2,6" VerticalAlignment="Center"
-                                  AutomationProperties.Name="{x:Static res:Strings.Main_Library_AdvancedFilterToggleName}"
-                                  IsChecked="{Binding AdvancedFilterEnabled, Mode=TwoWay}"
-                                  ToolTip="{x:Static res:Strings.Main_Library_AdvancedFilterToggleToolTip}" />
-                        <Button x:Name="AdvancedFilterButton" Content="{Binding AdvancedFilterButtonText}" FontSize="12"
-                                Click="OnAdvancedFilterClick" Height="24" Padding="8,0"
-                                Margin="0,0,6,6" VerticalAlignment="Center"
-                                ToolTip="{x:Static res:Strings.Main_Library_AdvancedFilterToolTip}" />
-                        <CheckBox x:Name="MergeCheck" Content="{x:Static res:Strings.Main_Library_MergeSameBundle}" FontSize="12"
-                                  IsChecked="{Binding LibraryMergeSameBundle, Mode=TwoWay}"
-                                  VerticalContentAlignment="Center" Margin="0,0,6,6"
-                                  VerticalAlignment="Center"
-                                  ToolTip="{x:Static res:Strings.Main_Library_MergeSameBundleToolTip}" />
-                        <TextBlock x:Name="LibraryCount" FontSize="12" Margin="2,0,0,6"
-                                   VerticalAlignment="Center" Foreground="#FF666666"
-                                   Text="{Binding LibraryCountText}" />
-                    </WrapPanel>
-                    <!-- 设备应用页独立工具栏：不占用资料库的工具条；多选/批量卸载只作用于当前设备。 -->
-                    <WrapPanel x:Name="DeviceAppsToolbar" DockPanel.Dock="Top" Orientation="Horizontal"
-                               Margin="0,0,0,6" Visibility="Collapsed"
-                               TextElement.FontSize="12" TextElement.FontFamily="Microsoft YaHei UI">
+                        <Border x:Name="LibrarySelectedCountBadge" Style="{DynamicResource Theme_CountBadgeStyle}" Margin="{DynamicResource Theme_CountBadgeMargin}"
+                                Visibility="{Binding ShowLibrarySelectedCount, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock x:Name="LibrarySelectedCountText" FontSize="12"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource Theme_TextSecondaryBrush}"
+                                       Text="{Binding MultiSelectedCountText}" />
+                        </Border>
+                        <!-- 设备应用模式控件并入同一 WrapPanel，未多选时隐藏「卸载选中」 -->
                         <Button x:Name="DeviceAppsMultiSelectButton"
-                                Content="{Binding DeviceAppsMultiSelectButtonText}"
-                                FontSize="12" Height="24" Padding="8,0" Margin="0,0,6,6"
-                                VerticalAlignment="Center"
+                                Style="{DynamicResource Theme_MultiSelectIconButtonStyle}" Margin="0,0,6,6"
+                                Visibility="Collapsed"
                                 Click="OnToggleDeviceAppsMultiSelectClick"
+                                AutomationProperties.Name="{x:Static res:Strings.Main_Library_MultiSelectAccessibleName}"
                                 ToolTip="{x:Static res:Strings.Main_DeviceApps_MultiSelectToolTip}" />
                         <Button x:Name="DeviceAppsBatchUninstallButton"
                                 Content="{Binding DeviceAppsBatchUninstallText}"
-                                FontSize="12" Height="24" Padding="8,0" Margin="0,0,6,6"
-                                VerticalAlignment="Center"
+                                Style="{DynamicResource Theme_ToolbarButtonStyle}" Margin="0,0,6,6"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Clear}"
+                                Visibility="{Binding IsDeviceAppsMultiSelectMode, Converter={StaticResource BoolToVisibility}}"
                                 IsEnabled="{Binding HasSelectedDeviceApps}"
                                 Click="OnUninstallSelectedDeviceAppsClick"
                                 ToolTip="{x:Static res:Strings.Main_DeviceApps_BatchUninstallToolTip}" />
-                        <Button Content="{x:Static res:Strings.Main_Common_SelectAll}" FontSize="12" Height="24" Padding="8,0" Margin="0,0,6,6"
-                                VerticalAlignment="Center" Click="OnSelectAllDeviceAppsClick" />
-                        <Button Content="{x:Static res:Strings.Main_Common_ClearSelection}" FontSize="12" Height="24" Padding="8,0" Margin="0,0,6,6"
-                                VerticalAlignment="Center" Click="OnClearDeviceAppsSelectionClick" />
-                        <TextBlock Text="{Binding DeviceAppsCountText}" FontSize="12" Margin="2,0,0,6"
-                                   VerticalAlignment="Center" Foreground="#FF666666" />
-                    </WrapPanel>
-                    <views:AlphabetJumpBar x:Name="JumpBar" DockPanel.Dock="Top" Margin="0,0,0,4" />
+                        <Button x:Name="DeviceAppsSelectAllButton"
+                                Content="{x:Static res:Strings.Main_Common_SelectAll}" Style="{DynamicResource Theme_ToolbarButtonStyle}" Margin="0,0,6,6"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.SelectAll}"
+                                Visibility="{Binding IsDeviceAppsMultiSelectMode, Converter={StaticResource BoolToVisibility}}"
+                                Click="OnSelectAllDeviceAppsClick" />
+                        <Button x:Name="DeviceAppsClearSelectionButton"
+                                Content="{x:Static res:Strings.Main_Common_ClearSelection}" Style="{DynamicResource Theme_ToolbarButtonStyle}" Margin="0,0,6,6"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.ClearSelection}"
+                                Visibility="{Binding IsDeviceAppsMultiSelectMode, Converter={StaticResource BoolToVisibility}}"
+                                Click="OnClearDeviceAppsSelectionClick" />
+                        <Border x:Name="DeviceAppsCountBadge" Style="{DynamicResource Theme_CountBadgeStyle}" Margin="{DynamicResource Theme_CountBadgeMargin}"
+                                Visibility="Collapsed">
+                            <TextBlock Text="{Binding DeviceAppsCountText}" FontSize="12"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                        </Border>
+                        <Border x:Name="DeviceAppsSelectedCountBadge" Style="{DynamicResource Theme_CountBadgeStyle}" Margin="{DynamicResource Theme_CountBadgeMargin}"
+                                Visibility="{Binding IsDeviceAppsMultiSelectMode, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock x:Name="DeviceAppsSelectedCountText" FontSize="12"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource Theme_TextSecondaryBrush}"
+                                       Text="{Binding DeviceAppsSelectedCountText}" />
+                        </Border>
+                    </views:ResponsiveToolbarWrapPanel>
+                    <views:AlphabetJumpBar x:Name="JumpBar" DockPanel.Dock="Top" Margin="0,2,0,6"
+                                           IsEnabled="{Binding IsLibraryFilterInteractive}" />
                     <Grid>
                     <DataGrid x:Name="LibraryGrid"
+                              Background="{DynamicResource Theme_SurfaceCardBrush}"
+                              MinColumnWidth="0"
+                              theme:ThemeEffects.LockFixedColumnResizing="True"
+                              theme:ThemeEffects.SmartWheelScrolling="True"
                               UseLayoutRounding="True"
                               SnapsToDevicePixels="True"
                               IsEnabled="{Binding IsLibraryInteractive}"
@@ -770,26 +760,39 @@
                               AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
                               CanUserReorderColumns="True" CanUserResizeColumns="True" CanUserSortColumns="True"
                               SelectionMode="Single" SelectionUnit="FullRow"
-                              HeadersVisibility="Column" RowHeight="{Binding LibraryRowHeight}" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#FFC8C8C8"
-                               RowStyle="{StaticResource LibraryRowStyle}"
-                               CellStyle="{StaticResource LibraryCellStyle}"
+                              HeadersVisibility="All" RowHeaderWidth="7" RowHeaderStyle="{StaticResource LibraryRowHeaderStyle}"
+                              RowHeight="{Binding LibraryRowHeight}" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Theme_GridLineBrush}"
+                              RowStyle="{StaticResource LibraryRowStyle}"
+                              CellStyle="{StaticResource LibraryCellStyle}"
                               EnableRowVirtualization="True"
+                              EnableColumnVirtualization="True"
                               VirtualizingPanel.IsVirtualizing="True"
                               VirtualizingPanel.VirtualizationMode="Recycling"
+                              VirtualizingPanel.ScrollUnit="Item"
                               SelectionChanged="OnLibrarySelectionChanged"
                               Sorting="OnLibrarySorting"
+                              ColumnReordering="OnLibraryColumnReordering"
+                              ColumnReordered="OnLibraryColumnReordered"
                               PreviewMouseLeftButtonDown="OnLibraryPreviewMouseLeftButtonDown"
                               PreviewMouseMove="OnLibraryPreviewMouseMove"
                               PreviewMouseLeftButtonUp="OnLibraryPreviewMouseLeftButtonUp"
+                              LostMouseCapture="OnLibraryLostMouseCapture"
                               PreviewMouseRightButtonDown="OnLibraryPreviewMouseRightButtonDown"
-                              PreviewMouseWheel="OnGridPreviewMouseWheel"
-                              ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                              ScrollViewer.HorizontalScrollBarVisibility="Hidden">
                         <DataGrid.ContextMenu>
-                            <ContextMenu x:Name="SingleLibraryContextMenu" PreviewKeyDown="OnContextMenuPreviewKeyDown">
+                            <ContextMenu x:Name="SingleLibraryContextMenu" PreviewKeyDown="OnContextMenuPreviewKeyDown"
+                                         Opened="OnSingleLibraryContextMenuOpened">
                                 <MenuItem x:Name="SingleForceInstallMenu"
                                           Header="{x:Static res:Strings.Main_Menu_ForceInstall}"
                                           Tag="I"
                                           Click="OnForceInstallClick" />
+                                <MenuItem x:Name="SingleInstallToMenu"
+                                          Header="{x:Static res:Strings.Main_Toolbar_InstallTo}"
+                                          Tag="T" />
+                                <MenuItem x:Name="SingleInstallOptionsMenu"
+                                          Header="{x:Static res:Strings.Main_Menu_InstallOptions}"
+                                          Tag="K"
+                                          Click="OnInstallOptionsClick" />
                                 <Separator />
                                 <MenuItem x:Name="SingleCopyParentMenu"
                                           Header="{x:Static res:Strings.Main_Menu_Copy}"
@@ -822,27 +825,35 @@
                         </DataGrid.ContextMenu>
                     </DataGrid>
                     <DataGrid x:Name="DeviceAppsGrid" Visibility="Collapsed"
+                              Background="{DynamicResource Theme_SurfaceCardBrush}"
+                              theme:ThemeEffects.LockFixedColumnResizing="True"
+                              theme:ThemeEffects.SmartWheelScrolling="True"
                               ItemsSource="{Binding DeviceApps}"
                               AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
                               CanUserReorderColumns="True" CanUserResizeColumns="True"
                               SelectionMode="Single" SelectionUnit="FullRow"
                               HeadersVisibility="Column" RowHeight="32"
-                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="#FFC8C8C8"
+                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Theme_GridLineBrush}"
                               EnableRowVirtualization="True"
+                              EnableColumnVirtualization="True"
                               VirtualizingPanel.IsVirtualizing="True"
                               VirtualizingPanel.VirtualizationMode="Recycling"
+                              VirtualizingPanel.ScrollUnit="Item"
+                              ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                               RowStyle="{StaticResource DeviceAppRowStyle}"
                               CellStyle="{StaticResource DeviceAppCellStyle}"
+                              ColumnReordering="OnDeviceAppsColumnReordering"
+                              ColumnReordered="OnDeviceAppsColumnReordered"
                               PreviewMouseLeftButtonDown="OnDeviceAppsPreviewMouseLeftButtonDown"
                               PreviewMouseMove="OnDeviceAppsPreviewMouseMove"
                               PreviewMouseLeftButtonUp="OnDeviceAppsPreviewMouseLeftButtonUp"
-                              PreviewMouseRightButtonDown="OnDeviceAppsPreviewMouseRightButtonDown"
-                              PreviewMouseWheel="OnGridPreviewMouseWheel">
+                              PreviewMouseRightButtonDown="OnDeviceAppsPreviewMouseRightButtonDown">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="{x:Static res:Strings.Main_Column_Icon}" Width="40" CanUserSort="False">
+                            <DataGridTemplateColumn Header="" Width="32" MinWidth="32" CanUserSort="False" CanUserResize="False" CanUserReorder="False"
+                                                    CellStyle="{StaticResource DeviceAppIconCellStyle}">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
-                                        <Image Source="{Binding Icon}" Width="28" Height="28"
+                                        <Image Source="{Binding Icon}" Width="32" Height="32"
                                                Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -876,13 +887,32 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <!-- 扫描期间占位：不逐批 Build，扫描结束一次性显示（2026-11-08 用户定） -->
-                    <Border Background="#F5F7FA" Panel.ZIndex="10"
+                    <!-- 资料库为空提示（非扫描/非设备应用模式下，资料库无任何文件时居中显示） -->
+                    <Border x:Name="LibraryEmptyHintBorder" Panel.ZIndex="9" IsHitTestVisible="False"
+                            Visibility="{Binding IsLibraryEmptyHintVisible, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                   LineHeight="24"
+                                   Foreground="{DynamicResource Theme_TextMutedBrush}" FontSize="13">
+                            <Run Text="{x:Static res:Strings.Main_Library_EmptyTitle}" /><LineBreak /><Run Text="{x:Static res:Strings.Main_Library_EmptyActionPrefix}" /><InlineUIContainer BaselineAlignment="Center"><Path Data="{x:Static theme:ThemeIcons.AddFolder}" Width="14" Height="14" Stretch="Uniform" Margin="5,0,5,0" Fill="{DynamicResource Theme_TextSecondaryBrush}" /></InlineUIContainer><Run Text="{x:Static res:Strings.Main_Library_EmptyActionSuffix}" />
+                        </TextBlock>
+                    </Border>
+                    <!-- 扫描或筛选重建期间占位：不逐批 Build，操作结束一次性显示 -->
+                    <Border Background="{DynamicResource Theme_SurfaceSubtleBrush}" Panel.ZIndex="10"
                             Visibility="{Binding IsLibraryScanOverlayVisible, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding ScanProgressText}" FontSize="14" Foreground="#FF555555"
+                            <TextBlock Text="{Binding OverlayProgressText}" FontSize="14" Foreground="{DynamicResource Theme_TextSecondaryBrush}"
                                        HorizontalAlignment="Center" />
                             <ProgressBar IsIndeterminate="True" Width="260" Height="4" Margin="0,12,0,0" />
+                            <Button x:Name="StopAndSaveScanButton"
+                                    Content="{x:Static res:Strings.Main_Scan_StopAndSave}"
+                                    Style="{DynamicResource Theme_ToolbarButtonStyle}"
+                                    Visibility="{Binding IsScanningLibrary, Converter={StaticResource BoolToVisibility}}"
+                                    IsEnabled="{Binding CanStopAndSaveScan}"
+                                    Click="OnStopAndSaveScanClick"
+                                    HorizontalAlignment="Center"
+                                    Padding="12,4"
+                                    Margin="0,14,0,0"
+                                    ToolTip="{x:Static res:Strings.Main_Scan_StopAndSaveToolTip}" />
                         </StackPanel>
                     </Border>
                     </Grid>
@@ -892,26 +922,32 @@
             <GridSplitter x:Name="LeftSplitter" Grid.Column="1" Width="5"
                           HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                           ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
-                          Background="#FFC8C8C8" MouseDoubleClick="OnSplitterDoubleClick" />
+                          Style="{DynamicResource Theme_GridSplitterStyle}" MouseDoubleClick="OnSplitterDoubleClick" />
 
-            <GroupBox Grid.Column="2" Padding="4" Margin="0,0,0,0"
+            <GroupBox Grid.Column="2" Style="{DynamicResource Theme_SectionCardStyle}"
                       Header="{Binding SelectedDevice.QueueHeader, FallbackValue={x:Static res:Strings.Main_Queue_NoDeviceHeader}, TargetNullValue={x:Static res:Strings.Main_Queue_NoDeviceHeader}}">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
                         <Button x:Name="QueueSuspendButton"
                                 Content="{Binding SelectedDevice.SuspendResumeText, FallbackValue={x:Static res:Strings.Main_Queue_SuspendFallback}, TargetNullValue={x:Static res:Strings.Main_Queue_SuspendFallback}}"
+                                Style="{DynamicResource Theme_ToolbarButtonStyle}"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Pause}"
                                 Command="{Binding SelectedDevice.ToggleSuspendCommand}"
-                                IsEnabled="{Binding HasSelectedDevice}" Padding="10,2"
+                                IsEnabled="{Binding HasSelectedDevice}" Padding="10,0"
                                 ToolTip="{x:Static res:Strings.Main_Queue_SuspendResumeToolTip}" />
                         <Button x:Name="QueueCancelButton"
                                 Content="{x:Static res:Strings.Main_Queue_Cancel}"
+                                Style="{DynamicResource Theme_ToolbarButtonStyle}"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Cancel}"
                                 Command="{Binding SelectedDevice.CancelSelectedCommand}"
-                                IsEnabled="{Binding HasSelectedDevice}" Padding="10,2" Margin="6,0,0,0"
+                                IsEnabled="{Binding HasSelectedDevice}" Padding="10,0" Margin="6,0,0,0"
                                 ToolTip="{x:Static res:Strings.Main_Queue_CancelToolTip}" />
                         <!-- 清除（2026-11-02 用户定）：原资料库 ⟳ 搬到这里，文案「清除」；只作用于当前设备 -->
-                        <Button x:Name="ClearQueueButton" Content="{x:Static res:Strings.Main_Queue_Clear}" Click="OnClearMarksClick"
+                        <Button x:Name="ClearQueueButton" Content="{x:Static res:Strings.Main_Queue_Clear}"
+                                Style="{DynamicResource Theme_ToolbarButtonStyle}"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Clear}" Click="OnClearMarksClick"
                                 IsEnabled="{Binding HasSelectedDevice}"
-                                Padding="10,2" Margin="6,0,0,0"
+                                Padding="10,0" Margin="6,0,0,0"
                                 ToolTip="{x:Static res:Strings.Main_Queue_ClearToolTip}" />
                         <TextBlock Text="{Binding SelectedDevice.SpaceAfterText}"
                                    Margin="12,0,0,0" VerticalAlignment="Center" FontSize="11"
@@ -919,10 +955,10 @@
                                    ToolTip="{x:Static res:Strings.Main_Queue_SpaceAfterToolTip}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="#FF666666" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Theme_TextSecondaryBrush}" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding SelectedDevice.IsSpaceAfterLow}" Value="True">
-                                            <Setter Property="Foreground" Value="#FFD32F2F" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Theme_ErrorTextBrush}" />
                                             <Setter Property="FontWeight" Value="Bold" />
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -932,6 +968,7 @@
                     </StackPanel>
                     <Grid>
                         <ListBox x:Name="QueueList"
+                                 Style="{DynamicResource Theme_CardListBoxStyle}"
                                  ItemsSource="{Binding SelectedDevice.Jobs}" DisplayMemberPath="Display"
                                  ItemContainerStyle="{StaticResource QueueItemStyle}"
                                  SelectedItem="{Binding SelectedDevice.SelectedJob, Mode=TwoWay}"
@@ -940,7 +977,7 @@
                                    IsHitTestVisible="False"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    Margin="24,12" TextWrapping="Wrap" TextAlignment="Center"
-                                   Foreground="#FF888888" FontSize="12">
+                                   Foreground="{DynamicResource Theme_TextMutedBrush}" FontSize="12">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Visibility" Value="Collapsed" />
@@ -969,41 +1006,48 @@
             <GridSplitter x:Name="RightSplitter" Grid.Column="3" Width="5"
                           HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
                           ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
-                          Background="#FFC8C8C8" MouseDoubleClick="OnSplitterDoubleClick" />
+                          Style="{DynamicResource Theme_GridSplitterStyle}" MouseDoubleClick="OnSplitterDoubleClick" />
 
-            <GroupBox x:Name="LogGroup" Grid.Column="4" Padding="4">
+            <GroupBox x:Name="LogGroup" Grid.Column="4" Style="{DynamicResource Theme_SectionCardStyle}">
                 <GroupBox.Header>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="{x:Static res:Strings.Main_Log_Title}" VerticalAlignment="Center" />
                         <Button Content="{Binding LogModeButtonText}" Command="{Binding ToggleLogModeCommand}"
-                                Padding="8,1" Margin="10,0,0,0" FontSize="11"
+                                Style="{DynamicResource Theme_SubtleButtonStyle}"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Detail}"
+                                Padding="8,2" Margin="10,0,0,0" FontSize="11"
                                 ToolTip="{x:Static res:Strings.Main_Log_ModeToolTip}" />
                         <Button Content="{x:Static res:Strings.Main_Log_Export}" Click="OnExportLogClick"
-                                Padding="8,1" Margin="6,0,0,0" FontSize="11"
+                                Style="{DynamicResource Theme_SubtleButtonStyle}"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Export}"
+                                Padding="8,2" Margin="4,0,0,0" FontSize="11"
                                 ToolTip="{x:Static res:Strings.Main_Log_ExportToolTip}" />
                         <Button Content="{x:Static res:Strings.Main_Log_Clear}" Click="OnClearLogClick"
+                                Style="{DynamicResource Theme_SubtleButtonStyle}"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Clear}"
                                 AutomationProperties.AutomationId="LogClearButton"
-                                Padding="8,1" Margin="6,0,0,0" FontSize="11"
+                                Padding="8,2" Margin="4,0,0,0" FontSize="11"
                                 ToolTip="{x:Static res:Strings.Main_Log_ClearToolTip}" />
                     </StackPanel>
                 </GroupBox.Header>
                 <ListBox x:Name="LogList"
+                         Style="{DynamicResource Theme_CardListBoxStyle}"
                          ItemsSource="{Binding LogLines}"
                          FontFamily="Consolas" FontSize="12"
                          VirtualizingStackPanel.IsVirtualizing="True"
                          VirtualizingStackPanel.VirtualizationMode="Recycling"
                          ScrollViewer.CanContentScroll="True"
-                         ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                         ScrollViewer.HorizontalScrollBarVisibility="Hidden">
                     <!-- b3b：Error 整行红、End 整行绿（触发器绑 bool 属性，不赌 internal enum 的字符串转换） -->
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="ToolTip" Value="{Binding ToolTipText}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsError}" Value="True">
-                                    <Setter Property="Foreground" Value="#FFC62828" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Theme_LogErrorBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IsEnd}" Value="True">
-                                    <Setter Property="Foreground" Value="#FF2E7D32" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Theme_LogEndBrush}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>

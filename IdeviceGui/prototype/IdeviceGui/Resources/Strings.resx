@@ -40,19 +40,10 @@
     <value>IPA Index…</value>
   </data>
   <data name="Main_Toolbar_OpenIndexToolTip" xml:space="preserve">
-    <value>Open the IPA index browser/downloader (IdeviceIndex)</value>
+    <value>Open the IPA index browser/downloader</value>
   </data>
   <data name="Main_Toolbar_InstallTo" xml:space="preserve">
     <value>Install To…</value>
-  </data>
-  <data name="Main_Toolbar_HideLog" xml:space="preserve">
-    <value>Hide Log</value>
-  </data>
-  <data name="Main_Toolbar_ShowLog" xml:space="preserve">
-    <value>Show Log</value>
-  </data>
-  <data name="Main_Toolbar_LogToggleToolTip" xml:space="preserve">
-    <value>Show / hide log panel (Ctrl+L)</value>
   </data>
   <data name="Main_Toolbar_Settings" xml:space="preserve">
     <value>Settings</value>
@@ -70,7 +61,7 @@
     <value>Re-enumerate devices and refresh info</value>
   </data>
   <data name="Main_Device_OfflineToolTip" xml:space="preserve">
-    <value>Device offline (auto-recovers when reconnected)</value>
+    <value>Device offline</value>
   </data>
   <data name="Main_Device_CurrentJobStatusToolTip" xml:space="preserve">
     <value>Current task status</value>
@@ -91,7 +82,7 @@
     <value>Row Height: Large (40)</value>
   </data>
   <data name="Main_DeviceApps_ModeTitle" xml:space="preserve">
-    <value>Device Apps</value>
+    <value>This Device</value>
   </data>
   <data name="Main_DeviceApps_ModeToolTip" xml:space="preserve">
     <value>Apps installed on the selected device</value>
@@ -102,17 +93,11 @@
   <data name="Main_Library_SwitchGroupToolTip" xml:space="preserve">
     <value>Switch group</value>
   </data>
-  <data name="Main_Library_ManageGroups" xml:space="preserve">
-    <value>Manage Groups</value>
-  </data>
-  <data name="Main_Library_ManageGroupsToolTip" xml:space="preserve">
-    <value>Manage user groups: rename / delete</value>
-  </data>
   <data name="Main_Library_IncrementalScan" xml:space="preserve">
-    <value>Incremental Scan</value>
+    <value>Scan Changes</value>
   </data>
   <data name="Main_Library_IncrementalScanToolTip" xml:space="preserve">
-    <value>Check only new or changed files (by size and modified time)</value>
+    <value>Scan included roots for new or changed IPA files</value>
   </data>
   <data name="Main_Library_FullRescan" xml:space="preserve">
     <value>Full Rescan</value>
@@ -121,7 +106,7 @@
     <value>Re-parse size, icons, architectures, etc.; may take longer</value>
   </data>
   <data name="Main_Library_CompatFilterToolTip" xml:space="preserve">
-    <value>Compatibility filter: Off / Installable / Adapted (Adapted = supports device screen resolution + meets minimum iOS)</value>
+    <value>Compatibility filter: Off / Installable / Adapted</value>
   </data>
   <data name="Main_Library_SearchToolTip" xml:space="preserve">
     <value>Filter by selected fields; use ▾ to choose scope and match mode</value>
@@ -153,11 +138,17 @@
   <data name="Main_Library_AdvancedFilterToolTip" xml:space="preserve">
     <value>Edit advanced filter criteria</value>
   </data>
-  <data name="Main_Library_MergeSameBundle" xml:space="preserve">
-    <value>Group by BundleID</value>
+  <data name="Main_Library_BundleModeCollapsed" xml:space="preserve">
+    <value>BundleId: Collapsed</value>
   </data>
-  <data name="Main_Library_MergeSameBundleToolTip" xml:space="preserve">
-    <value>Group multiple versions of the same BundleID together</value>
+  <data name="Main_Library_BundleModeAdjacent" xml:space="preserve">
+    <value>BundleId: Adjacent</value>
+  </data>
+  <data name="Main_Library_BundleModeOff" xml:space="preserve">
+    <value>BundleId: Off</value>
+  </data>
+  <data name="Main_Library_BundleModeToolTip" xml:space="preserve">
+    <value>BundleId display mode: Collapsed, Adjacent, or Off</value>
   </data>
   <data name="Main_DeviceApps_MultiSelectToolTip" xml:space="preserve">
     <value>Multi-select: click rows to toggle, then batch uninstall</value>
@@ -181,7 +172,7 @@
     <value>Origin</value>
   </data>
   <data name="Main_Column_AppSize" xml:space="preserve">
-    <value>Unpacked Size</value>
+    <value>Installed Size</value>
   </data>
   <data name="Main_Column_Version" xml:space="preserve">
     <value>Version</value>
@@ -235,7 +226,7 @@
     <value>Select this file in File Explorer</value>
   </data>
   <data name="Main_Menu_CopyRow" xml:space="preserve">
-    <value>Copy Row (Tab-separated)</value>
+    <value>Copy Row</value>
   </data>
   <data name="Main_Menu_AddToGroup" xml:space="preserve">
     <value>Add to Group</value>
@@ -260,9 +251,6 @@
   </data>
   <data name="Main_Menu_Install" xml:space="preserve">
     <value>Install</value>
-  </data>
-  <data name="Main_Menu_More" xml:space="preserve">
-    <value>More…</value>
   </data>
   <data name="Main_Menu_SelectAllItems" xml:space="preserve">
     <value>Select All</value>
@@ -298,13 +286,13 @@
     <value>Export…</value>
   </data>
   <data name="Main_Log_ExportToolTip" xml:space="preserve">
-    <value>Export in-memory log (up to 2,000 lines) to .txt</value>
+    <value>Export in-memory log to .txt</value>
   </data>
   <data name="Main_Log_Clear" xml:space="preserve">
     <value>Clear</value>
   </data>
   <data name="Main_Log_ClearToolTip" xml:space="preserve">
-    <value>Clear log panel (up to 2,000 lines in memory); does not affect logs\app.log</value>
+    <value>Clear log panel; does not affect logs\app.log</value>
   </data>
   <data name="Main_Copy_Field_Row" xml:space="preserve">
     <value>row</value>
@@ -537,9 +525,6 @@
   <data name="Settings_Button_Cancel" xml:space="preserve">
     <value>Cancel</value>
   </data>
-  <data name="Settings_Button_ResetGroup" xml:space="preserve">
-    <value>Reset to Defaults</value>
-  </data>
   <data name="Settings_Button_MoveUp" xml:space="preserve">
     <value>Move Up</value>
   </data>
@@ -555,11 +540,8 @@
   <data name="Settings_Tab_Icons" xml:space="preserve">
     <value>Icons</value>
   </data>
-  <data name="Settings_Tab_Log" xml:space="preserve">
-    <value>Log</value>
-  </data>
-  <data name="Settings_Tab_Layout" xml:space="preserve">
-    <value>Layout</value>
+  <data name="Settings_Tab_LogLayout" xml:space="preserve">
+    <value>Log &amp; Layout</value>
   </data>
   <data name="Settings_Tab_Queue" xml:space="preserve">
     <value>Queue</value>
@@ -574,7 +556,7 @@
     <value>Row height (DIP)</value>
   </data>
   <data name="Settings_Library_RowHeightToolTip" xml:space="preserve">
-    <value>16–48 DIP; default 32 (invalid values revert on blur)</value>
+    <value>16–48 DIP; default 32</value>
   </data>
   <data name="Settings_Library_SearchRows" xml:space="preserve">
     <value>Search delay threshold</value>
@@ -607,22 +589,19 @@
     <value>Behavior</value>
   </data>
   <data name="Settings_Library_MergeSameBundle" xml:space="preserve">
-    <value>Merge same BundleId</value>
+    <value>Same BundleId display</value>
   </data>
   <data name="Settings_Library_ShowMissingFiles" xml:space="preserve">
     <value>Show missing files</value>
   </data>
   <data name="Settings_Library_DeviceFamilyRetina" xml:space="preserve">
-    <value>Use Retina label for device family (off = R)</value>
+    <value>Use Retina label for device family</value>
   </data>
   <data name="Settings_Library_ColumnsSection" xml:space="preserve">
     <value>Visible columns</value>
   </data>
   <data name="Settings_Library_ColumnInstalled" xml:space="preserve">
     <value>Installed mark</value>
-  </data>
-  <data name="Settings_Library_ManageGroups" xml:space="preserve">
-    <value>Manage Groups…</value>
   </data>
   <data name="Settings_Scan_RootsSection" xml:space="preserve">
     <value>Scan roots (RootN)</value>
@@ -631,31 +610,31 @@
     <value>Add Folder…</value>
   </data>
   <data name="Settings_Scan_AddFolderToolTip" xml:space="preserve">
-    <value>Takes effect immediately: saves and scans right away (unaffected by Cancel)</value>
+    <value>Takes effect immediately: saves and scans right away</value>
   </data>
   <data name="Settings_Scan_DeleteSelected" xml:space="preserve">
     <value>Remove Selected</value>
   </data>
   <data name="Settings_Scan_DeleteSelectedToolTip" xml:space="preserve">
-    <value>Takes effect immediately: removes package rows under this root and scans right away (unaffected by Cancel)</value>
+    <value>Takes effect immediately: removes package rows under this root and scans right away</value>
   </data>
   <data name="Settings_Scan_BatchSize" xml:space="preserve">
     <value>Batch commit size</value>
   </data>
   <data name="Settings_Scan_BatchSizeToolTip" xml:space="preserve">
-    <value>1–1000; default 30 (invalid values revert on blur)</value>
+    <value>1–1000; default 30</value>
   </data>
   <data name="Settings_Scan_SkipStartup" xml:space="preserve">
     <value>Skip incremental scan on startup</value>
   </data>
   <data name="Settings_Scan_SkipStartupNote" xml:space="preserve">
-    <value>Loads existing packages directly from the local database on startup (recommended for low-power machines or network drives; use manual scan buttons when needed).</value>
+    <value>Loads existing packages directly from the local database on startup.</value>
   </data>
   <data name="Settings_Scan_Note" xml:space="preserve">
     <value>Note: Adding or removing a scan root triggers an immediate rescan; removing deletes that root's packages from the library. Both take effect immediately and are unaffected by Cancel.</value>
   </data>
   <data name="Settings_Scan_NoRoots" xml:space="preserve">
-    <value>No scan roots (click "Add Folder…")</value>
+    <value>No scan roots</value>
   </data>
   <data name="Settings_Scan_RootsCountFormat" xml:space="preserve">
     <value>{0} root(s)</value>
@@ -683,22 +662,25 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>Icon cache limit (MB)</value>
   </data>
   <data name="Settings_Icons_CacheLimitToolTip" xml:space="preserve">
-    <value>Default 2048; 64–20480 (invalid values revert on blur)</value>
+    <value>Default 2048; 64–20480</value>
   </data>
   <data name="Settings_Icons_MatchScale" xml:space="preserve">
     <value>Pick smallest sufficient icon size for display scale</value>
   </data>
   <data name="Settings_Icons_DownscaleCache" xml:space="preserve">
-    <value>Downscale icons to cache bucket on save (off = keep original size, uses more disk)</value>
+    <value>Downscale icons to cache bucket on save</value>
+  </data>
+  <data name="Settings_Icons_LoadWhileDragging" xml:space="preserve">
+    <value>Load uncached icons while dragging scrollbar</value>
   </data>
   <data name="Settings_Icons_BucketHint" xml:space="preserve">
-    <value>Icon size follows grid row height; cache buckets use multiples of 16 (fixed).</value>
+    <value>Icon size follows grid row height; cache buckets use multiples of 16.</value>
   </data>
   <data name="Settings_Log_ToFile" xml:space="preserve">
-    <value>Write log file logs\app.log (off by default; crash.log is always written)</value>
+    <value>Write log file logs\app.log</value>
   </data>
   <data name="Settings_Log_DetailMode" xml:space="preserve">
-    <value>Log panel: detailed mode (default: concise)</value>
+    <value>Log panel: detailed mode</value>
   </data>
   <data name="Settings_Layout_HideLog" xml:space="preserve">
     <value>Hide log panel</value>
@@ -707,16 +689,16 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>Log overlay max width</value>
   </data>
   <data name="Settings_Layout_OverlayWidthToolTip" xml:space="preserve">
-    <value>260–900; default 420 (invalid values revert on blur)</value>
+    <value>260–900; default 420</value>
   </data>
   <data name="Settings_Layout_ResetColumns" xml:space="preserve">
     <value>Reset Default 3-Column Ratio</value>
   </data>
   <data name="Settings_Layout_ResetColumnsToolTip" xml:space="preserve">
-    <value>Takes effect immediately (unaffected by Cancel)</value>
+    <value>Takes effect immediately</value>
   </data>
   <data name="Settings_Queue_FieldsSection" xml:space="preserve">
-    <value>Queue row fields (order / visibility)</value>
+    <value>Queue row fields</value>
   </data>
   <data name="Settings_Queue_FieldsNote" xml:space="preserve">
     <value>Status, Note, Name, Version, and Installed Size are shown by default; Note is shown only when Failed / Paused / Suspended; hiding all falls back to Status.</value>
@@ -734,7 +716,7 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>Online poll interval (s)</value>
   </data>
   <data name="Settings_Device_PollSecondsToolTip" xml:space="preserve">
-    <value>1–10; default 2 (invalid values revert on blur)</value>
+    <value>1–10; default 2</value>
   </data>
   <data name="Settings_Device_StableSeconds" xml:space="preserve">
     <value>Reconnect stability (s)</value>
@@ -743,16 +725,16 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>1–10; default 3; resets if disconnected again</value>
   </data>
   <data name="Settings_Device_AutoResume" xml:space="preserve">
-    <value>Auto-resume after stable reconnect (on by default)</value>
+    <value>Auto-resume after stable reconnect</value>
   </data>
   <data name="Settings_Device_AutoRetryAttempts" xml:space="preserve">
     <value>Auto-retry attempts</value>
   </data>
   <data name="Settings_Device_AutoRetryAttemptsToolTip" xml:space="preserve">
-    <value>2–5; default 2 (includes first try); re-queues after failure until limit</value>
+    <value>2–5; default 2; re-queues after failure until limit</value>
   </data>
   <data name="Settings_Device_FieldsSection" xml:space="preserve">
-    <value>Device info fields (order / visibility)</value>
+    <value>Device info fields</value>
   </data>
   <data name="Settings_Device_FieldName" xml:space="preserve">
     <value>Name</value>
@@ -773,7 +755,7 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>Max Battery Capacity: —</value>
   </data>
   <data name="Settings_About_LicensesButton" xml:space="preserve">
-    <value>Third-party licenses…</value>
+    <value>Third-Party Licenses..</value>
   </data>
   <data name="Common_Unknown" xml:space="preserve">
     <value>Unknown</value>
@@ -889,6 +871,27 @@ This will remove {1} package(s) under this root from the library and run an incr
   <data name="Queue_StateNote_DeviceOffline" xml:space="preserve">
     <value>Device Offline</value>
   </data>
+  <data name="Queue_Note_Suspended" xml:space="preserve">
+    <value>Queue suspended</value>
+  </data>
+  <data name="Queue_Note_SuspendedByDisconnect" xml:space="preserve">
+    <value>Suspended on disconnect</value>
+  </data>
+  <data name="Queue_Note_SuspendedAfterCurrent" xml:space="preserve">
+    <value>Stopped after current job</value>
+  </data>
+  <data name="Queue_Note_UserPaused" xml:space="preserve">
+    <value>Paused by user</value>
+  </data>
+  <data name="Queue_Note_ClosingCancelled" xml:space="preserve">
+    <value>App closing, cancelled</value>
+  </data>
+  <data name="Queue_Note_ErrorFormat" xml:space="preserve">
+    <value>Queue error: {0}</value>
+  </data>
+  <data name="Queue_Note_RetryAttemptFormat" xml:space="preserve">
+    <value>Attempt #{0}</value>
+  </data>
   <data name="Queue_Progress_CountFormat" xml:space="preserve">
     <value>Done {0} / {1}</value>
   </data>
@@ -970,12 +973,6 @@ This will remove {1} package(s) under this root from the library and run an incr
   <data name="Main_Scan_PhaseParse" xml:space="preserve">
     <value>parsing</value>
   </data>
-  <data name="Main_Scan_ProgressPhaseFormat" xml:space="preserve">
-    <value>Scanning library… ({0} {1} / {2})</value>
-  </data>
-  <data name="Main_Scan_ProgressPhaseDoneFormat" xml:space="preserve">
-    <value>Scanning library… ({0} done: {1})</value>
-  </data>
   <data name="Main_DeviceApps_CountNotRead" xml:space="preserve">
     <value>Device Apps: Not read</value>
   </data>
@@ -1009,8 +1006,8 @@ This will remove {1} package(s) under this root from the library and run an incr
   <data name="Main_CompatFilter_Adapted" xml:space="preserve">
     <value>Adapted for Device</value>
   </data>
-  <data name="Main_Library_AdvancedFilterCountFormat" xml:space="preserve">
-    <value>Advanced Filter ({0})</value>
+  <data name="Main_Library_AdvancedFilterButton" xml:space="preserve">
+    <value>Filter Options…</value>
   </data>
   <data name="Main_Log_SwitchToDetail" xml:space="preserve">
     <value>Switch to Detail</value>
@@ -1112,7 +1109,7 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>When disabled, writes are only permitted inside the program directory; reading files and opening paths are unrestricted.</value>
   </data>
   <data name="Settings_Security_RiskNote" xml:space="preserve">
-    <value>Risk notice: If enabled, program defects (bugs) may accidentally modify or delete data outside the program directory. You assume this risk.</value>
+    <value>Risk notice: If enabled, program defects may accidentally modify or delete data outside the program directory. You assume this risk.</value>
   </data>
   <data name="Settings_Security_ConfirmTitle" xml:space="preserve">
     <value>Allow Writing Outside Program Directory</value>
@@ -1120,7 +1117,7 @@ This will remove {1} package(s) under this root from the library and run an incr
   <data name="Settings_Security_ConfirmBody" xml:space="preserve">
     <value>When enabled, this program may store the library, download folder, or session files outside the program directory.
 
-Risk statement: If a program defect (bug) occurs, it could unexpectedly modify or delete data outside the program directory. Enabling this option means you acknowledge and accept that risk.</value>
+Risk statement: If a program defect occurs, it could unexpectedly modify or delete data outside the program directory. Enabling this option means you acknowledge and accept that risk.</value>
   </data>
   <data name="Settings_Security_ConfirmCancel" xml:space="preserve">
     <value>Cancel</value>
@@ -1159,7 +1156,7 @@ Risk statement: If a program defect (bug) occurs, it could unexpectedly modify o
     <value>History ({0})</value>
   </data>
   <data name="Main_Status_HistoryTitle" xml:space="preserve">
-    <value>Important Notices (Newest First)</value>
+    <value>Important Notices</value>
   </data>
   <data name="Main_Status_NoHistory" xml:space="preserve">
     <value>No important notices yet.</value>
@@ -1191,6 +1188,9 @@ Risk statement: If a program defect (bug) occurs, it could unexpectedly modify o
   <data name="Main_Status_DbUnavailableFormat" xml:space="preserve">
     <value>{0} — library scan and persistence unavailable (data dir: {1})</value>
   </data>
+  <data name="Main_Status_DbRecoveredFormat" xml:space="preserve">
+    <value>Corrupted database detected; backed up as {0} and created a new database.</value>
+  </data>
   <data name="Main_Status_DeleteMissingDbNotReady" xml:space="preserve">
     <value>Cannot delete missing records: database not ready</value>
   </data>
@@ -1205,6 +1205,9 @@ Risk statement: If a program defect (bug) occurs, it could unexpectedly modify o
   </data>
   <data name="Main_Status_LoadLibraryFailedFormat" xml:space="preserve">
     <value>Failed to load local library: {0}</value>
+  </data>
+  <data name="Main_Status_LoadedLocalLibraryFormat" xml:space="preserve">
+    <value>Loaded local library ({0} items)</value>
   </data>
   <data name="Main_Status_ScanSkippedDbNotReadyFormat" xml:space="preserve">
     <value>Scan skipped: {0}</value>
@@ -1235,6 +1238,9 @@ Risk statement: If a program defect (bug) occurs, it could unexpectedly modify o
   </data>
   <data name="Main_Status_ScanFailedFormat" xml:space="preserve">
     <value>Scan failed: {0}</value>
+  </data>
+  <data name="Main_Status_DbIntegrityFailedFormat" xml:space="preserve">
+    <value>Database integrity check failed ({0}). Repair or rebuild library.db before rescanning.</value>
   </data>
   <data name="Main_Status_IpcImportSkippedFormat" xml:space="preserve">
     <value>IPC import skipped ({0}): {1}</value>
@@ -1327,12 +1333,245 @@ Risk statement: If a program defect (bug) occurs, it could unexpectedly modify o
     <value> ({0} batch(es) aborted early due to repeated failures)</value>
   </data>
   <data name="Main_Queue_NoDeviceHint" xml:space="preserve">
-    <value>No device connected — connect a jailbroken device via USB and click Refresh (iTunes required)</value>
+    <value>No device connected — connect a jailbroken device via USB and click Refresh</value>
   </data>
   <data name="Main_Queue_NoDeviceHeader" xml:space="preserve">
     <value>Install Queue (No Device)</value>
   </data>
   <data name="Main_Queue_SuspendFallback" xml:space="preserve">
     <value>Suspend</value>
+  </data>
+  <data name="Main_Search_Placeholder" xml:space="preserve">
+    <value>Search...</value>
+  </data>
+  <data name="Main_Search_ClearToolTip" xml:space="preserve">
+    <value>Clear search</value>
+  </data>
+  <data name="Settings_Tab_Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Settings_Appearance_ThemeStyle" xml:space="preserve">
+    <value>Interface style</value>
+  </data>
+  <data name="Settings_Appearance_StyleFluent" xml:space="preserve">
+    <value>Fluent</value>
+  </data>
+  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve">
+    <value>Legacy</value>
+  </data>
+  <data name="Settings_Appearance_ColorMode" xml:space="preserve">
+    <value>Color mode</value>
+  </data>
+  <data name="Settings_Appearance_ColorModeDesc" xml:space="preserve">
+    <value>Choose system-synced, light, or dark palette.</value>
+  </data>
+  <data name="Settings_Appearance_ColorSystem" xml:space="preserve">
+    <value>Follow system</value>
+  </data>
+  <data name="Settings_Appearance_ColorLight" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="Settings_Appearance_ColorDark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="Settings_Appearance_MicaBackdrop" xml:space="preserve">
+    <value>Windows 11 Mica backdrop</value>
+  </data>
+  <data name="Settings_Appearance_MicaDesc" xml:space="preserve">
+    <value>Applies translucent Mica material on Windows 11 22H2+.</value>
+  </data>
+  <data name="Settings_Appearance_ClickSpring" xml:space="preserve">
+    <value>Button press spring easing</value>
+  </data>
+  <data name="Settings_Appearance_ClickSpringDesc" xml:space="preserve">
+    <value>Optional 0.97x press scale and spring release on Fluent buttons.</value>
+  </data>
+  <data name="Settings_Appearance_LegacyLockedHint" xml:space="preserve">
+    <value>Light/Dark mode, Mica backdrop, and press animations are available in Fluent style only; Legacy stays light.</value>
+  </data>
+  <data name="Settings_Appearance_RestartHint" xml:space="preserve">
+    <value>Language changes require a restart.</value>
+  </data>
+  <data name="Group_Manager_Create" xml:space="preserve">
+    <value>Create Group</value>
+  </data>
+  <data name="Group_Manager_CreateTitle" xml:space="preserve">
+    <value>New Group</value>
+  </data>
+  <data name="Settings_Tab_Troubleshooting" xml:space="preserve">
+    <value>Troubleshooting</value>
+  </data>
+  <data name="Settings_Troubleshoot_RescanSection" xml:space="preserve">
+    <value>Library Repair &amp; Deep Re-parse</value>
+  </data>
+  <data name="Settings_Troubleshoot_FullRescanNote" xml:space="preserve">
+    <value>Full Rescan scans all enabled roots and re-parses sizes, icons, architectures, and device families. May take a while on large libraries.</value>
+  </data>
+  <data name="Settings_Troubleshoot_ResetAllSection" xml:space="preserve">
+    <value>Reset All Settings</value>
+  </data>
+  <data name="Settings_Troubleshoot_ResetAllButton" xml:space="preserve">
+    <value>Reset All Settings to Default</value>
+  </data>
+  <data name="Settings_Troubleshoot_ResetAllConfirm" xml:space="preserve">
+    <value>Reset all settings to their defaults? Scan roots and user groups are kept; click OK or Apply to save.</value>
+  </data>
+  <data name="Settings_Troubleshoot_ResetAllNote" xml:space="preserve">
+    <value>Restores Library, Scan, Icons, Log, Layout, Appearance, Queue, Device, and Security preferences to defaults without deleting scan roots or user groups.</value>
+  </data>
+  <data name="Settings_Scan_HeaderStartup" xml:space="preserve">
+    <value>Startup</value>
+  </data>
+  <data name="Settings_Scan_HeaderStartupToolTip" xml:space="preserve">
+    <value>Include this scan root during automatic startup incremental scans</value>
+  </data>
+  <data name="Settings_Scan_HeaderChanges" xml:space="preserve">
+    <value>Changes</value>
+  </data>
+  <data name="Settings_Scan_HeaderChangesToolTip" xml:space="preserve">
+    <value>Include this scan root when clicking Scan Changes in the top toolbar</value>
+  </data>
+  <data name="Settings_Scan_HeaderLibrary" xml:space="preserve">
+    <value>Library</value>
+  </data>
+  <data name="Settings_Scan_HeaderLibraryToolTip" xml:space="preserve">
+    <value>Show apps from this scan root in the main Library view</value>
+  </data>
+  <data name="Settings_Scan_HeaderPath" xml:space="preserve">
+    <value>Scan Root &amp; Packages</value>
+  </data>
+  <data name="Settings_Scan_RootPrefsNote" xml:space="preserve">
+    <value>Startup/Changes control whether each root participates in automatic startup scan or manual Scan Changes; unchecking Library hides that root's packages from the Library list without deleting database records.</value>
+  </data>
+  <data name="Main_Scan_StopAndSave" xml:space="preserve">
+    <value>Save Changes &amp; Stop</value>
+  </data>
+  <data name="Main_Scan_StopAndSaveToolTip" xml:space="preserve">
+    <value>Stop scanning remaining files and save parsed changes so far</value>
+  </data>
+  <data name="Main_Scan_StoppingAndSaving" xml:space="preserve">
+    <value>Saving parsed changes and stopping scan…</value>
+  </data>
+  <data name="Main_Library_OperatingOverlay" xml:space="preserve">
+    <value>Processing...</value>
+  </data>
+  <data name="Main_Library_EmptyTitle" xml:space="preserve">
+    <value>Library is empty.</value>
+  </data>
+  <data name="Main_Library_EmptyActionPrefix" xml:space="preserve">
+    <value>Click</value>
+  </data>
+  <data name="Main_Library_EmptyActionSuffix" xml:space="preserve">
+    <value>to add a scan root.</value>
+  </data>
+  <data name="Main_Scan_ProgressEnumeratingFormat" xml:space="preserve">
+    <value>Enumerating {0} ({1}/{2})…</value>
+  </data>
+  <data name="Main_Scan_ProgressEnumeratingDoneFormat" xml:space="preserve">
+    <value>Enumerating {0} ({1}/{2})… (found {3})</value>
+  </data>
+  <data name="Main_Scan_ProgressRootPhaseFormat" xml:space="preserve">
+    <value>Scanning {0} ({1}/{2})… ({3} {4} / {5})</value>
+  </data>
+  <data name="Main_Scan_ProgressRootPhaseDoneFormat" xml:space="preserve">
+    <value>Scanning {0} ({1}/{2})… ({3} done: {4})</value>
+  </data>
+  <data name="Main_Status_ScanStoppedSaved" xml:space="preserve">
+    <value>Scan stopped; saved changes parsed so far</value>
+  </data>
+  <data name="Main_Status_ScanSkippedAllIncrementalRoots" xml:space="preserve">
+    <value>All scan roots are excluded from incremental scan; loaded existing library</value>
+  </data>
+  <data name="Main_Menu_InstallOptions" xml:space="preserve">
+    <value>Install Options…</value>
+  </data>
+  <data name="Dialog_OK" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="Dialog_Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Dialog_Yes" xml:space="preserve">
+    <value>Yes</value>
+  </data>
+  <data name="Dialog_No" xml:space="preserve">
+    <value>No</value>
+  </data>
+  <data name="Main_MultiSelect_SelectedCountFormat" xml:space="preserve">
+    <value>Selected: {0}</value>
+  </data>
+  <data name="Main_Library_MultiSelectAccessibleName" xml:space="preserve">
+    <value>Toggle Multi-Select</value>
+  </data>
+  <data name="Settings_About_Subtitle" xml:space="preserve">
+    <value>IPA Library &amp; Installer for Legacy iOS Devices.</value>
+  </data>
+  <data name="Settings_About_VersionFormat" xml:space="preserve">
+    <value>Version: {0}</value>
+  </data>
+  <data name="Settings_About_Support" xml:space="preserve">
+    <value>Target support: Devices running iOS 10 or earlier</value>
+  </data>
+  <data name="Settings_About_Unofficial" xml:space="preserve">
+    <value>Unofficial third-party tool. Not affiliated with Apple Inc.</value>
+  </data>
+  <data name="Settings_About_LicenseLine" xml:space="preserve">
+    <value>License: </value>
+  </data>
+  <data name="Settings_About_IndexUpdateNote" xml:space="preserve">
+    <value>Update checks and online IPA indexing are available in IdeviceIndex. </value>
+  </data>
+  <data name="Settings_About_OpenIndexButton" xml:space="preserve">
+    <value>Open IPA Index..</value>
+  </data>
+  <data name="License_PrimaryDialog_Title" xml:space="preserve">
+    <value>Software License</value>
+  </data>
+  <data name="License_PrimaryDialog_Header" xml:space="preserve">
+    <value>First-party source and original assets are licensed under PolyForm Noncommercial 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0). Third-party components keep their own upstream licenses.</value>
+  </data>
+  <data name="License_PrimaryDialog_Fallback" xml:space="preserve">
+    <value>PolyForm Noncommercial License 1.0.0
+https://polyformproject.org/licenses/noncommercial/1.0.0
+
+See LICENSE in the application directory for the full license text.</value>
+  </data>
+  <data name="License_PrimaryDialog_OpenFile" xml:space="preserve">
+    <value>Open LICENSE File</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Title" xml:space="preserve">
+    <value>Third-Party Components &amp; Licenses</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Header" xml:space="preserve">
+    <value>The following third-party components keep their own upstream open-source licenses and are not subject to the PolyForm Noncommercial restriction. Under LGPL-2.1 Section 6, users may replace compatible LGPL-2.1 DLLs used by AfcHelper.</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Body" xml:space="preserve">
+    <value>Bundled CLI Tools &amp; Native Libraries (see LICENSES\):
+· ideviceinstaller — GPL-2.0 (LICENSES\ideviceinstaller-COPYING)
+· libimobiledevice / libimobiledevice-glue / libtatsu / libusbmuxd — LGPL-2.1 (LICENSES\libimobiledevice-COPYING.LESSER, etc.)
+· libplist — GPL-2.0 / LGPL-2.1 (LICENSES\libplist-COPYING, LICENSES\libplist-COPYING.LESSER)
+· aria2 1.37.0 — GPL-2.0 (LICENSES\aria2-LICENSE.txt, LICENSES\aria2-SOURCE.txt)
+· OpenSSL — Apache-2.0 / OpenSSL (LICENSES\openssl-LICENSE, LICENSES\aria2-LICENSE-OpenSSL.txt)
+· libzip — BSD-3-Clause (LICENSES\libzip-LICENSE)
+· bzip2 — bzip2 license (LICENSES\bzip2-LICENSE)
+· xz / liblzma — Public Domain / 0BSD / LGPL-2.1 / GPL (LICENSES\xz-COPYING*)
+· zstd — BSD-3-Clause (LICENSES\zstd-LICENSE)
+· zlib — zlib license (LICENSES\zlib-LICENSE)
+
+Managed Runtime &amp; Packages:
+· .NET / WPF — MIT
+· Microsoft.Data.Sqlite — MIT
+
+Artwork:
+· Custom icons created with Gemini and ChatGPT.</value>
+  </data>
+  <data name="License_ThirdPartyDialog_OpenFolder" xml:space="preserve">
+    <value>Open LICENSES Folder</value>
+  </data>
+  <data name="License_Dialog_Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
+    <value>Not found: {0}</value>
   </data>
 </root>

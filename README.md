@@ -37,7 +37,7 @@
 
 ### 4. Keyboard-First Desktop UX & Portable Isolation
 - **Single-Key Menu & Global Shortcuts**: Left-gutter shortcut badges in context menus (`<Letter>` while open, or `Ctrl + Alt + <Letter>` directly on the grid: `C` copy submenu, `E` reveal in Explorer, `I` force install, `G/W/M/X` groups, `H/D` missing files, `Ctrl + L` toggle log).
-- **Bilingual UI (`Strings.resx`)**: Seamless English and Simplified Chinese interface switching (`Settings -> Layout`), plus live shutdown step progress in the window title bar.
+- **Bilingual UI (`Strings.resx`) & Dual Themes**: Seamless English and Simplified Chinese interface switching (`Settings -> Appearance`), Fluent (default, with Win11 Mica) & Classic Legacy visual styles, 3-state same-`BundleId` display (`Collapsed` / `Adjacent` / `Off`), plus live shutdown step progress in the window title bar.
 - **Zero User-Directory Footprint**: Stores databases, icons, and logs strictly inside `<program dir>\data` and `<program dir>\logs` without touching `%APPDATA%` or `%TEMP%`.
 
 > **Companion Tool**: Ships with `IdeviceIndex.exe`, a standalone offline IPA index browser & `aria2c` downloader that feeds downloaded packages directly into the main library over a local named pipe (see [IdeviceIndex README](IdeviceGui/prototype/IdeviceIndex/README.md)).

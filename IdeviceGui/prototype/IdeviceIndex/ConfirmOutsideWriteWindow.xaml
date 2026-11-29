@@ -7,20 +7,21 @@
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
-    <StackPanel Margin="16">
+    <StackPanel Margin="{DynamicResource Theme_DialogMargin}">
         <TextBlock Text="{x:Static res:Strings.Settings_Security_ConfirmTitle}"
-                   FontSize="15" FontWeight="Bold" TextWrapping="Wrap" Margin="0,0,0,10" />
+                   FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,10" />
         <TextBlock Text="{x:Static res:Strings.Settings_Security_ConfirmBody}"
-                   TextWrapping="Wrap" Margin="0,0,0,10" />
-        <Border Background="#FFFFF4E5" BorderBrush="#FFE5B870" BorderThickness="1" Padding="10" Margin="0,0,0,14">
+                   TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,10" />
+        <Border Background="{DynamicResource Theme_WarningBgBrush}" BorderBrush="{DynamicResource Theme_WarningBorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource Theme_ControlCornerRadius}" Padding="12,10" Margin="0,0,0,12">
             <TextBlock Text="{x:Static res:Strings.Settings_Security_ConfirmRisk}"
-                       Foreground="#FF663C00" TextWrapping="Wrap" />
+                       Foreground="{DynamicResource Theme_WarningFgBrush}" TextWrapping="Wrap" LineHeight="19" />
         </Border>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="CancelButton" Content="{x:Static res:Strings.Settings_Security_ConfirmCancel}"
-                    Width="88" Padding="0,4" IsCancel="True" Click="OnCancelClick" />
+                    Width="88" IsCancel="True" Click="OnCancelClick" />
             <Button x:Name="EnableButton" Content="{x:Static res:Strings.Settings_Security_ConfirmEnable}"
-                    Width="88" Padding="0,4" Margin="8,0,0,0" Click="OnEnableClick" />
+                    Style="{DynamicResource Theme_AccentButtonStyle}"
+                    Width="88" Margin="8,0,0,0" Click="OnEnableClick" />
         </StackPanel>
     </StackPanel>
 </Window>

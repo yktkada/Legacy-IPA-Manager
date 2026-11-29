@@ -7,6 +7,7 @@ internal sealed partial class GroupNameWindow : Window
 {
     public GroupNameWindow(string title, string initial)
     {
+        AppTheme.EnsureForWindow(this);
         InitializeComponent();
         Title = title;
         NameBox.Text = initial;
@@ -23,7 +24,7 @@ internal sealed partial class GroupNameWindow : Window
     {
         if (GroupName.Length == 0)
         {
-            MessageBox.Show(this, Strings.Group_Name_EmptyWarning, Strings.Group_Name_EmptyWarningTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, Strings.Group_Name_EmptyWarning, Strings.Group_Name_EmptyWarningTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         DialogResult = true;

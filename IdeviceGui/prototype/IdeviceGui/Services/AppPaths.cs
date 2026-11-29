@@ -14,6 +14,14 @@ namespace IdeviceGui.Services;
 internal static class AppPaths
 {
     public const string DataDirectoryEnvVar = "IDEVICEGUI_DATA";
+    public const string AllowTestDataDirArg = "--allow-test-data-dir";
+
+#if DEBUG
+    internal static bool AllowDataDirectoryOverride { get; set; } = true;
+#else
+    /// <summary>Release 默认禁用环境变量覆盖数据目录，仅在显式传入 <c>--allow-test-data-dir</c> 或测试宿主中开启。</summary>
+    internal static bool AllowDataDirectoryOverride { get; set; }
+#endif
 
     /// <summary>exe 所在目录（带结尾分隔符，AppContext.BaseDirectory 的语义）。</summary>
     public static string ProgramDirectory => AppContext.BaseDirectory;
@@ -25,17 +33,35 @@ internal static class AppPaths
     public static string CrashLogPath => Path.Combine(LogsDirectory, "crash.log");
 
     /// <summary>
-    /// 数据目录：开发期读 <c>IDEVICEGUI_DATA</c>，否则 <c>&lt;程序目录&gt;\data</c>。
+    /// 数据目录：仅在允许覆盖且为有效本地绝对路径时读 <c>IDEVICEGUI_DATA</c>，否则 <c>&lt;程序目录&gt;\data</c>。
     /// <b>不回退用户目录</b>（硬约束 #7）。
     /// </summary>
-    public static string DataDirectory
+    public static string DataDirectory => ActiveDataDirectoryOverride ?? Path.Combine(ProgramDirectory, "data");
+
+    internal static string? ActiveDataDirectoryOverride
     {
         get
         {
+            if (!AllowDataDirectoryOverride) return null;
             var overridden = Environment.GetEnvironmentVariable(DataDirectoryEnvVar);
-            return string.IsNullOrWhiteSpace(overridden)
-                ? Path.Combine(ProgramDirectory, "data")
-                : overridden;
+            return TryNormalizeOverridePath(overridden);
+        }
+    }
+
+    internal static string? TryNormalizeOverridePath(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        try
+        {
+            var trimmed = raw.Trim().Trim('"');
+            if (!Path.IsPathFullyQualified(trimmed)) return null;
+            var full = Path.GetFullPath(trimmed);
+            if (full.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+            return full;
+        }
+        catch
+        {
+            return null;
         }
     }
 

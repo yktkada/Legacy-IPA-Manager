@@ -45,15 +45,6 @@
   <data name="Main_Toolbar_InstallTo" xml:space="preserve">
     <value>安装到…</value>
   </data>
-  <data name="Main_Toolbar_HideLog" xml:space="preserve">
-    <value>隐藏日志</value>
-  </data>
-  <data name="Main_Toolbar_ShowLog" xml:space="preserve">
-    <value>显示日志</value>
-  </data>
-  <data name="Main_Toolbar_LogToggleToolTip" xml:space="preserve">
-    <value>显示 / 隐藏右侧日志栏（Ctrl+L）</value>
-  </data>
   <data name="Main_Toolbar_Settings" xml:space="preserve">
     <value>设置</value>
   </data>
@@ -70,7 +61,7 @@
     <value>重新枚举设备并刷新信息</value>
   </data>
   <data name="Main_Device_OfflineToolTip" xml:space="preserve">
-    <value>设备离线（插回后自动恢复）</value>
+    <value>设备离线</value>
   </data>
   <data name="Main_Device_CurrentJobStatusToolTip" xml:space="preserve">
     <value>当前任务状态</value>
@@ -91,7 +82,7 @@
     <value>行高 大（40）</value>
   </data>
   <data name="Main_DeviceApps_ModeTitle" xml:space="preserve">
-    <value>设备应用</value>
+    <value>此设备</value>
   </data>
   <data name="Main_DeviceApps_ModeToolTip" xml:space="preserve">
     <value>已安装到当前设备的 App</value>
@@ -102,17 +93,11 @@
   <data name="Main_Library_SwitchGroupToolTip" xml:space="preserve">
     <value>切换分组</value>
   </data>
-  <data name="Main_Library_ManageGroups" xml:space="preserve">
-    <value>管理分组</value>
-  </data>
-  <data name="Main_Library_ManageGroupsToolTip" xml:space="preserve">
-    <value>管理用户分组：重命名 / 删除</value>
-  </data>
   <data name="Main_Library_IncrementalScan" xml:space="preserve">
-    <value>增量扫描</value>
+    <value>扫描改动</value>
   </data>
   <data name="Main_Library_IncrementalScanToolTip" xml:space="preserve">
-    <value>只检查新增或变化的文件（按文件大小与修改时间）</value>
+    <value>扫描参与增量扫描的根目录中新增或改动的文件</value>
   </data>
   <data name="Main_Library_FullRescan" xml:space="preserve">
     <value>全量重扫</value>
@@ -121,7 +106,7 @@
     <value>重新解析文件的 体积 / 图标 / 架构等；可能耗时较长</value>
   </data>
   <data name="Main_Library_CompatFilterToolTip" xml:space="preserve">
-    <value>兼容性筛选: 关  / 可安装到该设备 / 已适配该设备（已适配=支持当前设备的屏幕分辨率 + 满足最低 iOS 要求）</value>
+    <value>兼容性筛选: 关  / 可安装到该设备 / 已适配该设备</value>
   </data>
   <data name="Main_Library_SearchToolTip" xml:space="preserve">
     <value>按所选字段过滤；使用 ▾ 选择搜索范围与匹配方式</value>
@@ -153,11 +138,17 @@
   <data name="Main_Library_AdvancedFilterToolTip" xml:space="preserve">
     <value>编辑高级筛选条件</value>
   </data>
-  <data name="Main_Library_MergeSameBundle" xml:space="preserve">
-    <value>合并同 BundleID 包</value>
+  <data name="Main_Library_BundleModeCollapsed" xml:space="preserve">
+    <value>同 ID: 折叠</value>
   </data>
-  <data name="Main_Library_MergeSameBundleToolTip" xml:space="preserve">
-    <value>将同 BundleID 的多个版本合并</value>
+  <data name="Main_Library_BundleModeAdjacent" xml:space="preserve">
+    <value>同 ID: 相邻</value>
+  </data>
+  <data name="Main_Library_BundleModeOff" xml:space="preserve">
+    <value>同 ID: 关</value>
+  </data>
+  <data name="Main_Library_BundleModeToolTip" xml:space="preserve">
+    <value>同 BundleId 显示方式：折叠、相邻或关</value>
   </data>
   <data name="Main_DeviceApps_MultiSelectToolTip" xml:space="preserve">
     <value>设备应用多选：单击行选中/取消，然后批量卸载</value>
@@ -181,7 +172,7 @@
     <value>来源</value>
   </data>
   <data name="Main_Column_AppSize" xml:space="preserve">
-    <value>解压后体积</value>
+    <value>安装后占用</value>
   </data>
   <data name="Main_Column_Version" xml:space="preserve">
     <value>版本</value>
@@ -235,7 +226,7 @@
     <value>在资源管理器中选中该文件并打开目录</value>
   </data>
   <data name="Main_Menu_CopyRow" xml:space="preserve">
-    <value>复制整行（Tab 分隔）</value>
+    <value>复制整行</value>
   </data>
   <data name="Main_Menu_AddToGroup" xml:space="preserve">
     <value>加入分组</value>
@@ -260,9 +251,6 @@
   </data>
   <data name="Main_Menu_Install" xml:space="preserve">
     <value>安装</value>
-  </data>
-  <data name="Main_Menu_More" xml:space="preserve">
-    <value>更多…</value>
   </data>
   <data name="Main_Menu_SelectAllItems" xml:space="preserve">
     <value>全部选中</value>
@@ -298,13 +286,13 @@
     <value>导出…</value>
   </data>
   <data name="Main_Log_ExportToolTip" xml:space="preserve">
-    <value>把内存里的全量日志（最多 2000 行）导出为 txt</value>
+    <value>把内存里的全量日志导出为 txt</value>
   </data>
   <data name="Main_Log_Clear" xml:space="preserve">
     <value>清空</value>
   </data>
   <data name="Main_Log_ClearToolTip" xml:space="preserve">
-    <value>清空日志面板（内存最多 2000 行）；不影响 logs\app.log 文件日志</value>
+    <value>清空日志面板；不影响 logs\app.log 文件日志</value>
   </data>
   <data name="Main_Copy_Field_Row" xml:space="preserve">
     <value>整行</value>
@@ -537,9 +525,6 @@
   <data name="Settings_Button_Cancel" xml:space="preserve">
     <value>取消</value>
   </data>
-  <data name="Settings_Button_ResetGroup" xml:space="preserve">
-    <value>恢复默认</value>
-  </data>
   <data name="Settings_Button_MoveUp" xml:space="preserve">
     <value>上移</value>
   </data>
@@ -555,11 +540,8 @@
   <data name="Settings_Tab_Icons" xml:space="preserve">
     <value>图标</value>
   </data>
-  <data name="Settings_Tab_Log" xml:space="preserve">
-    <value>日志</value>
-  </data>
-  <data name="Settings_Tab_Layout" xml:space="preserve">
-    <value>布局</value>
+  <data name="Settings_Tab_LogLayout" xml:space="preserve">
+    <value>日志与布局</value>
   </data>
   <data name="Settings_Tab_Queue" xml:space="preserve">
     <value>队列</value>
@@ -574,7 +556,7 @@
     <value>网格行高（DIP）</value>
   </data>
   <data name="Settings_Library_RowHeightToolTip" xml:space="preserve">
-    <value>16–48 DIP；默认 32（非法输入失焦后回填合法值）</value>
+    <value>16–48 DIP；默认 32</value>
   </data>
   <data name="Settings_Library_SearchRows" xml:space="preserve">
     <value>搜索延迟阈值（行数）</value>
@@ -607,22 +589,19 @@
     <value>行为</value>
   </data>
   <data name="Settings_Library_MergeSameBundle" xml:space="preserve">
-    <value>合并同 BundleId</value>
+    <value>同 BundleId 显示</value>
   </data>
   <data name="Settings_Library_ShowMissingFiles" xml:space="preserve">
     <value>显示不存在的文件</value>
   </data>
   <data name="Settings_Library_DeviceFamilyRetina" xml:space="preserve">
-    <value>设备族用 Retina 文案（关 = 用 R）</value>
+    <value>设备族用 Retina 文案</value>
   </data>
   <data name="Settings_Library_ColumnsSection" xml:space="preserve">
     <value>列显示</value>
   </data>
   <data name="Settings_Library_ColumnInstalled" xml:space="preserve">
     <value>已安装标记</value>
-  </data>
-  <data name="Settings_Library_ManageGroups" xml:space="preserve">
-    <value>管理分组…</value>
   </data>
   <data name="Settings_Scan_RootsSection" xml:space="preserve">
     <value>扫描根（RootN）</value>
@@ -643,19 +622,19 @@
     <value>分批落库行数</value>
   </data>
   <data name="Settings_Scan_BatchSizeToolTip" xml:space="preserve">
-    <value>1–1000；默认 30（非法输入失焦后回填合法值）</value>
+    <value>1–1000；默认 30</value>
   </data>
   <data name="Settings_Scan_SkipStartup" xml:space="preserve">
     <value>启动时跳过增量扫描</value>
   </data>
   <data name="Settings_Scan_SkipStartupNote" xml:space="preserve">
-    <value>开启后启动时仅从本地数据库直接加载已有记录，不自动扫描磁盘（适合低性能设备或远程网络驱动器，需要时可手动点击扫描）。</value>
+    <value>开启后启动时仅从本地数据库直接加载已有记录，不自动扫描磁盘。</value>
   </data>
   <data name="Settings_Scan_Note" xml:space="preserve">
     <value>说明：添加/删除扫描根会立刻重扫；删除会把该根下的包行从库里删掉。这两个动作立即生效，不受「取消」影响。</value>
   </data>
   <data name="Settings_Scan_NoRoots" xml:space="preserve">
-    <value>当前没有扫描根（可点「添加目录…」）</value>
+    <value>当前没有扫描根</value>
   </data>
   <data name="Settings_Scan_RootsCountFormat" xml:space="preserve">
     <value>共 {0} 个根</value>
@@ -683,22 +662,25 @@
     <value>图标缓存上限（MB）</value>
   </data>
   <data name="Settings_Icons_CacheLimitToolTip" xml:space="preserve">
-    <value>默认 2048；64–20480（非法输入失焦后回填合法值）</value>
+    <value>默认 2048；64–20480</value>
   </data>
   <data name="Settings_Icons_MatchScale" xml:space="preserve">
     <value>按缩放取最小的够用尺寸</value>
   </data>
   <data name="Settings_Icons_DownscaleCache" xml:space="preserve">
-    <value>落盘时缩到缓存档位（关掉存原尺寸，磁盘会变大）</value>
+    <value>落盘时缩到缓存档位</value>
+  </data>
+  <data name="Settings_Icons_LoadWhileDragging" xml:space="preserve">
+    <value>拖动滚动条时实时加载未缓存图标</value>
   </data>
   <data name="Settings_Icons_BucketHint" xml:space="preserve">
-    <value>图标尺寸跟随网格行高；缓存档位取 16 的倍数（固定）。</value>
+    <value>图标尺寸跟随网格行高；缓存档位取 16 的倍数。</value>
   </data>
   <data name="Settings_Log_ToFile" xml:space="preserve">
-    <value>写文件日志 logs\app.log（默认关；crash.log 始终写）</value>
+    <value>写文件日志 logs\app.log</value>
   </data>
   <data name="Settings_Log_DetailMode" xml:space="preserve">
-    <value>日志面板：详细模式（默认简洁）</value>
+    <value>日志面板：详细模式</value>
   </data>
   <data name="Settings_Layout_HideLog" xml:space="preserve">
     <value>隐藏日志栏</value>
@@ -707,7 +689,7 @@
     <value>最大化日志浮层宽度</value>
   </data>
   <data name="Settings_Layout_OverlayWidthToolTip" xml:space="preserve">
-    <value>260–900；默认 420（非法输入失焦后回填合法值）</value>
+    <value>260–900；默认 420</value>
   </data>
   <data name="Settings_Layout_ResetColumns" xml:space="preserve">
     <value>恢复默认三栏比例</value>
@@ -716,7 +698,7 @@
     <value>立即生效：不受「取消」影响</value>
   </data>
   <data name="Settings_Queue_FieldsSection" xml:space="preserve">
-    <value>队列行字段（顺序 / 显示）</value>
+    <value>队列行字段</value>
   </data>
   <data name="Settings_Queue_FieldsNote" xml:space="preserve">
     <value>“状态 / 备注 / 名称 / 版本 / 安装后大小”默认显示；备注只在失败 / 已暂停 / 已挂起时显示；全部隐藏时回落到状态列。</value>
@@ -734,7 +716,7 @@
     <value>在线轮询间隔（秒）</value>
   </data>
   <data name="Settings_Device_PollSecondsToolTip" xml:space="preserve">
-    <value>1–10；默认 2（非法输入失焦后回填合法值）</value>
+    <value>1–10；默认 2</value>
   </data>
   <data name="Settings_Device_StableSeconds" xml:space="preserve">
     <value>联机稳定窗口（秒）</value>
@@ -743,16 +725,16 @@
     <value>1–10；默认 3；期间再次断开则重新计时</value>
   </data>
   <data name="Settings_Device_AutoResume" xml:space="preserve">
-    <value>联机稳定后自动继续（默认开）</value>
+    <value>联机稳定后自动继续</value>
   </data>
   <data name="Settings_Device_AutoRetryAttempts" xml:space="preserve">
     <value>失败后自动尝试次数</value>
   </data>
   <data name="Settings_Device_AutoRetryAttemptsToolTip" xml:space="preserve">
-    <value>2–5；默认 2（含首次）；每次失败后自动再入队一条，达到次数后终判失败</value>
+    <value>2–5；默认 2；每次失败后自动再入队一条，达到次数后终判失败</value>
   </data>
   <data name="Settings_Device_FieldsSection" xml:space="preserve">
-    <value>设备信息字段（顺序 / 显示）</value>
+    <value>设备信息字段</value>
   </data>
   <data name="Settings_Device_FieldName" xml:space="preserve">
     <value>名称</value>
@@ -773,7 +755,7 @@
     <value>最大电池容量：—</value>
   </data>
   <data name="Settings_About_LicensesButton" xml:space="preserve">
-    <value>第三方许可…</value>
+    <value>打开第三方许可..</value>
   </data>
   <data name="Common_Unknown" xml:space="preserve">
     <value>未知</value>
@@ -889,6 +871,27 @@
   <data name="Queue_StateNote_DeviceOffline" xml:space="preserve">
     <value>设备离线</value>
   </data>
+  <data name="Queue_Note_Suspended" xml:space="preserve">
+    <value>队列已挂起</value>
+  </data>
+  <data name="Queue_Note_SuspendedByDisconnect" xml:space="preserve">
+    <value>因断开挂起</value>
+  </data>
+  <data name="Queue_Note_SuspendedAfterCurrent" xml:space="preserve">
+    <value>当前任务结束后已停止</value>
+  </data>
+  <data name="Queue_Note_UserPaused" xml:space="preserve">
+    <value>用户暂停</value>
+  </data>
+  <data name="Queue_Note_ClosingCancelled" xml:space="preserve">
+    <value>程序关闭，已取消</value>
+  </data>
+  <data name="Queue_Note_ErrorFormat" xml:space="preserve">
+    <value>队列出现问题：{0}</value>
+  </data>
+  <data name="Queue_Note_RetryAttemptFormat" xml:space="preserve">
+    <value>第{0}次尝试</value>
+  </data>
   <data name="Queue_Progress_CountFormat" xml:space="preserve">
     <value>已完成 {0} / {1}</value>
   </data>
@@ -970,12 +973,6 @@
   <data name="Main_Scan_PhaseParse" xml:space="preserve">
     <value>解析</value>
   </data>
-  <data name="Main_Scan_ProgressPhaseFormat" xml:space="preserve">
-    <value>正在扫描资料库…（{0} {1} / {2}）</value>
-  </data>
-  <data name="Main_Scan_ProgressPhaseDoneFormat" xml:space="preserve">
-    <value>正在扫描资料库…（{0}完成 {1} 项）</value>
-  </data>
   <data name="Main_DeviceApps_CountNotRead" xml:space="preserve">
     <value>设备应用：未读取</value>
   </data>
@@ -1009,8 +1006,8 @@
   <data name="Main_CompatFilter_Adapted" xml:space="preserve">
     <value>已适配该设备</value>
   </data>
-  <data name="Main_Library_AdvancedFilterCountFormat" xml:space="preserve">
-    <value>高级筛选（{0}）</value>
+  <data name="Main_Library_AdvancedFilterButton" xml:space="preserve">
+    <value>筛选选项…</value>
   </data>
   <data name="Main_Log_SwitchToDetail" xml:space="preserve">
     <value>切换到详细视图</value>
@@ -1120,7 +1117,7 @@
   <data name="Settings_Security_ConfirmBody" xml:space="preserve">
     <value>开启后，本程序可以把资料库、下载目录、会话文件放到程序目录以外的位置。
 
-风险声明：若程序存在缺陷（bug），可能对程序目录之外的数据造成意外修改或删除。开启本选项表示你已知晓并自行承担该风险。</value>
+风险声明：若程序存在缺陷，可能对程序目录之外的数据造成意外修改或删除。开启本选项表示你已知晓并自行承担该风险。</value>
   </data>
   <data name="Settings_Security_ConfirmCancel" xml:space="preserve">
     <value>取消</value>
@@ -1159,7 +1156,7 @@
     <value>历史 ({0})</value>
   </data>
   <data name="Main_Status_HistoryTitle" xml:space="preserve">
-    <value>重要提示历史（最新在最前）</value>
+    <value>重要提示历史</value>
   </data>
   <data name="Main_Status_NoHistory" xml:space="preserve">
     <value>暂无重要提示</value>
@@ -1191,6 +1188,9 @@
   <data name="Main_Status_DbUnavailableFormat" xml:space="preserve">
     <value>{0} —— 资料库扫描与持久化不可用（数据目录：{1}）</value>
   </data>
+  <data name="Main_Status_DbRecoveredFormat" xml:space="preserve">
+    <value>检测到数据库损坏，已自动备份为 {0} 并重建新库。</value>
+  </data>
   <data name="Main_Status_DeleteMissingDbNotReady" xml:space="preserve">
     <value>未能删除不存在文件的记录：数据库未就绪</value>
   </data>
@@ -1205,6 +1205,9 @@
   </data>
   <data name="Main_Status_LoadLibraryFailedFormat" xml:space="preserve">
     <value>未能加载本地资料库：{0}</value>
+  </data>
+  <data name="Main_Status_LoadedLocalLibraryFormat" xml:space="preserve">
+    <value>已跳过启动扫描，直接加载本地资料库（{0} 条）</value>
   </data>
   <data name="Main_Status_ScanSkippedDbNotReadyFormat" xml:space="preserve">
     <value>跳过扫描：{0}</value>
@@ -1235,6 +1238,9 @@
   </data>
   <data name="Main_Status_ScanFailedFormat" xml:space="preserve">
     <value>未能扫描 IPA：{0}</value>
+  </data>
+  <data name="Main_Status_DbIntegrityFailedFormat" xml:space="preserve">
+    <value>数据库完整性检查异常（{0}），请修复或重建 library.db 后重试</value>
   </data>
   <data name="Main_Status_IpcImportSkippedFormat" xml:space="preserve">
     <value>IPC 入库跳过（{0}）：{1}</value>
@@ -1327,12 +1333,245 @@
     <value>（其中 {0} 批因连续失败提前放弃）</value>
   </data>
   <data name="Main_Queue_NoDeviceHint" xml:space="preserve">
-    <value>当前未连接设备 — 请通过 USB 连接已越狱设备并点击「刷新」（需已安装 iTunes）</value>
+    <value>当前未连接设备 — 请通过 USB 连接已越狱设备并点击「刷新」</value>
   </data>
   <data name="Main_Queue_NoDeviceHeader" xml:space="preserve">
     <value>安装队列（未连接设备）</value>
   </data>
   <data name="Main_Queue_SuspendFallback" xml:space="preserve">
     <value>挂起</value>
+  </data>
+  <data name="Main_Search_Placeholder" xml:space="preserve">
+    <value>搜索...</value>
+  </data>
+  <data name="Main_Search_ClearToolTip" xml:space="preserve">
+    <value>清空搜索</value>
+  </data>
+  <data name="Settings_Tab_Appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="Settings_Appearance_ThemeStyle" xml:space="preserve">
+    <value>界面风格</value>
+  </data>
+  <data name="Settings_Appearance_StyleFluent" xml:space="preserve">
+    <value>Fluent</value>
+  </data>
+  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve">
+    <value>Legacy</value>
+  </data>
+  <data name="Settings_Appearance_ColorMode" xml:space="preserve">
+    <value>颜色模式</value>
+  </data>
+  <data name="Settings_Appearance_ColorModeDesc" xml:space="preserve">
+    <value>选择跟随系统、浅色或深色主题。</value>
+  </data>
+  <data name="Settings_Appearance_ColorSystem" xml:space="preserve">
+    <value>跟随系统</value>
+  </data>
+  <data name="Settings_Appearance_ColorLight" xml:space="preserve">
+    <value>浅色</value>
+  </data>
+  <data name="Settings_Appearance_ColorDark" xml:space="preserve">
+    <value>深色</value>
+  </data>
+  <data name="Settings_Appearance_MicaBackdrop" xml:space="preserve">
+    <value>Windows 11 云母半透明背景</value>
+  </data>
+  <data name="Settings_Appearance_MicaDesc" xml:space="preserve">
+    <value>在 Windows 11 22H2+ 启用原生 Mica 材质。</value>
+  </data>
+  <data name="Settings_Appearance_ClickSpring" xml:space="preserve">
+    <value>点击回弹缓动动画</value>
+  </data>
+  <data name="Settings_Appearance_ClickSpringDesc" xml:space="preserve">
+    <value>可选启用 Fluent 按钮按下 0.97x 缩放回弹。</value>
+  </data>
+  <data name="Settings_Appearance_LegacyLockedHint" xml:space="preserve">
+    <value>明暗颜色切换、Mica 云母与点击回弹仅在 Fluent 风格下可用；经典风格固定使用浅色。</value>
+  </data>
+  <data name="Settings_Appearance_RestartHint" xml:space="preserve">
+    <value>切换界面语言需重启生效。</value>
+  </data>
+  <data name="Group_Manager_Create" xml:space="preserve">
+    <value>创建分组</value>
+  </data>
+  <data name="Group_Manager_CreateTitle" xml:space="preserve">
+    <value>新建分组</value>
+  </data>
+  <data name="Settings_Tab_Troubleshooting" xml:space="preserve">
+    <value>故障排除</value>
+  </data>
+  <data name="Settings_Troubleshoot_RescanSection" xml:space="preserve">
+    <value>资料库修复与深度重解析</value>
+  </data>
+  <data name="Settings_Troubleshoot_FullRescanNote" xml:space="preserve">
+    <value>全量重扫会扫描所有已启用根目录，重新解析体积、图标、架构与设备族等深层信息；库较大时可能耗时较长。</value>
+  </data>
+  <data name="Settings_Troubleshoot_ResetAllSection" xml:space="preserve">
+    <value>恢复默认设置</value>
+  </data>
+  <data name="Settings_Troubleshoot_ResetAllButton" xml:space="preserve">
+    <value>恢复所有设置为默认</value>
+  </data>
+  <data name="Settings_Troubleshoot_ResetAllConfirm" xml:space="preserve">
+    <value>确定将全部配置项恢复为默认值？（扫描根目录与用户分组不会被删除；点「确定」或「应用」后保存生效。）</value>
+  </data>
+  <data name="Settings_Troubleshoot_ResetAllNote" xml:space="preserve">
+    <value>将资料库、扫描、图标、日志、布局、外观、队列、设备及安全设置恢复为出厂默认值（不会删除已添加的扫描目录和用户分组）。</value>
+  </data>
+  <data name="Settings_Scan_HeaderStartup" xml:space="preserve">
+    <value>启动</value>
+  </data>
+  <data name="Settings_Scan_HeaderStartupToolTip" xml:space="preserve">
+    <value>启动程序自动增量扫描时是否扫描此根目录</value>
+  </data>
+  <data name="Settings_Scan_HeaderChanges" xml:space="preserve">
+    <value>改动</value>
+  </data>
+  <data name="Settings_Scan_HeaderChangesToolTip" xml:space="preserve">
+    <value>点击顶部「扫描改动」时是否扫描此根目录</value>
+  </data>
+  <data name="Settings_Scan_HeaderLibrary" xml:space="preserve">
+    <value>资料库</value>
+  </data>
+  <data name="Settings_Scan_HeaderLibraryToolTip" xml:space="preserve">
+    <value>是否在主界面「资料库」列表中显示此根目录下的应用</value>
+  </data>
+  <data name="Settings_Scan_HeaderPath" xml:space="preserve">
+    <value>扫描目录与包数</value>
+  </data>
+  <data name="Settings_Scan_RootPrefsNote" xml:space="preserve">
+    <value>「启动 / 改动」分别控制该目录是否参与启动自动扫描与顶部「扫描改动」；取消勾选「资料库」可临时隐藏该目录应用而不删除库记录。</value>
+  </data>
+  <data name="Main_Scan_StopAndSave" xml:space="preserve">
+    <value>保存更改并中止</value>
+  </data>
+  <data name="Main_Scan_StopAndSaveToolTip" xml:space="preserve">
+    <value>中止后续扫描，保存已解析的更改并刷新资料库</value>
+  </data>
+  <data name="Main_Scan_StoppingAndSaving" xml:space="preserve">
+    <value>正在保存已扫描更改并中止…</value>
+  </data>
+  <data name="Main_Library_OperatingOverlay" xml:space="preserve">
+    <value>操作中...</value>
+  </data>
+  <data name="Main_Library_EmptyTitle" xml:space="preserve">
+    <value>资料库为空。</value>
+  </data>
+  <data name="Main_Library_EmptyActionPrefix" xml:space="preserve">
+    <value>点击</value>
+  </data>
+  <data name="Main_Library_EmptyActionSuffix" xml:space="preserve">
+    <value>以添加扫描根。</value>
+  </data>
+  <data name="Main_Scan_ProgressEnumeratingFormat" xml:space="preserve">
+    <value>正在枚举 {0} ({1}/{2})…</value>
+  </data>
+  <data name="Main_Scan_ProgressEnumeratingDoneFormat" xml:space="preserve">
+    <value>正在枚举 {0} ({1}/{2})…（共 {3} 项）</value>
+  </data>
+  <data name="Main_Scan_ProgressRootPhaseFormat" xml:space="preserve">
+    <value>正在扫描 {0} ({1}/{2})…（{3} {4} / {5}）</value>
+  </data>
+  <data name="Main_Scan_ProgressRootPhaseDoneFormat" xml:space="preserve">
+    <value>正在扫描 {0} ({1}/{2})…（{3}完成 {4} 项）</value>
+  </data>
+  <data name="Main_Status_ScanStoppedSaved" xml:space="preserve">
+    <value>扫描已中止，已保存当前更改</value>
+  </data>
+  <data name="Main_Status_ScanSkippedAllIncrementalRoots" xml:space="preserve">
+    <value>所有扫描根均未参与增量扫描，已保持现有资料库</value>
+  </data>
+  <data name="Main_Menu_InstallOptions" xml:space="preserve">
+    <value>安装选项…</value>
+  </data>
+  <data name="Dialog_OK" xml:space="preserve">
+    <value>确定</value>
+  </data>
+  <data name="Dialog_Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="Dialog_Yes" xml:space="preserve">
+    <value>是</value>
+  </data>
+  <data name="Dialog_No" xml:space="preserve">
+    <value>否</value>
+  </data>
+  <data name="Main_MultiSelect_SelectedCountFormat" xml:space="preserve">
+    <value>已选中 {0} 项</value>
+  </data>
+  <data name="Main_Library_MultiSelectAccessibleName" xml:space="preserve">
+    <value>切换多选模式</value>
+  </data>
+  <data name="Settings_About_Subtitle" xml:space="preserve">
+    <value>经典 iOS 设备 IPA 资料库与安装管理器。</value>
+  </data>
+  <data name="Settings_About_VersionFormat" xml:space="preserve">
+    <value>版本：{0}</value>
+  </data>
+  <data name="Settings_About_Support" xml:space="preserve">
+    <value>支持目标：搭载 iOS 10 或更旧版本的设备</value>
+  </data>
+  <data name="Settings_About_Unofficial" xml:space="preserve">
+    <value>非官方第三方工具，与 Apple Inc. 无任何关联。</value>
+  </data>
+  <data name="Settings_About_LicenseLine" xml:space="preserve">
+    <value>许可协议：</value>
+  </data>
+  <data name="Settings_About_IndexUpdateNote" xml:space="preserve">
+    <value>版本更新检查与在线 IPA 索引在 IdeviceIndex 中提供。</value>
+  </data>
+  <data name="Settings_About_OpenIndexButton" xml:space="preserve">
+    <value>打开 IPA 索引..</value>
+  </data>
+  <data name="License_PrimaryDialog_Title" xml:space="preserve">
+    <value>软件许可协议</value>
+  </data>
+  <data name="License_PrimaryDialog_Header" xml:space="preserve">
+    <value>本程序源码与原创资源采用 PolyForm Noncommercial 1.0.0 许可协议（条款地址：https://polyformproject.org/licenses/noncommercial/1.0.0）。第三方组件各自保留上游开源协议。</value>
+  </data>
+  <data name="License_PrimaryDialog_Fallback" xml:space="preserve">
+    <value>PolyForm Noncommercial License 1.0.0
+https://polyformproject.org/licenses/noncommercial/1.0.0
+
+请参阅程序目录下的 LICENSE 文件获取完整协议文本。</value>
+  </data>
+  <data name="License_PrimaryDialog_OpenFile" xml:space="preserve">
+    <value>打开 LICENSE 文件</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Title" xml:space="preserve">
+    <value>第三方组件与许可</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Header" xml:space="preserve">
+    <value>以下第三方组件与工具链各自保留其上游开源协议，不受 PolyForm 非商用条款限制；AfcHelper 按 LGPL-2.1 第 6 条支持用户替换兼容动态库。</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Body" xml:space="preserve">
+    <value>随附命令行工具与原生库（详见 LICENSES\ 目录）：
+· ideviceinstaller — GPL-2.0（LICENSES\ideviceinstaller-COPYING）
+· libimobiledevice / libimobiledevice-glue / libtatsu / libusbmuxd — LGPL-2.1（LICENSES\libimobiledevice-COPYING.LESSER 等）
+· libplist — GPL-2.0 / LGPL-2.1（LICENSES\libplist-COPYING、LICENSES\libplist-COPYING.LESSER）
+· aria2 1.37.0 — GPL-2.0（LICENSES\aria2-LICENSE.txt、LICENSES\aria2-SOURCE.txt）
+· OpenSSL — Apache-2.0 / OpenSSL（LICENSES\openssl-LICENSE、LICENSES\aria2-LICENSE-OpenSSL.txt）
+· libzip — BSD-3-Clause（LICENSES\libzip-LICENSE）
+· bzip2 — bzip2 license（LICENSES\bzip2-LICENSE）
+· xz / liblzma — Public Domain / 0BSD / LGPL-2.1 / GPL（LICENSES\xz-COPYING*）
+· zstd — BSD-3-Clause（LICENSES\zstd-LICENSE）
+· zlib — zlib license（LICENSES\zlib-LICENSE）
+
+托管运行时与依赖包：
+· .NET / WPF — MIT
+· Microsoft.Data.Sqlite — MIT
+
+图标致谢：
+· 定制图标由 Gemini 与 ChatGPT 辅助创作。</value>
+  </data>
+  <data name="License_ThirdPartyDialog_OpenFolder" xml:space="preserve">
+    <value>打开 LICENSES 目录</value>
+  </data>
+  <data name="License_Dialog_Close" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
+    <value>未找到：{0}</value>
   </data>
 </root>

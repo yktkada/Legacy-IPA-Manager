@@ -1,8 +1,4 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
-using System.Security.Principal;
-using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
@@ -23,35 +19,23 @@ public partial class App : Application
         base.OnStartup(e);
 
         RegisterGlobalExceptionHandlers();
+
+        var revealPath = IdeviceShared.ShellFolderOpener.TryExtractPathArg(e.Args, "--reveal-path");
+        if (!string.IsNullOrWhiteSpace(revealPath))
+        {
+            var ok = IdeviceShared.ShellFolderOpener.RevealDirect(revealPath, out _, out _);
+            Shutdown(ok ? 0 : 1);
+            return;
+        }
+
+        if (e.Args.Any(a => string.Equals(a, AppPaths.AllowTestDataDirArg, StringComparison.OrdinalIgnoreCase)))
+            AppPaths.AllowDataDirectoryOverride = true;
+
         UiLanguage.Apply(UiLanguage.SystemSetting);
-
-        // ⓪.5 审查 B4（2026-11-03 修）：**先看有没有实例在跑，再决定要不要提权**。
-        //     旧顺序是"先 UAC 再查单实例"——第二次双击会先弹一次 UAC，然后才提示"已有实例"。
-        //     带 `--elevated` 的是提权后的子进程：父进程这时还没建 Mutex，跳过这个探测直接去抢。
-        if (!HasElevatedMarker(e.Args) && IsAnotherInstanceRunning())
-        {
-            MessageBox.Show(
-                Strings.App_SingleInstance_AlreadyRunning + Environment.NewLine + Environment.NewLine +
-                Strings.App_SingleInstance_Title,
-                Strings.App_SingleInstance_Title, MessageBoxButton.OK, MessageBoxImage.Information);
-            Shutdown(1);
-            return;
-        }
-
-        // ⓪ 启动时请求管理员权限（2026-11-02 用户定）：
-        //    本机在**非管理员**令牌下调用 explorer/shell（「打开文件路径」）会被系统拒绝
-        //    （explorer.exe 0xC0000142 / "Windows 无法访问指定设备、路径或文件"，踩坑 C32/C33）；
-        //    用户实测**右键管理员运行正常** → 启动时主动请求 UAC。
-        //    用户拒绝 UAC（Win32Exception 1223）→ **回退普通权限继续运行**（打开路径可能失败，状态栏提示）。
-        //    `IDEVICEGUI_SKIP_ELEVATION=1` 供自动化测试跳过（避免弹 UAC 卡住）；`--elevated` 防重复提权。
-        if (ShouldRequestElevation(e.Args) && TryRelaunchElevated(e.Args))
-        {
-            Shutdown(0);
-            return;
-        }
 
         // ① 单实例：两个进程同时写库 / 抢 USB 设备都会出事（docs/09 §4、10 §5）。
         //    Mutex 必须先于任何磁盘动作，否则第二个实例会先去建目录、写日志。
+        //    2026-11-29 起默认免 UAC 普通权限启动（不再在启动时 runas 自重启，见 docs/10 §4）。
         if (!TryAcquireSingleInstance())
         {
             MessageBox.Show(
@@ -78,9 +62,13 @@ public partial class App : Application
             return;
         }
 
-        // ②.6 启动语言（docs/11 §2）：SQLite 临时目录就绪后预读 library.db 的 Ui.Language（失败回落 system）
-        var savedLanguage = UiLanguage.PeekSettingFromDatabase(Path.Combine(AppPaths.DataDirectory, "library.db"));
+        // ②.6 启动语言与外观主题（docs/11 §2、docs/01 §6.8）：SQLite 临时目录就绪后预读 library.db 的 Ui.*（失败回落默认）
+        var dbPath = Path.Combine(AppPaths.DataDirectory, "library.db");
+        var savedLanguage = UiLanguage.PeekSettingFromDatabase(dbPath);
         UiLanguage.Apply(savedLanguage);
+        Views.AppDialog.ConfigureLabels(Strings.Dialog_OK, Strings.Dialog_Cancel, Strings.Dialog_Yes, Strings.Dialog_No);
+        var savedTheme = UiLanguage.PeekThemeConfigFromDatabase(dbPath);
+        IdeviceGui.Views.AppTheme.Initialize(this, savedTheme);
 
         // ③ 自检通过才建主窗口（App.xaml 已去掉 StartupUri）。
         //    **绝不能靠全局异常兜底处理启动失败**：窗口构造失败后如果只是 throw 让
@@ -97,7 +85,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             CrashReporter.Write("App.Startup.Toolkit", ex);
-            MessageBox.Show(
+            Views.AppDialog.Show(
                 ex.Message + Environment.NewLine + Environment.NewLine + Strings.App_Error_Exiting,
                 Strings.App_Error_CannotStartTitle, MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
@@ -115,153 +103,16 @@ public partial class App : Application
         catch (Exception ex)
         {
             CrashReporter.Write("App.Startup.Window", ex);
-            MessageBox.Show(
+            Views.AppDialog.Show(
                 Strings.Format(nameof(Strings.App_Error_CreateMainWindowFormat), ex.Message) + Environment.NewLine + Environment.NewLine + Strings.App_Error_Exiting,
                 Strings.App_Error_CannotStartTitle, MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(1);
         }
     }
 
-    private static bool HasElevatedMarker(string[] args)
-        => args.Any(a => string.Equals(a, "--elevated", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>
-    /// 只探测、不持有：会话内是否已有实例（审查 B4：单实例检查要放在 UAC 提权之前）。
-    /// 打不开（存在但无权限）也按"有"处理——宁可少开一个窗口，也不冒双击写坏库的风险。
-    /// </summary>
-    private static bool IsAnotherInstanceRunning()
-    {
-        try
-        {
-            using var mutex = Mutex.OpenExisting(SingleInstanceMutexName);
-            return true;
-        }
-        catch (WaitHandleCannotBeOpenedException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return true;
-        }
-        catch (Exception ex)
-        {
-            CrashReporter.Write("App.Startup.SingleInstanceProbe", ex);
-            return false;
-        }
-    }
-
-    /// <summary>是否还需要请求提权：已管理员 / 自动化跳过 / 本次已带 --elevated 标记 → 不提。</summary>
-    private static bool ShouldRequestElevation(string[] args)
-    {
-        if (Environment.GetEnvironmentVariable("IDEVICEGUI_SKIP_ELEVATION") == "1") return false;
-
-        // 审查 B4(d)（2026-11-03）：旧 L3 脚本很多没设环境变量，逐个改不现实；
-        // 支持在数据目录放一个 `.skip-elevation` 文件来全局跳过（开发/自动化一次性设置）。
-        try
-        {
-            if (File.Exists(Path.Combine(AppPaths.DataDirectory, ".skip-elevation"))) return false;
-        }
-        catch (Exception)
-        {
-            // 路径异常不影响提权判断
-        }
-
-        if (args.Any(a => string.Equals(a, "--elevated", StringComparison.OrdinalIgnoreCase))) return false;
-        return !IsElevated();
-    }
-
-    private static bool IsElevated()
-    {
-        try
-        {
-            using var identity = WindowsIdentity.GetCurrent();
-            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>以管理员重新启动自己；用户拒绝 UAC 或启动失败返回 false（调用方回退普通权限继续）。</summary>
-    private static bool TryRelaunchElevated(string[] args)
-    {
-        var exe = Environment.ProcessPath;
-        if (string.IsNullOrEmpty(exe)) return false;
-
-        try
-        {
-            var psi = new ProcessStartInfo(exe)
-            {
-                UseShellExecute = true,
-                Verb = "runas",
-                WorkingDirectory = AppContext.BaseDirectory,
-                Arguments = BuildRelaunchArguments(args),
-            };
-            Process.Start(psi);
-            return true;
-        }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
-        {
-            // 用户在 UAC 上点了「否」→ 回退普通权限
-            return false;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
-
-    private static string BuildRelaunchArguments(string[] args)
-    {
-        var list = new List<string> { "--elevated" };
-        foreach (var arg in args)
-        {
-            if (string.Equals(arg, "--elevated", StringComparison.OrdinalIgnoreCase)) continue;
-            list.Add(QuoteArg(arg));
-        }
-
-        return string.Join(' ', list);
-    }
-
-    /// <summary>
-    /// Windows 命令行引号（审查 B4）：**尾随反斜杠要成对翻倍**，否则 `--root "C:\a b\"` 会把结尾引号吃掉。
-    /// 规则（CommandLineToArgvW）：引号前的 N 个反斜杠 → 2N 个；字符串结尾的 N 个反斜杠 → 2N 个再加引号。
-    /// </summary>
-    private static string QuoteArg(string arg)
-    {
-        if (arg.Length > 0 && !arg.Any(c => c is ' ' or '\t' or '"')) return arg;
-
-        var sb = new StringBuilder(arg.Length + 8);
-        sb.Append('"');
-        var backslashes = 0;
-        foreach (var ch in arg)
-        {
-            if (ch == '\\')
-            {
-                backslashes++;
-                continue;
-            }
-
-            if (ch == '"')
-            {
-                sb.Append('\\', backslashes * 2 + 1).Append('"');
-                backslashes = 0;
-                continue;
-            }
-
-            sb.Append('\\', backslashes);
-            backslashes = 0;
-            sb.Append(ch);
-        }
-
-        sb.Append('\\', backslashes * 2).Append('"');
-        return sb.ToString();
-    }
-
     protected override void OnExit(ExitEventArgs e)
     {
+        IdeviceGui.Views.AppTheme.Shutdown();
         ReleaseSingleInstance();
         base.OnExit(e);
     }

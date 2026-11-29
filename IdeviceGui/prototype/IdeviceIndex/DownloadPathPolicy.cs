@@ -32,6 +32,15 @@ internal static class DownloadPathPolicy
         string directoryPath,
         string? programDir = null,
         string? settingsPath = null)
+        => ValidateWriteDirectoryCore(
+            directoryPath,
+            programDir,
+            IndexerSettings.LoadAllowOutsideProgramDirWrite(settingsPath));
+
+    internal static WriteBoundaryCheckResult ValidateWriteDirectoryCore(
+        string directoryPath,
+        string? programDir,
+        bool allowOutside)
     {
         if (string.IsNullOrWhiteSpace(directoryPath))
         {
@@ -67,7 +76,6 @@ internal static class DownloadPathPolicy
                 Strings.Format(nameof(Strings.Policy_Error_ForbiddenSystemDirFormat), fullTarget));
         }
 
-        var allowOutside = IndexerSettings.LoadAllowOutsideProgramDirWrite(settingsPath);
         if (!insideProgramDir && !allowOutside)
         {
             return new WriteBoundaryCheckResult(false, fullTarget,
@@ -199,6 +207,30 @@ internal static class DownloadPathPolicy
         if (!dirCheck.Ok) return (false, dirCheck.ErrorMessage);
 
         return CheckSizeAndSpace(dirCheck.NormalizedPath, expectedBytes, expectedBytes, settings);
+    }
+
+    /// <summary>
+    /// 下发给 aria2 写入前校验目标 <c>.part</c> 与 <c>.part.aria2</c> 文件本身不为目录或重解析点（防符号链接覆写）。
+    /// </summary>
+    public static (bool Ok, string? ErrorMessage) EnsurePartPathSafeForWrite(string partPath)
+    {
+        if (string.IsNullOrWhiteSpace(partPath))
+            return (false, Strings.Format(nameof(Strings.Policy_Error_NotSingleFileFormat), partPath ?? ""));
+
+        foreach (var candidate in new[] { partPath, partPath + ".aria2" })
+        {
+            var full = Path.GetFullPath(candidate);
+            if (Directory.Exists(full))
+                return (false, Strings.Format(nameof(Strings.Policy_Error_NotSingleFileFormat), full));
+            if (File.Exists(full))
+            {
+                var attrs = File.GetAttributes(full);
+                if ((attrs & FileAttributes.ReparsePoint) != 0)
+                    return (false, Strings.Format(nameof(Strings.Policy_Error_ReparsePointFormat), full));
+            }
+        }
+
+        return (true, null);
     }
 
     internal static (bool Ok, string? ErrorMessage) CheckSizeAndSpace(

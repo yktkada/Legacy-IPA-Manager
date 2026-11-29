@@ -34,7 +34,7 @@ internal static class DeviceIconService
     /// helper 不存在/超时/失败时返回已有缓存（没有则空），不抛、不影响列表。
     /// </summary>
     public static async Task<IReadOnlyDictionary<string, string>> EnsureAsync(
-        string udid, IReadOnlyList<string> bundleIds, CancellationToken ct)
+        string udid, IReadOnlyList<string> bundleIds, CancellationToken ct, Action<string>? log = null)
     {
         var dir = CacheDirectory(udid);
         Directory.CreateDirectory(dir);
@@ -81,9 +81,10 @@ internal static class DeviceIconService
             // helper 失败时保留已有缓存；这里不把 stderr 当异常，避免图标失败阻塞设备应用列表。
         }
         catch (OperationCanceledException) { throw; }
-        catch
+        catch (Exception ex)
         {
-            // helper 失败：保留已有缓存，不阻塞列表
+            // helper 失败：保留已有缓存，不阻塞列表，但记日志便于诊断
+            log?.Invoke($"设备应用图标提取失败（{udid}）：{ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
@@ -101,7 +102,7 @@ internal static class DeviceIconService
     }
 
     /// <summary>解码并 Freeze；在后台线程调用，结果可跨线程绑定。相同文件+时间直接返回缓存。</summary>
-    public static object? Load(string path)
+    public static object? Load(string path, Action<string>? log = null)
     {
         try
         {
@@ -134,8 +135,9 @@ internal static class DeviceIconService
             }
             return image;
         }
-        catch
+        catch (Exception ex)
         {
+            log?.Invoke($"设备应用图标解码失败（{Path.GetFileName(path)}）：{ex.GetType().Name}: {ex.Message}");
             return null;
         }
     }

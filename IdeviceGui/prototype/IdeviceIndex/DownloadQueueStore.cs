@@ -117,6 +117,9 @@ internal sealed class DownloadQueueStore
             job.DisplayColumns = _visibleColumns;
     }
 
+    public bool TryGetJob(string id, out DownloadJobRow? job)
+        => _byId.TryGetValue(id, out job);
+
     public DownloadRowVisual GetVisual(string id)
         => _byId.TryGetValue(id, out var job) ? job.Visual : DownloadRowVisual.None;
 

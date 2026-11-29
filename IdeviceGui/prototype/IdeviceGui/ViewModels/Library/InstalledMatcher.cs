@@ -35,6 +35,24 @@ internal static class InstalledMatcher
     public static InstalledMatchKind Classify(IReadOnlyList<InstalledApp>? apps, string? bundleId, string? packageVersion, string? name)
     {
         var installed = InstalledAppSet.Find(apps, bundleId ?? "");
+        return ClassifyCore(installed, packageVersion, name);
+    }
+
+    public static InstalledMatchKind Classify(
+        IReadOnlyDictionary<string, InstalledApp>? lookup,
+        string? bundleId,
+        string? packageVersion,
+        string? name)
+    {
+        InstalledApp? installed = lookup is not null && !string.IsNullOrWhiteSpace(bundleId) &&
+                                  lookup.TryGetValue(bundleId, out var found)
+            ? found
+            : null;
+        return ClassifyCore(installed, packageVersion, name);
+    }
+
+    private static InstalledMatchKind ClassifyCore(InstalledApp? installed, string? packageVersion, string? name)
+    {
         if (installed is null || !NameMatches(installed.Value, name)) return InstalledMatchKind.None;
         return InstalledAppSet.VersionsMatch(installed.Value, packageVersion) == true
             ? InstalledMatchKind.SameVersion

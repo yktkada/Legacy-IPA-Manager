@@ -248,6 +248,18 @@ internal interface IReadbackService
 /// <summary>已安装集合的查询辅助（BundleId 不区分大小写）。</summary>
 internal static class InstalledAppSet
 {
+    public static Dictionary<string, InstalledApp>? ToLookup(IReadOnlyList<InstalledApp>? apps)
+    {
+        if (apps is null || apps.Count == 0) return null;
+        var map = new Dictionary<string, InstalledApp>(apps.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var app in apps)
+        {
+            if (!string.IsNullOrWhiteSpace(app.BundleId))
+                map.TryAdd(app.BundleId, app);
+        }
+        return map;
+    }
+
     public static InstalledApp? Find(IReadOnlyList<InstalledApp>? apps, string bundleId)
     {
         if (apps is null || string.IsNullOrWhiteSpace(bundleId)) return null;

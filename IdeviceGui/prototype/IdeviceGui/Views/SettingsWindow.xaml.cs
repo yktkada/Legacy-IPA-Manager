@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
+using System.Windows.Media;
 using IdeviceGui.Resources;
 using IdeviceGui.Services;
 using IdeviceGui.Services.Data;
@@ -12,7 +14,7 @@ using Microsoft.Win32;
 namespace IdeviceGui.Views;
 
 /// <summary>
-/// 设置窗口（2026-11-02 用户定，docs/01 §2.4）：六个设置分组，每组一个「恢复默认」，另有只读英文「关于」页；
+/// 设置窗口（2026-11-02 用户定，docs/01 §2.4）：七个设置分组，每组一个「恢复默认」，另有只读英文「关于」页；
 /// **窗口内即时预览，点「确定 / 应用」才写库**；「取消 / 关窗」回滚到打开窗口时的值。
 /// </summary>
 internal partial class SettingsWindow : Window
@@ -25,8 +27,10 @@ internal partial class SettingsWindow : Window
     private bool _loading = true;   // XAML 加载期间 Slider 的 Min/Max 赋值会触发 ValueChanged，先挡住
     private bool _applied;
     private bool _applying;
+    private bool _rootOperationRunning;
     private bool _closed;           // 审查 N4：窗口已关，async void 根操作不要再弹框 / 碰控件
     private bool _dirty;            // 审查 N6：没改过就不要在关窗时"回滚一次"（会白跳一下）
+    private string _savedFluentColorMode = ThemeConfig.ColorSystem;
     private readonly System.Windows.Threading.DispatcherTimer _previewTimer;   // 审查 N8：文本框防抖 300 ms
 
     private readonly List<(LibrarySortField Field, string Text)> _sortOptions = new()
@@ -49,6 +53,13 @@ internal partial class SettingsWindow : Window
         (SearchMatchMode.Exact, Strings.Main_Search_ModeExact),
     };
 
+    private readonly List<(LibraryBundleDisplayMode Mode, string Text)> _bundleModeOptions = new()
+    {
+        (LibraryBundleDisplayMode.Collapsed, Strings.Main_Library_BundleModeCollapsed),
+        (LibraryBundleDisplayMode.Adjacent, Strings.Main_Library_BundleModeAdjacent),
+        (LibraryBundleDisplayMode.Off, Strings.Main_Library_BundleModeOff),
+    };
+
     private readonly ObservableCollection<FieldItem> _fields = new();
     private readonly ObservableCollection<QueueFieldItem> _queueFields = new();
     private readonly List<(SearchField Field, System.Windows.Controls.CheckBox Box)> _scopeBoxes = new();
@@ -57,12 +68,16 @@ internal partial class SettingsWindow : Window
 
     public SettingsWindow(MainViewModel vm, MainWindow owner)
     {
+        AppTheme.EnsureForWindow(this);
         InitializeComponent();
         _vm = vm;
         _owner = owner;
 
         var version = typeof(SettingsWindow).Assembly.GetName().Version;
-        AboutVersionText.Text = version is null ? "Version: unknown" : $"Version: {version.ToString(3)}";
+        AboutVersionText.Text = Strings.Format(
+            nameof(Strings.Settings_About_VersionFormat),
+            version is null ? "unknown" : version.ToString(3));
+        AboutAppIconImage.Source = AppTheme.LoadLargeAppIcon(typeof(SettingsWindow).Assembly);
 
         // 取消回滚基线 = 当前视图；默认排序/搜索范围显示 = 已保存的默认值（用户 2026-11-08）。
         _initial = vm.CaptureSettings();
@@ -76,6 +91,8 @@ internal partial class SettingsWindow : Window
         BuildColumnChoices();
         LoadDraftToControls();
         ReloadRoots();
+        TroubleshootFullRescanButton.IsEnabled = _vm.IsLibraryInteractive;
+        _vm.PropertyChanged += OnVmPropertyChanged;
         _loading = false;
 
         _previewTimer = new System.Windows.Threading.DispatcherTimer
@@ -95,13 +112,14 @@ internal partial class SettingsWindow : Window
     {
         SortFieldCombo.ItemsSource = _sortOptions.Select(o => o.Text).ToList();
         MatchModeCombo.ItemsSource = _matchOptions.Select(o => o.Text).ToList();
+        BundleModeCombo.ItemsSource = _bundleModeOptions.Select(o => o.Text).ToList();
 
         foreach (var field in Enum.GetValues<SearchField>())
         {
             var box = new System.Windows.Controls.CheckBox
             {
                 Content = ScopeName(field),
-                Margin = new Thickness(0, 2, 12, 2),
+                Margin = new Thickness(0, 2, 10, 2),
                 VerticalAlignment = VerticalAlignment.Center,
             };
             box.Click += OnAnyChanged;
@@ -123,7 +141,7 @@ internal partial class SettingsWindow : Window
             {
                 Content = LibraryColumnHeader(spec.Key, spec.Header),
                 IsChecked = visible,
-                Margin = new Thickness(0, 2, 12, 2),
+                Margin = new Thickness(0, 2, 10, 2),
                 VerticalAlignment = VerticalAlignment.Center,
             };
             var key = spec.Key;
@@ -193,12 +211,43 @@ internal partial class SettingsWindow : Window
     private void ReloadRoots()
     {
         var entries = _vm.ScanRootEntries()
-            .Select(e => new RootItem(e.Row, e.Label, e.Packages))
+            .Select(e => new RootItem(
+                e.Row,
+                e.Label,
+                e.Packages,
+                !ScanRootIncrementalPrefs.Contains(_draft.StartupSkippedRoots, e.Row.Path),
+                !ScanRootIncrementalPrefs.Contains(_draft.ChangesSkippedRoots, e.Row.Path),
+                !ScanRootIncrementalPrefs.Contains(_draft.HiddenLibraryRoots, e.Row.Path)))
             .ToList();
         RootsList.ItemsSource = entries;
         RootsHint.Text = entries.Count == 0
             ? Strings.Settings_Scan_NoRoots
             : Strings.Format(nameof(Strings.Settings_Scan_RootsCountFormat), entries.Count);
+        UpdateRootButtonsState();
+    }
+
+    private void OnRootsSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        => UpdateRootButtonsState();
+
+    private void UpdateRootButtonsState()
+    {
+        if (_closed) return;
+        AddRootFolderButton.IsEnabled = !_rootOperationRunning;
+        DeleteRootButton.IsEnabled = !_rootOperationRunning && RootsList.SelectedItem is RootItem;
+    }
+
+    private static void SelectOwningListBoxItem(object sender)
+    {
+        var current = sender as DependencyObject;
+        while (current is not null)
+        {
+            if (current is System.Windows.Controls.ListBoxItem item)
+            {
+                item.IsSelected = true;
+                return;
+            }
+            current = VisualTreeHelper.GetParent(current);
+        }
     }
 
     // ── 草稿 ↔ 控件 ─────────────────────────────────────────────────────────
@@ -222,16 +271,27 @@ internal partial class SettingsWindow : Window
 
             foreach (var (field, box) in _scopeBoxes) box.IsChecked = _draft.Scope.Includes(field);
 
-            MergeCheck.IsChecked = _draft.MergeSameBundle;
+            var bundleIndex = _bundleModeOptions.FindIndex(o => o.Mode == _draft.BundleDisplayMode);
+            BundleModeCombo.SelectedIndex = bundleIndex >= 0 ? bundleIndex : 0;
             MissingCheck.IsChecked = _draft.ShowMissingFiles;
             DeviceFamilyRetinaCheck.IsChecked = _draft.DeviceFamilyRetinaText;
 
             BatchSizeBox.Text = _draft.ScanBatchSize.ToString(CultureInfo.InvariantCulture);
             SkipStartupScanCheck.IsChecked = _draft.SkipStartupScan;
+            if (RootsList.ItemsSource is IEnumerable<RootItem> rootItems)
+            {
+                foreach (var rootItem in rootItems)
+                {
+                    rootItem.IncludeInStartup = !ScanRootIncrementalPrefs.Contains(_draft.StartupSkippedRoots, rootItem.Row.Path);
+                    rootItem.IncludeInChanges = !ScanRootIncrementalPrefs.Contains(_draft.ChangesSkippedRoots, rootItem.Row.Path);
+                    rootItem.ShowInLibrary = !ScanRootIncrementalPrefs.Contains(_draft.HiddenLibraryRoots, rootItem.Row.Path);
+                }
+            }
 
             CacheMaxBox.Text = _draft.IconCacheMaxMb.ToString(CultureInfo.InvariantCulture);
             IconMatchScaleCheck.IsChecked = _draft.IconMatchDisplayScale;
             IconDownscaleCheck.IsChecked = _draft.IconDownscaleCache;
+            IconLoadWhileDraggingCheck.IsChecked = _draft.IconLoadWhileDragging;
             IconBucketHint.Text = Strings.Settings_Icons_BucketHint;
 
             LogToFileCheck.IsChecked = _draft.LogToFile;
@@ -252,6 +312,13 @@ internal partial class SettingsWindow : Window
                 }
             }
             LanguageCombo.SelectedIndex = langIndex;
+
+            var normalizedTheme = _draft.Theme.Normalize();
+            _savedFluentColorMode = normalizedTheme.ColorMode;
+            SelectComboTag(ThemeStyleCombo, normalizedTheme.Style);
+            MicaBackdropCheck.IsChecked = normalizedTheme.MicaEnabled;
+            ClickSpringCheck.IsChecked = normalizedTheme.ClickSpringEnabled;
+            UpdateAppearanceDependentState(normalizedTheme.IsFluent);
 
             PollSecondsBox.Text = _draft.PollSeconds.ToString(CultureInfo.InvariantCulture);
             StableSecondsBox.Text = _draft.ReconnectStableSeconds.ToString(CultureInfo.InvariantCulture);
@@ -295,16 +362,36 @@ internal partial class SettingsWindow : Window
         foreach (var (field, box) in _scopeBoxes) scope.Set(field, box.IsChecked == true);
         _draft.Scope = scope;
 
-        _draft.MergeSameBundle = MergeCheck.IsChecked == true;
+        _draft.BundleDisplayMode = _bundleModeOptions[Math.Max(0, BundleModeCombo.SelectedIndex)].Mode;
         _draft.ShowMissingFiles = MissingCheck.IsChecked == true;
         _draft.DeviceFamilyRetinaText = DeviceFamilyRetinaCheck.IsChecked == true;
 
         _draft.ScanBatchSize = ParseInt(BatchSizeBox.Text, _draft.ScanBatchSize, 1, ScanOptions.MaxBatchSize);
         _draft.SkipStartupScan = SkipStartupScanCheck.IsChecked == true;
+        if (RootsList.ItemsSource is IEnumerable<RootItem> rootItems)
+        {
+            var items = rootItems.ToList();
+            _draft.StartupSkippedRoots = new HashSet<string>(
+                items.Where(i => !i.IncludeInStartup)
+                    .Select(i => ScanRootNumbers.Normalize(i.Row.Path))
+                    .Where(p => p.Length > 0),
+                StringComparer.OrdinalIgnoreCase);
+            _draft.ChangesSkippedRoots = new HashSet<string>(
+                items.Where(i => !i.IncludeInChanges)
+                    .Select(i => ScanRootNumbers.Normalize(i.Row.Path))
+                    .Where(p => p.Length > 0),
+                StringComparer.OrdinalIgnoreCase);
+            _draft.HiddenLibraryRoots = new HashSet<string>(
+                items.Where(i => !i.ShowInLibrary)
+                    .Select(i => ScanRootNumbers.Normalize(i.Row.Path))
+                    .Where(p => p.Length > 0),
+                StringComparer.OrdinalIgnoreCase);
+        }
 
         _draft.IconCacheMaxMb = ParseInt(CacheMaxBox.Text, _draft.IconCacheMaxMb, 64, 20480);
         _draft.IconMatchDisplayScale = IconMatchScaleCheck.IsChecked == true;
         _draft.IconDownscaleCache = IconDownscaleCheck.IsChecked == true;
+        _draft.IconLoadWhileDragging = IconLoadWhileDraggingCheck.IsChecked == true;
 
         _draft.LogToFile = LogToFileCheck.IsChecked == true;
         _draft.LogDetailMode = LogDetailCheck.IsChecked == true;
@@ -313,6 +400,15 @@ internal partial class SettingsWindow : Window
         _draft.LogOverlayWidth = ParseInt(OverlayWidthBox.Text, (int)_draft.LogOverlayWidth, 260, 900);
         _draft.UiLanguage = UiLanguage.NormalizeSetting(
             (LanguageCombo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string);
+        var style = GetComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
+        var colorMode = string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal)
+            ? GetComboTag(ColorModeCombo, _savedFluentColorMode)
+            : _savedFluentColorMode;
+        _draft.Theme = new ThemeConfig(
+            style,
+            colorMode,
+            MicaBackdropCheck.IsChecked == true,
+            ClickSpringCheck.IsChecked == true).Normalize();
 
         _draft.PollSeconds = ParseInt(PollSecondsBox.Text, _draft.PollSeconds, 1, 10);
         _draft.ReconnectStableSeconds = ParseInt(StableSecondsBox.Text, _draft.ReconnectStableSeconds, 1, 10);
@@ -373,7 +469,85 @@ internal partial class SettingsWindow : Window
 
     private void OnAnyChanged(object sender, EventArgs e) => Changed();
 
-    private void OnFieldCheckChanged(object sender, RoutedEventArgs e) => Changed();
+    private void OnRootPrefChanged(object sender, RoutedEventArgs e)
+    {
+        SelectOwningListBoxItem(sender);
+        Changed();
+    }
+
+    private void OnFullRescanSettingsClick(object sender, RoutedEventArgs e)
+    {
+        if (_closed) return;
+        if (_vm.RescanAllCommand.CanExecute(null))
+            _vm.RescanAllCommand.Execute(null);
+    }
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_closed) return;
+        if (e.PropertyName is null or nameof(MainViewModel.IsLibraryInteractive) or nameof(MainViewModel.IsScanningLibrary))
+            TroubleshootFullRescanButton.IsEnabled = _vm.IsLibraryInteractive;
+    }
+
+    private void OnThemeStyleSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_loading || _closed) return;
+        var style = GetComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
+        var isFluent = string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal);
+        _loading = true;
+        try
+        {
+            UpdateAppearanceDependentState(isFluent);
+        }
+        finally
+        {
+            _loading = false;
+        }
+        Changed();
+    }
+
+    private void OnColorModeSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_loading || _closed) return;
+        var style = GetComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
+        if (string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal))
+            _savedFluentColorMode = GetComboTag(ColorModeCombo, ThemeConfig.ColorSystem);
+        Changed();
+    }
+
+    private void UpdateAppearanceDependentState(bool isFluent)
+    {
+        ColorModeCombo.IsEnabled = isFluent;
+        MicaBackdropCheck.IsEnabled = isFluent;
+        ClickSpringCheck.IsEnabled = isFluent;
+        AppearanceLegacyHint.Visibility = isFluent ? Visibility.Collapsed : Visibility.Visible;
+        SelectComboTag(
+            ColorModeCombo,
+            isFluent ? _savedFluentColorMode : ThemeConfig.ColorLight);
+    }
+
+    private static void SelectComboTag(System.Windows.Controls.ComboBox combo, string tag)
+    {
+        for (var i = 0; i < combo.Items.Count; i++)
+        {
+            if (combo.Items[i] is System.Windows.Controls.ComboBoxItem item &&
+                string.Equals(item.Tag as string, tag, StringComparison.OrdinalIgnoreCase))
+            {
+                combo.SelectedIndex = i;
+                return;
+            }
+        }
+        if (combo.Items.Count > 0) combo.SelectedIndex = 0;
+    }
+
+    private static string GetComboTag(System.Windows.Controls.ComboBox combo, string fallback)
+        => (combo.SelectedItem as System.Windows.Controls.ComboBoxItem)?.Tag as string ?? fallback;
+
+    private void OnFieldCheckChanged(object sender, RoutedEventArgs e)
+    {
+        SelectOwningListBoxItem(sender);
+        Changed();
+    }
 
     private void OnAllowOutsideWriteClick(object sender, RoutedEventArgs e)
     {
@@ -443,6 +617,7 @@ internal partial class SettingsWindow : Window
             ShowInTaskbar = false,
             Content = root,
         };
+        AppTheme.EnsureForWindow(dialog);
         enableBtn.Click += (_, _) => dialog.DialogResult = true;
         dialog.Loaded += (_, _) => cancelBtn.Focus();
         return dialog.ShowDialog() == true;
@@ -471,18 +646,40 @@ internal partial class SettingsWindow : Window
         _owner.ApplySettingsLayout(_draft.LogHidden, _draft.LogOverlayWidth);
     }
 
-    private void OnManageGroupsSettingsClick(object sender, RoutedEventArgs e)
-    {
-        var manager = new GroupManagerWindow(_vm) { Owner = this };
-        manager.ShowDialog();
-    }
+    private void OnOpenPrimaryLicenseLinkClick(object sender, RoutedEventArgs e)
+        => IdeviceShared.LicenseDialogWindow.ShowPrimaryLicense(
+            this,
+            Strings.License_PrimaryDialog_Title,
+            Strings.License_PrimaryDialog_Header,
+            Strings.License_PrimaryDialog_Fallback,
+            Strings.License_PrimaryDialog_OpenFile,
+            Strings.License_Dialog_Close,
+            Strings.License_Dialog_MissingPathFormat);
 
-    private void OnResetGroupClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: string tag }) return;
-        if (!Enum.TryParse<SettingsGroup>(tag, out var group)) return;
+    private void OnOpenLicensesLinkClick(object sender, RoutedEventArgs e)
+        => IdeviceShared.LicenseDialogWindow.ShowThirdPartyNotices(
+            this,
+            Strings.License_ThirdPartyDialog_Title,
+            Strings.License_ThirdPartyDialog_Header,
+            Strings.License_ThirdPartyDialog_Body,
+            Strings.License_ThirdPartyDialog_OpenFolder,
+            Strings.License_Dialog_Close,
+            Strings.License_Dialog_MissingPathFormat);
 
-        _draft.ResetGroup(group);
+    private void OnOpenIndexFromAboutLinkClick(object sender, RoutedEventArgs e)
+        => _owner.OpenIdeviceIndex();
+
+    private void OnResetAllSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var confirm = AppDialog.Show(
+            this,
+            Strings.Settings_Troubleshoot_ResetAllConfirm,
+            Strings.Settings_Title,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        _draft.ResetAll();
         LoadDraftToControls();
         _dirty = true;
         Preview();
@@ -498,48 +695,75 @@ internal partial class SettingsWindow : Window
     private void OnAddRootClick(object sender, RoutedEventArgs e)
         => SafeFireAndForget.RunHandler(async () =>
         {
-            if (_closed) return;
+            if (_closed || _rootOperationRunning) return;
             var dialog = new OpenFolderDialog { Title = Strings.Settings_Scan_AddRootDialogTitle };
             if (dialog.ShowDialog(this) != true) return;
 
-            var (ok, error) = await _vm.AddScanRootAsync(dialog.FolderName);
-
-            // 审查 N4：await 期间用户可能已关窗 → 只写日志/状态栏，不再弹 MessageBox / 碰控件
-            if (_closed) return;
-            if (!ok)
+            _rootOperationRunning = true;
+            UpdateRootButtonsState();
+            try
             {
-                MessageBox.Show(this,
-                    Strings.Format(nameof(Strings.Settings_Scan_AddRootFailedFormat), error ?? Strings.Settings_Scan_UnknownError),
-                    Strings.Settings_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
+                var (ok, error) = await _vm.AddScanRootAsync(dialog.FolderName);
 
-            ReloadRoots();
+                // 审查 N4：await 期间用户可能已关窗 → 只写日志/状态栏，不再弹 MessageBox / 碰控件
+                if (_closed) return;
+                if (!ok)
+                {
+                    AppDialog.Show(this,
+                        Strings.Format(nameof(Strings.Settings_Scan_AddRootFailedFormat), error ?? Strings.Settings_Scan_UnknownError),
+                        Strings.Settings_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                ReloadRoots();
+            }
+            finally
+            {
+                _rootOperationRunning = false;
+                UpdateRootButtonsState();
+            }
         }, "添加扫描根");
 
     private void OnDeleteRootClick(object sender, RoutedEventArgs e)
         => SafeFireAndForget.RunHandler(async () =>
         {
-            if (_closed) return;
+            if (_closed || _rootOperationRunning) return;
             if (RootsList.SelectedItem is not RootItem item) return;
 
-            var answer = MessageBox.Show(this,
+            var answer = AppDialog.Show(this,
                 Strings.Format(nameof(Strings.Settings_Scan_DeleteRootConfirmFormat), item.Display, item.Packages),
                 Strings.Settings_Title, MessageBoxButton.OKCancel, MessageBoxImage.Warning);
             if (answer != MessageBoxResult.OK) return;
 
-            var (ok, error) = await _vm.DeleteScanRootAsync(item.Row);
-
-            if (_closed) return;   // 审查 N4：关窗后不再弹框/碰控件
-            if (!ok)
+            _rootOperationRunning = true;
+            UpdateRootButtonsState();
+            try
             {
-                MessageBox.Show(this,
-                    Strings.Format(nameof(Strings.Settings_Scan_DeleteRootFailedFormat), error ?? Strings.Settings_Scan_UnknownError),
-                    Strings.Settings_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
+                var (ok, error) = await _vm.DeleteScanRootAsync(item.Row);
 
-            ReloadRoots();
+                if (_closed) return;   // 审查 N4：关窗后不再弹框/碰控件
+                if (!ok)
+                {
+                    AppDialog.Show(this,
+                        Strings.Format(nameof(Strings.Settings_Scan_DeleteRootFailedFormat), error ?? Strings.Settings_Scan_UnknownError),
+                        Strings.Settings_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                var deletedKey = ScanRootNumbers.Normalize(item.Row.Path);
+                _draft.StartupSkippedRoots.Remove(deletedKey);
+                _draft.ChangesSkippedRoots.Remove(deletedKey);
+                _draft.HiddenLibraryRoots.Remove(deletedKey);
+                _initial.StartupSkippedRoots.Remove(deletedKey);
+                _initial.ChangesSkippedRoots.Remove(deletedKey);
+                _initial.HiddenLibraryRoots.Remove(deletedKey);
+                ReloadRoots();
+            }
+            finally
+            {
+                _rootOperationRunning = false;
+                UpdateRootButtonsState();
+            }
         }, "删除扫描根");
 
     private void OnFieldUpClick(object sender, RoutedEventArgs e) => MoveField(-1);
@@ -560,7 +784,11 @@ internal partial class SettingsWindow : Window
         SchedulePreview();
     }
 
-    private void OnQueueFieldCheckChanged(object sender, RoutedEventArgs e) => Changed();
+    private void OnQueueFieldCheckChanged(object sender, RoutedEventArgs e)
+    {
+        SelectOwningListBoxItem(sender);
+        Changed();
+    }
 
     private void OnQueueFieldUpClick(object sender, RoutedEventArgs e) => MoveQueueField(-1);
 
@@ -589,9 +817,19 @@ internal partial class SettingsWindow : Window
             try
             {
                 await ApplyAllAsync(persist: true);
+                _applying = false;
                 _applied = true;
                 _closed = true;
                 if (IsVisible) Close();
+            }
+            catch (Exception ex)
+            {
+                if (!_closed && IsVisible)
+                {
+                    AppDialog.Show(this,
+                        Strings.Format(nameof(Strings.Main_Status_SaveSettingsFailedFormat), ex.GetType().Name + ": " + ex.Message),
+                        Strings.Settings_Title, MessageBoxButton.OK, MessageBoxImage.Error);
+                }
             }
             finally
             {
@@ -609,6 +847,15 @@ internal partial class SettingsWindow : Window
             try
             {
                 await ApplyAllAsync(persist: true);
+            }
+            catch (Exception ex)
+            {
+                if (!_closed && IsVisible)
+                {
+                    AppDialog.Show(this,
+                        Strings.Format(nameof(Strings.Main_Status_SaveSettingsFailedFormat), ex.GetType().Name + ": " + ex.Message),
+                        Strings.Settings_Title, MessageBoxButton.OK, MessageBoxImage.Error);
+                }
             }
             finally
             {
@@ -648,9 +895,20 @@ internal partial class SettingsWindow : Window
         UpdateDerivedHints();
     }
 
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (_applying)
+        {
+            e.Cancel = true;
+            return;
+        }
+        base.OnClosing(e);
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        _vm.PropertyChanged -= OnVmPropertyChanged;
         _previewTimer.Stop();
 
         // 审查 N6：没改过就别回滚（否则行高/布局/列宽会白跳一下）；
@@ -667,18 +925,50 @@ internal partial class SettingsWindow : Window
 
     // ── 列表项模型 ──────────────────────────────────────────────────────────
 
-    private sealed class RootItem
+    private sealed class RootItem : ObservableObject
     {
-        public RootItem(ScanRootRow row, string label, int packages)
+        private bool _includeInStartup;
+        private bool _includeInChanges;
+        private bool _showInLibrary;
+
+        public RootItem(
+            ScanRootRow row,
+            string label,
+            int packages,
+            bool includeInStartup,
+            bool includeInChanges,
+            bool showInLibrary)
         {
             Row = row;
             Label = label;
             Packages = packages;
+            _includeInStartup = includeInStartup;
+            _includeInChanges = includeInChanges;
+            _showInLibrary = showInLibrary;
         }
 
         public ScanRootRow Row { get; }
         public string Label { get; }
         public int Packages { get; }
+
+        public bool IncludeInStartup
+        {
+            get => _includeInStartup;
+            set => SetProperty(ref _includeInStartup, value);
+        }
+
+        public bool IncludeInChanges
+        {
+            get => _includeInChanges;
+            set => SetProperty(ref _includeInChanges, value);
+        }
+
+        public bool ShowInLibrary
+        {
+            get => _showInLibrary;
+            set => SetProperty(ref _showInLibrary, value);
+        }
+
         public string Display => Strings.Format(nameof(Strings.Settings_Scan_RootItemFormat), Label, Row.Path, Packages);
 
         public override string ToString() => Display;
@@ -713,18 +1003,6 @@ internal partial class SettingsWindow : Window
             get => _visible;
             set => SetProperty(ref _visible, value);
         }
-    }
-
-    private void OnOpenLicensesClick(object sender, RoutedEventArgs e)
-    {
-        var text =
-            "Legacy IPA Manager for Windows\r\n" +
-            "License: GNU GPL v2 or later (LICENSE / COPYING).\r\n\r\n" +
-            "Bundled third-party components:\r\n" +
-            "· aria2 1.37.0 — GNU GPL v2; see aria2-LICENSE.txt, aria2-LICENSE-OpenSSL.txt and aria2-SOURCE.txt in the program directory.\r\n" +
-            "· libimobiledevice / libusbmuxd / libplist / OpenSSL / libzip / zlib / libbz2 / liblzma / libzstd — see the notices shipped with the toolkit.\r\n\r\n" +
-            "This is an unofficial third-party tool, not affiliated with Apple Inc.";
-        MessageBox.Show(this, text, "Third-party licenses", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private sealed class QueueFieldItem : ObservableObject

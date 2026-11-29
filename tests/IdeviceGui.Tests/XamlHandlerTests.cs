@@ -67,15 +67,24 @@ public sealed class XamlHandlerTests
     [Fact]
     public void 页签进度条用渲染变换而不是绑定实际宽度()
     {
-        var xaml = File.ReadAllText(Path.Combine(
-            RepoRoot(), "IdeviceGui", "prototype", "IdeviceGui", "Views", "MainWindow.xaml"));
+        var root = RepoRoot();
+        var mainXaml = File.ReadAllText(Path.Combine(
+            root, "IdeviceGui", "prototype", "IdeviceGui", "Views", "MainWindow.xaml"));
+        var fluentXaml = File.ReadAllText(Path.Combine(
+            root, "IdeviceGui", "prototype", "Shared", "Themes", "Theme.Fluent.xaml"));
+        var legacyXaml = File.ReadAllText(Path.Combine(
+            root, "IdeviceGui", "prototype", "Shared", "Themes", "Theme.Legacy.xaml"));
 
-        // 2026-11-06 新模板：固定当前状态块 + TabBlocks 分块进度条，文字叠在条上。
-        Assert.Contains("ItemsSource=\"{Binding TabBlocks}\"", xaml, StringComparison.Ordinal);
-        Assert.Contains("CurrentStatusBrush", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("ProgressFillFraction", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("AncestorType=TabItem", xaml, StringComparison.Ordinal);
-        Assert.DoesNotContain("ProgressFillWidth", xaml, StringComparison.Ordinal);
+        // 当前状态块在 MainWindow.xaml；TabBlocks 全背景进度条位于 Theme.Fluent / Theme.Legacy 的 Theme_DeviceTabTemplate 中。
+        Assert.Contains("CurrentVisual", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("ItemsSource=\"{Binding TabBlocks}\"", fluentXaml, StringComparison.Ordinal);
+        Assert.Contains("ItemsSource=\"{Binding TabBlocks}\"", legacyXaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("AncestorType=TabItem", mainXaml, StringComparison.Ordinal);
+        foreach (var xaml in new[] { mainXaml, fluentXaml, legacyXaml })
+        {
+            Assert.DoesNotContain("ProgressFillFraction", xaml, StringComparison.Ordinal);
+            Assert.DoesNotContain("ProgressFillWidth", xaml, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

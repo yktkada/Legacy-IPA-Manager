@@ -281,7 +281,8 @@ internal static class IndexImporter
         string? settingsPath = null,
         IProgress<IndexImportProgress>? progress = null,
         CancellationToken ct = default,
-        HttpMessageHandler? httpHandler = null)
+        HttpMessageHandler? httpHandler = null,
+        bool verifyBaseRevision = true)
     {
         if (!ExternalLinkOpener.TryCreateSafeHttpUri(updateUrl, out var rootUri) || rootUri is null)
             throw new InvalidDataException(Strings.Import_Error_UpdateUrlInvalid);
@@ -331,7 +332,7 @@ internal static class IndexImporter
                 var manifestRes = await ImportJsonAsync(
                     localManifest,
                     targetDbPath,
-                    new IndexImportOptions(mode, mergeSources, VerifyBaseRevision: true),
+                    new IndexImportOptions(mode, mergeSources, VerifyBaseRevision: verifyBaseRevision),
                     externalSeed,
                     progress,
                     ct).ConfigureAwait(false);
@@ -350,7 +351,7 @@ internal static class IndexImporter
             var result = await ImportJsonAsync(
                 localPatch,
                 targetDbPath,
-                new IndexImportOptions(mode, mergeSources, VerifyBaseRevision: true),
+                new IndexImportOptions(mode, mergeSources, VerifyBaseRevision: verifyBaseRevision),
                 externalSeed,
                 progress,
                 ct).ConfigureAwait(false);
@@ -717,25 +718,32 @@ internal static class IndexImporter
 
         if (fullSourcePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
-            // Peek optional top-level envelope metadata (base_revision, target_revision, revision, generated_at)
+            // Peek optional top-level envelope metadata + SHA-256 in a single pass
             string? baseRev = null;
             string? targetRev = null;
             string? generatedAt = null;
+            string sha256;
+            using (var sha = SHA256.Create())
             using (var fs = File.OpenRead(fullSourcePath))
-            using (var doc = JsonDocument.Parse(fs))
+            using (var crypto = new CryptoStream(fs, sha, CryptoStreamMode.Read))
             {
-                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                using (var doc = JsonDocument.Parse(crypto))
                 {
-                    baseRev = ReadOptionalString(doc.RootElement, "base_revision");
-                    targetRev = ReadOptionalString(doc.RootElement, "target_revision")
-                                ?? ReadOptionalString(doc.RootElement, "revision");
-                    generatedAt = ReadOptionalString(doc.RootElement, "generated_at");
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        baseRev = ReadOptionalString(doc.RootElement, "base_revision");
+                        targetRev = ReadOptionalString(doc.RootElement, "target_revision")
+                                    ?? ReadOptionalString(doc.RootElement, "revision");
+                        generatedAt = ReadOptionalString(doc.RootElement, "generated_at");
+                    }
                 }
+                crypto.CopyTo(Stream.Null);
+                sha256 = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
             }
 
             return new ImportPackage(
                 [new InputSourceDescriptor(fullSourcePath, IsGzip: false, IsJsonl: false, baseRev, targetRev)],
-                ComputeFileSha256Hex(fullSourcePath, ct),
+                sha256,
                 generatedAt,
                 baseRev,
                 targetRev,
@@ -801,9 +809,11 @@ internal static class IndexImporter
                 VerifyFileBytesAndSha256(dFull, dBytes, dSha, ct);
 
                 var dComp = ReadOptionalString(deltaEl, "compression") ?? "";
+                var dFormat = ReadOptionalString(deltaEl, "format");
                 var dGzip = string.Equals(dComp, "gzip", StringComparison.OrdinalIgnoreCase) ||
                             dFull.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
-                var dJsonl = dFull.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
+                var dJsonl = string.Equals(dFormat, "jsonl", StringComparison.OrdinalIgnoreCase) ||
+                             dFull.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
                              dFull.EndsWith(".jsonl.gz", StringComparison.OrdinalIgnoreCase);
                 inputs.Add(new InputSourceDescriptor(dFull, dGzip, dJsonl));
             }

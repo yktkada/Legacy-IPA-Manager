@@ -62,14 +62,14 @@ public sealed class LibraryViewCacheTests
             Row(3, "Gyro", "com.gyro", "1.2"),
             Row(4, "Solo", "com.solo"),
         };
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(rows);
         view.Build();   // 首轮自动收起组
 
         var expanded = view.ToggleGroupFast("com.gyro");
         Assert.Contains(expanded, r => r.IsGroupMember);
 
-        var fresh = new LibraryView();
+        var fresh = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         fresh.ReplaceAll(rows);
         fresh.Build();
         fresh.ToggleGroup("com.gyro");
@@ -117,7 +117,7 @@ public sealed class LibraryViewCacheTests
     [Fact]
     public void 数据版本变化_组内容快照刷新()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "Gyro", "com.gyro", "1.0"),
@@ -152,7 +152,7 @@ public sealed class LibraryViewCacheTests
     [Fact]
     public void 合并开关关闭_成员缩进复位()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[] { Row(1, "Gyro", "com.gyro"), Row(2, "Gyro", "com.gyro") });
         Assert.Contains(view.Build(), r => r.IsGroup);
 
@@ -221,7 +221,7 @@ public sealed class LibraryViewCacheTests
     [Fact]
     public void 组行状态_每轮Build重算()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[] { Row(1, "Gyro", "com.gyro"), Row(2, "Gyro", "com.gyro") });
         Assert.Equal(LibraryMarker.None, Assert.Single(view.Build(), r => r.IsGroup).Marker);
 
@@ -243,13 +243,13 @@ public sealed class LibraryViewCacheTests
             Row(7, "SingleAfter", "com.after", appSize: 50),
         };
 
-        var view = new LibraryView { Sort = new LibrarySort(LibrarySortField.AppSize, Descending: true) };
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed, Sort = new LibrarySort(LibrarySortField.AppSize, Descending: true) };
         view.ReplaceAll(rows);
         var initial = view.Build();
         Assert.Equal(new[] { "SingleBefore", "GroupA", "SingleMiddle", "GroupB", "SingleAfter" },
             initial.Select(r => r.Name).ToArray());
 
-        var fresh = new LibraryView { Sort = new LibrarySort(LibrarySortField.AppSize, Descending: true) };
+        var fresh = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed, Sort = new LibrarySort(LibrarySortField.AppSize, Descending: true) };
         fresh.ReplaceAll(rows);
         fresh.Build();
 

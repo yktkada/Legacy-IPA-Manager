@@ -56,46 +56,61 @@ internal sealed class Aria2Daemon : IAsyncDisposable
                 ?? Strings.Format(nameof(Strings.Download_Error_DaemonFailedFormat), "aria2 not verified"));
         }
 
-        var port = PickFreeLoopbackPort();
-        var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
-        var sessionFile = DownloadPathPolicy.ResolveSessionFilePath(settings, programDir, settingsPath);
-
         // Delete any stale aria2.session before starting aria2c.exe so untracked GIDs are never resumed.
+        var sessionFile = DownloadPathPolicy.ResolveSessionFilePath(settings, programDir, settingsPath);
         CleanupStaleSessionFile(sessionFile);
         var defaultSessionFile = Path.Combine(Path.GetFullPath(programDir), "data", "aria2.session");
         if (!string.Equals(sessionFile, defaultSessionFile, StringComparison.OrdinalIgnoreCase))
             CleanupStaleSessionFile(defaultSessionFile);
 
-        var psi = new ProcessStartInfo(verified.ExePath)
+        const int maxAttempts = 3;
+        Exception? lastFailure = null;
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = Path.GetDirectoryName(verified.ExePath) ?? programDir,
-        };
+            ct.ThrowIfCancellationRequested();
+            var port = PickFreeLoopbackPort();
+            var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+            var psi = new ProcessStartInfo(verified.ExePath)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                WorkingDirectory = Path.GetDirectoryName(verified.ExePath) ?? programDir,
+            };
 
-        foreach (var arg in BuildArguments(settings, port, secret, sessionFile))
-            psi.ArgumentList.Add(arg);
+            foreach (var arg in BuildArguments(settings, port, secret, sessionFile))
+                psi.ArgumentList.Add(arg);
 
-        var process = Process.Start(psi) ?? throw new InvalidOperationException(
-            Strings.Format(nameof(Strings.Download_Error_DaemonFailedFormat), "Process.Start returned null"));
+            var process = Process.Start(psi) ?? throw new InvalidOperationException(
+                Strings.Format(nameof(Strings.Download_Error_DaemonFailedFormat), "Process.Start returned null"));
 
-        var stdoutDrain = DrainAsync(process.StandardOutput);
-        var stderrDrain = DrainCaptureAsync(process.StandardError);
-        var rpc = new Aria2RpcClient(port, secret);
-        var daemon = new Aria2Daemon(process, stdoutDrain, stderrDrain, port, secret, sessionFile, rpc);
+            var stdoutDrain = DrainAsync(process.StandardOutput);
+            var stderrDrain = DrainCaptureAsync(process.StandardError);
+            var rpc = new Aria2RpcClient(port, secret);
+            var daemon = new Aria2Daemon(process, stdoutDrain, stderrDrain, port, secret, sessionFile, rpc);
 
-        try
-        {
-            await WaitForRpcReadyAsync(daemon, ct).ConfigureAwait(false);
-            return daemon;
+            try
+            {
+                await WaitForRpcReadyAsync(daemon, ct).ConfigureAwait(false);
+                return daemon;
+            }
+            catch (OperationCanceledException)
+            {
+                await daemon.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastFailure = ex;
+                await daemon.DisposeAsync().ConfigureAwait(false);
+                if (attempt == maxAttempts)
+                    throw;
+            }
         }
-        catch
-        {
-            await daemon.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
+
+        throw lastFailure ?? new InvalidOperationException(
+            Strings.Format(nameof(Strings.Download_Error_DaemonFailedFormat), "aria2 failed to start"));
     }
 
     private static async Task WaitForRpcReadyAsync(Aria2Daemon daemon, CancellationToken ct)
@@ -138,12 +153,19 @@ internal sealed class Aria2Daemon : IAsyncDisposable
         string secret,
         string sessionFile)
     {
+        var safeUa = DownloadSettings.SanitizeUserAgent(settings.UserAgent);
         var args = new List<string>
         {
+            "--no-conf=true",
             "--enable-rpc=true",
             "--rpc-listen-all=false",
             $"--rpc-listen-port={port.ToString(CultureInfo.InvariantCulture)}",
             $"--rpc-secret={secret}",
+            "--enable-dht=false",
+            "--enable-dht6=false",
+            "--bt-enable-lpd=false",
+            "--enable-peer-exchange=false",
+            "--check-certificate=true",
             "--auto-file-renaming=false",
             "--allow-overwrite=true",
             "--file-allocation=none",
@@ -158,7 +180,7 @@ internal sealed class Aria2Daemon : IAsyncDisposable
             $"--timeout={settings.Timeout.ToString(CultureInfo.InvariantCulture)}",
             $"--connect-timeout={settings.Timeout.ToString(CultureInfo.InvariantCulture)}",
             $"--continue={(settings.Continue ? "true" : "false")}",
-            $"--user-agent={settings.UserAgent}",
+            $"--user-agent={safeUa}",
             $"--stop-with-process={Environment.ProcessId.ToString(CultureInfo.InvariantCulture)}",
             "--auto-save-interval=30",
         };

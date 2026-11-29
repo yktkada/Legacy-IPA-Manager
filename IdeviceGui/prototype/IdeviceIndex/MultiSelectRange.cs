@@ -40,4 +40,50 @@ internal static class MultiSelectRange
         }
         return true;
     }
+
+    /// <summary>增量拖动范围更新：仅更新对称差集，避免每次 MouseMove 遍历全表。</summary>
+    public static void ApplyIncremental<T>(
+        IReadOnlyList<T> rows,
+        int anchorIndex,
+        int currentIndex,
+        ref int prevFirst,
+        ref int prevLast,
+        IReadOnlySet<T> baseSelection,
+        Func<T, bool> skip,
+        Action<T, bool>? onChanged = null) where T : class, IMultiSelectRow
+    {
+        var first = Math.Min(anchorIndex, currentIndex);
+        var last = Math.Max(anchorIndex, currentIndex);
+        if (first < 0 || last >= rows.Count) return;
+
+        if (prevFirst < 0)
+        {
+            for (var i = first; i <= last; i++)
+                SetRow(rows[i], inRange: true);
+        }
+        else
+        {
+            var scanStart = Math.Min(prevFirst, first);
+            var scanEnd = Math.Max(prevLast, last);
+            for (var i = scanStart; i <= scanEnd; i++)
+            {
+                var wasIn = i >= prevFirst && i <= prevLast;
+                var isIn = i >= first && i <= last;
+                if (wasIn == isIn) continue;
+                SetRow(rows[i], isIn);
+            }
+        }
+
+        prevFirst = first;
+        prevLast = last;
+
+        void SetRow(T row, bool inRange)
+        {
+            if (skip(row)) return;
+            var desired = baseSelection.Contains(row) ^ inRange;
+            if (row.IsMultiSelected == desired) return;
+            row.IsMultiSelected = desired;
+            onChanged?.Invoke(row, desired);
+        }
+    }
 }

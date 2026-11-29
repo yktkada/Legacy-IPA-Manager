@@ -72,6 +72,9 @@ internal sealed class IconCacheOptions
     /// <summary>设置键：缓存档位倍数（相对 <see cref="DisplaySizes"/> 出来的目标）——留给 UI 微调用。</summary>
     public const string BucketRoundKey = "Icons.BucketRound";
 
+    /// <summary>设置键：拖动滚动条滑块期间是否实时后台解码未缓存图标（默认 true；false = 拖动只命中内存缓存，松手再解码）。</summary>
+    public const string LoadWhileDraggingKey = "Icons.LoadWhileDragging";
+
     public const int DefaultCacheMaxMb = 2048;
 
     /// <summary>常用的图标"逻辑像素"尺寸；UI 确定后再调整（列表行高 / 信息区大小）。</summary>

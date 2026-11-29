@@ -237,6 +237,7 @@ public sealed class UiAuditFixTests
     public void P3_3与P3_4_多选展开组与全选计数排除缺失文件()
     {
         var vm = new MainViewModel(new FakeCliRunner(), new FakeAfcHelper(), pipeNameOverride: "");
+        vm.LibraryBundleDisplayMode = LibraryBundleDisplayMode.Collapsed;
         vm.LibraryViewForTest.ReplaceAll([
             MakePackage(1, "Same", "com.test.same"),
             MakePackage(2, "Same", "com.test.same"),
@@ -292,6 +293,7 @@ public sealed class UiAuditFixTests
     public void P3_UI_新1_隐藏已选组成员经RefreshLibraryRows追加后清除组缩进与底线()
     {
         var vm = new MainViewModel(new FakeCliRunner(), new FakeAfcHelper(), pipeNameOverride: "");
+        vm.LibraryBundleDisplayMode = LibraryBundleDisplayMode.Collapsed;
         vm.LibraryViewForTest.ReplaceAll([
             MakePackage(1, "GroupApp", "com.test.group"),
             MakePackage(2, "GroupApp", "com.test.group"),
@@ -537,6 +539,11 @@ public sealed class UiAuditEnvTests
                 Assert.Contains(vm.LibraryRows, r => r.BundleId == "com.db.only");
                 Assert.DoesNotContain(vm.LibraryRows, r => r.BundleId == "com.disk.only");
                 Assert.Contains(vm.AllLogLines, l => l.Text.Contains("已跳过启动增量扫描"));
+                Assert.Contains("1", vm.StatusMessage);
+
+                // P3-UI-新2：跳过启动扫描后手动执行 ManualScanAsync，磁盘未入库 IPA 应补扫入库
+                await vm.ManualScanAsync();
+                Assert.Contains(vm.LibraryRows, r => r.BundleId == "com.disk.only");
             }
             finally
             {
@@ -656,12 +663,16 @@ public sealed class UiAuditEnvTests
 
             Assert.True(vm.StatusIsError);
             Assert.Equal("critical-err", vm.StatusMessage);
+            Assert.Single(vm.StatusHistory);
+
+            vm.ShowStatus("important-ok", recordHistory: true);
+            Assert.Equal("critical-err", vm.StatusMessage);
             Assert.Equal(2, vm.StatusHistory.Count);
-            Assert.Equal("routine-ok", vm.StatusHistory[0].Message);
-            Assert.False(vm.StatusHistory[0].IsError);
-            Assert.Equal("critical-err", vm.StatusHistory[1].Message);
-            Assert.True(vm.StatusHistory[1].IsError);
-            Assert.Contains("routine-ok", vm.StatusHoverSummary);
+            Assert.Equal("critical-err", vm.StatusHistory[0].Message);
+            Assert.True(vm.StatusHistory[0].IsError);
+            Assert.Equal("important-ok", vm.StatusHistory[1].Message);
+            Assert.False(vm.StatusHistory[1].IsError);
+            Assert.Contains("important-ok", vm.StatusHoverSummary);
             Assert.Contains("critical-err", vm.StatusHoverSummary);
 
             Assert.Equal(MainViewModel.FileReachability.Reachable, await vm.ProbeFileReachableAsync(existingPath));
@@ -707,6 +718,40 @@ public sealed class UiAuditEnvTests
         finally
         {
             await vm.ShutdownAsync();
+            Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
+        }
+    }
+
+    [Fact]
+    public async Task 删光所有扫描根后_增量扫描不再悄悄补回默认目录()
+    {
+        using var ws = new TestWorkspace("delete-all-roots-stay-empty");
+        var prevData = Environment.GetEnvironmentVariable(AppPaths.DataDirectoryEnvVar);
+        Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, ws.Root);
+        try
+        {
+            var vm = new MainViewModel(new FakeCliRunner(), new FakeAfcHelper(), scanRootOverride: ws.Root, pipeNameOverride: "");
+            await vm.OpenDatabaseForTestAsync();
+            var db = vm.DatabaseForTest!;
+
+            var rootDir = System.IO.Path.Combine(ws.Root, "my-ipas");
+            System.IO.Directory.CreateDirectory(rootDir);
+            var (added, addErr) = await vm.AddScanRootAsync(rootDir);
+            Assert.True(added, addErr);
+
+            var rootRow = Assert.Single(ScanRootStore.List(db));
+            var (deleted, delErr) = await vm.DeleteScanRootAsync(rootRow);
+            Assert.True(deleted, delErr);
+            Assert.Empty(ScanRootStore.List(db));
+
+            // 后续手动扫描发现 roots 已初始化过且被人为清空，不得再悄悄添加默认目录
+            await vm.ManualScanAsync();
+            Assert.Empty(ScanRootStore.List(db));
+
+            await vm.ShutdownAsync();
+        }
+        finally
+        {
             Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
         }
     }

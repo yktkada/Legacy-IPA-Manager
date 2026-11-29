@@ -23,31 +23,41 @@ internal enum JumpBarLayoutTier
 
 /// <summary>
 /// 横向快速定位栏（0-9、A-Z、#）：主程序（资料库/设备应用）与 IdeviceIndex 共用。
-/// 自适应优先级：① 空间充足全显（空桶灰置禁用）→ ② 隐藏灰色空桶 → ③ 压缩间距 → ④ 开启横向滚动（Shift+滚轮 + 2.5px 极窄浅滚动条）。
+/// 自适应优先级：① 空间充足全显（空桶灰置禁用）→ ② 隐藏灰色空桶 → ③ 在 [min, max] 间距区间内无极连续压缩以贴合可用宽度 → ④ 触底仍放不下时开启横向滚动（Shift+滚轮 + 2.5px 极窄浅滚动条）。
 /// </summary>
 internal sealed class AlphabetJumpBar : Border
 {
+    private const double MaxPadX = 5.0;
+    private const double MinPadX = 1.5;
+    private const double MaxMarginX = 1.5;
+    private const double MinMarginX = 0.0;
+    private const double MaxMinWidth = 19.0;
+    private const double MinMinWidth = 13.0;
+
     private readonly ScrollViewer _scrollViewer;
     private readonly StackPanel _panel;
     private readonly Button[] _buttons = new Button[AlphabetBuckets.BucketCount];
     private readonly bool[] _available = new bool[AlphabetBuckets.BucketCount];
-    private readonly double[] _normalWidths = new double[AlphabetBuckets.BucketCount];
-    private readonly double[] _compactWidths = new double[AlphabetBuckets.BucketCount];
+    private readonly double[] _baseWidths = new double[AlphabetBuckets.BucketCount];
 
     private JumpBarLayoutTier _currentTier = JumpBarLayoutTier.Full;
+    private double _currentScale = 1.0;
     private double _lastMeasuredWidth = double.NaN;
 
     public event Action<int>? BucketClicked;
 
     internal JumpBarLayoutTier CurrentTierForTests => _currentTier;
+    internal double CurrentScaleForTests => _currentScale;
     internal IReadOnlyList<Button> ButtonsForTests => _buttons;
 
     public AlphabetJumpBar()
     {
-        BorderThickness = new Thickness(0, 0, 0, 1);
-        BorderBrush = new SolidColorBrush(Color.FromRgb(0xE2, 0xE2, 0xE2));
-        Background = new SolidColorBrush(Color.FromRgb(0xFA, 0xFA, 0xFC));
-        Padding = new Thickness(2, 2, 2, 1);
+        SetResourceReference(BorderThicknessProperty, AppTheme.JumpBarBorderThicknessKey);
+        SetResourceReference(CornerRadiusProperty, AppTheme.JumpBarCornerRadiusKey);
+        SetResourceReference(BorderBrushProperty, AppTheme.JumpBarBorderBrushKey);
+        SetResourceReference(BackgroundProperty, AppTheme.JumpBarBgBrushKey);
+        Padding = new Thickness(6, 3, 6, 3);
+        HorizontalAlignment = HorizontalAlignment.Stretch;
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;
 
@@ -120,40 +130,45 @@ internal sealed class AlphabetJumpBar : Border
     private void ApplyResponsiveLayout(double containerWidth)
     {
         _lastMeasuredWidth = containerWidth;
-        var usableWidth = Math.Max(0, containerWidth - Padding.Left - Padding.Right - 4);
+        var usableWidth = Math.Max(0, containerWidth - Padding.Left - Padding.Right - BorderThickness.Left - BorderThickness.Right - 4);
         if (usableWidth <= 0) return;
 
-        var fullWidth = 0.0;
-        var activeNormalWidth = 0.0;
-        var activeCompactWidth = 0.0;
-        for (var i = 0; i < _buttons.Length; i++)
-        {
-            fullWidth += _normalWidths[i];
-            if (_available[i])
-            {
-                activeNormalWidth += _normalWidths[i];
-                activeCompactWidth += _compactWidths[i];
-            }
-        }
+        var fullMaxWidth = TotalWidthAtScale(activeOnly: false, t: 1.0);
+        var activeMaxWidth = TotalWidthAtScale(activeOnly: true, t: 1.0);
+        var activeMinWidth = TotalWidthAtScale(activeOnly: true, t: 0.0);
 
         JumpBarLayoutTier tier;
-        if (fullWidth <= usableWidth)
+        double scale;
+        if (fullMaxWidth <= usableWidth)
+        {
             tier = JumpBarLayoutTier.Full;
-        else if (activeNormalWidth <= usableWidth)
+            scale = 1.0;
+        }
+        else if (activeMaxWidth <= usableWidth)
+        {
             tier = JumpBarLayoutTier.HideEmpty;
-        else if (activeCompactWidth <= usableWidth)
+            scale = 1.0;
+        }
+        else if (activeMinWidth <= usableWidth)
+        {
             tier = JumpBarLayoutTier.Compact;
+            scale = SolveContinuousScale(activeOnly: true, usableWidth);
+        }
         else
+        {
             tier = JumpBarLayoutTier.Scroll;
+            scale = 0.0;
+        }
 
         _currentTier = tier;
+        _currentScale = scale;
 
         var hideEmpty = tier != JumpBarLayoutTier.Full;
-        var compact = tier is JumpBarLayoutTier.Compact or JumpBarLayoutTier.Scroll;
-
-        var pad = compact ? new Thickness(3, 1, 3, 1) : new Thickness(5, 1, 5, 1);
-        var margin = compact ? new Thickness(0.5, 0, 0.5, 0) : new Thickness(1.5, 0, 1.5, 0);
-        var minWidth = compact ? 15.0 : 19.0;
+        var padX = Math.Round(Lerp(MinPadX, MaxPadX, scale), 2);
+        var marginX = Math.Round(Lerp(MinMarginX, MaxMarginX, scale), 2);
+        var minWidth = Math.Round(Lerp(MinMinWidth, MaxMinWidth, scale), 2);
+        var pad = new Thickness(padX, 1, padX, 1);
+        var margin = new Thickness(marginX, 0, marginX, 0);
 
         for (var i = 0; i < _buttons.Length; i++)
         {
@@ -171,27 +186,55 @@ internal sealed class AlphabetJumpBar : Border
             _scrollViewer.ScrollToHorizontalOffset(0);
     }
 
+    private double TotalWidthAtScale(bool activeOnly, double t)
+    {
+        var padX = Lerp(MinPadX, MaxPadX, t);
+        var marginX = Lerp(MinMarginX, MaxMarginX, t);
+        var minWidth = Lerp(MinMinWidth, MaxMinWidth, t);
+        var sum = 0.0;
+        for (var i = 0; i < _buttons.Length; i++)
+        {
+            if (activeOnly && !_available[i]) continue;
+            sum += Math.Max(minWidth, _baseWidths[i] + 2.0 * padX) + 2.0 * marginX;
+        }
+        return sum;
+    }
+
+    private double SolveContinuousScale(bool activeOnly, double usableWidth)
+    {
+        var lo = 0.0;
+        var hi = 1.0;
+        for (var iter = 0; iter < 20; iter++)
+        {
+            var mid = 0.5 * (lo + hi);
+            if (TotalWidthAtScale(activeOnly, mid) <= usableWidth)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        return lo;
+    }
+
+    private static double Lerp(double min, double max, double t) => min + (max - min) * Math.Clamp(t, 0.0, 1.0);
+
     private void MeasureButtonWidths()
     {
         var unlimited = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        var zero = new Thickness(0);
+        var defaultPad = new Thickness(MaxPadX, 1, MaxPadX, 1);
+        var defaultMargin = new Thickness(MaxMarginX, 0, MaxMarginX, 0);
         for (var i = 0; i < _buttons.Length; i++)
         {
             var btn = _buttons[i];
-            btn.Padding = new Thickness(5, 1, 5, 1);
-            btn.Margin = new Thickness(1.5, 0, 1.5, 0);
-            btn.MinWidth = 19.0;
+            btn.Padding = zero;
+            btn.Margin = zero;
+            btn.MinWidth = 0.0;
             btn.Measure(unlimited);
-            _normalWidths[i] = btn.DesiredSize.Width + 3.0;
+            _baseWidths[i] = btn.DesiredSize.Width;
 
-            btn.Padding = new Thickness(3, 1, 3, 1);
-            btn.Margin = new Thickness(0.5, 0, 0.5, 0);
-            btn.MinWidth = 15.0;
-            btn.Measure(unlimited);
-            _compactWidths[i] = btn.DesiredSize.Width + 1.0;
-
-            btn.Padding = new Thickness(5, 1, 5, 1);
-            btn.Margin = new Thickness(1.5, 0, 1.5, 0);
-            btn.MinWidth = 19.0;
+            btn.Padding = defaultPad;
+            btn.Margin = defaultMargin;
+            btn.MinWidth = MaxMinWidth;
         }
     }
 
@@ -212,7 +255,7 @@ internal sealed class AlphabetJumpBar : Border
         var style = new Style(typeof(Button));
         style.Setters.Add(new Setter(Control.FontSizeProperty, 11.0));
         style.Setters.Add(new Setter(HeightProperty, 20.0));
-        style.Setters.Add(new Setter(Control.ForegroundProperty, new SolidColorBrush(Color.FromRgb(0x2D, 0x37, 0x48))));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(AppTheme.JumpBarFgBrushKey)));
         style.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
         style.Setters.Add(new Setter(Control.BorderBrushProperty, Brushes.Transparent));
         style.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
@@ -231,15 +274,15 @@ internal sealed class AlphabetJumpBar : Border
         style.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(Button)) { VisualTree = borderFactory }));
 
         var hoverTrigger = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hoverTrigger.Setters.Add(new Setter(Control.BackgroundProperty, new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0))));
+        hoverTrigger.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(AppTheme.JumpBarHoverBrushKey)));
         style.Triggers.Add(hoverTrigger);
 
         var pressedTrigger = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
-        pressedTrigger.Setters.Add(new Setter(Control.BackgroundProperty, new SolidColorBrush(Color.FromRgb(0xCB, 0xD5, 0xE1))));
+        pressedTrigger.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(AppTheme.JumpBarPressedBrushKey)));
         style.Triggers.Add(pressedTrigger);
 
         var disabledTrigger = new Trigger { Property = IsEnabledProperty, Value = false };
-        disabledTrigger.Setters.Add(new Setter(Control.ForegroundProperty, new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xC0))));
+        disabledTrigger.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(AppTheme.JumpBarDisabledFgBrushKey)));
         disabledTrigger.Setters.Add(new Setter(CursorProperty, Cursors.Arrow));
         style.Triggers.Add(disabledTrigger);
 
@@ -262,7 +305,7 @@ internal sealed class AlphabetJumpBar : Border
                             <Setter.Value>
                                 <ControlTemplate TargetType="ScrollBar">
                                     <Grid UseLayoutRounding="True" SnapsToDevicePixels="True">
-                                        <Border Background="#12000000" CornerRadius="1.5" />
+                                        <Border Background="{DynamicResource Theme_ScrollTrackBrush}" CornerRadius="1.5" />
                                         <Track x:Name="PART_Track" IsDirectionReversed="False">
                                             <Track.DecreaseRepeatButton>
                                                 <RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False" />
@@ -274,7 +317,7 @@ internal sealed class AlphabetJumpBar : Border
                                                 <Thumb>
                                                     <Thumb.Template>
                                                         <ControlTemplate TargetType="Thumb">
-                                                            <Border Background="#4864748B" CornerRadius="1.5" />
+                                                            <Border Background="{DynamicResource Theme_ScrollThumbBrush}" CornerRadius="1.5" />
                                                         </ControlTemplate>
                                                     </Thumb.Template>
                                                 </Thumb>

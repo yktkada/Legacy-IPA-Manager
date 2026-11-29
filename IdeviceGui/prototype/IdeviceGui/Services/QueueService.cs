@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO;
+using IdeviceGui.Resources;
 
 namespace IdeviceGui.Services;
 
@@ -444,6 +445,41 @@ internal sealed class QueueService
         }
     }
 
+    public bool TryGetItem(string udid, Guid jobId, out QueueItem? item)
+    {
+        item = null;
+        if (!_queues.TryGetValue(udid, out var list)) return false;
+        lock (GateFor(udid))
+        {
+            foreach (var candidate in list)
+            {
+                if (candidate.Id == jobId)
+                {
+                    item = candidate;
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    public QueueItem? FindLiveItem(string udid, Guid jobId, string bundleId)
+    {
+        if (!_queues.TryGetValue(udid, out var list)) return null;
+        lock (GateFor(udid))
+        {
+            foreach (var candidate in list)
+            {
+                if (!candidate.Status.IsFinished() &&
+                    (candidate.Id == jobId || string.Equals(candidate.BundleId, bundleId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+    }
+
     /// <summary>
     /// 移除该设备队列里**已结束**的条目（2026-11-02 用户定：「刷新」= 清空已结束 + 清状态标记，界面与服务端一起清）。
     /// 只删终态（泵永远不会再取它们），锁内只做内存操作；返回移除条数（幂等）。
@@ -529,7 +565,7 @@ internal sealed class QueueService
                 existing.PackageKey = packageKey;
                 existing.AutoRetryCount = 1;
                 existing.Status = _suspended.ContainsKey(udid) ? QueueStatus.Suspended : QueueStatus.Pending;
-                existing.Note = existing.Status == QueueStatus.Suspended ? "队列已挂起" : null;
+                existing.Note = existing.Status == QueueStatus.Suspended ? Strings.Queue_Note_Suspended : null;
                 existing.Percent = 0;
                 existing.InstallPercent = 0;
                 existing.WasInterrupted = false;
@@ -574,7 +610,7 @@ internal sealed class QueueService
                 FinalBytes = finalBytes,
                 HadInstalledBefore = hadInstalledBefore,
                 Status = _suspended.ContainsKey(udid) ? QueueStatus.Suspended : QueueStatus.Pending,
-                Note = _suspended.ContainsKey(udid) ? "队列已挂起" : null,
+                Note = _suspended.ContainsKey(udid) ? Strings.Queue_Note_Suspended : null,
                 AutoRetryCount = 1,
             };
             list.Add(item);
@@ -604,7 +640,7 @@ internal sealed class QueueService
                     // 旧泵已结束（只差 finally 没执行）：原子地移除它再重试
                     if (_pumps.TryRemove(new KeyValuePair<string, PumpHandle>(udid, existing)))
                     {
-                        try { existing.Cts.Dispose(); } catch { }
+                        existing.Cts.Dispose();
                         continue;
                     }
 
@@ -716,7 +752,7 @@ internal sealed class QueueService
             {
                 item.Status = QueueStatus.Suspended;
                 item.SuspendedByDisconnect = false;
-                item.Note = "队列已挂起";
+                item.Note = Strings.Queue_Note_Suspended;
                 transitions.Add((item.Id, item.Note, item.BundleId, item.Kind));
             }
 
@@ -735,7 +771,7 @@ internal sealed class QueueService
         }
         else
         {
-            RaiseRunState(udid, QueueRunState.Suspended, "已挂起");
+            RaiseRunState(udid, QueueRunState.Suspended, null);
             LogEnd(udid, "队列已挂起：下一个任务已冻结");
         }
     }
@@ -1072,9 +1108,7 @@ internal sealed class QueueService
         }
 
         foreach (var h in handles)
-        {
-            try { h.Cts.Dispose(); } catch { }
-        }
+            h.Cts.Dispose();
         _pumps.Clear();
     }
 
@@ -1181,7 +1215,7 @@ internal sealed class QueueService
                 if (suspended || _suspended.ContainsKey(udid))
                 {
                     finalRunState = QueueRunState.Suspended;
-                    finalRunNote = "已挂起，当前任务结束后停止";
+                    finalRunNote = Strings.Queue_Note_SuspendedAfterCurrent;
                 }
                 else if (devicePaused)
                 {
@@ -1192,7 +1226,7 @@ internal sealed class QueueService
                     // 暂停恰好落在泵的空闲窗口（current 为 null）：也要发终态，否则界面永远显示"运行中"、
                     // "继续"永远不可点，Pending 条目也没人泵（体检报告 P1-2）。
                     finalRunState = QueueRunState.Paused;
-                    finalRunNote = _shuttingDown ? "程序关闭，已取消" : "用户暂停";
+                    finalRunNote = _shuttingDown ? Strings.Queue_Note_ClosingCancelled : Strings.Queue_Note_UserPaused;
                 }
                 else
                 {
@@ -1220,7 +1254,7 @@ internal sealed class QueueService
                     {
                         // 被中断过：用户点"继续"后要先回读确认是否其实已装好，避免覆盖重装清数据（07 §3.5）
                         current.WasInterrupted = true;
-                        note = _shuttingDown ? "程序关闭，已取消" : "用户暂停";
+                        note = _shuttingDown ? Strings.Queue_Note_ClosingCancelled : Strings.Queue_Note_UserPaused;
                         current.Status = QueueStatus.Paused;
                         current.Note = note;
                         current.ItemCts = null;
@@ -1241,7 +1275,7 @@ internal sealed class QueueService
         {
             // 单设备异常只影响该设备（硬约束 #3）
             LogError(udid, $"队列出现问题：{ex.Message}");
-            RaiseRunState(udid, QueueRunState.Idle, "队列出现问题：" + ex.Message);
+            RaiseRunState(udid, QueueRunState.Idle, Strings.Format(nameof(Strings.Queue_Note_ErrorFormat), ex.Message));
         }
         finally
         {
@@ -1838,7 +1872,11 @@ internal sealed class QueueService
             usage = await _cli.QueryDiskUsageAsync(udid, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
-        catch { usage = DiskUsage.Unknown; }
+        catch (Exception ex)
+        {
+            LogDetail(udid, $"空间查询异常，尝试 AFC 兜底：{ex.GetType().Name}: {ex.Message}");
+            usage = DiskUsage.Unknown;
+        }
 
         if (!usage.Ok)
         {
@@ -1854,7 +1892,11 @@ internal sealed class QueueService
         }
 
         long compressed = 0;
-        try { compressed = new FileInfo(item.FilePath!).Length; } catch { }
+        try { compressed = new FileInfo(item.FilePath!).Length; }
+        catch (Exception ex)
+        {
+            LogDetail(udid, $"读取安装包大小失败：{ex.GetType().Name}: {ex.Message}");
+        }
 
         if (compressed <= 0)
         {
@@ -1899,8 +1941,9 @@ internal sealed class QueueService
             return await _afc.QuerySpaceAsync(udid, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
-        catch
+        catch (Exception ex)
         {
+            LogDetail(udid, $"AFC 空间查询异常：{ex.GetType().Name}: {ex.Message}");
             return new AfcSpaceOutcome(true, false, 0, 0, "AFC 空间查询异常");
         }
     }
@@ -1912,8 +1955,9 @@ internal sealed class QueueService
             return await _cli.ProbeAsync(udid, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
-        catch
+        catch (Exception ex)
         {
+            LogDetail(udid, $"设备探测异常，按离线处理：{ex.GetType().Name}: {ex.Message}");
             return DeviceProbe.Missing;
         }
     }
@@ -1983,7 +2027,9 @@ internal sealed class QueueService
                 FinalBytes = failed.FinalBytes,
                 HadInstalledBefore = failed.HadInstalledBefore,
                 Status = isSuspended ? QueueStatus.Suspended : QueueStatus.Pending,
-                Note = isSuspended ? "队列已挂起" : $"第{attempt}次尝试",
+                Note = isSuspended
+                    ? Strings.Queue_Note_Suspended
+                    : Strings.Format(nameof(Strings.Queue_Note_RetryAttemptFormat), attempt),
                 AutoRetryCount = attempt,
                 OrderIndex = 0,
             };
@@ -2038,7 +2084,7 @@ internal sealed class QueueService
             {
                 pending.Status = QueueStatus.Suspended;
                 pending.SuspendedByDisconnect = false;
-                pending.Note = "队列已挂起";
+                pending.Note = Strings.Queue_Note_Suspended;
                 transitions.Add((pending.Id, pending.Note, pending.BundleId, pending.Kind));
             }
 
@@ -2078,7 +2124,7 @@ internal sealed class QueueService
                 {
                     pending.Status = QueueStatus.Suspended;
                     pending.SuspendedByDisconnect = true;
-                    pending.Note = "因断开挂起";
+                    pending.Note = Strings.Queue_Note_SuspendedByDisconnect;
                     suspendedItems.Add((pending.Id, pending.Note, pending.BundleId, pending.Kind));
                 }
             }

@@ -3,6 +3,16 @@ using Microsoft.Data.Sqlite;
 
 namespace IdeviceGui.Services.Data;
 
+internal sealed record DbMaintenanceReport(
+    bool Reindexed,
+    bool Optimized,
+    bool Checkpointed,
+    bool Vacuumed,
+    long FreelistPages,
+    long TotalPages,
+    long BytesBefore,
+    long BytesAfter);
+
 /// <summary>
 /// 单库入口（docs/09 §3.1–§3.3）：<c>&lt;程序目录&gt;\data\library.db</c>，WAL +
 /// <c>busy_timeout=15000</c>；**单写连接**用 <see cref="SemaphoreSlim"/> 串行化，读用独立连接。
@@ -31,26 +41,55 @@ internal sealed class AppDatabase : IDisposable
     public int UserVersion { get; }
     public string JournalMode { get; }
     public int BusyTimeout { get; }
+    /// <summary>若启动时检测到坏库并已自动重命名备份后重建新库，此处记录备份文件名。</summary>
+    public string? RecoveredFromCorruptionBackupPath { get; }
 
-    private AppDatabase(string databasePath, int userVersion, string journalMode, int busyTimeout)
+    private AppDatabase(
+        string databasePath,
+        int userVersion,
+        string journalMode,
+        int busyTimeout,
+        string? recoveredFromCorruptionBackupPath = null)
     {
         DatabasePath = databasePath;
         UserVersion = userVersion;
         JournalMode = journalMode;
         BusyTimeout = busyTimeout;
+        RecoveredFromCorruptionBackupPath = recoveredFromCorruptionBackupPath;
     }
 
-    /// <summary>打开（必要时建库）并校验 schema 版本。目录不存在会先创建（只写程序目录）。</summary>
+    /// <summary>打开（必要时建库）并校验 schema 版本。若检测到坏库，自动重命名备份并重建新库。</summary>
     public static AppDatabase Open(string databasePath)
     {
         var full = Path.GetFullPath(databasePath);
         var directory = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
+        try
+        {
+            return OpenCore(full, recoveredBackupPath: null);
+        }
+        catch (Exception ex) when (IsCorruptionFailure(ex) && File.Exists(full))
+        {
+            SqliteConnection.ClearAllPools();
+            var backupPath = BackupCorruptDatabaseFiles(full);
+            return OpenCore(full, recoveredBackupPath: backupPath);
+        }
+    }
+
+    private static AppDatabase OpenCore(string full, string? recoveredBackupPath)
+    {
         using var conn = NewConnection(full, SqliteOpenMode.ReadWriteCreate);
         var journalMode = (Convert.ToString(Scalar(conn, "PRAGMA journal_mode=WAL;")) ?? "").ToLowerInvariant();
         var busyTimeout = Convert.ToInt32(Scalar(conn, "PRAGMA busy_timeout=" + BusyTimeoutMs + ";"));
         var userVersion = Convert.ToInt32(Scalar(conn, "PRAGMA user_version;"));
+
+        if (userVersion > 0)
+        {
+            var quick = Convert.ToString(Scalar(conn, "PRAGMA quick_check(1);"))?.Trim() ?? "";
+            if (!string.Equals(quick, "ok", StringComparison.OrdinalIgnoreCase))
+                throw new CorruptDatabaseException(string.IsNullOrEmpty(quick) ? "quick_check failed" : quick);
+        }
 
         if (userVersion == 0)
         {
@@ -72,8 +111,50 @@ internal sealed class AppDatabase : IDisposable
                 "。开发期可删除该文件重建（docs/09 §4）。");
         }
 
-        return new AppDatabase(full, userVersion, journalMode, busyTimeout);
+        return new AppDatabase(full, userVersion, journalMode, busyTimeout, recoveredBackupPath);
     }
+
+    private static bool IsCorruptionFailure(Exception ex)
+    {
+        if (ex is CorruptDatabaseException) return true;
+        if (ex is not SqliteException sqlEx) return false;
+        // SQLITE_CORRUPT (11), SQLITE_NOTADB (26)
+        return sqlEx.SqliteErrorCode is 11 or 26;
+    }
+
+    private static string BackupCorruptDatabaseFiles(string fullPath)
+    {
+        var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture);
+        var backupPath = $"{fullPath}.corrupt.{stamp}";
+        var suffix = 1;
+        while (File.Exists(backupPath))
+        {
+            backupPath = $"{fullPath}.corrupt.{stamp}.{suffix++}";
+        }
+
+        File.Move(fullPath, backupPath);
+
+        foreach (var sidecar in new[] { "-wal", "-shm" })
+        {
+            var src = fullPath + sidecar;
+            if (!File.Exists(src)) continue;
+            var dst = backupPath + sidecar;
+            try
+            {
+                if (File.Exists(dst)) File.Delete(dst);
+                File.Move(src, dst);
+            }
+            catch
+            {
+                // 附属 WAL/SHM 重命名失败时尝试删除，避免新库被旧 WAL 污染
+                try { File.Delete(src); } catch { }
+            }
+        }
+
+        return backupPath;
+    }
+
+    private sealed class CorruptDatabaseException(string message) : Exception(message);
 
     /// <summary>只读操作：独立连接，不占写锁（docs/09 §3.3）。</summary>
     public T Read<T>(Func<SqliteConnection, T> work)
@@ -181,6 +262,110 @@ internal sealed class AppDatabase : IDisposable
             cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
             return cmd.ExecuteScalar();
         });
+    }
+
+    /// <summary>数据库快速完整性体检；失败时可降级补跑 <c>integrity_check</c> 采集细节。</summary>
+    public (bool Ok, string Detail) QuickCheck(bool fullIntegrityOnFailure = true) => Read(conn =>
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "PRAGMA quick_check(1);";
+        var quick = Convert.ToString(cmd.ExecuteScalar())?.Trim() ?? "";
+        if (string.Equals(quick, "ok", StringComparison.OrdinalIgnoreCase))
+            return (true, "ok");
+
+        if (!fullIntegrityOnFailure)
+            return (false, string.IsNullOrEmpty(quick) ? "quick_check failed" : quick);
+
+        using var fullCmd = conn.CreateCommand();
+        fullCmd.CommandText = "PRAGMA integrity_check(10);";
+        using var reader = fullCmd.ExecuteReader();
+        var issues = new List<string>();
+        while (reader.Read())
+        {
+            var line = reader.IsDBNull(0) ? "" : reader.GetString(0).Trim();
+            if (!string.IsNullOrEmpty(line)) issues.Add(line);
+        }
+
+        var detail = issues.Count > 0 ? string.Join("; ", issues) : quick;
+        return (false, string.IsNullOrEmpty(detail) ? "integrity_check failed" : detail);
+    });
+
+    /// <summary>
+    /// 数据库收尾维护：
+    /// <list type="bullet">
+    /// <item><paramref name="isFullRepair"/> 为 true（全量重扫）：<c>REINDEX</c> + <c>PRAGMA optimize</c> + WAL 截断 + 必做 <c>VACUUM</c>（B2）。</item>
+    /// <item><paramref name="isFullRepair"/> 为 false（增量变动）：<c>PRAGMA optimize</c> + WAL 截断 + 空闲页 &gt; 20% 且磁盘足够时 <c>VACUUM</c>（B1）。</item>
+    /// </list>
+    /// </summary>
+    public DbMaintenanceReport RunMaintenance(bool isFullRepair)
+    {
+        var bytesBefore = File.Exists(DatabasePath) ? new FileInfo(DatabasePath).Length : 0L;
+        var reindexed = false;
+        var vacuumed = false;
+        var freelistPages = 0L;
+        var totalPages = 0L;
+
+        Write(conn =>
+        {
+            if (isFullRepair)
+            {
+                ExecuteNonQuery(conn, "REINDEX;");
+                reindexed = true;
+            }
+
+            ExecuteNonQuery(conn, "PRAGMA optimize;");
+            ExecuteNonQuery(conn, "PRAGMA wal_checkpoint(TRUNCATE);");
+
+            totalPages = Convert.ToInt64(Scalar(conn, "PRAGMA page_count;") ?? 0L);
+            freelistPages = Convert.ToInt64(Scalar(conn, "PRAGMA freelist_count;") ?? 0L);
+
+            var shouldVacuum = isFullRepair ||
+                (totalPages > 0 && freelistPages * 5L > totalPages && HasEnoughSpaceForVacuum(DatabasePath, bytesBefore));
+            if (shouldVacuum)
+            {
+                ExecuteNonQuery(conn, "VACUUM;");
+                ExecuteNonQuery(conn, "PRAGMA wal_checkpoint(TRUNCATE);");
+                vacuumed = true;
+            }
+
+            return 0;
+        });
+
+        var bytesAfter = File.Exists(DatabasePath) ? new FileInfo(DatabasePath).Length : 0L;
+        return new DbMaintenanceReport(
+            Reindexed: reindexed,
+            Optimized: true,
+            Checkpointed: true,
+            Vacuumed: vacuumed,
+            FreelistPages: freelistPages,
+            TotalPages: totalPages,
+            BytesBefore: bytesBefore,
+            BytesAfter: bytesAfter);
+    }
+
+    private static void ExecuteNonQuery(SqliteConnection conn, string sql)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
+    }
+
+    private static bool HasEnoughSpaceForVacuum(string dbPath, long dbBytes)
+    {
+        try
+        {
+            var root = Path.GetPathRoot(dbPath);
+            if (string.IsNullOrWhiteSpace(root) || dbPath.StartsWith(@"\\", StringComparison.Ordinal))
+                return true;
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady) return true;
+            var required = Math.Max(4L * 1024L * 1024L, dbBytes * 2L + 4L * 1024L * 1024L);
+            return drive.AvailableFreeSpace >= required;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     private static SqliteConnection NewConnection(string path, SqliteOpenMode mode)

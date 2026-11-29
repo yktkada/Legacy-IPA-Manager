@@ -29,11 +29,11 @@
 
 .EXAMPLE
   pwsh -File extract_fixtures.ps1
-  pwsh -File extract_fixtures.ps1 -IpaDir '.\ipas' -OutDir ..\fixtures
+  pwsh -File extract_fixtures.ps1 -IpaDir 'D:\Working\test scripts' -OutDir ..\fixtures
 #>
 [CmdletBinding()]
 param(
-    [string]$IpaDir = '.\ipas',
+    [string]$IpaDir = 'D:\Working\test scripts',
     [string]$OutDir,
     [string]$MainDll
 )

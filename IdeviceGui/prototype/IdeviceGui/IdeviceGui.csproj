@@ -11,6 +11,7 @@
     <Description>Legacy IPA Manager for Windows</Description>
     <RootNamespace>IdeviceGui</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
     <!-- 工具链来源目录：构建时把 exe 与 DLL 一并复制到输出目录，
          运行时不需要 msys2，也不依赖外部路径存在。可用 -p:ToolkitDir=... 覆盖（docs/10 §3.1）。 -->
     <ToolkitDir Condition="'$(ToolkitDir)' == '' and '$(RepoToolkitDir)' != '' and Exists('$(RepoToolkitDir)\ideviceinstaller.exe')">$(RepoToolkitDir)</ToolkitDir>
@@ -24,11 +25,12 @@
 
   <ItemGroup>
     <Resource Include="app.ico" />
-    <Resource Include="icon_large.png" />
     <None Include="$(ToolkitDir)\*.dll" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="$(ToolkitDir)\ideviceinstaller.exe;$(ToolkitDir)\idevice_id.exe;$(ToolkitDir)\ideviceinfo.exe;$(ToolkitDir)\idevicediagnostics.exe;$(ToolkitDir)\aria2c.exe;$(ToolkitDir)\aria2.manifest.json;$(ToolkitDir)\aria2-LICENSE.txt;$(ToolkitDir)\aria2-LICENSE-OpenSSL.txt;$(ToolkitDir)\aria2-SOURCE.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(ToolkitDir)\ideviceinstaller.exe;$(ToolkitDir)\idevice_id.exe;$(ToolkitDir)\ideviceinfo.exe;$(ToolkitDir)\idevicediagnostics.exe;$(ToolkitDir)\aria2c.exe;$(ToolkitDir)\aria2.manifest.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(ToolkitDir)\LICENSES\*" Condition="Exists('$(ToolkitDir)\LICENSES')" Link="LICENSES\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(MSBuildThisFileDirectory)..\..\..\LICENSE" Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\LICENSE')" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(MSBuildThisFileDirectory)..\..\..\COPYING" Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\COPYING')" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\THIRD_PARTY_NOTICES.md" Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\THIRD_PARTY_NOTICES.md')" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- B7 / M2：SQLite（docs/09 §3.1）。原生库 e_sqlite3.dll 随程序目录一起分发
@@ -46,8 +48,8 @@
     </ItemGroup>
     <Copy SourceFiles="@(SqliteNativeFiles)" DestinationFolder="$(OutDir)"
           SkipUnchangedFiles="true" Condition="Exists('%(SqliteNativeFiles.FullPath)')" />
-    <Warning Condition="!Exists('%(SqliteNativeFiles.FullPath)')"
-             Text="找不到 e_sqlite3.dll（%(SqliteNativeFiles.FullPath)）：库将无法打开。请检查 SQLitePCLRaw 包的 win-x64 原生资产。" />
+    <Warning Condition="!Exists('$(OutDir)e_sqlite3.dll')"
+             Text="找不到 e_sqlite3.dll（$(OutDir)e_sqlite3.dll）：库将无法打开。请检查 SQLitePCLRaw 包的 win-x64 原生资产。" />
   </Target>
 
   <!-- B6 测试基座：只对单元测试工程开放 internal —— 测试引用真实程序集，不复制源码 -->
@@ -58,7 +60,25 @@
   <ItemGroup>
     <Compile Include="..\Shared\AlphabetBuckets.cs" Link="ViewModels\Library\AlphabetBuckets.cs" />
     <Compile Include="..\Shared\AlphabetJumpBar.cs" Link="Views\AlphabetJumpBar.cs" />
+    <Compile Include="..\Shared\AppDialog.cs" Link="Views\AppDialog.cs" />
+    <Compile Include="..\Shared\AppTheme.cs" Link="Views\AppTheme.cs" />
+    <Compile Include="..\Shared\FluentScrollTrack.cs" Link="Views\FluentScrollTrack.cs" />
+    <Compile Include="..\Shared\LicenseDialogWindow.xaml.cs" Link="Views\LicenseDialogWindow.xaml.cs">
+      <DependentUpon>LicenseDialogWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="..\Shared\MenuShortcutIcons.cs" Link="Views\MenuShortcutIcons.cs" />
+    <Compile Include="..\Shared\QueueProgressHelper.cs" Link="ViewModels\QueueProgressHelper.cs" />
+    <Compile Include="..\Shared\ResponsiveToolbarWrapPanel.cs" Link="Views\ResponsiveToolbarWrapPanel.cs" />
+    <Compile Include="..\Shared\ShellFolderOpener.cs" Link="Services\ShellFolderOpener.cs" />
+    <Page Include="..\Shared\LicenseDialogWindow.xaml" Link="Views\LicenseDialogWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="..\Shared\Themes\Theme.Legacy.xaml" Link="Themes\Theme.Legacy.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="..\Shared\Themes\Theme.Fluent.xaml" Link="Themes\Theme.Fluent.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
   </ItemGroup>
 
   <!-- 工具链缺失要"构建时就报错"，而不是构建成功、运行时才炸（B5）。

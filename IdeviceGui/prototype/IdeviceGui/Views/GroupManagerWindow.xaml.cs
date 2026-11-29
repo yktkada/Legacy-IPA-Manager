@@ -13,6 +13,7 @@ internal sealed partial class GroupManagerWindow : Window
 
     public GroupManagerWindow(MainViewModel vm)
     {
+        AppTheme.EnsureForWindow(this);
         InitializeComponent();
         _vm = vm;
         DataContext = this;
@@ -29,11 +30,24 @@ internal sealed partial class GroupManagerWindow : Window
         if (GroupsList.SelectedItem is null && Groups.Count > 0) GroupsList.SelectedIndex = 0;
     }
 
+    private void OnCreateClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new GroupNameWindow(Strings.Group_Manager_CreateTitle, "") { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+        var error = _vm.CreateGroup(dialog.GroupName);
+        if (error is not null)
+        {
+            AppDialog.Show(this, error, Strings.Group_Manager_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        Refresh(dialog.GroupName);
+    }
+
     private void OnRenameClick(object sender, RoutedEventArgs e)
     {
         if (GroupsList.SelectedItem is not string oldName)
         {
-            MessageBox.Show(this, Strings.Group_Manager_SelectFirst, Strings.Group_Manager_Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show(this, Strings.Group_Manager_SelectFirst, Strings.Group_Manager_Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
@@ -42,7 +56,7 @@ internal sealed partial class GroupManagerWindow : Window
         var error = _vm.RenameGroup(oldName, dialog.GroupName);
         if (error is not null)
         {
-            MessageBox.Show(this, error, Strings.Group_Manager_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, error, Strings.Group_Manager_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         Refresh(dialog.GroupName);
@@ -52,17 +66,17 @@ internal sealed partial class GroupManagerWindow : Window
     {
         if (GroupsList.SelectedItem is not string name)
         {
-            MessageBox.Show(this, Strings.Group_Manager_SelectFirst, Strings.Group_Manager_Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            AppDialog.Show(this, Strings.Group_Manager_SelectFirst, Strings.Group_Manager_Title, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        if (MessageBox.Show(this,
+        if (AppDialog.Show(this,
                 Strings.Format(nameof(Strings.Group_Manager_DeleteConfirmFormat), name) + Environment.NewLine + Strings.Group_Manager_DeleteConfirmNote,
                 Strings.Group_Manager_Title, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         var error = _vm.DeleteGroup(name);
         if (error is not null)
         {
-            MessageBox.Show(this, error, Strings.Group_Manager_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, error, Strings.Group_Manager_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
         Refresh();

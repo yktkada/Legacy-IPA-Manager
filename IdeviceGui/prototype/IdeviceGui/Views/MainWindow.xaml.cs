@@ -21,9 +21,14 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
     private bool _closing;
+    private bool _addingRoot;
     private string? _baseTitle;
     private System.Windows.Interop.HwndSource? _hwndSource;
     private readonly Dictionary<string, double> _libraryScrollOffsetsByUdid = new(StringComparer.Ordinal);
+    private string? _lastLibraryScrollUdid;
+    private readonly DispatcherTimer _viewportIconTimer;
+    private ScrollViewer? _libraryScrollViewer;
+    private bool _isDraggingLibraryScroll;
 
     // 三栏布局（M4-b1）：比例 + 日志栏是否隐藏 + 浮层宽度（浮层本身在 M4-b3 落地）
     private LayoutState _layout = LayoutState.Default;
@@ -43,15 +48,17 @@ public partial class MainWindow : Window
     /// </summary>
     internal MainWindow(ICliRunner cli, IAfcHelper afc, string? scanRootOverride = null)
     {
+        AppTheme.EnsureForWindow(this);
         InitializeComponent();
         _singleLibraryContextMenu = SingleLibraryContextMenu;
         MenuShortcutIcons.ApplyFromTags(_singleLibraryContextMenu);
 
         _vm = new MainViewModel(cli, afc, scanRootOverride, new DispatcherUiTimer());
+        _vm.VisibleLibraryWindowProvider = GetVisibleLibraryRowWindow;
         DataContext = _vm;
         // 分组集合重建（扫描/管理）后 ComboBox 可能被清空到 null；按 Name 直接恢复 SelectedItem（避免 SelectedValue 同值不触发重选）。
         SyncGroupFilterSelection();
-        _vm.GroupFilterOptions.CollectionChanged += (_, _) =>
+        _vm.GroupComboOptions.CollectionChanged += (_, _) =>
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.DataBind, new Action(SyncGroupFilterSelection));
 
         // 行高可能被设置窗口"预览"改动（不经 SetLibraryRowHeight），这里统一跟一下图标列宽
@@ -60,15 +67,27 @@ public partial class MainWindow : Window
         {
             if (e.PropertyName == nameof(MainViewModel.LibraryRowHeight)) ApplyIconColumnWidth();
             else if (e.PropertyName == nameof(MainViewModel.SelectedDevice)) RestoreLibraryScrollOffsetForSelectedDevice();
+            else if (e.PropertyName == nameof(MainViewModel.IsMultiSelectMode)) MultiSelectButton.Tag = _vm.IsMultiSelectMode ? "Active" : null;
+            else if (e.PropertyName == nameof(MainViewModel.IsDeviceAppsMultiSelectMode)) DeviceAppsMultiSelectButton.Tag = _vm.IsDeviceAppsMultiSelectMode ? "Active" : null;
         };
 
         _vm.LogLinesFlushed += OnLogFlushed;
+        _vm.StatusHistory.CollectionChanged += OnStatusHistoryChanged;
         _vm.JumpBucketsChanged += RefreshJumpBar;
+        _vm.ViewportIconsNeeded += OnViewportIconsNeeded;
+        _viewportIconTimer = new DispatcherTimer(DispatcherPriority.Loaded, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(50),
+        };
+        _viewportIconTimer.Tick += OnViewportIconTimerTick;
+        LibraryGrid.Loaded += (_, _) => AttachLibraryScrollHook();
+        LibraryGrid.LoadingRow += OnLibraryLoadingRow;
+        LibraryGrid.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnLibraryThumbDragStarted), handledEventsToo: true);
+        LibraryGrid.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnLibraryThumbDragCompleted), handledEventsToo: true);
         JumpBar.BucketClicked += OnJumpBarBucketClicked;
         RefreshJumpBar();
         Closing += OnClosing;
         PreviewKeyDown += OnPreviewKeyDown;
-        StartUiWatchdog();
         Loaded += (_, _) => SafeFireAndForget.RunHandler(async () =>
         {
             UpdateMinSize();
@@ -91,14 +110,170 @@ public partial class MainWindow : Window
     /// 直接在 CollectionChanged / 批量回调里改集合会触发
     /// "Cannot change ObservableCollection during a CollectionChanged event"（进度 §5.1 第 4 条）。
     /// </summary>
+    private bool _syncingGroupCombo;
+
     private void SyncGroupFilterSelection()
     {
-        if (_vm is null || _vm.GroupFilterOptions.Count == 0) return;
-        var match = _vm.GroupFilterOptions.FirstOrDefault(o =>
+        if (_vm is null || _vm.GroupComboOptions.Count == 0) return;
+        var match = _vm.GroupComboOptions.FirstOrDefault(o =>
+            !o.IsManageAction &&
             string.Equals(o.Name, _vm.ActiveGroupName, StringComparison.Ordinal))
-            ?? _vm.GroupFilterOptions[0];
+            ?? _vm.GroupComboOptions[0];
         if (!ReferenceEquals(GroupFilterCombo.SelectedItem, match))
-            GroupFilterCombo.SelectedItem = match;
+        {
+            _syncingGroupCombo = true;
+            try { GroupFilterCombo.SelectedItem = match; }
+            finally { _syncingGroupCombo = false; }
+        }
+    }
+
+    private bool _groupComboKeyboardBrowsing;
+    private bool _groupComboEscaped;
+    private bool _manageGroupsPendingFromCombo;
+    private bool _manageGroupsDispatchQueued;
+
+    private void OnGroupFilterPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        var item = FindAncestor<ComboBoxItem>(e.OriginalSource as DependencyObject);
+        if (item is { IsMouseOver: true, DataContext: MainViewModel.GroupFilterOption { IsManageAction: true } })
+        {
+            _groupComboKeyboardBrowsing = false;
+            _groupComboEscaped = false;
+            _manageGroupsPendingFromCombo = true;
+        }
+    }
+
+    private void OnGroupFilterPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
+        if (key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End)
+        {
+            _groupComboKeyboardBrowsing = true;
+            _groupComboEscaped = false;
+            _manageGroupsPendingFromCombo = false;
+            return;
+        }
+
+        if (key == Key.Escape)
+        {
+            _groupComboEscaped = true;
+            _groupComboKeyboardBrowsing = false;
+            _manageGroupsPendingFromCombo = false;
+            if (GroupFilterCombo.SelectedItem is MainViewModel.GroupFilterOption { IsManageAction: true })
+                SyncGroupFilterSelection();
+            return;
+        }
+
+        if (key is Key.Enter or Key.Return or Key.Space)
+        {
+            _groupComboKeyboardBrowsing = false;
+            _groupComboEscaped = false;
+            if (GroupFilterCombo.SelectedItem is MainViewModel.GroupFilterOption { IsManageAction: true })
+            {
+                if (GroupFilterCombo.IsDropDownOpen)
+                {
+                    _manageGroupsPendingFromCombo = true;
+                }
+                else
+                {
+                    e.Handled = true;
+                    TriggerManageGroupsFromCombo();
+                }
+            }
+        }
+    }
+
+    private void OnGroupFilterDropDownClosed(object? sender, EventArgs e)
+    {
+        if (_groupComboEscaped)
+        {
+            _groupComboEscaped = false;
+            _groupComboKeyboardBrowsing = false;
+            _manageGroupsPendingFromCombo = false;
+            SyncGroupFilterSelection();
+            return;
+        }
+
+        var hadKeyboardBrowsing = _groupComboKeyboardBrowsing;
+        var shouldTriggerManage = _manageGroupsPendingFromCombo ||
+            (!_syncingGroupCombo &&
+             !hadKeyboardBrowsing &&
+             GroupFilterCombo.SelectedItem is MainViewModel.GroupFilterOption { IsManageAction: true });
+        _groupComboKeyboardBrowsing = false;
+        _manageGroupsPendingFromCombo = false;
+
+        if (shouldTriggerManage)
+            TriggerManageGroupsFromCombo();
+        else if (GroupFilterCombo.SelectedItem is MainViewModel.GroupFilterOption { IsManageAction: true })
+            SyncGroupFilterSelection();
+    }
+
+    private void OnGroupFilterLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        // 弹窗关闭把焦点从 ComboBoxItem 交还给 ComboBox 本身时会冒泡 LostKeyboardFocus，此时不得在 DropDownClosed 前重置选项
+        if (GroupFilterCombo.IsKeyboardFocusWithin ||
+            GroupFilterCombo.IsDropDownOpen ||
+            _manageGroupsPendingFromCombo)
+        {
+            return;
+        }
+
+        _groupComboKeyboardBrowsing = false;
+        _groupComboEscaped = false;
+        if (GroupFilterCombo.SelectedItem is MainViewModel.GroupFilterOption { IsManageAction: true })
+            SyncGroupFilterSelection();
+    }
+
+    private void TriggerManageGroupsFromCombo()
+    {
+        if (_manageGroupsDispatchQueued) return;
+        _manageGroupsDispatchQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() =>
+        {
+            _manageGroupsDispatchQueued = false;
+            _manageGroupsPendingFromCombo = false;
+            SyncGroupFilterSelection();
+            OnManageGroupsClick(GroupFilterCombo, new RoutedEventArgs());
+        }));
+    }
+
+    private void OnGroupFilterSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingGroupCombo || _vm is null) return;
+        if (GroupFilterCombo.SelectedItem is MainViewModel.GroupFilterOption { IsManageAction: true })
+        {
+            if (GroupFilterCombo.IsDropDownOpen)
+            {
+                if (!_groupComboKeyboardBrowsing)
+                    _manageGroupsPendingFromCombo = true;
+                return;
+            }
+
+            if (_groupComboKeyboardBrowsing)
+                return;
+
+            e.Handled = true;
+            TriggerManageGroupsFromCombo();
+        }
+    }
+
+    private void OnStatusHistoryPopupOpened(object? sender, EventArgs e)
+    {
+        ScrollStatusHistoryToBottom();
+    }
+
+    private void OnStatusHistoryChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        if (StatusHistoryPopup.IsOpen)
+            ScrollStatusHistoryToBottom();
+    }
+
+    private void ScrollStatusHistoryToBottom()
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            StatusHistoryScrollViewer.ScrollToEnd();
+        }));
     }
 
     private void OnLogFlushed()
@@ -154,12 +329,9 @@ public partial class MainWindow : Window
         LogGroup.Visibility = _logHidden ? Visibility.Collapsed : Visibility.Visible;
         RightSplitter.Visibility = _logHidden ? Visibility.Collapsed : Visibility.Visible;
         RightColumn.MinWidth = _logHidden ? 0 : LayoutStore.MinRightWidth;
-        LogToggleButton.Content = _logHidden ? Strings.Main_Toolbar_ShowLog : Strings.Main_Toolbar_HideLog;
     }
 
-    private void OnToggleLogClick(object sender, RoutedEventArgs e) => ToggleLog();
-
-    /// <summary>显示 / 隐藏日志栏（工具条按钮与 Ctrl+L 共用；最大化时的叠加层在 M4-b3 接进来）。</summary>
+    /// <summary>显示 / 隐藏日志栏（Ctrl+L 与设置页「隐藏右侧日志面板」共用）。</summary>
     private void ToggleLog()
     {
         var columns = CurrentColumns();          // 先把当前比例抓住，再切隐藏状态
@@ -271,6 +443,16 @@ public partial class MainWindow : Window
                 if (selected is null || selected.IsGroup || selected.IsAppendedSeparator) return false;
                 _vm.ForceInstallToCurrentDevice(selected);
                 return true;
+            case Key.T:
+                if (selected is null || selected.IsGroup || selected.IsAppendedSeparator || !_vm.HasSelectedDevice) return false;
+                _vm.SelectedLibraryRow = selected;
+                OpenQuickSubmenu(BuildInstallToMenu(includeSelectionActions: false), LibraryGrid);
+                return true;
+            case Key.K:
+                if (selected is null || selected.IsGroup || selected.IsAppendedSeparator || !_vm.HasSelectedDevice) return false;
+                _vm.SelectedLibraryRow = selected;
+                OpenInstallToWindow();
+                return true;
             case Key.E:
                 OpenFilePathForRow(selected);
                 return true;
@@ -350,6 +532,7 @@ public partial class MainWindow : Window
         }
         menu.Items.Add(new Separator());
         AddShortcutItem(menu, Strings.Main_Menu_CopyRow, "R", (_, _) => CopyToClipboard(LibraryCopy.Row(row), Strings.Main_Copy_Field_Row));
+        NormalizeMenuSeparators(menu);
         MenuShortcutIcons.ApplyFromTags(menu);
         return menu;
     }
@@ -458,16 +641,126 @@ public partial class MainWindow : Window
     private static string? KeyToShortcutTag(Key key)
         => key is >= Key.A and <= Key.Z ? key.ToString() : null;
 
-    private void OnGridPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    private void OnViewportIconsNeeded()
     {
-        if (Keyboard.Modifiers != ModifierKeys.Shift) return;
-        if (sender is not DependencyObject dep) return;
-        var scrollViewer = FindDescendant<ScrollViewer>(dep);
-        if (scrollViewer is null) return;
-        var step = e.Delta > 0 ? -48.0 : 48.0;
-        var target = Math.Clamp(scrollViewer.HorizontalOffset + step, 0, scrollViewer.ScrollableWidth);
-        scrollViewer.ScrollToHorizontalOffset(target);
-        e.Handled = true;
+        if (_closing) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(ScheduleViewportIconLoad));
+    }
+
+    private void AttachLibraryScrollHook()
+    {
+        var sv = FindDescendant<ScrollViewer>(LibraryGrid);
+        if (sv is null || ReferenceEquals(sv, _libraryScrollViewer)) return;
+        if (_libraryScrollViewer is not null)
+            _libraryScrollViewer.ScrollChanged -= OnLibraryScrollChanged;
+        _libraryScrollViewer = sv;
+        sv.ScrollChanged += OnLibraryScrollChanged;
+        ScheduleViewportIconLoad();
+    }
+
+    private void OnLibraryLoadingRow(object? sender, DataGridRowEventArgs e)
+    {
+        if (e.Row.Item is LibraryRow row)
+        {
+            row.SyncThemeGenerationIfNeeded();
+            _vm?.TryAssignCachedIcon(row);
+        }
+    }
+
+    private (int Start, int End) GetVisibleLibraryRowWindow()
+    {
+        var count = _vm?.LibraryRows.Count ?? 0;
+        if (count == 0) return (0, -1);
+
+        var sv = _libraryScrollViewer ??= FindDescendant<ScrollViewer>(LibraryGrid);
+        if (sv is null || sv.ViewportHeight <= 0)
+            return (0, Math.Min(count - 1, 56));
+
+        int first;
+        int visible;
+        if (VirtualizingPanel.GetScrollUnit(LibraryGrid) == ScrollUnit.Item && sv.CanContentScroll)
+        {
+            first = Math.Max(0, (int)Math.Floor(sv.VerticalOffset));
+            visible = Math.Max(20, (int)Math.Ceiling(sv.ViewportHeight));
+        }
+        else
+        {
+            var rowH = Math.Max(16.0, _vm?.LibraryRowHeight ?? 32.0);
+            first = Math.Max(0, (int)Math.Floor(sv.VerticalOffset / rowH));
+            visible = Math.Max(20, (int)Math.Ceiling(sv.ViewportHeight / rowH));
+        }
+
+        return (first, Math.Min(count - 1, first + visible));
+    }
+
+    private void OnLibraryThumbDragStarted(object sender, DragStartedEventArgs e)
+    {
+        if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is null) return;
+        _isDraggingLibraryScroll = true;
+        if (!(_vm?.IconLoadWhileDragging ?? true))
+            _viewportIconTimer.Stop();
+    }
+
+    private void OnLibraryThumbDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is null) return;
+        _isDraggingLibraryScroll = false;
+        _viewportIconTimer.Stop();
+        LoadVisibleWindowIconsNow();
+    }
+
+    private void OnLibraryScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (Math.Abs(e.VerticalChange) <= 0.01 && Math.Abs(e.ViewportHeightChange) <= 0.01 && Math.Abs(e.ExtentHeightChange) <= 0.01)
+            return;
+
+        ScheduleViewportIconLoad();
+    }
+
+    private void ScheduleViewportIconLoad()
+    {
+        if (_closing) return;
+        if (_isDraggingLibraryScroll && !(_vm?.IconLoadWhileDragging ?? true)) return;
+        if (!_viewportIconTimer.IsEnabled) _viewportIconTimer.Start();
+    }
+
+    private void OnViewportIconTimerTick(object? sender, EventArgs e)
+    {
+        _viewportIconTimer.Stop();
+        if (_isDraggingLibraryScroll && !(_vm?.IconLoadWhileDragging ?? true)) return;
+        LoadVisibleWindowIconsNow();
+    }
+
+    private void LoadVisibleWindowIconsNow()
+    {
+        if (_closing || _vm is null) return;
+        var rows = _vm.LibraryRows;
+        if (rows.Count == 0) return;
+
+        var sv = _libraryScrollViewer ?? FindDescendant<ScrollViewer>(LibraryGrid);
+        int firstIndex;
+        int visibleCount;
+        if (sv is null || sv.ViewportHeight <= 0)
+        {
+            firstIndex = 0;
+            visibleCount = 40;
+        }
+        else if (VirtualizingPanel.GetScrollUnit(LibraryGrid) == ScrollUnit.Item && sv.CanContentScroll)
+        {
+            firstIndex = Math.Max(0, (int)Math.Floor(sv.VerticalOffset));
+            visibleCount = Math.Max(20, (int)Math.Ceiling(sv.ViewportHeight));
+        }
+        else
+        {
+            var rowH = Math.Max(16.0, _vm.LibraryRowHeight);
+            firstIndex = Math.Max(0, (int)Math.Floor(sv.VerticalOffset / rowH));
+            visibleCount = Math.Max(20, (int)Math.Ceiling(sv.ViewportHeight / rowH));
+        }
+
+        const int bufferRows = 16;
+        var start = Math.Max(0, firstIndex - bufferRows);
+        var end = Math.Min(rows.Count - 1, firstIndex + visibleCount + bufferRows);
+        _vm.LoadMissingIconsForWindow(start, end);
     }
 
     private readonly int[] _jumpCounts = new int[AlphabetBuckets.BucketCount];
@@ -519,7 +812,12 @@ public partial class MainWindow : Window
     private static void ScrollDataGridToRowTop(DataGrid grid, int rowIndex, object item)
     {
         if (FindDescendant<ScrollViewer>(grid) is { CanContentScroll: true } sv)
-            sv.ScrollToVerticalOffset(rowIndex);
+        {
+            var targetOffset = VirtualizingPanel.GetScrollUnit(grid) == ScrollUnit.Item
+                ? rowIndex
+                : rowIndex * Math.Max(16.0, grid.RowHeight);
+            sv.ScrollToVerticalOffset(Math.Clamp(targetOffset, 0d, sv.ScrollableHeight));
+        }
         grid.ScrollIntoView(item);
     }
 
@@ -574,22 +872,33 @@ public partial class MainWindow : Window
     private void SaveLibraryScrollOffsetForDevice(string? udid)
     {
         if (string.IsNullOrEmpty(udid)) return;
-        if (FindDescendant<ScrollViewer>(LibraryGrid) is { } sv)
+        var sv = _libraryScrollViewer ?? FindDescendant<ScrollViewer>(LibraryGrid);
+        if (sv is not null)
             _libraryScrollOffsetsByUdid[udid] = sv.VerticalOffset;
     }
 
     private void RestoreLibraryScrollOffsetForSelectedDevice()
     {
         var udid = _vm.SelectedDevice?.Device.Udid;
-        var targetOffset = (!string.IsNullOrEmpty(udid) && _libraryScrollOffsetsByUdid.TryGetValue(udid, out var saved))
-            ? saved
-            : 0d;
+        var previousUdid = _lastLibraryScrollUdid;
+        _lastLibraryScrollUdid = udid;
+        if (string.Equals(previousUdid, udid, StringComparison.Ordinal))
+            return;
+
+        double targetOffset;
+        if (string.IsNullOrEmpty(udid) || !_libraryScrollOffsetsByUdid.TryGetValue(udid, out targetOffset))
+        {
+            if (string.IsNullOrEmpty(previousUdid))
+                return;
+            targetOffset = 0d;
+        }
 
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
         {
             if (_closing) return;
             if (!string.Equals(_vm.SelectedDevice?.Device.Udid, udid, StringComparison.Ordinal)) return;
-            if (FindDescendant<ScrollViewer>(LibraryGrid) is not { } sv) return;
+            var sv = _libraryScrollViewer ?? FindDescendant<ScrollViewer>(LibraryGrid);
+            if (sv is null) return;
             sv.ScrollToVerticalOffset(Math.Clamp(targetOffset, 0d, sv.ScrollableHeight));
         }));
     }
@@ -671,7 +980,7 @@ public partial class MainWindow : Window
     /// 按保存的配置（顺序 / 宽度）建列。列**由描述表生成**而不是写死在 XAML：
     /// 用户拖动换序后只需按 `Grid.Columns` 的顺序重建，key 稳定不认"第几列"。
     /// </summary>
-    private void ApplyLibraryColumns(IReadOnlyList<GridColumnState> states)
+    internal void ApplyLibraryColumns(IReadOnlyList<GridColumnState> states)
     {
         LibraryGrid.Columns.Clear();
         _columnKeys.Clear();
@@ -680,28 +989,92 @@ public partial class MainWindow : Window
         {
             var column = BuildColumn(state.Key);
             if (column is null) continue;
-            column.Width = new DataGridLength(state.Width, DataGridLengthUnitType.Pixel);
-            column.Visibility = state.Visible ? Visibility.Visible : Visibility.Collapsed;
             var spec = LibraryColumns.Find(state.Key);
-            if (spec is not null) column.MinWidth = spec.MinWidth;   // 拖不窄于设计最小宽度
+            if (state.Key == LibraryColumns.Installed && spec is not null)
+            {
+                column.Width = new DataGridLength(spec.DefaultWidth, DataGridLengthUnitType.Pixel);
+                column.MinWidth = spec.DefaultWidth;
+            }
+            else if (state.Key != LibraryColumns.Icon)
+            {
+                column.Width = new DataGridLength(state.Width, DataGridLengthUnitType.Pixel);
+                if (spec is not null) column.MinWidth = spec.MinWidth;   // 拖不窄于设计最小宽度
+            }
+            column.Visibility = state.Visible ? Visibility.Visible : Visibility.Collapsed;
             _columnKeys[column] = state.Key;
             LibraryGrid.Columns.Add(column);
         }
 
+        EnsureLibraryPrefixOrder();
         ApplyIconColumnWidth();
         SyncSortIndicatorsFromViewModel();
     }
 
-    /// <summary>图标列宽 = 行高 + 左右边距（2026-11-01：保证图标正方形并居中）。</summary>
+    /// <summary>图标列宽 = 行高（严格 1:1 正方形）。</summary>
     private void ApplyIconColumnWidth()
     {
         if (_vm is null) return;
 
         foreach (var column in LibraryGrid.Columns)
         {
-            if (!_columnKeys.TryGetValue(column, out var key) || key != LibraryColumns.Icon) continue;
-            column.Width = new DataGridLength(_vm.LibraryRowHeight + 6, DataGridLengthUnitType.Pixel);
+            if (!_columnKeys.TryGetValue(column, out var key)) continue;
+            if (key == LibraryColumns.Icon)
+            {
+                var width = _vm.LibraryRowHeight;
+                column.MinWidth = width;
+                column.Width = new DataGridLength(width, DataGridLengthUnitType.Pixel);
+            }
+            else if (key == LibraryColumns.Installed)
+            {
+                var spec = LibraryColumns.Find(LibraryColumns.Installed);
+                var width = spec?.DefaultWidth ?? 24;
+                column.MinWidth = width;
+                column.Width = new DataGridLength(width, DataGridLengthUnitType.Pixel);
+            }
         }
+    }
+
+    private void EnsureLibraryPrefixOrder()
+    {
+        var installedCol = LibraryGrid.Columns.FirstOrDefault(c => _columnKeys.TryGetValue(c, out var k) && k == LibraryColumns.Installed);
+        var iconCol = LibraryGrid.Columns.FirstOrDefault(c => _columnKeys.TryGetValue(c, out var k) && k == LibraryColumns.Icon);
+        var targetIndex = 0;
+        if (installedCol is not null)
+        {
+            if (installedCol.DisplayIndex != targetIndex)
+                installedCol.DisplayIndex = targetIndex;
+            targetIndex++;
+        }
+        if (iconCol is not null && iconCol.DisplayIndex != targetIndex)
+            iconCol.DisplayIndex = targetIndex;
+    }
+
+    private void OnLibraryColumnReordering(object? sender, DataGridColumnReorderingEventArgs e)
+    {
+        if (_columnKeys.TryGetValue(e.Column, out var key) &&
+            (key == LibraryColumns.Installed || key == LibraryColumns.Icon))
+        {
+            e.Cancel = true;
+        }
+    }
+
+    private void OnLibraryColumnReordered(object? sender, DataGridColumnEventArgs e)
+    {
+        EnsureLibraryPrefixOrder();
+        IdeviceShared.ThemeEffects.UpdateFixedColumnGrippers(LibraryGrid);
+    }
+
+    private void OnDeviceAppsColumnReordering(object? sender, DataGridColumnReorderingEventArgs e)
+    {
+        if (DeviceAppsGrid.Columns.IndexOf(e.Column) == 0)
+            e.Cancel = true;
+    }
+
+    private void OnDeviceAppsColumnReordered(object? sender, DataGridColumnEventArgs e)
+    {
+        if (DeviceAppsGrid.Columns.Count > 0 && DeviceAppsGrid.Columns[0].DisplayIndex != 0)
+            DeviceAppsGrid.Columns[0].DisplayIndex = 0;
+        IdeviceShared.ThemeEffects.UpdateFixedColumnGrippers(DeviceAppsGrid);
     }
 
     private DataGridColumn? BuildColumn(string key) => key switch
@@ -712,18 +1085,29 @@ public partial class MainWindow : Window
         LibraryColumns.Origin => TextColumn(key, Strings.Main_Column_Origin, nameof(LibraryRow.OriginText)),
         LibraryColumns.AppSize => TextColumn(key, Strings.Main_Column_AppSize, nameof(LibraryRow.AppSizeText), right: true),
         LibraryColumns.Version => TextColumn(key, Strings.Main_Column_Version, nameof(LibraryRow.VersionText)),
-        LibraryColumns.MinOs => TextColumn(key, Strings.Main_Column_MinOs, nameof(LibraryRow.MinOsText)),
+        LibraryColumns.MinOs => TextColumn(key, "iOS", nameof(LibraryRow.MinOsText)),
         LibraryColumns.DeviceFamily => TextColumn(key, Strings.Main_Column_DeviceFamily, nameof(LibraryRow.DeviceFamilyText)),
         LibraryColumns.BundleId => TextColumn(key, "BundleId", nameof(LibraryRow.BundleId)),
         LibraryColumns.Arch => TextColumn(key, Strings.Main_Column_Arch, nameof(LibraryRow.ArchText)),
         LibraryColumns.FileSize => TextColumn(key, Strings.Main_Column_FileSize, nameof(LibraryRow.FileSizeText), right: true),
         LibraryColumns.State => BuildStateColumn(),
-        LibraryColumns.FilePath => TextColumn(key, Strings.Main_Column_FilePath, nameof(LibraryRow.FilePathText),
-            tooltipPath: nameof(LibraryRow.FilePath)),
+        LibraryColumns.FilePath => TextColumn(key, Strings.Main_Column_FilePath, nameof(LibraryRow.FilePathText)),
         _ => null,
     };
 
-    private static DataGridColumn TextColumn(string key, string header, string path, bool right = false, string? tooltipPath = null)
+    private static readonly DependencyProperty LazyToolTipExtractorProperty =
+        DependencyProperty.RegisterAttached(
+            "LazyToolTipExtractor",
+            typeof(Func<LibraryRow, string?>),
+            typeof(MainWindow),
+            new PropertyMetadata(null));
+
+    private static DataGridColumn TextColumn(
+        string key,
+        string header,
+        string path,
+        bool right = false,
+        Func<LibraryRow, string?>? tooltipExtractor = null)
     {
         var column = new DataGridTextColumn
         {
@@ -733,14 +1117,16 @@ public partial class MainWindow : Window
             CanUserSort = true,
         };
         {
+            var extractor = tooltipExtractor ?? CreateDefaultTextTooltipExtractor(key);
             var style = new Style(typeof(TextBlock));
             style.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(right ? 0 : 4, 0, right ? 6 : 4, 0)));
             // 2026-10-31：列窄时**截断显示 `…`** 而不是静默切字（之前组行的体积范围被裁成"9.1GB−1.92GB"看不出原因）
             style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
             // 2026-11-02 用户定：资料库所有文字**上下居中**
             style.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));
-            style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty,
-                new Binding(tooltipPath ?? path) { Mode = BindingMode.OneWay }));
+            style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, ""));
+            style.Setters.Add(new Setter(LazyToolTipExtractorProperty, extractor));
+            style.Setters.Add(new EventSetter(FrameworkElement.ToolTipOpeningEvent, new ToolTipEventHandler(OnLibraryCellToolTipOpening)));
             if (right) style.Setters.Add(new Setter(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Right));
             column.ElementStyle = style;
         }
@@ -748,12 +1134,47 @@ public partial class MainWindow : Window
         return column;
     }
 
+    private static Func<LibraryRow, string?> CreateDefaultTextTooltipExtractor(string key) => key switch
+    {
+        LibraryColumns.Name => static r => r.NameText,
+        LibraryColumns.Origin => static r => r.OriginText,
+        LibraryColumns.AppSize => static r => r.AppSizeText,
+        LibraryColumns.Version => static r => r.VersionText,
+        LibraryColumns.MinOs => static r => r.MinOsText,
+        LibraryColumns.DeviceFamily => static r => r.DeviceFamilyText,
+        LibraryColumns.BundleId => static r => r.BundleId,
+        LibraryColumns.Arch => static r => r.ArchText,
+        LibraryColumns.FileSize => static r => r.FileSizeText,
+        LibraryColumns.FilePath => static r => r.FilePath,
+        LibraryColumns.State => static r => r.StateTooltip,
+        _ => static r => r.NameText,
+    };
+
+    private static void OnLibraryCellToolTipOpening(object sender, ToolTipEventArgs e)
+    {
+        if (sender is not FrameworkElement fe || fe.DataContext is not LibraryRow row)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        var extractor = (Func<LibraryRow, string?>?)fe.GetValue(LazyToolTipExtractorProperty);
+        var tip = extractor?.Invoke(row);
+        if (string.IsNullOrEmpty(tip))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        fe.ToolTip = tip;
+    }
+
     private DataGridColumn BuildIconColumn()
-        => BuildTemplateColumn(LibraryColumns.Icon, Strings.Main_Column_Icon, "IconCellTemplate", cannotResize: true);
+        => BuildTemplateColumn(LibraryColumns.Icon, "", "IconCellTemplate", cannotResize: true);
 
     /// <summary>已安装 ✓ 列（2026-11-01）：最前、极窄、只显示 ✓ / ◐ / 空（黑色、居中）。</summary>
     private DataGridColumn BuildInstalledColumn()
-        => BuildTemplateColumn(LibraryColumns.Installed, "✓", "InstalledCellTemplate", cannotResize: false);
+        => BuildTemplateColumn(LibraryColumns.Installed, "", "InstalledCellTemplate", cannotResize: true);
 
     private DataGridTemplateColumn BuildTemplateColumn(string key, string header, string templateKey, bool cannotResize)
     {
@@ -763,22 +1184,35 @@ public partial class MainWindow : Window
             CellTemplate = (DataTemplate)FindResource(templateKey),
             CanUserSort = false,
             CanUserResize = !cannotResize,
+            CanUserReorder = !cannotResize,
             SortMemberPath = key,
         };
 
-        // 勾列：打勾 → 整格绿底（2026-11-02 第二轮）；图标列：默认白 + 组行按状态染色；两列都不画竖线
+        // 勾列：打勾 → 整格绿底（2026-11-02 第二轮）；图标列：默认卡片底 + 组行按状态染色；两列都不受选中色影响且不画竖线
         column.CellStyle = key switch
         {
             LibraryColumns.Installed => (Style)FindResource("LibraryInstalledCellStyle"),
             LibraryColumns.Icon => (Style)FindResource("LibraryIconCellStyle"),
             _ => null,
         };
+        if (key == LibraryColumns.Installed)
+            column.HeaderStyle = (Style)FindResource("Theme_InstalledColumnHeaderStyle");
 
         if (cannotResize)
         {
-            // 图标列宽由行高自动决定（ApplyIconColumnWidth），不参与拖动
-            column.Width = new DataGridLength(38, DataGridLengthUnitType.Pixel);
-            column.MinWidth = 22;
+            if (key == LibraryColumns.Icon)
+            {
+                var width = _vm?.LibraryRowHeight ?? 32;
+                column.Width = new DataGridLength(width, DataGridLengthUnitType.Pixel);
+                column.MinWidth = width;
+            }
+            else
+            {
+                var spec = LibraryColumns.Find(key);
+                var width = spec?.DefaultWidth ?? 24;
+                column.Width = new DataGridLength(width, DataGridLengthUnitType.Pixel);
+                column.MinWidth = width;
+            }
         }
 
         return column;
@@ -790,26 +1224,18 @@ public partial class MainWindow : Window
         var border = new FrameworkElementFactory(typeof(Border));
         border.SetValue(FrameworkElement.MarginProperty, new Thickness(2, 4, 2, 4));
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(3));
-        border.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        border.SetBinding(Border.BackgroundProperty, new Binding(nameof(LibraryRow.StateBorderBackground)) { Mode = BindingMode.OneWay });
+        border.SetBinding(Border.BorderBrushProperty, new Binding(nameof(LibraryRow.StateBorderBrush)) { Mode = BindingMode.OneWay });
+        border.SetBinding(Border.BorderThicknessProperty, new Binding(nameof(LibraryRow.StateBorderThickness)) { Mode = BindingMode.OneWay });
 
         var text = new FrameworkElementFactory(typeof(System.Windows.Controls.TextBlock));
-        text.SetBinding(System.Windows.Controls.TextBlock.TextProperty, new Binding(nameof(LibraryRow.StateText)));
-        text.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(LibraryRow.StateTooltip)));
+        text.SetBinding(System.Windows.Controls.TextBlock.TextProperty, new Binding(nameof(LibraryRow.StateText)) { Mode = BindingMode.OneWay });
+        text.SetValue(FrameworkElement.ToolTipProperty, "");
+        text.SetValue(LazyToolTipExtractorProperty, (Func<LibraryRow, string?>)(static r => r.StateTooltip));
+        text.AddHandler(FrameworkElement.ToolTipOpeningEvent, new ToolTipEventHandler(OnLibraryCellToolTipOpening));
         text.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         text.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 0, 4, 0));
         border.AppendChild(text);
-
-        var style = new Style(typeof(Border));
-        var trigger = new DataTrigger
-        {
-            Binding = new Binding(nameof(LibraryRow.IsCompatConflict)),
-            Value = true,
-        };
-        trigger.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(0xFF, 0xC7, 0xCE))));
-        trigger.Setters.Add(new Setter(Border.BorderBrushProperty, new SolidColorBrush(Color.FromRgb(0xC0, 0x00, 0x00))));
-        trigger.Setters.Add(new Setter(Border.BorderThicknessProperty, new Thickness(1)));
-        style.Triggers.Add(trigger);
-        border.SetValue(FrameworkElement.StyleProperty, style);
 
         return new DataGridTemplateColumn
         {
@@ -831,6 +1257,7 @@ public partial class MainWindow : Window
 
     // 多选拖动选择（Explorer 风格）
     private LibraryRow? _dragCandidateRow;
+    private LibraryRow? _lastDragRow;
     private System.Windows.Point _dragStartPoint;
     private bool _dragMoved;
 
@@ -880,6 +1307,40 @@ public partial class MainWindow : Window
         LibraryGrid.ContextMenu = null;
     }
 
+    private void OnSingleLibraryContextMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is ContextMenu menu) NormalizeMenuSeparators(menu);
+    }
+
+    private static void NormalizeMenuSeparators(ItemsControl menu)
+    {
+        var visibleItemSeen = false;
+        Separator? pendingSeparator = null;
+
+        foreach (var obj in menu.Items)
+        {
+            if (obj is Separator sep)
+            {
+                sep.Visibility = Visibility.Collapsed;
+                if (visibleItemSeen && pendingSeparator is null)
+                    pendingSeparator = sep;
+                continue;
+            }
+
+            if (obj is UIElement el && el.Visibility == Visibility.Visible)
+            {
+                if (pendingSeparator is not null)
+                {
+                    pendingSeparator.Visibility = Visibility.Visible;
+                    pendingSeparator = null;
+                }
+                visibleItemSeen = true;
+                if (obj is MenuItem sub && sub.HasItems)
+                    NormalizeMenuSeparators(sub);
+            }
+        }
+    }
+
     private void RefreshSingleGroupMenu()
     {
         if (_vm is null) return;
@@ -887,6 +1348,16 @@ public partial class MainWindow : Window
         var isGroupRow = target?.IsGroup == true;
         var hasFileRow = target is { IsGroup: false };
         SingleForceInstallMenu.Visibility = hasFileRow ? Visibility.Visible : Visibility.Collapsed;
+        SingleInstallToMenu.Visibility = hasFileRow ? Visibility.Visible : Visibility.Collapsed;
+        SingleInstallToMenu.IsEnabled = hasFileRow && _vm.HasSelectedDevice;
+        SingleInstallOptionsMenu.Visibility = hasFileRow ? Visibility.Visible : Visibility.Collapsed;
+        SingleInstallOptionsMenu.IsEnabled = hasFileRow && _vm.HasSelectedDevice;
+        SingleInstallToMenu.Items.Clear();
+        if (hasFileRow)
+        {
+            PopulateInstallToItems(SingleInstallToMenu);
+            MenuShortcutIcons.ApplyFromTags(SingleInstallToMenu);
+        }
         SingleJoinGroupMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
         SingleNewGroupMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
         SingleManageGroupsMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
@@ -894,20 +1365,23 @@ public partial class MainWindow : Window
         SingleCopyFileNameMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
         SingleCopyFilePathMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
         SingleOpenFilePathMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
-        if (isGroupRow) return;
-        SingleJoinGroupMenu.Items.Clear();
-        foreach (var option in _vm.GroupFilterOptions.Skip(1))
+        if (!isGroupRow)
         {
-            var name = option.Name;
-            var item = new MenuItem { Header = name };
-            item.Click += (_, _) => _vm.AddSelectedToGroup(name);
-            SingleJoinGroupMenu.Items.Add(item);
+            SingleJoinGroupMenu.Items.Clear();
+            foreach (var option in _vm.GroupFilterOptions.Skip(1))
+            {
+                var name = option.Name;
+                var item = new MenuItem { Header = name };
+                item.Click += (_, _) => _vm.AddSelectedToGroup(name);
+                SingleJoinGroupMenu.Items.Add(item);
+            }
+            if (SingleJoinGroupMenu.Items.Count == 0)
+                SingleJoinGroupMenu.Items.Add(new MenuItem { Header = Strings.Main_Menu_NoGroups, IsEnabled = false });
+            SingleRemoveGroupMenu.IsEnabled =
+                !IsAllGroupActive() &&
+                hasFileRow;
         }
-        if (SingleJoinGroupMenu.Items.Count == 0)
-            SingleJoinGroupMenu.Items.Add(new MenuItem { Header = Strings.Main_Menu_NoGroups, IsEnabled = false });
-        SingleRemoveGroupMenu.IsEnabled =
-            !IsAllGroupActive() &&
-            hasFileRow;
+        NormalizeMenuSeparators(SingleLibraryContextMenu);
     }
 
     private bool IsAllGroupActive()
@@ -933,86 +1407,7 @@ public partial class MainWindow : Window
     private void OnCopyFilePath(object sender, RoutedEventArgs e) => CopyToClipboard(LibraryCopy.FilePath(ContextRow), Strings.Main_Column_FilePath);
     private void OnCopyRow(object sender, RoutedEventArgs e) => CopyToClipboard(LibraryCopy.Row(ContextRow), Strings.Main_Copy_Field_Row);
 
-    /// <summary>右键「打开文件路径」：在资源管理器里选中该文件（2026-11-01 用户要求；组行/空路径/文件不存在只提示）。</summary>
-    // ── 资源管理器定位（2026-11-02：shell32 SHOpenFolderAndSelectItems，避免启动 explorer.exe 失败） ──
-    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private static extern int SHParseDisplayName(
-        string pszName, IntPtr pbc, out IntPtr ppidl, uint sfgaoIn, out uint psfgaoOut);
-
-    [System.Runtime.InteropServices.DllImport("shell32.dll")]
-    private static extern int SHOpenFolderAndSelectItems(
-        IntPtr pidlFolder, uint cidl, [System.Runtime.InteropServices.In] IntPtr[] apidl, uint dwFlags);
-
-    [System.Runtime.InteropServices.DllImport("shell32.dll")]
-    private static extern IntPtr ILFindLastID(IntPtr pidl);
-
-    [System.Runtime.InteropServices.DllImport("shell32.dll")]
-    private static extern void ILFree(IntPtr pidl);
-
-    /// <summary>
-    /// 在资源管理器里选中该文件（2026-11-02 修）：必须传 **两级 PIDL**——文件夹 PIDL + 文件相对子 PIDL
-    /// （`SHOpenFolderAndSelectItems(folder, 1, [ILFindLastID(file)], 0)`）。只传完整文件 PIDL + 空文件夹会返回
-    /// `E_ABORT(0x80004004)`，于是退回 `explorer.exe /select` → 本机报 0xC0000142（踩坑 C32）。
-    /// 失败再退 **COM `Shell.Application.Explore`** 打开所在文件夹——不再启动 explorer.exe（避免错误弹窗）。
-    /// </summary>
-    /// <returns>select=true 已选中文件；select=false 只打开了所在文件夹；false+folderOpened=false 完全失败。</returns>
-    private static bool RevealInExplorer(string path, out bool selected, out bool folderOpened)
-    {
-        selected = false;
-        folderOpened = false;
-        var folder = Path.GetDirectoryName(path);
-        if (string.IsNullOrWhiteSpace(folder)) folder = Path.GetPathRoot(path);
-        if (string.IsNullOrWhiteSpace(folder)) return false;
-
-        IntPtr folderPidl = IntPtr.Zero;
-        IntPtr filePidl = IntPtr.Zero;
-        try
-        {
-            if (SHParseDisplayName(folder, IntPtr.Zero, out folderPidl, 0, out _) == 0 && folderPidl != IntPtr.Zero &&
-                SHParseDisplayName(path, IntPtr.Zero, out filePidl, 0, out _) == 0 && filePidl != IntPtr.Zero)
-            {
-                var child = ILFindLastID(filePidl);
-                if (SHOpenFolderAndSelectItems(folderPidl, 1, new[] { child }, 0) == 0)
-                {
-                    selected = true;
-                    folderOpened = true;
-                    return true;
-                }
-            }
-        }
-        catch (Exception)
-        {
-            // 掉到下面的 COM 兜底
-        }
-        finally
-        {
-            if (filePidl != IntPtr.Zero) ILFree(filePidl);
-            if (folderPidl != IntPtr.Zero) ILFree(folderPidl);
-        }
-
-        // 兜底：COM 打开所在文件夹（不启动 explorer.exe）
-        try
-        {
-            var shellType = Type.GetTypeFromProgID("Shell.Application");
-            if (shellType is not null)
-            {
-                var shell = Activator.CreateInstance(shellType);
-                if (shell is not null)
-                {
-                    shellType.InvokeMember("Explore", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { folder });
-                    folderOpened = true;
-                    return true;
-                }
-            }
-        }
-        catch (Exception)
-        {
-            // 返回 false，由调用方提示
-        }
-
-        return false;
-    }
-
+    /// <summary>右键「打开文件路径」：经共享 STA 打开器选中该文件（2026-11-29 改走 STA + 按需提权兜底）。</summary>
     private void OnOpenFilePath(object sender, RoutedEventArgs e)
         => OpenFilePathForRow(ContextRow);
 
@@ -1044,8 +1439,8 @@ public partial class MainWindow : Window
 
             try
             {
-                var ok = await Task.Run(() => RevealInExplorer(path, out _, out _));
-                if (!ok)
+                var result = await IdeviceShared.ShellFolderOpener.RevealAsync(path, "--reveal-path");
+                if (!result.Ok)
                     _vm.ShowError(Strings.Format(nameof(Strings.Main_Status_OpenFilePathFailedFormat), path));
             }
             catch (Exception ex)
@@ -1223,6 +1618,9 @@ public partial class MainWindow : Window
             await _vm.ExportLogAsync(dialog.FileName);
         }, "导出日志");
 
+    internal void OpenIdeviceIndex()
+        => OnOpenIndexClick(this, new RoutedEventArgs());
+
     // ── 添加扫描根 / 索引工具（2026-11-22） ───────────────────────────────
     private void OnOpenIndexClick(object sender, RoutedEventArgs e)
     {
@@ -1232,7 +1630,7 @@ public partial class MainWindow : Window
         {
             var message = Strings.Main_Index_MissingExe;
             _vm.ShowError(message);
-            MessageBox.Show(this, message, Strings.Main_Index_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show(this, message, Strings.Main_Index_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
             return;
         }
 
@@ -1252,15 +1650,15 @@ public partial class MainWindow : Window
         {
             var message = Strings.Format(nameof(Strings.Main_Index_LaunchFailedFormat), ex.Message);
             _vm.ShowError(message);
-            MessageBox.Show(this, message, Strings.Main_Index_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show(this, message, Strings.Main_Index_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
     private void OnAddRootClick(object sender, RoutedEventArgs e)
         => SafeFireAndForget.RunHandler(async () =>
         {
-            if (_vm is null) return;
-
+            if (_vm is null || !_vm.IsLibraryInteractive || _addingRoot) return;
+            _addingRoot = true;
             try
             {
                 var dialog = new Microsoft.Win32.OpenFolderDialog
@@ -1275,6 +1673,10 @@ public partial class MainWindow : Window
             catch (Exception ex)
             {
                 _vm.ShowError(Strings.Format(nameof(Strings.Main_Status_AddScanRootFailedFormat), ex.GetType().Name, ex.Message));
+            }
+            finally
+            {
+                _addingRoot = false;
             }
         }, "添加扫描根");
 
@@ -1310,22 +1712,12 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnInstallToMenuClick(object sender, RoutedEventArgs e)
-    {
-        if (_vm is null) return;
-        var menu = BuildInstallToMenu(includeSelectionActions: false);
-        menu.PlacementTarget = InstallToButton;
-        menu.Placement = PlacementMode.Bottom;
-        menu.IsOpen = true;
-        e.Handled = true;
-    }
+    private void OnInstallOptionsClick(object sender, RoutedEventArgs e)
+        => OpenInstallToWindow();
 
-    /// <summary>顶部「安装到…」/ 多选右键共用菜单；具体设备二级悬浮只有「安装」。</summary>
-    private ContextMenu BuildInstallToMenu(bool includeSelectionActions, bool isGroupRow = false)
+    /// <summary>单选/多选右键共用「安装到…」项；仅保留全部设备及各在线设备。</summary>
+    private void PopulateInstallToItems(ItemsControl container)
     {
-        var menu = new ContextMenu();
-        menu.PreviewKeyDown += OnContextMenuPreviewKeyDown;
-
         var all = new MenuItem
         {
             Header = Strings.Main_Menu_AllDevices,
@@ -1336,16 +1728,8 @@ public partial class MainWindow : Window
             () => _vm?.EnqueueSelectionToAllOnlineAsync() ?? Task.CompletedTask,
             "批量入队所有设备");
         all.Items.Add(allInstall);
-        menu.Items.Add(all);
-
-        var more = new MenuItem
-        {
-            Header = Strings.Main_Menu_More,
-            Tag = "K",
-        };
-        more.Click += (_, _) => OpenInstallToWindow();
-        menu.Items.Add(more);
-        menu.Items.Add(new Separator());
+        container.Items.Add(all);
+        container.Items.Add(new Separator());
 
         if (_vm is not null)
         {
@@ -1358,9 +1742,23 @@ public partial class MainWindow : Window
                     () => _vm?.EnqueueSelectionToDeviceAsync(target) ?? Task.CompletedTask,
                     "批量入队设备");
                 deviceItem.Items.Add(install);
-                menu.Items.Add(deviceItem);
+                container.Items.Add(deviceItem);
             }
         }
+    }
+
+    private ContextMenu BuildInstallToMenu(bool includeSelectionActions, bool isGroupRow = false)
+    {
+        var menu = new ContextMenu();
+        menu.PreviewKeyDown += OnContextMenuPreviewKeyDown;
+        PopulateInstallToItems(menu);
+        var optionsItem = new MenuItem
+        {
+            Header = Strings.Main_Menu_InstallOptions,
+            Tag = "K",
+        };
+        optionsItem.Click += (_, _) => OpenInstallToWindow();
+        menu.Items.Insert(1, optionsItem);
 
         if (includeSelectionActions)
         {
@@ -1414,6 +1812,7 @@ public partial class MainWindow : Window
             menu.Items.Add(clear);
         }
 
+        NormalizeMenuSeparators(menu);
         MenuShortcutIcons.ApplyFromTags(menu);
         return menu;
     }
@@ -1425,7 +1824,7 @@ public partial class MainWindow : Window
         if (dialog.ShowDialog() != true) return;
         var error = _vm.CreateGroup(dialog.GroupName);
         if (error is not null)
-            MessageBox.Show(this, error, Strings.Main_Dialog_NewGroupTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+            AppDialog.Show(this, error, Strings.Main_Dialog_NewGroupTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
     }
 
     private void OnRemoveFromGroupClick(object sender, RoutedEventArgs e)
@@ -1485,9 +1884,21 @@ public partial class MainWindow : Window
 
     private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
     {
+        var hasText = !string.IsNullOrEmpty(SearchBox.Text);
+        if (SearchPlaceholder is not null)
+            SearchPlaceholder.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
+        if (SearchClearButton is not null)
+            SearchClearButton.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
+
         if (_vm is null) return;      // InitializeComponent 期间可能先触发
         // 防抖在 ViewModel 里做（b3b：>1000 行才延迟 300 ms，日常即时；可单测）
         _vm.LibrarySearchText = SearchBox.Text;
+    }
+
+    private void OnClearSearchClick(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        SearchBox.Focus();
     }
 
     private void OnLibrarySelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1607,24 +2018,29 @@ public partial class MainWindow : Window
     private void OnClearDeviceAppsSelectionClick(object sender, RoutedEventArgs e)
         => _vm?.ClearDeviceAppsSelection();
 
+    private void OnStopAndSaveScanClick(object sender, RoutedEventArgs e)
+        => _vm?.RequestStopAndSaveScan();
+
     private void ApplyLeftMode()
     {
         var deviceMode = _vm?.IsDeviceAppsMode == true;
-        LibraryModeButton.FontWeight = deviceMode ? FontWeights.Normal : FontWeights.Bold;
-        DeviceAppsModeButton.FontWeight = deviceMode ? FontWeights.Bold : FontWeights.Normal;
+        LibraryModeButton.Tag = deviceMode ? null : "Active";
+        DeviceAppsModeButton.Tag = deviceMode ? "Active" : null;
         var libraryControls = deviceMode ? Visibility.Collapsed : Visibility.Visible;
-        IncrementalScanButton.Visibility = libraryControls;
-        RescanAllButton.Visibility = libraryControls;
-        MergeCheck.Visibility = libraryControls;
+        BundleModeCombo.Visibility = libraryControls;
         LibrarySearchBorder.Visibility = libraryControls;
+        AdvancedFilterGroupBorder.Visibility = libraryControls;
         AdvancedFilterToggle.Visibility = libraryControls;
         AdvancedFilterButton.Visibility = libraryControls;
         CompatFilterCombo.Visibility = libraryControls;
+        LibraryCountBadge.Visibility = libraryControls;
         LibraryCount.Visibility = libraryControls;
         MultiSelectButton.Visibility = libraryControls;
         GroupFilterCombo.Visibility = libraryControls;
-        ManageGroupsButton.Visibility = libraryControls;
-        DeviceAppsToolbar.Visibility = deviceMode ? Visibility.Visible : Visibility.Collapsed;
+        var deviceControls = deviceMode ? Visibility.Visible : Visibility.Collapsed;
+        DeviceAppsMultiSelectButton.Visibility = deviceControls;
+        DeviceAppsCountBadge.Visibility = deviceControls;
+        LibraryToolbar.InvalidateMeasure();
         LibraryGrid.Visibility = deviceMode ? Visibility.Collapsed : Visibility.Visible;
         DeviceAppsGrid.Visibility = deviceMode ? Visibility.Visible : Visibility.Collapsed;
         if (!deviceMode)
@@ -1640,6 +2056,7 @@ public partial class MainWindow : Window
 
     // 设备应用拖动多选：与资料库共用 VM 的范围选择接口。
     private DeviceAppRow? _deviceAppDragCandidate;
+    private DeviceAppRow? _lastDeviceAppDragRow;
     private System.Windows.Point _deviceAppDragStartPoint;
     private bool _deviceAppDragMoved;
 
@@ -1655,6 +2072,7 @@ public partial class MainWindow : Window
             ClearDeviceAppArmed();
             DeviceAppsGrid.SelectedItem = null;
             _deviceAppDragCandidate = row;
+            _lastDeviceAppDragRow = null;
             _deviceAppDragStartPoint = e.GetPosition(DeviceAppsGrid);
             _deviceAppDragMoved = false;
             DeviceAppsGrid.CaptureMouse();
@@ -1769,6 +2187,7 @@ public partial class MainWindow : Window
             menu.Items.Add(multi);
         }
 
+        NormalizeMenuSeparators(menu);
         MenuShortcutIcons.ApplyFromTags(menu);
         return menu;
     }
@@ -1798,11 +2217,12 @@ public partial class MainWindow : Window
         }
 
         var current = FindRowAtPoint(DeviceAppsGrid, pos)?.Item as DeviceAppRow;
-        if (current is not null)
+        if (current is not null && !ReferenceEquals(current, _lastDeviceAppDragRow))
         {
+            _lastDeviceAppDragRow = current;
             _vm.SelectDeviceAppDragRange(_deviceAppDragCandidate, current);
-            e.Handled = true;
         }
+        e.Handled = true;
     }
 
     private void OnDeviceAppsPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -1810,6 +2230,7 @@ public partial class MainWindow : Window
         var candidate = _deviceAppDragCandidate;
         var moved = _deviceAppDragMoved;
         _deviceAppDragCandidate = null;
+        _lastDeviceAppDragRow = null;
         _deviceAppDragMoved = false;
         if (DeviceAppsGrid.IsMouseCaptured) DeviceAppsGrid.ReleaseMouseCapture();
         if (candidate is null || _vm is null) return;
@@ -1853,11 +2274,30 @@ public partial class MainWindow : Window
         if (row is null) return;
         if (row.IsAppendedSeparator) { e.Handled = true; return; }
 
-        // 组行：单击展开 / 收起（双击不再承担这个动作，避免和双击入队冲突）
+        // 组行：仅「折叠」模式下单击展开 / 收起；「相邻」模式下不可折叠，单选时正常选中
         if (row.IsGroup)
         {
-            _vm.ToggleLibraryGroup(row);
-            e.Handled = true;
+            if (_vm.CanCollapseLibraryGroups)
+            {
+                ClearArmedRow();
+                if (_vm.IsMultiSelectMode)
+                {
+                    LibraryGrid.SelectedItem = null;
+                }
+                else
+                {
+                    LibraryGrid.SelectedItem = row;
+                    _vm.SelectedLibraryRow = row;
+                }
+                _vm.ToggleLibraryGroup(row);
+                IdeviceShared.ThemeEffects.SyncHoverAfterLayout(LibraryGrid);
+                e.Handled = true;
+            }
+            else if (_vm.IsMultiSelectMode)
+            {
+                LibraryGrid.SelectedItem = null;
+                e.Handled = true;
+            }
             return;
         }
 
@@ -1865,7 +2305,9 @@ public partial class MainWindow : Window
         if (_vm.IsMultiSelectMode)
         {
             ClearArmedRow();
+            LibraryGrid.SelectedItem = null;
             _dragCandidateRow = row;
+            _lastDragRow = null;
             _dragStartPoint = e.GetPosition(LibraryGrid);
             _dragMoved = false;
             LibraryGrid.CaptureMouse();
@@ -1906,8 +2348,12 @@ public partial class MainWindow : Window
         }
 
         var current = FindRowAtPoint(pos)?.Item as LibraryRow;
-        if (current is not null && !current.IsGroup && !current.IsAppendedSeparator)
+        if (current is not null && !current.IsGroup && !current.IsAppendedSeparator &&
+            !ReferenceEquals(current, _lastDragRow))
+        {
+            _lastDragRow = current;
             _vm.SelectDragRange(_dragCandidateRow, current);
+        }
         e.Handled = true;
     }
 
@@ -1916,11 +2362,20 @@ public partial class MainWindow : Window
         var candidate = _dragCandidateRow;
         var moved = _dragMoved;
         _dragCandidateRow = null;
+        _lastDragRow = null;
         _dragMoved = false;
         if (LibraryGrid.IsMouseCaptured) LibraryGrid.ReleaseMouseCapture();
         if (candidate is null || _vm is null) return;
         if (!moved) _vm.ToggleLibraryMultiSelect(candidate);
+        LibraryGrid.SelectedItem = null;
         e.Handled = true;
+    }
+
+    private void OnLibraryLostMouseCapture(object sender, MouseEventArgs e)
+    {
+        _dragCandidateRow = null;
+        _lastDragRow = null;
+        _dragMoved = false;
     }
 
     private DataGridRow? FindRowAtPoint(System.Windows.Point point)
@@ -2022,40 +2477,6 @@ public partial class MainWindow : Window
         return LibraryColumns.OrderForSave(entries);
     }
 
-    // ── UI 卡顿看门狗（临时诊断：env IDEVICEGUI_UIWATCH=1 才开，写 logs\ui-stall.log）──
-
-    private System.Diagnostics.Stopwatch? _uiWatchClock;
-    private long _uiWatchLast;
-
-    /// <summary>
-    /// 每 50 ms 打一次点；两次打点间隔 &gt; 300 ms 就记一行——用来判断"卡住"是发生在 UI 线程内，
-    /// 还是 UIA 客户端在等（M4-b2 排查"首次滚动每步 1–2 s"用；默认关闭）。
-    /// </summary>
-    private void StartUiWatchdog()
-    {
-        if (Environment.GetEnvironmentVariable("IDEVICEGUI_UIWATCH") != "1") return;
-
-        _uiWatchClock = System.Diagnostics.Stopwatch.StartNew();
-        var timer = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(50) };
-        timer.Tick += (_, _) =>
-        {
-            var now = _uiWatchClock!.ElapsedMilliseconds;
-            var gap = now - _uiWatchLast;
-            _uiWatchLast = now;
-            if (gap <= 300) return;
-            try
-            {
-                var path = Path.Combine(AppPaths.LogsDirectory, "ui-stall.log");
-                File.AppendAllText(path, $"{DateTime.Now:HH:mm:ss.fff} stall {gap} ms\n");
-            }
-            catch
-            {
-                // 诊断日志写不了就算了
-            }
-        };
-        timer.Start();
-    }
-
     // ── 设置窗口（2026-11-02 用户定；窗口本体在 SettingsWindow）─────────────────
 
     /// <summary>当前是否隐藏日志栏（设置窗口读）。</summary>
@@ -2094,7 +2515,7 @@ public partial class MainWindow : Window
         {
             // 设置窗口打不开也不能把程序带崩：写 crash.log 留证据
             Services.CrashReporter.Write("未能打开设置窗口", ex);
-            MessageBox.Show(
+            AppDialog.Show(
                 this,
                 Strings.Format(nameof(Strings.Main_Settings_OpenFailedFormat), ex.Message),
                 Strings.Main_Toolbar_Settings,

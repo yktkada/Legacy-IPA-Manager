@@ -135,9 +135,10 @@ internal sealed class Aria2RpcClient : IDisposable
                 break;
 
             case DownloadSettings.ProxyManual:
-                if (!string.IsNullOrWhiteSpace(settings.ProxyUrl))
-                    options["all-proxy"] = settings.ProxyUrl.Trim();
-                var manualNoProxy = FormatAria2NoProxy(settings.ProxyBypass);
+                var safeProxy = DownloadSettings.NormalizeProxyUrl(settings.ProxyUrl);
+                if (!string.IsNullOrEmpty(safeProxy))
+                    options["all-proxy"] = safeProxy;
+                var manualNoProxy = FormatAria2NoProxy(DownloadSettings.SanitizeSingleLine(settings.ProxyBypass));
                 if (!string.IsNullOrEmpty(manualNoProxy))
                     options["no-proxy"] = manualNoProxy;
                 break;
@@ -153,7 +154,7 @@ internal sealed class Aria2RpcClient : IDisposable
                             options["all-proxy"] = proxyUri.ToString();
                     }
                 }
-                var systemNoProxy = FormatAria2NoProxy(settings.ProxyBypass);
+                var systemNoProxy = FormatAria2NoProxy(DownloadSettings.SanitizeSingleLine(settings.ProxyBypass));
                 if (!string.IsNullOrEmpty(systemNoProxy))
                     options["no-proxy"] = systemNoProxy;
                 break;

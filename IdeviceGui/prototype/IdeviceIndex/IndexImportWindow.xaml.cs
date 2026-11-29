@@ -30,6 +30,7 @@ internal partial class IndexImportWindow : Window
         Action<string>? onImported = null,
         Window? owner = null)
     {
+        AppTheme.EnsureForWindow(this);
         InitializeComponent();
         Owner = owner;
         _programDir = string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir;
@@ -222,6 +223,7 @@ internal partial class IndexImportWindow : Window
             ? IndexImportMode.Incremental
             : IndexImportMode.FullReplace;
         var mergeSources = MergeSourcesCheck.IsChecked == true;
+        var verifyBaseRevision = VerifyBaseRevisionCheck.IsChecked == true;
 
         await Task.Run(() =>
         {
@@ -238,7 +240,8 @@ internal partial class IndexImportWindow : Window
                 mergeSources,
                 _settingsPath,
                 progress,
-                ct);
+                ct,
+                verifyBaseRevision: verifyBaseRevision);
 
             return (
                 result.TargetDbPath,

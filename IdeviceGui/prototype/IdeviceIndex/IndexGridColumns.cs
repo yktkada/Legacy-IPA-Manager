@@ -39,7 +39,7 @@ internal static class IndexGridColumns
         new IndexColumnSpec(Title, static () => Strings.Column_Title, 180, 100),
         new IndexColumnSpec(BundleId, static () => "BundleId", 220, 100),
         new IndexColumnSpec(Version, static () => Strings.Column_Version, 90, 50),
-        new IndexColumnSpec(MinOs, static () => Strings.Column_MinOs, 80, 50),
+        new IndexColumnSpec(MinOs, static () => "iOS", 80, 50),
         new IndexColumnSpec(DeviceFamily, static () => Strings.Column_DeviceFamily, 100, 60),
         new IndexColumnSpec(Size, static () => Strings.Column_Size, 90, 57),
         new IndexColumnSpec(Category, static () => Strings.Column_Category, 130, 70),

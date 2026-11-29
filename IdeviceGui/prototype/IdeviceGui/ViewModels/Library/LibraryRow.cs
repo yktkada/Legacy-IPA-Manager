@@ -1,7 +1,11 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
 using IdeviceGui.Resources;
 using IdeviceGui.Services.Data;
 using IdeviceGui.Services.Parsing;
 using IdeviceGui.ViewModels;
+using IdeviceGui.Views;
 
 namespace IdeviceGui.ViewModels.Library;
 
@@ -48,6 +52,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     internal static bool UseRetinaText { get; set; } = true;
     private string _bundleId = "";
     private string _arch = "";
+    private string _archText = "";
     private string _parseState = ParseStates.Pending;
     private string? _parseError;
     private string? _iconKey;
@@ -55,9 +60,11 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     private CompatState _compat = CompatState.Unknown;
     private CompatConflict? _compatConflict;
     private bool _isCollapsed;
+    private bool _isCollapsible = true;
     private int _groupCount;
     private bool _isGroupMember;
     private bool _existsFlag = true;
+    private bool _isGroupStart;
     private bool _isGroupEnd;
     private bool _isMultiSelected;
     private bool _isAppendedSeparator;
@@ -73,24 +80,54 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     public bool IsGroup { get; init; }
 
     /// <summary>
+    /// 合并组展开后的**第一行**（仅无组头的相邻模式下使用，组块上圆角蓝线画在这里）。
+    /// </summary>
+    public bool IsGroupStart
+    {
+        get => _isGroupStart;
+        set
+        {
+            if (!SetProperty(ref _isGroupStart, value)) return;
+            NotifyRowHeaderChanged();
+        }
+    }
+
+    /// <summary>
     /// 合并组的**最后一行**（2026-11-02 用户定：组块的"下分割线"画在这里）：
     /// 收起时 = 组行本身；展开时 = 组内最后一个成员行。
     /// </summary>
     public bool IsGroupEnd
     {
         get => _isGroupEnd;
-        set => SetProperty(ref _isGroupEnd, value);
+        set
+        {
+            if (!SetProperty(ref _isGroupEnd, value)) return;
+            OnPropertyChanged(nameof(EffectiveRowBorderThickness));
+            NotifyRowHeaderChanged();
+        }
     }
 
     /// <summary>多选模式下的选中状态（2026-11-07；仅本次运行，不落库）。</summary>
     public bool IsMultiSelected
     {
         get => _isMultiSelected;
-        set => SetProperty(ref _isMultiSelected, value);
+        set
+        {
+            if (!SetProperty(ref _isMultiSelected, value)) return;
+            NotifyRowAppearanceChanged();
+        }
     }
 
     /// <summary>「隐藏但已选」行上方的分隔线（2026-11-08 用户要求，不是真实文件行）。</summary>
-    public bool IsAppendedSeparator { get => _isAppendedSeparator; set => SetProperty(ref _isAppendedSeparator, value); }
+    public bool IsAppendedSeparator
+    {
+        get => _isAppendedSeparator;
+        set
+        {
+            if (!SetProperty(ref _isAppendedSeparator, value)) return;
+            NotifyRowAppearanceChanged();
+        }
+    }
 
     /// <summary>文件身份（分组绑定用；2026-11-08）。</summary>
     public ulong? VolumeSerial { get => _volumeSerial; set => SetProperty(ref _volumeSerial, value); }
@@ -102,8 +139,27 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     public bool IsCollapsed
     {
         get => _isCollapsed;
-        set => SetProperty(ref _isCollapsed, value);
+        set
+        {
+            if (!SetProperty(ref _isCollapsed, value)) return;
+            OnPropertyChanged(nameof(CollapseTriangleGlyph));
+            NotifyRowHeaderChanged();
+        }
     }
+
+    /// <summary>组行是否允许折叠（相邻模式下置为 false，隐藏折叠三角）。</summary>
+    public bool IsCollapsible
+    {
+        get => _isCollapsible;
+        set
+        {
+            if (!SetProperty(ref _isCollapsible, value)) return;
+            OnPropertyChanged(nameof(ShowCollapseTriangle));
+            OnPropertyChanged(nameof(CollapseTriangleVisibility));
+        }
+    }
+
+    public bool ShowCollapseTriangle => IsGroup && _isCollapsible;
 
     /// <summary>组内包数（「N 个」徽标）。</summary>
     public int GroupCount
@@ -112,6 +168,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         set
         {
             if (!SetProperty(ref _groupCount, value)) return;
+            _groupTextCache = null;
             OnPropertyChanged(nameof(GroupText));
             OnPropertyChanged(nameof(NameText));
         }
@@ -125,6 +182,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
 
     /// <summary>已安装标记（2026-11-01：最前 ✓ 列；2026-11-02：组行 = 任一成员已装 → 打勾，`◐` 废弃）。</summary>
     private LibraryInstalledState _installedState = LibraryInstalledState.None;
+    private bool _showOtherVersionTick;
     public LibraryInstalledState InstalledState
     {
         get => _installedState;
@@ -134,8 +192,40 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
             OnPropertyChanged(nameof(IsInstalledTicked));
             OnPropertyChanged(nameof(IsInstalledOtherVersion));
             OnPropertyChanged(nameof(IsGroupInstalledTicked));
+            OnPropertyChanged(nameof(ShowInstalledTick));
+            OnPropertyChanged(nameof(InstalledTickVisibility));
+            OnPropertyChanged(nameof(EffectiveInstalledCellBrush));
+            OnPropertyChanged(nameof(EffectiveInstalledCellForeground));
         }
     }
+
+    /// <summary>
+    /// 文件行是否展示「同 BundleId 其他版本」的白底 + ✓ 标记（2026-11-28：仅「同 ID：关」显示，「折叠 / 相邻」隐藏）。
+    /// </summary>
+    internal bool ShowOtherVersionTick
+    {
+        get => _showOtherVersionTick;
+        set
+        {
+            if (!SetProperty(ref _showOtherVersionTick, value)) return;
+            OnPropertyChanged(nameof(ShowInstalledTick));
+            OnPropertyChanged(nameof(InstalledTickVisibility));
+        }
+    }
+
+    /// <summary>
+    /// 勾列是否显示 ✓：同版本（绿底）始终显示；组行保留聚合显示；
+    /// 文件行「同 BundleId 其他版本」（白底 + ✓）仅在「同 ID：关」状态下显示。
+    /// </summary>
+    public bool ShowInstalledTick =>
+        InstalledState == LibraryInstalledState.Yes ||
+        (InstalledState == LibraryInstalledState.OtherVersion && (IsGroup || _showOtherVersionTick));
+
+    public Visibility InstalledTickVisibility => ShowInstalledTick ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility CollapseTriangleVisibility => ShowCollapseTriangle ? Visibility.Visible : Visibility.Collapsed;
+    public string CollapseTriangleGlyph => _isCollapsed ? "▶" : "▼";
+    public Visibility IconVisibility => IsGroup ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility GroupCountVisibility => IsGroup ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>
     /// 该行是否打勾（2026-11-02 用户定）：勾列整格绿底用它。**用 bool 而不是直接绑 enum**——
@@ -187,6 +277,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         {
             if (!SetProperty(ref _visual, value)) return;
             OnPropertyChanged(nameof(RowBrush));
+            NotifyRowAppearanceChanged();
         }
     }
 
@@ -198,36 +289,237 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         {
             if (!SetProperty(ref _groupVisual, value)) return;
             OnPropertyChanged(nameof(GroupIconBrush));
+            OnPropertyChanged(nameof(EffectiveIconCellBrush));
         }
     }
 
     public System.Windows.Media.Brush RowBrush => _visual.ToBrush();
     public System.Windows.Media.Brush GroupIconBrush => _groupVisual.ToBrush();
 
+    public bool HasCustomRowBackground =>
+        _isAppendedSeparator || _isArmed || _isMultiSelected || (!IsGroup && _visual != OperationVisual.None);
+
+    public Brush EffectiveRowBackground
+    {
+        get
+        {
+            if (_isAppendedSeparator) return AppTheme.ResolveThemeBrush(AppTheme.BorderBrushKey);
+            if (_isArmed || _isMultiSelected) return AppTheme.ResolveThemeBrush(AppTheme.ArmedRowBrushKey);
+            if (!IsGroup && _visual != OperationVisual.None) return _visual.ToBrush();
+            return !_existsFlag
+                ? AppTheme.ResolveThemeBrush(AppTheme.MissingRowBrushKey)
+                : AppTheme.ResolveThemeBrush(AppTheme.SurfaceCardBrushKey);
+        }
+    }
+
+    public Brush EffectiveRowForeground
+    {
+        get
+        {
+            if (_isArmed || _isMultiSelected) return AppTheme.ResolveThemeBrush(AppTheme.ArmedTextBrushKey);
+            return !_existsFlag
+                ? AppTheme.ResolveThemeBrush(AppTheme.TextMutedBrushKey)
+                : AppTheme.ResolveThemeBrush(AppTheme.TextPrimaryBrushKey);
+        }
+    }
+
+    private static readonly Thickness ZeroThickness = new(0);
+    private static readonly Thickness BottomBorderThickness = new(0, 0, 0, 1);
+    private static readonly Thickness ConflictBorderThickness = new(1);
+    private static readonly Thickness HeaderTopMargin = new(0, 2, 0, 0);
+    private static readonly Thickness HeaderBottomMargin = new(0, 0, 0, 2);
+    private static readonly Thickness HeaderBothMargin = new(0, 2, 0, 2);
+    private static readonly CornerRadius ZeroCornerRadius = new(0);
+    private static readonly CornerRadius HeaderTopCornerRadius = new(1.5, 1.5, 0, 0);
+    private static readonly CornerRadius HeaderBottomCornerRadius = new(0, 0, 1.5, 1.5);
+    private static readonly CornerRadius HeaderBothCornerRadius = new(1.5);
+
+    public double EffectiveRowOpacity => (!_isArmed && !_isMultiSelected && !_existsFlag) ? 0.62 : 1.0;
+
+    public Thickness EffectiveRowBorderThickness => _isGroupEnd ? BottomBorderThickness : ZeroThickness;
+
+    public Brush EffectiveIconCellBrush
+    {
+        get
+        {
+            if (!_existsFlag) return AppTheme.ResolveThemeBrush(AppTheme.MissingRowBrushKey);
+            if (_groupVisual != OperationVisual.None) return _groupVisual.ToBrush();
+            return AppTheme.ResolveThemeBrush(AppTheme.SurfaceCardBrushKey);
+        }
+    }
+
+    public Brush EffectiveInstalledCellBrush
+    {
+        get
+        {
+            if (_installedState == LibraryInstalledState.Yes || (IsGroup && _installedState != LibraryInstalledState.None))
+                return AppTheme.ResolveThemeBrush(AppTheme.InstalledRowBrushKey);
+            if (!_existsFlag)
+                return AppTheme.ResolveThemeBrush(AppTheme.MissingRowBrushKey);
+            return AppTheme.ResolveThemeBrush(AppTheme.SurfaceCardBrushKey);
+        }
+    }
+
+    public Brush EffectiveInstalledCellForeground
+    {
+        get
+        {
+            if (_installedState == LibraryInstalledState.Yes || (IsGroup && _installedState != LibraryInstalledState.None))
+                return AppTheme.ResolveThemeBrush(AppTheme.TextPrimaryBrushKey);
+            return !_existsFlag
+                ? AppTheme.ResolveThemeBrush(AppTheme.TextMutedBrushKey)
+                : AppTheme.ResolveThemeBrush(AppTheme.TextPrimaryBrushKey);
+        }
+    }
+
+    public Visibility RowHeaderDotVisibility =>
+        (IsGroup && _isCollapsed) ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility RowHeaderBarVisibility =>
+        ((IsGroup && !_isCollapsed) || _isGroupMember) ? Visibility.Visible : Visibility.Collapsed;
+
+    public CornerRadius RowHeaderBarCornerRadius
+    {
+        get
+        {
+            if (IsGroup && !_isCollapsed) return HeaderTopCornerRadius;
+            if (!_isGroupMember) return ZeroCornerRadius;
+            if (_isGroupStart && !_isGroupEnd) return HeaderTopCornerRadius;
+            if (!_isGroupStart && _isGroupEnd) return HeaderBottomCornerRadius;
+            if (_isGroupStart && _isGroupEnd) return HeaderBothCornerRadius;
+            return ZeroCornerRadius;
+        }
+    }
+
+    public Thickness RowHeaderBarMargin
+    {
+        get
+        {
+            if (IsGroup && !_isCollapsed) return HeaderTopMargin;
+            if (!_isGroupMember) return ZeroThickness;
+            if (_isGroupStart && !_isGroupEnd) return HeaderTopMargin;
+            if (!_isGroupStart && _isGroupEnd) return HeaderBottomMargin;
+            if (_isGroupStart && _isGroupEnd) return HeaderBothMargin;
+            return ZeroThickness;
+        }
+    }
+
+    private static int _currentThemeGeneration;
+    private int _themeGeneration = Volatile.Read(ref _currentThemeGeneration);
+
+    internal static void AdvanceThemeGeneration() => Interlocked.Increment(ref _currentThemeGeneration);
+
+    internal void SyncThemeGenerationIfNeeded()
+    {
+        if (_themeGeneration != Volatile.Read(ref _currentThemeGeneration))
+            RefreshThemeAppearance();
+    }
+
+    internal void RefreshThemeAppearance()
+    {
+        _themeGeneration = Volatile.Read(ref _currentThemeGeneration);
+        OnPropertyChanged(nameof(EffectiveRowBackground));
+        OnPropertyChanged(nameof(EffectiveRowForeground));
+        OnPropertyChanged(nameof(EffectiveIconCellBrush));
+        OnPropertyChanged(nameof(EffectiveInstalledCellBrush));
+        OnPropertyChanged(nameof(EffectiveInstalledCellForeground));
+        OnPropertyChanged(nameof(RowBrush));
+        OnPropertyChanged(nameof(GroupIconBrush));
+        OnPropertyChanged(nameof(StateBorderBackground));
+        OnPropertyChanged(nameof(StateBorderBrush));
+    }
+
+    private void NotifyRowAppearanceChanged()
+    {
+        OnPropertyChanged(nameof(HasCustomRowBackground));
+        OnPropertyChanged(nameof(EffectiveRowBackground));
+        OnPropertyChanged(nameof(EffectiveRowForeground));
+        OnPropertyChanged(nameof(EffectiveRowOpacity));
+        OnPropertyChanged(nameof(EffectiveRowBorderThickness));
+        OnPropertyChanged(nameof(EffectiveIconCellBrush));
+        OnPropertyChanged(nameof(EffectiveInstalledCellBrush));
+        OnPropertyChanged(nameof(EffectiveInstalledCellForeground));
+    }
+
+    private void NotifyRowHeaderChanged()
+    {
+        OnPropertyChanged(nameof(RowHeaderDotVisibility));
+        OnPropertyChanged(nameof(RowHeaderBarVisibility));
+        OnPropertyChanged(nameof(RowHeaderBarCornerRadius));
+        OnPropertyChanged(nameof(RowHeaderBarMargin));
+    }
+
     /// <summary>双击待确认（armed）：第一次按下后 400 ms 内为 true，行显示浅蓝底（2026-11-01）。</summary>
     private bool _isArmed;
     public bool IsArmed
     {
         get => _isArmed;
-        set => SetProperty(ref _isArmed, value);
+        set
+        {
+            if (!SetProperty(ref _isArmed, value)) return;
+            NotifyRowAppearanceChanged();
+        }
     }
 
     /// <summary>组内成员行（缩进显示，和组行区分）。每次 <c>Build()</c> 时按当前合并状态重设。</summary>
     public bool IsGroupMember
     {
         get => _isGroupMember;
-        set { if (SetProperty(ref _isGroupMember, value)) OnPropertyChanged(nameof(NameText)); }
+        set
+        {
+            if (!SetProperty(ref _isGroupMember, value)) return;
+            _nameTextCache = null;
+            OnPropertyChanged(nameof(NameText));
+            NotifyRowHeaderChanged();
+        }
     }
 
+    private string? _groupTextCache;
+    private CultureInfo? _groupTextCulture;
+    private string? _nameTextCache;
+    private CultureInfo? _nameTextCulture;
+    private string? _filePathTextCache;
+    private string? _originTextCache;
+    private CultureInfo? _originTextCulture;
+    private string? _stateTextCache;
+    private CultureInfo? _stateTextCulture;
+    private string? _stateTooltipCache;
+    private CultureInfo? _stateTooltipCulture;
+    private string? _appSizeTextCache;
+    private string? _minOsTextCache;
+    private string? _fileSizeTextCache;
+    private string? _versionTextCache;
+
     /// <summary>组内个数（2026-11-01：显示在图标列，不再拼进名称）。</summary>
-    public string GroupText => IsGroup ? Strings.Format(nameof(Strings.Library_Group_CountFormat), GroupCount) : "";
+    public string GroupText
+    {
+        get
+        {
+            if (!IsGroup) return "";
+            var culture = Strings.Culture ?? CultureInfo.CurrentUICulture;
+            if (_groupTextCache is not null && Equals(_groupTextCulture, culture))
+                return _groupTextCache;
+            _groupTextCulture = culture;
+            return _groupTextCache = Strings.Format(nameof(Strings.Library_Group_CountFormat), GroupCount);
+        }
+    }
 
-    /// <summary>名称列显示：组行带「N 个」、成员行缩进、临时行带标记。</summary>
-    public string NameText => IsGroup
-        ? Name
-        : (IsGroupMember ? "    └ " : "") + Name + (IsTransient ? Strings.Library_Row_TransientSuffix : "");
+    /// <summary>名称列显示：不加树形符号与缩进，仅临时行保留标记。</summary>
+    public string NameText
+    {
+        get
+        {
+            var culture = Strings.Culture ?? CultureInfo.CurrentUICulture;
+            if (_nameTextCache is not null && Equals(_nameTextCulture, culture))
+                return _nameTextCache;
+            _nameTextCulture = culture;
+            return _nameTextCache = IsTransient && !IsGroup
+                ? Name + Strings.Library_Row_TransientSuffix
+                : Name;
+        }
+    }
 
-    // 路径必须**可更新**：扫描识别到"移动/改名"时同一个 Id 的路径会变（审核 P1-1；
+    // 路径必须**可更新**：扫描识别"移动/改名"时同一个 Id 的路径会变（审核 P1-1；
     // 原先是 init-only，UpdateFrom 写不进去 → 入队仍用旧路径，报"源文件已不存在"）
     private string _filePath = "";
     private string _fileName = "";
@@ -237,7 +529,9 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         get => _filePath;
         set
         {
-            if (SetProperty(ref _filePath, value ?? "")) OnPropertyChanged(nameof(FilePathText));
+            if (!SetProperty(ref _filePath, value ?? "")) return;
+            _filePathTextCache = null;
+            OnPropertyChanged(nameof(FilePathText));
         }
     }
 
@@ -254,7 +548,9 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         get => _rootLabel;
         set
         {
-            if (SetProperty(ref _rootLabel, value ?? "")) OnPropertyChanged(nameof(FilePathText));
+            if (!SetProperty(ref _rootLabel, value ?? "")) return;
+            _filePathTextCache = null;
+            OnPropertyChanged(nameof(FilePathText));
         }
     }
 
@@ -266,7 +562,9 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         get => _rootPath;
         set
         {
-            if (SetProperty(ref _rootPath, value ?? "")) OnPropertyChanged(nameof(FilePathText));
+            if (!SetProperty(ref _rootPath, value ?? "")) return;
+            _filePathTextCache = null;
+            OnPropertyChanged(nameof(FilePathText));
         }
     }
 
@@ -280,12 +578,16 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     {
         get
         {
-            if (string.IsNullOrEmpty(_filePath)) return "";
-            if (string.IsNullOrEmpty(_rootLabel) || string.IsNullOrEmpty(_rootPath)) return _filePath;
-            if (!_filePath.StartsWith(_rootPath, StringComparison.OrdinalIgnoreCase)) return _filePath;
+            if (_filePathTextCache is not null) return _filePathTextCache;
+            if (string.IsNullOrEmpty(_filePath)) return _filePathTextCache = "";
+            if (string.IsNullOrEmpty(_rootLabel) || string.IsNullOrEmpty(_rootPath) ||
+                !_filePath.StartsWith(_rootPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return _filePathTextCache = _filePath;
+            }
 
             var rest = _filePath[_rootPath.Length..].TrimStart('\\', '/');
-            return rest.Length == 0 ? _rootLabel : _rootLabel + "\\" + rest;
+            return _filePathTextCache = (rest.Length == 0 ? _rootLabel : _rootLabel + "\\" + rest);
         }
     }
 
@@ -298,6 +600,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
             if (!SetProperty(ref _existsFlag, value)) return;
             OnPropertyChanged(nameof(IsMissing));
             NotifyStateChanged();
+            NotifyRowAppearanceChanged();
         }
     }
 
@@ -308,15 +611,72 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     public string? RequiredCaps { get; init; }
 
     /// <summary>解压后大小：`.app` 未压缩总量（docs/06 §2 的「体积」列）。</summary>
-    public long AppSize { get => _appSize; set => SetProperty(ref _appSize, value); }
+    public long AppSize
+    {
+        get => _appSize;
+        set
+        {
+            if (!SetProperty(ref _appSize, value)) return;
+            _appSizeTextCache = null;
+            OnPropertyChanged(nameof(AppSizeText));
+        }
+    }
 
     /// <summary>原始文件大小：IPA 本身（「原始大小」列）。</summary>
-    public long FileSize { get => _fileSize; set => SetProperty(ref _fileSize, value); }
+    public long FileSize
+    {
+        get => _fileSize;
+        set
+        {
+            if (!SetProperty(ref _fileSize, value)) return;
+            _fileSizeTextCache = null;
+            OnPropertyChanged(nameof(FileSizeText));
+        }
+    }
 
-    public string Name { get => _name; set { if (SetProperty(ref _name, value)) OnPropertyChanged(nameof(NameText)); } }
-    public string Version { get => _version; set => SetProperty(ref _version, value); }
-    public string Build { get => _build; set => SetProperty(ref _build, value); }
-    public string MinOs { get => _minOs; set => SetProperty(ref _minOs, value); }
+    public string Name
+    {
+        get => _name;
+        set
+        {
+            if (!SetProperty(ref _name, value)) return;
+            _nameTextCache = null;
+            OnPropertyChanged(nameof(NameText));
+        }
+    }
+
+    public string Version
+    {
+        get => _version;
+        set
+        {
+            if (!SetProperty(ref _version, value)) return;
+            _versionTextCache = null;
+            OnPropertyChanged(nameof(VersionText));
+        }
+    }
+
+    public string Build
+    {
+        get => _build;
+        set
+        {
+            if (!SetProperty(ref _build, value)) return;
+            _versionTextCache = null;
+            OnPropertyChanged(nameof(VersionText));
+        }
+    }
+
+    public string MinOs
+    {
+        get => _minOs;
+        set
+        {
+            if (!SetProperty(ref _minOs, value)) return;
+            _minOsTextCache = null;
+            OnPropertyChanged(nameof(MinOsText));
+        }
+    }
     public string DeviceFamily { get => _deviceFamily; set => SetProperty(ref _deviceFamily, value); }
 
     /// <summary>
@@ -335,6 +695,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         {
             if (SetProperty(ref _originKind, value))
             {
+                _originTextCache = null;
                 OnPropertyChanged(nameof(OriginText));
                 OnPropertyChanged(nameof(OriginFilterKey));
             }
@@ -342,7 +703,17 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     }
 
     /// <summary>来源列显示：组行不显示；文件行三选一。</summary>
-    public string OriginText => PackageOrigin.DisplayText(_originKind);
+    public string OriginText
+    {
+        get
+        {
+            var culture = Strings.Culture ?? CultureInfo.CurrentUICulture;
+            if (_originTextCache is not null && Equals(_originTextCulture, culture))
+                return _originTextCache;
+            _originTextCulture = culture;
+            return _originTextCache = PackageOrigin.DisplayText(_originKind);
+        }
+    }
 
     /// <summary>高级筛选用的语言无关规范键。</summary>
     public string OriginFilterKey => PackageOrigin.CanonicalText(_originKind);
@@ -355,6 +726,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         {
             if (SetProperty(ref _arch, value))
             {
+                _archText = FormatArch(_arch);
                 OnPropertyChanged(nameof(ArchText));
                 OnPropertyChanged(nameof(ArchFilterKey));
             }
@@ -365,7 +737,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     /// 架构列的显示文案（2026-11-02 用户定）：32 位去掉 `arm` 前缀（`v6/v7/v7s/v7f`），`arm64` 保留；
     /// 固定顺序 **v6 → v7 → v7f → v7s → arm64 → 未知**，去重。
     /// </summary>
-    public string ArchText => FormatArch(_arch);
+    public string ArchText => _archText;
 
     /// <summary>高级筛选用的语言无关规范键。</summary>
     public string ArchFilterKey => ArchText;
@@ -445,11 +817,28 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     /// <summary>状态列红底触发位（M5 接上判定后才会变 true）。</summary>
     public bool IsCompatConflict => Compat == CompatState.Conflict;
 
+    public Brush StateBorderBackground => Compat == CompatState.Conflict
+        ? AppTheme.ResolveThemeBrush(AppTheme.FailedRowBrushKey)
+        : Brushes.Transparent;
+
+    public Brush StateBorderBrush => Compat == CompatState.Conflict
+        ? AppTheme.ResolveThemeBrush(AppTheme.ErrorTextBrushKey)
+        : Brushes.Transparent;
+
+    public Thickness StateBorderThickness => Compat == CompatState.Conflict
+        ? ConflictBorderThickness
+        : ZeroThickness;
+
     private void NotifyStateChanged()
     {
+        _stateTextCache = null;
+        _stateTooltipCache = null;
         OnPropertyChanged(nameof(StateText));
         OnPropertyChanged(nameof(StateFilterKey));
         OnPropertyChanged(nameof(StateTooltip));
+        OnPropertyChanged(nameof(StateBorderBackground));
+        OnPropertyChanged(nameof(StateBorderBrush));
+        OnPropertyChanged(nameof(StateBorderThickness));
     }
 
     /// <summary>高级筛选用的语言无关规范键（与 Grid.AdvancedFilter 及 AdvancedFilterWindow 兼容）。</summary>
@@ -465,35 +854,55 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     };
 
     /// <summary>状态列文字：解析失败优先（没有数据就谈不上兼容）；兼容冲突时给短原因。</summary>
-    public string StateText => IsMissing
-        ? Strings.Filter_State_Missing
-        : ParseState switch
+    public string StateText
     {
-        ParseStates.Failed => string.IsNullOrEmpty(ParseError)
-            ? Strings.Filter_State_ParseFailed
-            : Strings.Format(nameof(Strings.Library_State_FailedWithReasonFormat), Shorten(ParseError)),
-        ParseStates.Pending => Strings.Library_State_Unparsed,
-        _ => Compat == CompatState.Conflict
-            ? (CompatConflict is null
-                ? Strings.Library_State_NotInstallable
-                : Strings.Format(nameof(Strings.Library_State_NotInstallableWithReasonFormat), CompatConflict.Reason))
-            : Strings.Filter_State_Normal,
-    };
+        get
+        {
+            var culture = Strings.Culture ?? CultureInfo.CurrentUICulture;
+            if (_stateTextCache is not null && Equals(_stateTextCulture, culture))
+                return _stateTextCache;
+            _stateTextCulture = culture;
+            return _stateTextCache = IsMissing
+                ? Strings.Filter_State_Missing
+                : ParseState switch
+                {
+                    ParseStates.Failed => string.IsNullOrEmpty(ParseError)
+                        ? Strings.Filter_State_ParseFailed
+                        : Strings.Format(nameof(Strings.Library_State_FailedWithReasonFormat), Shorten(ParseError)),
+                    ParseStates.Pending => Strings.Library_State_Unparsed,
+                    _ => Compat == CompatState.Conflict
+                        ? (CompatConflict is null
+                            ? Strings.Library_State_NotInstallable
+                            : Strings.Format(nameof(Strings.Library_State_NotInstallableWithReasonFormat), CompatConflict.Reason))
+                        : Strings.Filter_State_Normal,
+                };
+        }
+    }
 
     /// <summary>状态列的详细依据（鼠标悬停 / 以后的信息区用）。</summary>
-    public string StateTooltip => ParseState switch
+    public string StateTooltip
     {
-        ParseStates.Failed => ParseError ?? Strings.Filter_State_ParseFailed,
-        ParseStates.Pending => Strings.Library_State_PendingTooltip,
-        _ => Compat switch
+        get
         {
-            CompatState.Conflict => Strings.Format(
-                nameof(Strings.Library_State_CompatConflictTooltipFormat),
-                CompatConflict?.Reason ?? Strings.Library_State_CompatHardConflict),
-            CompatState.Compatible => Strings.Library_State_CompatOkTooltip,
-            _ => Strings.Library_State_CompatUnknownTooltip,
-        },
-    };
+            var culture = Strings.Culture ?? CultureInfo.CurrentUICulture;
+            if (_stateTooltipCache is not null && Equals(_stateTooltipCulture, culture))
+                return _stateTooltipCache;
+            _stateTooltipCulture = culture;
+            return _stateTooltipCache = ParseState switch
+            {
+                ParseStates.Failed => ParseError ?? Strings.Filter_State_ParseFailed,
+                ParseStates.Pending => Strings.Library_State_PendingTooltip,
+                _ => Compat switch
+                {
+                    CompatState.Conflict => Strings.Format(
+                        nameof(Strings.Library_State_CompatConflictTooltipFormat),
+                        CompatConflict?.Reason ?? Strings.Library_State_CompatHardConflict),
+                    CompatState.Compatible => Strings.Library_State_CompatOkTooltip,
+                    _ => Strings.Library_State_CompatUnknownTooltip,
+                },
+            };
+        }
+    }
 
     /// <summary>
     /// 组行的「体积」列：**最小–最大**（2026-10-31 用户要求，不再相加）；单值时就显示单值。
@@ -508,16 +917,16 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     public string? RangeFileSizeText { get; init; }
 
     /// <summary>体积列的显示：组行给范围；单行给解压后大小（0 = 未知 → 占位，不显示 0 B）。</summary>
-    public string AppSizeText => RangeAppSizeText ?? (AppSize > 0 ? FormatBytes(AppSize) : "—");
+    public string AppSizeText => _appSizeTextCache ??= RangeAppSizeText ?? (AppSize > 0 ? FormatBytes(AppSize) : "—");
 
     /// <summary>最低 iOS 列的显示：组行给范围，单行原样。</summary>
-    public string MinOsText => RangeMinOsText ?? (string.IsNullOrEmpty(MinOs) ? "—" : MinOs);
+    public string MinOsText => _minOsTextCache ??= RangeMinOsText ?? (string.IsNullOrEmpty(MinOs) ? "—" : MinOs);
 
     /// <summary>原始大小列：组行显示最小–最大；单行显示原值（0 = 未知 → 占位）。</summary>
-    public string FileSizeText => RangeFileSizeText ?? (FileSize > 0 ? FormatBytes(FileSize) : "—");
+    public string FileSizeText => _fileSizeTextCache ??= RangeFileSizeText ?? (FileSize > 0 ? FormatBytes(FileSize) : "—");
 
     /// <summary>版本列：ShortVersion 缺则回退 Build；都缺显示占位 `—`（只是显示，不参与判定）。</summary>
-    public string VersionText => string.IsNullOrEmpty(Version)
+    public string VersionText => _versionTextCache ??= string.IsNullOrEmpty(Version)
         ? (string.IsNullOrEmpty(Build) ? "—" : Build)
         : Version;
 

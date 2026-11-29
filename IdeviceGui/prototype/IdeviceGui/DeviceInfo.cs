@@ -123,7 +123,11 @@ internal sealed class DeviceInfo : ObservableObject
     public string HardwareModel
     {
         get => _hardwareModel;
-        set => SetProperty(ref _hardwareModel, value);
+        set
+        {
+            if (!SetProperty(ref _hardwareModel, value)) return;
+            RaiseDerived();
+        }
     }
 
     public bool Online
@@ -255,6 +259,50 @@ internal sealed class DeviceInfo : ObservableObject
     /// <summary>设备切换条 / 队列标题用的短名。</summary>
     public string ShortName => $"{Name} (iOS {Version})";
 
+    /// <summary>
+    /// 设备页签精简展示（2026-11-28 用户定）：`设备型号 · 版本号 [· 总容量]`（不加 iOS 前缀；总容量取 TotalBytes）。
+    /// </summary>
+    public string TabShortName
+    {
+        get
+        {
+            var model = DeviceScreen.ModelName(HardwareModel, Product, Name);
+            if (string.IsNullOrWhiteSpace(model)) model = Strings.Device_UnknownName;
+
+            var parts = new List<string>(3) { model };
+            if (!string.IsNullOrWhiteSpace(Version))
+                parts.Add(Version.Trim());
+            if (_space.Ok && _space.TotalBytes > 0)
+            {
+                var totalGb = (_space.TotalBytes / 1024d / 1024d / 1024d).ToString("0.#", CultureInfo.InvariantCulture);
+                parts.Add($"{totalGb}GB");
+            }
+            return string.Join(" · ", parts);
+        }
+    }
+
+    /// <summary>
+    /// 中栏队列标题用的设备显示（2026-11-28 用户定）：`型号 设备名称 版本(build)`（型号与设备名称相同时去重）。
+    /// </summary>
+    public string QueueDisplayName
+    {
+        get
+        {
+            var model = DeviceScreen.ModelName(HardwareModel, Product, Name);
+            var name = (Name ?? "").Trim();
+            var version = VersionText.Trim();
+            var parts = new List<string>(3);
+            if (!string.IsNullOrWhiteSpace(model))
+                parts.Add(model);
+            if (!string.IsNullOrWhiteSpace(name) &&
+                !string.Equals(name, model, StringComparison.OrdinalIgnoreCase))
+                parts.Add(name);
+            if (!string.IsNullOrWhiteSpace(version))
+                parts.Add(version);
+            return parts.Count > 0 ? string.Join(" · ", parts) : Strings.Device_UnknownName;
+        }
+    }
+
     /// <summary>兼容旧调用方（切换条 ToolTip 等）；内容与 <see cref="InfoLine"/> 一致。</summary>
     public string Display => InfoLine.Length > 0 ? InfoLine : Name;
 
@@ -342,6 +390,8 @@ internal sealed class DeviceInfo : ObservableObject
         OnPropertyChanged(nameof(InfoToolTip));
         OnPropertyChanged(nameof(Display));
         OnPropertyChanged(nameof(ShortName));
+        OnPropertyChanged(nameof(TabShortName));
+        OnPropertyChanged(nameof(QueueDisplayName));
         OnPropertyChanged(nameof(Usage));
         OnPropertyChanged(nameof(Space));
         OnPropertyChanged(nameof(Health));

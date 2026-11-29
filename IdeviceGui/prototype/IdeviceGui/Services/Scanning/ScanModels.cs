@@ -38,6 +38,7 @@ internal sealed record ScanProgress(string Phase, int Done, int Total);
 internal sealed class ScanResult
 {
     public bool RootMissing { get; set; }
+    public bool StoppedAndSaved { get; set; }
     public string? Error { get; set; }
 
     public int TotalFiles { get; set; }

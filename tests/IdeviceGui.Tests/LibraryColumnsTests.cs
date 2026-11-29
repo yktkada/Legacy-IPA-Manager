@@ -25,10 +25,10 @@ public sealed class LibraryColumnsTests
         Assert.Equal(Strings.Main_Column_AppSize, LibraryColumns.Defaults.Single(c => c.Key == LibraryColumns.AppSize).Header);
         Assert.Equal(LibraryColumns.FilePath, keys[^1]);
 
-        // 2026-11-02 用户定：勾列宽度砍半 26/22 → 13/11
+        // 2026-11-28 用户定：勾列加宽至 24px（表头去左右留白）
         var installed = LibraryColumns.Defaults.Single(c => c.Key == LibraryColumns.Installed);
-        Assert.Equal(13, installed.DefaultWidth);
-        Assert.Equal(11, installed.MinWidth);
+        Assert.Equal(24, installed.DefaultWidth);
+        Assert.Equal(24, installed.MinWidth);
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class LibraryColumnsTests
             keys.Take(4).ToArray());
         Assert.Equal(200, loaded.Single(c => c.Key == LibraryColumns.Name).Width);
         Assert.False(loaded.Single(c => c.Key == LibraryColumns.AppSize).Visible);   // 可见性也保留
-        Assert.Equal(13, loaded.Single(c => c.Key == LibraryColumns.Installed).Width);  // v5 勾列宽度仍生效
+        Assert.Equal(24, loaded.Single(c => c.Key == LibraryColumns.Installed).Width);  // 勾列默认宽度 24px
         Assert.Equal(LibraryColumns.Defaults.Count, loaded.Count);                    // 缺的列补齐
         Assert.Equal(LibraryColumns.FilePath, keys[^1]);                              // 新增的路径列在最后
     }
@@ -98,7 +98,7 @@ public sealed class LibraryColumnsTests
 
         var loaded = LibraryColumns.Load(db);
 
-        Assert.Equal(13, loaded.Single(c => c.Key == LibraryColumns.Installed).Width);   // 勾列宽度被砍半
+        Assert.Equal(24, loaded.Single(c => c.Key == LibraryColumns.Installed).Width);   // 勾列默认宽度
         Assert.Equal(200, loaded.Single(c => c.Key == LibraryColumns.Name).Width);       // 其它列保留
         Assert.Equal(LibraryColumns.LayoutVersion.ToString(),
             SettingsStore.GetString(db, LibraryColumns.GridColumnsVersionKey));
@@ -139,7 +139,7 @@ public sealed class LibraryColumnsTests
         Assert.False(loaded.Single(c => c.Key == LibraryColumns.State).Visible);        // 可见性保留
         Assert.Equal(LibraryColumns.FilePath, keys[^1]);                                // 新增的路径列补在最后
         Assert.Equal(44, loaded.Single(c => c.Key == LibraryColumns.Icon).Width);
-        Assert.Equal(13, loaded.Single(c => c.Key == LibraryColumns.Installed).Width);  // v5 勾列宽度仍生效
+        Assert.Equal(24, loaded.Single(c => c.Key == LibraryColumns.Installed).Width);  // 勾列默认宽度 24px
         Assert.Equal(LibraryColumns.LayoutVersion.ToString(), SettingsStore.GetString(db, LibraryColumns.GridColumnsVersionKey));
     }
 

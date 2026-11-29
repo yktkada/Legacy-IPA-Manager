@@ -12,17 +12,45 @@
     <Description>Legacy IPA Manager - IPA 索引浏览</Description>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <DefineConstants>$(DefineConstants);IDEVICEINDEX</DefineConstants>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="app.ico" />
-    <Resource Include="icon_large.png" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES\*"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES')"
+          Link="LICENSES\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\LICENSE"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\LICENSE')"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\THIRD_PARTY_NOTICES.md"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\THIRD_PARTY_NOTICES.md')"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="..\Shared\AlphabetBuckets.cs" Link="AlphabetBuckets.cs" />
     <Compile Include="..\Shared\AlphabetJumpBar.cs" Link="AlphabetJumpBar.cs" />
+    <Compile Include="..\Shared\AppDialog.cs" Link="AppDialog.cs" />
+    <Compile Include="..\Shared\AppTheme.cs" Link="AppTheme.cs" />
+    <Compile Include="..\Shared\FluentScrollTrack.cs" Link="FluentScrollTrack.cs" />
+    <Compile Include="..\Shared\LicenseDialogWindow.xaml.cs" Link="LicenseDialogWindow.xaml.cs">
+      <DependentUpon>LicenseDialogWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="..\Shared\MenuShortcutIcons.cs" Link="MenuShortcutIcons.cs" />
+    <Compile Include="..\Shared\QueueProgressHelper.cs" Link="QueueProgressHelper.cs" />
+    <Compile Include="..\Shared\ResponsiveToolbarWrapPanel.cs" Link="ResponsiveToolbarWrapPanel.cs" />
+    <Compile Include="..\Shared\ShellFolderOpener.cs" Link="ShellFolderOpener.cs" />
+    <Page Include="..\Shared\LicenseDialogWindow.xaml" Link="LicenseDialogWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="..\Shared\Themes\Theme.Legacy.xaml" Link="Themes\Theme.Legacy.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="..\Shared\Themes\Theme.Fluent.xaml" Link="Themes\Theme.Fluent.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
   </ItemGroup>
 
   <ItemGroup>
@@ -40,7 +68,7 @@
     </ItemGroup>
     <Copy SourceFiles="@(SqliteNativeFiles)" DestinationFolder="$(OutDir)"
           SkipUnchangedFiles="true" Condition="Exists('%(SqliteNativeFiles.FullPath)')" />
-    <Warning Condition="!Exists('%(SqliteNativeFiles.FullPath)')"
-             Text="找不到 e_sqlite3.dll（%(SqliteNativeFiles.FullPath)）：索引库将无法打开。" />
+    <Warning Condition="!Exists('$(OutDir)e_sqlite3.dll')"
+             Text="找不到 e_sqlite3.dll（$(OutDir)e_sqlite3.dll）：索引库将无法打开。" />
   </Target>
 </Project>

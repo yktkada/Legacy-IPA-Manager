@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using IdeviceIndex.Resources;
+using IdeviceShared;
 
 namespace IdeviceIndex;
 
@@ -38,17 +39,24 @@ internal static class DownloadJobStatusText
 /// </summary>
 internal sealed class DownloadJobRow : INotifyPropertyChanged
 {
-    private static readonly Brush WaitingBrush = FrozenBrush(0xB4, 0xD2, 0xF0);
-    private static readonly Brush ActiveBrush = FrozenBrush(0x7F, 0xA9, 0xDC);
-    private static readonly Brush PausedBrush = FrozenBrush(0xD0, 0xD0, 0xD0);
-    private static readonly Brush FailedBrush = FrozenBrush(0xFF, 0xD9, 0xD9);
-    private static readonly Brush SucceededBrush = FrozenBrush(0xD9, 0xF2, 0xD9);
+    private static readonly Brush WaitingLightBrush = AppTheme.FrozenBrush("#FFB4D2F0");
+    private static readonly Brush ActiveLightBrush = AppTheme.FrozenBrush("#FF7FA9DC");
+    private static readonly Brush PausedLightBrush = AppTheme.FrozenBrush("#FFD0D0D0");
+    private static readonly Brush FailedLightBrush = AppTheme.FrozenBrush("#FFFFD9D9");
+    private static readonly Brush SucceededLightBrush = AppTheme.FrozenBrush("#FFD9F2D9");
+
+    private static readonly Brush WaitingDarkBrush = AppTheme.FrozenBrush("#FF203C5A");
+    private static readonly Brush ActiveDarkBrush = AppTheme.FrozenBrush("#FF275282");
+    private static readonly Brush PausedDarkBrush = AppTheme.FrozenBrush("#FF3A3A3E");
+    private static readonly Brush FailedDarkBrush = AppTheme.FrozenBrush("#FF4D2327");
+    private static readonly Brush SucceededDarkBrush = AppTheme.FrozenBrush("#FF1E4427");
 
     private DownloadJobStatus _status;
     private double _percent;
     private string _speedText = "";
     private string? _note;
     private IReadOnlyList<DownloadQueueColumn> _displayColumns;
+    private QueueProgressVisualState _progressVisual;
 
     public DownloadJobRow(
         IndexRow row,
@@ -115,10 +123,15 @@ internal sealed class DownloadJobRow : INotifyPropertyChanged
         set
         {
             if (Math.Abs(_percent - value) < 0.01) return;
+            var prevText = DisplayPercentText;
             _percent = value;
             OnPropertyChanged();
-            OnPropertyChanged(nameof(DisplayPercentText));
-            OnPropertyChanged(nameof(Display));
+            RefreshProgressVisual();
+            if (!string.Equals(prevText, DisplayPercentText, StringComparison.Ordinal))
+            {
+                OnPropertyChanged(nameof(DisplayPercentText));
+                OnPropertyChanged(nameof(Display));
+            }
         }
     }
 
@@ -170,15 +183,22 @@ internal sealed class DownloadJobRow : INotifyPropertyChanged
         _ => DownloadRowVisual.None,
     };
 
-    public Brush RowBrush => Visual switch
+    public Brush RowBrush
     {
-        DownloadRowVisual.Waiting => WaitingBrush,
-        DownloadRowVisual.Active => ActiveBrush,
-        DownloadRowVisual.Paused => PausedBrush,
-        DownloadRowVisual.Failed => FailedBrush,
-        DownloadRowVisual.Succeeded => SucceededBrush,
-        _ => Brushes.Transparent,
-    };
+        get
+        {
+            var dark = AppTheme.IsDarkMode;
+            return Visual switch
+            {
+                DownloadRowVisual.Waiting => dark ? WaitingDarkBrush : WaitingLightBrush,
+                DownloadRowVisual.Active => dark ? ActiveDarkBrush : ActiveLightBrush,
+                DownloadRowVisual.Paused => dark ? PausedDarkBrush : PausedLightBrush,
+                DownloadRowVisual.Failed => dark ? FailedDarkBrush : FailedLightBrush,
+                DownloadRowVisual.Succeeded => dark ? SucceededDarkBrush : SucceededLightBrush,
+                _ => Brushes.Transparent,
+            };
+        }
+    }
 
     public bool CanCancel => _status is DownloadJobStatus.Pending
         or DownloadJobStatus.Downloading
@@ -252,8 +272,29 @@ internal sealed class DownloadJobRow : INotifyPropertyChanged
         Status = snapshot.Status;
     }
 
+    public bool HasQueueProgress => _progressVisual.HasProgress;
+    public bool IsQueueProgressIndeterminate => _progressVisual.IsIndeterminate;
+    public bool IsQueueProgressPaused => _progressVisual.IsPaused;
+    public double QueueProgressRatio => _progressVisual.Ratio;
+
+    private void RefreshProgressVisual()
+    {
+        var next = QueueProgressHelper.Resolve(
+            isActiveProgressStage: _status == DownloadJobStatus.Downloading,
+            isPausedStage: _status == DownloadJobStatus.Paused,
+            percent: _percent);
+        var prev = _progressVisual;
+        if (next == prev) return;
+        _progressVisual = next;
+        if (next.HasProgress != prev.HasProgress) OnPropertyChanged(nameof(HasQueueProgress));
+        if (next.IsIndeterminate != prev.IsIndeterminate) OnPropertyChanged(nameof(IsQueueProgressIndeterminate));
+        if (next.IsPaused != prev.IsPaused) OnPropertyChanged(nameof(IsQueueProgressPaused));
+        if (Math.Abs(next.Ratio - prev.Ratio) > 1e-6) OnPropertyChanged(nameof(QueueProgressRatio));
+    }
+
     private void NotifyStatusChanged()
     {
+        RefreshProgressVisual();
         OnPropertyChanged(nameof(Status));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(DisplayPercentText));
@@ -267,11 +308,4 @@ internal sealed class DownloadJobRow : INotifyPropertyChanged
 
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-
-    private static SolidColorBrush FrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
 }

@@ -31,20 +31,17 @@
   <data name="Common_Unknown" xml:space="preserve">
     <value>Unknown</value>
   </data>
-  <data name="Toolbar_Search" xml:space="preserve">
-    <value>Search</value>
-  </data>
   <data name="Toolbar_SearchToolTip" xml:space="preserve">
     <value>Search fields &amp; match mode configurable via ▾</value>
   </data>
-  <data name="Toolbar_Device" xml:space="preserve">
-    <value>Device</value>
-  </data>
-  <data name="Filter_Device_All" xml:space="preserve">
-    <value>All</value>
+  <data name="Filter_Device_MergedAll" xml:space="preserve">
+    <value>Device: All</value>
   </data>
   <data name="Toolbar_MinIos" xml:space="preserve">
-    <value>Min iOS</value>
+    <value>iOS</value>
+  </data>
+  <data name="Toolbar_VersionPlaceholder" xml:space="preserve">
+    <value>Version</value>
   </data>
   <data name="Toolbar_CountMergedFormat" xml:space="preserve">
     <value>{0:N0} total ({1:N0} groups)</value>
@@ -52,11 +49,17 @@
   <data name="Toolbar_CountUnmergedFormat" xml:space="preserve">
     <value>{0:N0} total</value>
   </data>
-  <data name="Toolbar_MergeSameBundle" xml:space="preserve">
-    <value>Merge Same Bundle</value>
+  <data name="Toolbar_BundleModeCollapsed" xml:space="preserve">
+    <value>BundleId: Collapsed</value>
   </data>
-  <data name="Toolbar_MergeSameBundleToolTip" xml:space="preserve">
-    <value>Group entries with the same BundleId (click group row to expand)</value>
+  <data name="Toolbar_BundleModeAdjacent" xml:space="preserve">
+    <value>BundleId: Adjacent</value>
+  </data>
+  <data name="Toolbar_BundleModeOff" xml:space="preserve">
+    <value>BundleId: Off</value>
+  </data>
+  <data name="Toolbar_BundleModeToolTip" xml:space="preserve">
+    <value>BundleId display mode: Collapsed, Adjacent, or Off</value>
   </data>
   <data name="Search_OptionsToolTip" xml:space="preserve">
     <value>Select search fields &amp; match mode</value>
@@ -80,10 +83,7 @@
     <value>Enable or disable advanced filter conditions</value>
   </data>
   <data name="Filter_Button" xml:space="preserve">
-    <value>Filter</value>
-  </data>
-  <data name="Filter_ButtonCountFormat" xml:space="preserve">
-    <value>Filter ({0})</value>
+    <value>Filter Options…</value>
   </data>
   <data name="Filter_ButtonToolTip" xml:space="preserve">
     <value>Configure multi-group SQLite filter rules</value>
@@ -143,10 +143,10 @@
     <value>Minimum iOS comparison operator</value>
   </data>
   <data name="MinOs_InputToolTip" xml:space="preserve">
-    <value>Enter minimum iOS version (e.g. 6.1.3) or pick from menu</value>
+    <value>Enter minimum iOS version or pick from menu</value>
   </data>
   <data name="MinOs_InvalidTooltip" xml:space="preserve">
-    <value>Invalid iOS version format (use major.minor[.patch], 0-99 per part)</value>
+    <value>Invalid iOS version format</value>
   </data>
   <data name="MinOs_DropdownToolTip" xml:space="preserve">
     <value>Choose built-in iOS version (2.0-10.3.4)</value>
@@ -191,7 +191,7 @@
     <value>Failed to load details: {0}</value>
   </data>
   <data name="Detail_NoDescription" xml:space="preserve">
-    <value>No description (not provided by source; not generated).</value>
+    <value>No description.</value>
   </data>
   <data name="Status_Ready" xml:space="preserve">
     <value>Ready</value>
@@ -217,27 +217,8 @@
   <data name="Status_IconLoadFailedFormat" xml:space="preserve">
     <value>Failed to load icon: {0}</value>
   </data>
-  <data name="License_Body" xml:space="preserve">
-    <value>Legacy IPA Manager for Windows — IdeviceIndex
-License: PolyForm Noncommercial License 1.0.0 (LICENSE).
-
-This tool browses a local read-only IPA index. Descriptions are reproduced verbatim from upstream sources with zero AI generation.
-Icons: Custom artwork created with Gemini and ChatGPT.
-
-Bundled Third-Party Components:
-· aria2 1.37.0 (win-64bit build1) — GNU GPL v2 (see aria2-LICENSE.txt, aria2-LICENSE-OpenSSL.txt, aria2-SOURCE.txt in the program directory).
-· Microsoft.Data.Sqlite / SQLite (e_sqlite3.dll) — MIT / Public Domain.
-
-Unofficial third-party tool. Not affiliated with Apple Inc.</value>
-  </data>
-  <data name="Toolbar_MultiSelect_Off" xml:space="preserve">
-    <value>Multi-Select</value>
-  </data>
-  <data name="Toolbar_MultiSelect_OnFormat" xml:space="preserve">
-    <value>Multi-Select ({0})</value>
-  </data>
   <data name="Toolbar_MultiSelect_ToolTip" xml:space="preserve">
-    <value>Toggle multi-select mode (drag to select range, right-click to download)</value>
+    <value>Toggle multi-select mode</value>
   </data>
   <data name="Toolbar_DownloadSelectedFormat" xml:space="preserve">
     <value>Download Selected ({0})</value>
@@ -321,7 +302,7 @@ Unofficial third-party tool. Not affiliated with Apple Inc.</value>
     <value>Cancel</value>
   </data>
   <data name="Queue_CancelToolTip" xml:space="preserve">
-    <value>Cancel selected item (or double-click queue item)</value>
+    <value>Cancel selected item</value>
   </data>
   <data name="Queue_Clear" xml:space="preserve">
     <value>Clear</value>
@@ -357,7 +338,7 @@ Unofficial third-party tool. Not affiliated with Apple Inc.</value>
     <value>Cancelled</value>
   </data>
   <data name="Queue_Note_Waiting" xml:space="preserve">
-    <value>Queued (ready for download engine)</value>
+    <value>Queued</value>
   </data>
   <data name="Queue_Note_Suspended" xml:space="preserve">
     <value>Queue suspended</value>
@@ -510,13 +491,13 @@ Unofficial third-party tool. Not affiliated with Apple Inc.</value>
     <value>Cleaned {0} expired .part file(s)</value>
   </data>
   <data name="Ipc_Note_ProtocolMismatch" xml:space="preserve">
-    <value>Saved; main app protocol version mismatch (please update).</value>
+    <value>Saved; main app protocol version mismatch.</value>
   </data>
   <data name="Ipc_Note_StandaloneLibraryFallback" xml:space="preserve">
     <value>Saved to library; will be imported on next main app scan.</value>
   </data>
   <data name="Ipc_Note_NotInScanRoot" xml:space="preserve">
-    <value>Saved; directory is not an enabled scan root (will not auto-import).</value>
+    <value>Saved; directory is not an enabled scan root.</value>
   </data>
   <data name="Ipc_Note_AutoImportedFormat" xml:space="preserve">
     <value>Auto-imported into library: {0}</value>
@@ -587,14 +568,11 @@ Unofficial third-party tool. Not affiliated with Apple Inc.</value>
   <data name="Settings_Button_Cancel" xml:space="preserve">
     <value>Cancel</value>
   </data>
-  <data name="Settings_Button_ResetGroup" xml:space="preserve">
-    <value>Reset to Defaults</value>
-  </data>
   <data name="Settings_General_Language" xml:space="preserve">
     <value>Interface Language</value>
   </data>
   <data name="Settings_General_LangSystem" xml:space="preserve">
-    <value>Follow System (default)</value>
+    <value>Follow System</value>
   </data>
   <data name="Settings_General_LangZhCn" xml:space="preserve">
     <value>Simplified Chinese (zh-CN)</value>
@@ -606,10 +584,10 @@ Unofficial third-party tool. Not affiliated with Apple Inc.</value>
     <value>Language change takes full effect after restarting IPA Index.</value>
   </data>
   <data name="Settings_General_RightSections" xml:space="preserve">
-    <value>Right Panel Sections (visibility &amp; order)</value>
+    <value>Right Panel Sections</value>
   </data>
   <data name="Settings_General_QueueColumns" xml:space="preserve">
-    <value>Download Queue Fields (visibility &amp; order)</value>
+    <value>Download Queue Fields</value>
   </data>
   <data name="Settings_Button_MoveUp" xml:space="preserve">
     <value>Move Up</value>
@@ -663,7 +641,7 @@ Unofficial third-party tool. Not affiliated with Apple Inc.</value>
     <value>Manual Proxy</value>
   </data>
   <data name="Settings_Network_ProxyNone" xml:space="preserve">
-    <value>Direct (No Proxy)</value>
+    <value>Direct</value>
   </data>
   <data name="Settings_Network_ProxyUrl" xml:space="preserve">
     <value>Proxy URL</value>
@@ -773,7 +751,10 @@ Unofficial third-party tool. Not affiliated with Apple Inc.</value>
     <value>Display Limit (0 = unlimited)</value>
   </data>
   <data name="Settings_General_DisplayLimitHint" xml:space="preserve">
-    <value>Default 0 for unlimited (full virtualized list); enter a positive integer to cap results (negative or invalid falls back to 0).</value>
+    <value>Default 0 for unlimited; enter a positive integer to cap results.</value>
+  </data>
+  <data name="Settings_General_LoadIconsWhileDragging" xml:space="preserve">
+    <value>Load uncached icons while dragging scrollbar</value>
   </data>
   <data name="Settings_General_OpenLinkProgram" xml:space="preserve">
     <value>Custom Link Program</value>
@@ -781,20 +762,20 @@ Unofficial third-party tool. Not affiliated with Apple Inc.</value>
   <data name="Settings_General_ClearProgram" xml:space="preserve">
     <value>Clear</value>
   </data>
-  <data name="Settings_Tab_License" xml:space="preserve">
-    <value>License</value>
+  <data name="Settings_Tab_Troubleshooting" xml:space="preserve">
+    <value>Troubleshooting</value>
   </data>
-  <data name="Settings_License_OpenMain" xml:space="preserve">
-    <value>Open LICENSE</value>
+  <data name="Settings_Troubleshoot_ResetAllSection" xml:space="preserve">
+    <value>Reset All Settings</value>
   </data>
-  <data name="Settings_License_OpenAria2" xml:space="preserve">
-    <value>Open aria2-LICENSE.txt</value>
+  <data name="Settings_Troubleshoot_ResetAllButton" xml:space="preserve">
+    <value>Reset All Settings to Default</value>
   </data>
-  <data name="Settings_License_FileMissingFormat" xml:space="preserve">
-    <value>License file not found in program directory: {0}</value>
+  <data name="Settings_Troubleshoot_ResetAllConfirm" xml:space="preserve">
+    <value>Reset all indexer and download settings to defaults? Configured sources and queue items are kept; click OK or Apply to save.</value>
   </data>
-  <data name="Settings_License_OpenedFormat" xml:space="preserve">
-    <value>Opened license file: {0}</value>
+  <data name="Settings_Troubleshoot_ResetAllNote" xml:space="preserve">
+    <value>Restores General, Appearance, Download, Network &amp; Session, and Security preferences to defaults without removing configured sources or tasks.</value>
   </data>
   <data name="Detail_GroupMetaFormat" xml:space="preserve">
     <value>{0} · {1} version(s) ({2}) · iOS {3}+ · {4} · {5} · {6} rep. source(s)</value>
@@ -836,22 +817,22 @@ Unofficial third-party tool. Not affiliated with Apple Inc.</value>
     <value>SQLite database import mode</value>
   </data>
   <data name="Import_DbCopyRadio" xml:space="preserve">
-    <value>Copy into program directory (index\index.db)</value>
+    <value>Copy into program directory</value>
   </data>
   <data name="Import_DbLinkRadio" xml:space="preserve">
-    <value>Link external path read-only (never modifies source file)</value>
+    <value>Link external path read-only</value>
   </data>
   <data name="Import_JsonModeGroup" xml:space="preserve">
     <value>JSON / JSONL import mode</value>
   </data>
   <data name="Import_JsonIncrementalRadio" xml:space="preserve">
-    <value>Incremental update (upsert / delete in a single transaction)</value>
+    <value>Incremental update</value>
   </data>
   <data name="Import_JsonFullReplaceRadio" xml:space="preserve">
-    <value>Full rebuild (build new index.db with all 9 indexes and swap)</value>
+    <value>Full rebuild</value>
   </data>
   <data name="Import_MergeSourcesCheck" xml:space="preserve">
-    <value>Keep and merge existing download sources (deduplicated by URL)</value>
+    <value>Keep and merge existing download sources</value>
   </data>
   <data name="Import_VerifyBaseRevisionCheck" xml:space="preserve">
     <value>Verify base_revision chain when present</value>
@@ -963,5 +944,167 @@ Unofficial third-party tool. Not affiliated with Apple Inc.</value>
   </data>
   <data name="Queue_EmptyHint" xml:space="preserve">
     <value>Double-click a file row to add it to this queue, or double-click it or the queued item again to cancel</value>
+  </data>
+  <data name="Settings_Tab_Appearance" xml:space="preserve">
+    <value>Appearance</value>
+  </data>
+  <data name="Settings_Appearance_ThemeStyle" xml:space="preserve">
+    <value>Theme Style</value>
+  </data>
+  <data name="Settings_Appearance_StyleFluent" xml:space="preserve">
+    <value>Fluent</value>
+  </data>
+  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve">
+    <value>Legacy</value>
+  </data>
+  <data name="Settings_Appearance_ColorMode" xml:space="preserve">
+    <value>Color Mode</value>
+  </data>
+  <data name="Settings_Appearance_ColorSystem" xml:space="preserve">
+    <value>Follow Windows</value>
+  </data>
+  <data name="Settings_Appearance_ColorLight" xml:space="preserve">
+    <value>Light</value>
+  </data>
+  <data name="Settings_Appearance_ColorDark" xml:space="preserve">
+    <value>Dark</value>
+  </data>
+  <data name="Settings_Appearance_MicaBackdrop" xml:space="preserve">
+    <value>Enable Windows 11 Mica backdrop</value>
+  </data>
+  <data name="Settings_Appearance_ClickSpring" xml:space="preserve">
+    <value>Enable button click spring animation</value>
+  </data>
+  <data name="Settings_Appearance_LegacyHint" xml:space="preserve">
+    <value>Classic theme uses the built-in light palette; color mode, Mica, and spring animation require Fluent.</value>
+  </data>
+  <data name="Settings_Appearance_RestartHint" xml:space="preserve">
+    <value>Language changes require a restart.</value>
+  </data>
+  <data name="Toolbar_SearchPlaceholder" xml:space="preserve">
+    <value>Search apps, bundle IDs...</value>
+  </data>
+  <data name="Toolbar_SearchClearToolTip" xml:space="preserve">
+    <value>Clear search</value>
+  </data>
+  <data name="Dialog_OK" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="Dialog_Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Dialog_Yes" xml:space="preserve">
+    <value>Yes</value>
+  </data>
+  <data name="Dialog_No" xml:space="preserve">
+    <value>No</value>
+  </data>
+  <data name="Toolbar_MultiSelectAccessibleName" xml:space="preserve">
+    <value>Toggle Multi-Select</value>
+  </data>
+  <data name="Toolbar_SelectedCountFormat" xml:space="preserve">
+    <value>Selected: {0}</value>
+  </data>
+  <data name="Settings_Tab_About" xml:space="preserve">
+    <value>About</value>
+  </data>
+  <data name="Settings_About_CurrentVersionFormat" xml:space="preserve">
+    <value>Version: {0}</value>
+  </data>
+  <data name="Settings_About_Subtitle" xml:space="preserve">
+    <value>IPA Index &amp; Downloader Companion.</value>
+  </data>
+  <data name="Settings_About_Unofficial" xml:space="preserve">
+    <value>Unofficial third-party tool. Not affiliated with Apple Inc.</value>
+  </data>
+  <data name="Settings_About_LicensePrefix" xml:space="preserve">
+    <value>License: </value>
+  </data>
+  <data name="Settings_About_OpenThirdPartyLink" xml:space="preserve">
+    <value>Third-Party Licenses..</value>
+  </data>
+  <data name="License_PrimaryDialog_Title" xml:space="preserve">
+    <value>Software License</value>
+  </data>
+  <data name="License_PrimaryDialog_Header" xml:space="preserve">
+    <value>First-party source and original assets are licensed under PolyForm Noncommercial 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0). Third-party components keep their own upstream licenses.</value>
+  </data>
+  <data name="License_PrimaryDialog_Fallback" xml:space="preserve">
+    <value>PolyForm Noncommercial License 1.0.0
+https://polyformproject.org/licenses/noncommercial/1.0.0
+
+See LICENSE in the application directory for the full license text.</value>
+  </data>
+  <data name="License_PrimaryDialog_OpenFile" xml:space="preserve">
+    <value>Open LICENSE File</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Title" xml:space="preserve">
+    <value>Third-Party Components &amp; Licenses</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Header" xml:space="preserve">
+    <value>The following third-party components keep their own upstream open-source licenses and are not subject to the PolyForm Noncommercial restriction.</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Body" xml:space="preserve">
+    <value>Bundled CLI Tools &amp; Native Libraries (see LICENSES\):
+· aria2 1.37.0 — GPL-2.0 (LICENSES\aria2-LICENSE.txt, LICENSES\aria2-SOURCE.txt)
+· OpenSSL — Apache-2.0 / OpenSSL (LICENSES\openssl-LICENSE, LICENSES\aria2-LICENSE-OpenSSL.txt)
+
+Managed Runtime &amp; Packages:
+· .NET / WPF — MIT
+· Microsoft.Data.Sqlite — MIT
+
+Artwork:
+· Custom icons created with Gemini and ChatGPT.</value>
+  </data>
+  <data name="License_ThirdPartyDialog_OpenFolder" xml:space="preserve">
+    <value>Open LICENSES Folder</value>
+  </data>
+  <data name="License_Dialog_Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
+    <value>Not found: {0}</value>
+  </data>
+  <data name="Settings_About_UpdatesSection" xml:space="preserve">
+    <value>Updates</value>
+  </data>
+  <data name="Settings_About_UpdateEnabled" xml:space="preserve">
+    <value>Automatically check for updates in the background on startup</value>
+  </data>
+  <data name="Settings_About_IntervalDays" xml:space="preserve">
+    <value>Check interval</value>
+  </data>
+  <data name="Settings_About_IntervalDaysUnit" xml:space="preserve">
+    <value>days</value>
+  </data>
+  <data name="Settings_About_UpdateUrl" xml:space="preserve">
+    <value>Update check URL</value>
+  </data>
+  <data name="Settings_About_CheckNow" xml:space="preserve">
+    <value>Check Now</value>
+  </data>
+  <data name="Settings_About_Checking" xml:space="preserve">
+    <value>Checking for updates...</value>
+  </data>
+  <data name="Settings_About_UpToDateFormat" xml:space="preserve">
+    <value>You are up to date ({0}).</value>
+  </data>
+  <data name="Settings_About_UpdateAvailableFormat" xml:space="preserve">
+    <value>Update available: version {0}</value>
+  </data>
+  <data name="Settings_About_CheckFailedFormat" xml:space="preserve">
+    <value>Update check failed: {0}</value>
+  </data>
+  <data name="Settings_About_OpenReleasePage" xml:space="preserve">
+    <value>Open Release</value>
+  </data>
+  <data name="Update_Dialog_Title" xml:space="preserve">
+    <value>Update Available</value>
+  </data>
+  <data name="Update_Dialog_MessageFormat" xml:space="preserve">
+    <value>Update available: version {0}
+Current version: {1}
+
+Open the release page now?</value>
   </data>
 </root>

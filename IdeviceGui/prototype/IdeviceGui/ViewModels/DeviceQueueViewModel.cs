@@ -17,6 +17,7 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     private string? _stateNote;
     private double _currentPercent;
     private IReadOnlyList<InstalledApp>? _installedApps;
+    private readonly Dictionary<Guid, JobViewModel> _jobsById = new();
 
     public DeviceQueueViewModel(QueueService queue, DeviceInfo device)
     {
@@ -27,12 +28,16 @@ internal sealed class DeviceQueueViewModel : ObservableObject
         {
             if (args.PropertyName is nameof(DeviceInfo.Name)
                 or nameof(DeviceInfo.Version)
-                or nameof(DeviceInfo.Product))
+                or nameof(DeviceInfo.Build)
+                or nameof(DeviceInfo.Product)
+                or nameof(DeviceInfo.HardwareModel))
             {
                 OnPropertyChanged(nameof(Header));
                 OnPropertyChanged(nameof(Display));
                 OnPropertyChanged(nameof(QueueHeader));
             }
+            if (args.PropertyName == nameof(DeviceInfo.TabShortName))
+                OnPropertyChanged(nameof(TabHeader));
             if (args.PropertyName == nameof(DeviceInfo.Space))
                 RefreshSpaceForecast();
         };
@@ -95,6 +100,7 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     public AsyncRelayCommand ToggleSuspendCommand { get; }
 
     public string Header => Device.ShortName;
+    public string TabHeader => Device.TabShortName;
     public string Display => Device.Display;
 
     public QueueRunState RunState
@@ -134,8 +140,13 @@ internal sealed class DeviceQueueViewModel : ObservableObject
         get => _currentPercent;
         private set
         {
+            var prevVisible = _runState == QueueRunState.Running && _currentPercent > 0 && _currentPercent < 100;
+            var prevText = prevVisible ? _currentPercent.ToString("0", CultureInfo.InvariantCulture) : "";
             if (!SetProperty(ref _currentPercent, value)) return;
-            OnPropertyChanged(nameof(QueueHeader));
+            var nextVisible = _runState == QueueRunState.Running && _currentPercent > 0 && _currentPercent < 100;
+            var nextText = nextVisible ? _currentPercent.ToString("0", CultureInfo.InvariantCulture) : "";
+            if (!string.Equals(prevText, nextText, StringComparison.Ordinal))
+                OnPropertyChanged(nameof(QueueHeader));
         }
     }
 
@@ -230,15 +241,16 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     private static string FormatGigabytes(long bytes) =>
         (bytes / 1024d / 1024d / 1024d).ToString("0.#", CultureInfo.InvariantCulture);
 
-    /// <summary>中栏标题：`设备名 · 状态 [· 当前任务 45%]`（07 §3.7）。</summary>
+    /// <summary>中栏标题：`型号 设备名称 版本(build) · 状态 [· 当前任务 45%]`。</summary>
     public string QueueHeader
     {
         get
         {
-            var text = $"{Header} · {RunStateText}";
+            var text = $"{Device.QueueDisplayName} · {RunStateText}";
             if (_runState == QueueRunState.Running && _currentPercent > 0 && _currentPercent < 100)
                 text += Strings.Format(nameof(Strings.Queue_Header_CurrentJobPercentFormat), _currentPercent.ToString("0", CultureInfo.InvariantCulture));
-            if (!string.IsNullOrEmpty(_stateNote))
+            if (!string.IsNullOrEmpty(_stateNote) &&
+                !string.Equals(_stateNote, RunStateText, StringComparison.OrdinalIgnoreCase))
                 text += $" · {_stateNote}";
             return text;
         }
@@ -288,11 +300,20 @@ internal sealed class DeviceQueueViewModel : ObservableObject
         }
 
         var order = ComputeJobOrder(Jobs);
-        for (var target = 0; target < order.Length; target++)
+        var desired = new JobViewModel[order.Length];
+        for (var i = 0; i < order.Length; i++)
+            desired[i] = Jobs[order[i]];
+
+        for (var target = 0; target < desired.Length; target++)
         {
-            var item = Jobs[order[target]];
-            var current = Jobs.IndexOf(item);
-            if (current != target) Jobs.Move(current, target);
+            var item = desired[target];
+            if (ReferenceEquals(Jobs[target], item)) continue;
+            var current = -1;
+            for (var j = target + 1; j < Jobs.Count; j++)
+            {
+                if (ReferenceEquals(Jobs[j], item)) { current = j; break; }
+            }
+            if (current > target) Jobs.Move(current, target);
         }
 
         RecomputeProgress();
@@ -300,16 +321,14 @@ internal sealed class DeviceQueueViewModel : ObservableObject
 
     public void RemoveJob(Guid jobId)
     {
-        var job = Jobs.FirstOrDefault(j => j.Id == jobId);
-        if (job is null) return;
+        if (!_jobsById.Remove(jobId, out var job)) return;
         Jobs.Remove(job);
         RecomputeProgress();
     }
 
     public JobViewModel AddJob(QueueItem item)
     {
-        var existing = Jobs.FirstOrDefault(j => j.Id == item.Id);
-        if (existing is not null)
+        if (_jobsById.TryGetValue(item.Id, out var existing))
         {
             // 同一行被复用（例如 Done 行改成卸载）：原地覆盖属性，不新增行
             existing.UpdateFrom(item);
@@ -318,6 +337,7 @@ internal sealed class DeviceQueueViewModel : ObservableObject
         }
 
         var vm = new JobViewModel(item, Device.ShortName) { DisplayColumns = _queueColumns };
+        _jobsById[item.Id] = vm;
         Jobs.Add(vm);
         RecomputeProgress();
         return vm;
@@ -335,9 +355,12 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     public int ClearFinished()
     {
         var removed = 0;
-        foreach (var job in Jobs.Where(j => IsFinishedStatus(j.Status)).ToList())
+        for (var i = Jobs.Count - 1; i >= 0; i--)
         {
-            Jobs.Remove(job);
+            var job = Jobs[i];
+            if (!IsFinishedStatus(job.Status)) continue;
+            Jobs.RemoveAt(i);
+            _jobsById.Remove(job.Id);
             removed++;
         }
 
@@ -349,8 +372,7 @@ internal sealed class DeviceQueueViewModel : ObservableObject
 
     public void Apply(JobStatusEvent e)
     {
-        var job = Jobs.FirstOrDefault(j => j.Id == e.JobId);
-        if (job is null) return;
+        if (!_jobsById.TryGetValue(e.JobId, out var job)) return;
         job.Note = e.Note;
         job.Status = e.Status;
         if (e.Status == QueueStatus.Pending) job.ResetInstallProgress();   // 回到待执行：清安装段标记（审查 N9）
@@ -361,23 +383,20 @@ internal sealed class DeviceQueueViewModel : ObservableObject
 
     public void Apply(JobProgressEvent e)
     {
-        var job = Jobs.FirstOrDefault(j => j.Id == e.JobId);
-        if (job is null) return;
+        if (!_jobsById.TryGetValue(e.JobId, out var job)) return;
         job.Percent = e.Percent;
         CurrentPercent = e.Percent;
-        // 2026-11-03 用户报 bug：传输阶段页签条不涨（传输是 `Transfer: x%` 事件，之前这里不重算，
-        // 只有状态变化/安装段事件才重算 → 页签停在 1% 细边，看着像"原始色"，到安装段才出现）。
-        RecomputeProgress();
+        // 2026-11-03 用户报 bug：传输阶段页签条不涨；这里只重算进度数值，不重建 TabBlocks 分块。
+        RecomputeProgressValuesOnly();
     }
 
     /// <summary>安装段进度（`Install: <阶段> (NN%)`）：只更新行文案 + 页签条后 40%。</summary>
     public void Apply(JobInstallProgressEvent e)
     {
-        var job = Jobs.FirstOrDefault(j => j.Id == e.JobId);
-        if (job is null) return;
+        if (!_jobsById.TryGetValue(e.JobId, out var job)) return;
         job.NoteInstallStarted();          // 审查 N9：`Install: … (0%)` 也算进入安装段
         job.InstallPercent = e.Percent;
-        RecomputeProgress();
+        RecomputeProgressValuesOnly();
     }
 
     public void Apply(DeviceRunStateEvent e)
@@ -521,6 +540,48 @@ internal sealed class DeviceQueueViewModel : ObservableObject
         RecomputeOperationBar();
         NotifyProgress();
         RefreshSpaceForecast();
+    }
+
+    /// <summary>仅进度事件触发的轻量重算：不重建 TabBlocks，也不重算空间预报与固定计数。</summary>
+    private void RecomputeProgressValuesOnly()
+    {
+        var total = 0;
+        var unfinished = 0;
+        var progressSum = 0d;
+
+        foreach (var job in Jobs)
+        {
+            if (job.Kind != JobKind.Install) continue;
+            switch (job.Status)
+            {
+                case QueueStatus.Done:
+                    total++; progressSum += 1; break;
+                case QueueStatus.Failed:
+                    total++; break;
+                case QueueStatus.Cancelled:
+                    break;
+                default:
+                    total++; unfinished++;
+                    progressSum += JobProgressFraction(job);
+                    break;
+            }
+        }
+
+        var fraction = total == 0 ? 0d : progressSum / total;
+        if (unfinished > 0 && fraction < MinProgressFraction) fraction = MinProgressFraction;
+        fraction = Math.Clamp(fraction, 0d, 1d);
+
+        var fractionChanged = Math.Abs(_progressFraction - fraction) > 1e-6;
+        var wasSuppressed = _progressSuppressed;
+        _progressFraction = fraction;
+        _progressSuppressed = false;
+
+        if (fractionChanged)
+        {
+            OnPropertyChanged(nameof(ProgressFraction));
+            if (!IsProgressTerminal) OnPropertyChanged(nameof(ProgressFillFraction));
+        }
+        if (wasSuppressed) OnPropertyChanged(nameof(ProgressVisible));
     }
 
     private IReadOnlyList<TabProgressBlock> _tabBlocks = Array.Empty<TabProgressBlock>();

@@ -103,11 +103,13 @@ public sealed class LogBatchAndSearchTests
         var vm = NewVm(timer);
         vm.LibraryViewForTest.ReplaceAll(Rows(1500, needleAt: 1499));
 
+        var beforeSearch = timer.ScheduleCount;
         vm.LibrarySearchText = "N";
         vm.LibrarySearchText = "Ne";
         vm.LibrarySearchText = "Needle";
 
-        Assert.Equal(3, timer.ScheduleCount);      // 每次输入都排一次…
+        Assert.True(vm.HasPendingSearchDebounce);
+        Assert.Equal(3, timer.ScheduleCount - beforeSearch); // 每次输入都排一次（忽略构造期异步日志 flush）
         Assert.Equal(1500, vm.LibraryViewForTest.Build().Count);   // …但都还没生效
 
         timer.FireAll();

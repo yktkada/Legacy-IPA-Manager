@@ -31,20 +31,17 @@
   <data name="Common_Unknown" xml:space="preserve">
     <value>未知</value>
   </data>
-  <data name="Toolbar_Search" xml:space="preserve">
-    <value>搜索</value>
-  </data>
   <data name="Toolbar_SearchToolTip" xml:space="preserve">
     <value>可通过右侧 ▾ 选择搜索字段与匹配方式</value>
   </data>
-  <data name="Toolbar_Device" xml:space="preserve">
-    <value>设备</value>
-  </data>
-  <data name="Filter_Device_All" xml:space="preserve">
-    <value>全部</value>
+  <data name="Filter_Device_MergedAll" xml:space="preserve">
+    <value>设备: 全部</value>
   </data>
   <data name="Toolbar_MinIos" xml:space="preserve">
-    <value>最低 iOS</value>
+    <value>iOS</value>
+  </data>
+  <data name="Toolbar_VersionPlaceholder" xml:space="preserve">
+    <value>版本</value>
   </data>
   <data name="Toolbar_CountMergedFormat" xml:space="preserve">
     <value>{0:N0} 条（{1:N0} 组）</value>
@@ -52,11 +49,17 @@
   <data name="Toolbar_CountUnmergedFormat" xml:space="preserve">
     <value>{0:N0} 条</value>
   </data>
-  <data name="Toolbar_MergeSameBundle" xml:space="preserve">
-    <value>同 BundleId 合并</value>
+  <data name="Toolbar_BundleModeCollapsed" xml:space="preserve">
+    <value>同 ID: 折叠</value>
   </data>
-  <data name="Toolbar_MergeSameBundleToolTip" xml:space="preserve">
-    <value>按同 BundleId 合并显示（点击组行按需展开）</value>
+  <data name="Toolbar_BundleModeAdjacent" xml:space="preserve">
+    <value>同 ID: 相邻</value>
+  </data>
+  <data name="Toolbar_BundleModeOff" xml:space="preserve">
+    <value>同 ID: 关</value>
+  </data>
+  <data name="Toolbar_BundleModeToolTip" xml:space="preserve">
+    <value>同 BundleId 显示方式：折叠、相邻或关</value>
   </data>
   <data name="Search_OptionsToolTip" xml:space="preserve">
     <value>选择搜索字段与匹配方式</value>
@@ -80,10 +83,7 @@
     <value>启用或关闭高级筛选条件</value>
   </data>
   <data name="Filter_Button" xml:space="preserve">
-    <value>高级筛选</value>
-  </data>
-  <data name="Filter_ButtonCountFormat" xml:space="preserve">
-    <value>高级筛选 ({0})</value>
+    <value>筛选选项…</value>
   </data>
   <data name="Filter_ButtonToolTip" xml:space="preserve">
     <value>配置多组参数化 SQLite 高级筛选条件</value>
@@ -143,10 +143,10 @@
     <value>最低 iOS 比较符号</value>
   </data>
   <data name="MinOs_InputToolTip" xml:space="preserve">
-    <value>手填最低 iOS 版本（如 6.1.3）或从下拉菜单选择</value>
+    <value>手填最低 iOS 版本或从下拉菜单选择</value>
   </data>
   <data name="MinOs_InvalidTooltip" xml:space="preserve">
-    <value>版本号格式无效（请使用 major.minor[.patch]，每段 0-99）</value>
+    <value>版本号格式无效</value>
   </data>
   <data name="MinOs_DropdownToolTip" xml:space="preserve">
     <value>选择内置 iOS 版本 (2.0–10.3.4)</value>
@@ -191,7 +191,7 @@
     <value>读取详情失败：{0}</value>
   </data>
   <data name="Detail_NoDescription" xml:space="preserve">
-    <value>无描述（来源未提供；不做生成）。</value>
+    <value>无描述。</value>
   </data>
   <data name="Status_Ready" xml:space="preserve">
     <value>就绪</value>
@@ -217,27 +217,8 @@
   <data name="Status_IconLoadFailedFormat" xml:space="preserve">
     <value>图标加载失败：{0}</value>
   </data>
-  <data name="License_Body" xml:space="preserve">
-    <value>Legacy IPA Manager for Windows — IdeviceIndex
-许可协议：PolyForm Noncommercial License 1.0.0（LICENSE）。
-
-本工具用于浏览本地只读 IPA 索引，应用描述按上游来源逐字展示，不做 AI 生成。
-图标：由项目作者使用 Gemini 与 ChatGPT 绘制生成。
-
-随包第三方组件：
-· aria2 1.37.0 (win-64bit build1) — GNU GPL v2（详情见程序目录下 aria2-LICENSE.txt、aria2-LICENSE-OpenSSL.txt、aria2-SOURCE.txt）。
-· Microsoft.Data.Sqlite / SQLite (e_sqlite3.dll) — MIT / Public Domain。
-
-本工具为非官方第三方工具，与 Apple Inc. 无关。</value>
-  </data>
-  <data name="Toolbar_MultiSelect_Off" xml:space="preserve">
-    <value>多选</value>
-  </data>
-  <data name="Toolbar_MultiSelect_OnFormat" xml:space="preserve">
-    <value>多选 ({0})</value>
-  </data>
   <data name="Toolbar_MultiSelect_ToolTip" xml:space="preserve">
-    <value>切换多选模式（左键拖动范围选择，右键加入下载）</value>
+    <value>切换多选模式</value>
   </data>
   <data name="Toolbar_DownloadSelectedFormat" xml:space="preserve">
     <value>下载选中 ({0})</value>
@@ -321,7 +302,7 @@
     <value>取消选中</value>
   </data>
   <data name="Queue_CancelToolTip" xml:space="preserve">
-    <value>取消选中任务（也可双击队列行取消）</value>
+    <value>取消选中任务</value>
   </data>
   <data name="Queue_Clear" xml:space="preserve">
     <value>清除</value>
@@ -357,7 +338,7 @@
     <value>已取消</value>
   </data>
   <data name="Queue_Note_Waiting" xml:space="preserve">
-    <value>已入队（等待下载引擎）</value>
+    <value>已入队</value>
   </data>
   <data name="Queue_Note_Suspended" xml:space="preserve">
     <value>队列已挂起</value>
@@ -510,13 +491,13 @@
     <value>已清理 {0} 个过期临时文件</value>
   </data>
   <data name="Ipc_Note_ProtocolMismatch" xml:space="preserve">
-    <value>已保存；主程序通信协议版本不匹配（请更新）。</value>
+    <value>已保存；主程序通信协议版本不匹配。</value>
   </data>
   <data name="Ipc_Note_StandaloneLibraryFallback" xml:space="preserve">
     <value>已保存到默认资料库；主程序下次扫描时将自动入库。</value>
   </data>
   <data name="Ipc_Note_NotInScanRoot" xml:space="preserve">
-    <value>已保存；所在目录不是主程序已启用的扫描根（不会自动入库）。</value>
+    <value>已保存；所在目录不是主程序已启用的扫描根。</value>
   </data>
   <data name="Ipc_Note_AutoImportedFormat" xml:space="preserve">
     <value>已自动入库：{0}</value>
@@ -587,14 +568,11 @@
   <data name="Settings_Button_Cancel" xml:space="preserve">
     <value>取消</value>
   </data>
-  <data name="Settings_Button_ResetGroup" xml:space="preserve">
-    <value>恢复默认</value>
-  </data>
   <data name="Settings_General_Language" xml:space="preserve">
     <value>界面语言</value>
   </data>
   <data name="Settings_General_LangSystem" xml:space="preserve">
-    <value>跟随系统（默认）</value>
+    <value>跟随系统</value>
   </data>
   <data name="Settings_General_LangZhCn" xml:space="preserve">
     <value>简体中文 (zh-CN)</value>
@@ -606,10 +584,10 @@
     <value>切换界面语言后，重启 IPA 索引即可完整生效。</value>
   </data>
   <data name="Settings_General_RightSections" xml:space="preserve">
-    <value>右侧栏区域（勾选显隐与上下顺序）</value>
+    <value>右侧栏区域</value>
   </data>
   <data name="Settings_General_QueueColumns" xml:space="preserve">
-    <value>下载队列显示字段（勾选显隐与上下顺序）</value>
+    <value>下载队列显示字段</value>
   </data>
   <data name="Settings_Button_MoveUp" xml:space="preserve">
     <value>上移</value>
@@ -663,7 +641,7 @@
     <value>手动设置代理</value>
   </data>
   <data name="Settings_Network_ProxyNone" xml:space="preserve">
-    <value>直连（不使用代理）</value>
+    <value>直连</value>
   </data>
   <data name="Settings_Network_ProxyUrl" xml:space="preserve">
     <value>代理地址</value>
@@ -735,7 +713,7 @@
     <value>开启后，本程序可以把下载目录、会话文件放到程序目录以外的位置。</value>
   </data>
   <data name="Settings_Security_ConfirmRisk" xml:space="preserve">
-    <value>风险声明：若程序存在缺陷（bug），可能对程序目录之外的数据造成意外修改或删除。开启本选项表示你已知晓并自行承担该风险。</value>
+    <value>风险声明：若程序存在缺陷，可能对程序目录之外的数据造成意外修改或删除。开启本选项表示你已知晓并自行承担该风险。</value>
   </data>
   <data name="Settings_Security_ConfirmCancel" xml:space="preserve">
     <value>取消</value>
@@ -773,7 +751,10 @@
     <value>列表显示上限 (0 = 不限)</value>
   </data>
   <data name="Settings_General_DisplayLimitHint" xml:space="preserve">
-    <value>默认 0 表示不限（全量虚拟列表）；填正数可限制最大显示条数（负数或无效值回落 0）。</value>
+    <value>默认 0 表示不限；填正数可限制最大显示条数。</value>
+  </data>
+  <data name="Settings_General_LoadIconsWhileDragging" xml:space="preserve">
+    <value>拖动滚动条时实时加载未缓存图标</value>
   </data>
   <data name="Settings_General_OpenLinkProgram" xml:space="preserve">
     <value>自定义链接打开程序</value>
@@ -781,20 +762,20 @@
   <data name="Settings_General_ClearProgram" xml:space="preserve">
     <value>清空</value>
   </data>
-  <data name="Settings_Tab_License" xml:space="preserve">
-    <value>许可</value>
+  <data name="Settings_Tab_Troubleshooting" xml:space="preserve">
+    <value>故障排除</value>
   </data>
-  <data name="Settings_License_OpenMain" xml:space="preserve">
-    <value>打开主许可 (LICENSE)</value>
+  <data name="Settings_Troubleshoot_ResetAllSection" xml:space="preserve">
+    <value>恢复默认设置</value>
   </data>
-  <data name="Settings_License_OpenAria2" xml:space="preserve">
-    <value>打开 aria2-LICENSE.txt</value>
+  <data name="Settings_Troubleshoot_ResetAllButton" xml:space="preserve">
+    <value>恢复所有设置为默认</value>
   </data>
-  <data name="Settings_License_FileMissingFormat" xml:space="preserve">
-    <value>程序目录下找不到许可文件：{0}</value>
+  <data name="Settings_Troubleshoot_ResetAllConfirm" xml:space="preserve">
+    <value>确定将全部索引与下载设置恢复为默认值？（已配置的索引源与任务记录不会被删除；点「确定」或「应用」后保存生效。）</value>
   </data>
-  <data name="Settings_License_OpenedFormat" xml:space="preserve">
-    <value>已打开许可文件：{0}</value>
+  <data name="Settings_Troubleshoot_ResetAllNote" xml:space="preserve">
+    <value>将常规、外观、下载、网络与会话及安全设置恢复为默认值（不影响已添加的索引源与任务列表）。</value>
   </data>
   <data name="Detail_GroupMetaFormat" xml:space="preserve">
     <value>{0} · {1} 个版本 ({2}) · 最低 iOS {3} · {4} · {5} · 代表来源 {6}</value>
@@ -836,22 +817,22 @@
     <value>SQLite 数据库导入方式</value>
   </data>
   <data name="Import_DbCopyRadio" xml:space="preserve">
-    <value>复制到程序目录（index\index.db）</value>
+    <value>复制到程序目录</value>
   </data>
   <data name="Import_DbLinkRadio" xml:space="preserve">
-    <value>仅链接外部路径（只读直连，永不修改源文件）</value>
+    <value>仅链接外部路径</value>
   </data>
   <data name="Import_JsonModeGroup" xml:space="preserve">
     <value>JSON / JSONL 导入方式</value>
   </data>
   <data name="Import_JsonIncrementalRadio" xml:space="preserve">
-    <value>增量更新（单事务内执行 upsert / delete，失败自动回滚）</value>
+    <value>增量更新</value>
   </data>
   <data name="Import_JsonFullReplaceRadio" xml:space="preserve">
-    <value>全量重建（新建完整 9 索引的 index.db 后原子替换）</value>
+    <value>全量重建</value>
   </data>
   <data name="Import_MergeSourcesCheck" xml:space="preserve">
-    <value>保留并按 URL 去重合并旧下载源</value>
+    <value>保留并合并已有下载源</value>
   </data>
   <data name="Import_VerifyBaseRevisionCheck" xml:space="preserve">
     <value>存在 base_revision 时校验版本链</value>
@@ -963,5 +944,167 @@
   </data>
   <data name="Queue_EmptyHint" xml:space="preserve">
     <value>双击文件行以加入到该队列，再次双击相应文件行或队列任务以取消</value>
+  </data>
+  <data name="Settings_Tab_Appearance" xml:space="preserve">
+    <value>外观</value>
+  </data>
+  <data name="Settings_Appearance_ThemeStyle" xml:space="preserve">
+    <value>界面风格</value>
+  </data>
+  <data name="Settings_Appearance_StyleFluent" xml:space="preserve">
+    <value>Fluent</value>
+  </data>
+  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve">
+    <value>Legacy</value>
+  </data>
+  <data name="Settings_Appearance_ColorMode" xml:space="preserve">
+    <value>配色模式</value>
+  </data>
+  <data name="Settings_Appearance_ColorSystem" xml:space="preserve">
+    <value>跟随系统</value>
+  </data>
+  <data name="Settings_Appearance_ColorLight" xml:space="preserve">
+    <value>浅色</value>
+  </data>
+  <data name="Settings_Appearance_ColorDark" xml:space="preserve">
+    <value>深色</value>
+  </data>
+  <data name="Settings_Appearance_MicaBackdrop" xml:space="preserve">
+    <value>启用 Windows 11 Mica 云母背景</value>
+  </data>
+  <data name="Settings_Appearance_ClickSpring" xml:space="preserve">
+    <value>启用按钮按压回弹动效</value>
+  </data>
+  <data name="Settings_Appearance_LegacyHint" xml:space="preserve">
+    <value>经典风格固定使用传统浅色配色；配色模式、Mica 与按压动效仅在 Fluent 风格下可用。</value>
+  </data>
+  <data name="Settings_Appearance_RestartHint" xml:space="preserve">
+    <value>切换界面语言需重启生效。</value>
+  </data>
+  <data name="Toolbar_SearchPlaceholder" xml:space="preserve">
+    <value>搜索应用、Bundle ID…</value>
+  </data>
+  <data name="Toolbar_SearchClearToolTip" xml:space="preserve">
+    <value>清空搜索</value>
+  </data>
+  <data name="Dialog_OK" xml:space="preserve">
+    <value>确定</value>
+  </data>
+  <data name="Dialog_Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="Dialog_Yes" xml:space="preserve">
+    <value>是</value>
+  </data>
+  <data name="Dialog_No" xml:space="preserve">
+    <value>否</value>
+  </data>
+  <data name="Toolbar_MultiSelectAccessibleName" xml:space="preserve">
+    <value>切换多选模式</value>
+  </data>
+  <data name="Toolbar_SelectedCountFormat" xml:space="preserve">
+    <value>已选中 {0} 项</value>
+  </data>
+  <data name="Settings_Tab_About" xml:space="preserve">
+    <value>关于</value>
+  </data>
+  <data name="Settings_About_CurrentVersionFormat" xml:space="preserve">
+    <value>版本：{0}</value>
+  </data>
+  <data name="Settings_About_Subtitle" xml:space="preserve">
+    <value>IPA 索引与下载组件。</value>
+  </data>
+  <data name="Settings_About_Unofficial" xml:space="preserve">
+    <value>非官方第三方工具，与 Apple Inc. 无任何关联。</value>
+  </data>
+  <data name="Settings_About_LicensePrefix" xml:space="preserve">
+    <value>许可协议：</value>
+  </data>
+  <data name="Settings_About_OpenThirdPartyLink" xml:space="preserve">
+    <value>打开第三方许可..</value>
+  </data>
+  <data name="License_PrimaryDialog_Title" xml:space="preserve">
+    <value>软件许可协议</value>
+  </data>
+  <data name="License_PrimaryDialog_Header" xml:space="preserve">
+    <value>本程序源码与原创资源采用 PolyForm Noncommercial 1.0.0 许可协议（条款地址：https://polyformproject.org/licenses/noncommercial/1.0.0）。第三方组件各自保留上游开源协议。</value>
+  </data>
+  <data name="License_PrimaryDialog_Fallback" xml:space="preserve">
+    <value>PolyForm Noncommercial License 1.0.0
+https://polyformproject.org/licenses/noncommercial/1.0.0
+
+请参阅程序目录下的 LICENSE 文件获取完整协议文本。</value>
+  </data>
+  <data name="License_PrimaryDialog_OpenFile" xml:space="preserve">
+    <value>打开 LICENSE 文件</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Title" xml:space="preserve">
+    <value>第三方组件与许可</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Header" xml:space="preserve">
+    <value>以下第三方组件各自保留其上游开源协议，不受 PolyForm 非商用条款限制。</value>
+  </data>
+  <data name="License_ThirdPartyDialog_Body" xml:space="preserve">
+    <value>随附命令行工具与原生库（详见 LICENSES\ 目录）：
+· aria2 1.37.0 — GPL-2.0（LICENSES\aria2-LICENSE.txt、LICENSES\aria2-SOURCE.txt）
+· OpenSSL — Apache-2.0 / OpenSSL（LICENSES\openssl-LICENSE、LICENSES\aria2-LICENSE-OpenSSL.txt）
+
+托管运行时与依赖包：
+· .NET / WPF — MIT
+· Microsoft.Data.Sqlite — MIT
+
+图标致谢：
+· 定制图标由 Gemini 与 ChatGPT 辅助创作。</value>
+  </data>
+  <data name="License_ThirdPartyDialog_OpenFolder" xml:space="preserve">
+    <value>打开 LICENSES 目录</value>
+  </data>
+  <data name="License_Dialog_Close" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
+    <value>未找到：{0}</value>
+  </data>
+  <data name="Settings_About_UpdatesSection" xml:space="preserve">
+    <value>版本更新</value>
+  </data>
+  <data name="Settings_About_UpdateEnabled" xml:space="preserve">
+    <value>启动时在后台自动检查更新</value>
+  </data>
+  <data name="Settings_About_IntervalDays" xml:space="preserve">
+    <value>检查间隔</value>
+  </data>
+  <data name="Settings_About_IntervalDaysUnit" xml:space="preserve">
+    <value>天</value>
+  </data>
+  <data name="Settings_About_UpdateUrl" xml:space="preserve">
+    <value>检查更新链接</value>
+  </data>
+  <data name="Settings_About_CheckNow" xml:space="preserve">
+    <value>立即检查</value>
+  </data>
+  <data name="Settings_About_Checking" xml:space="preserve">
+    <value>正在检查更新…</value>
+  </data>
+  <data name="Settings_About_UpToDateFormat" xml:space="preserve">
+    <value>当前已是最新版本（{0}）。</value>
+  </data>
+  <data name="Settings_About_UpdateAvailableFormat" xml:space="preserve">
+    <value>更新可用：version {0}</value>
+  </data>
+  <data name="Settings_About_CheckFailedFormat" xml:space="preserve">
+    <value>检查更新失败：{0}</value>
+  </data>
+  <data name="Settings_About_OpenReleasePage" xml:space="preserve">
+    <value>打开发布页</value>
+  </data>
+  <data name="Update_Dialog_Title" xml:space="preserve">
+    <value>发现新版本</value>
+  </data>
+  <data name="Update_Dialog_MessageFormat" xml:space="preserve">
+    <value>更新可用：version {0}
+当前版本：{1}
+
+是否立即打开发布页面查看更新？</value>
   </data>
 </root>

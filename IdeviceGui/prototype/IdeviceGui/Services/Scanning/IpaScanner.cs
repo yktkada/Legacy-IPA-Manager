@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Enumeration;
 using IdeviceGui.Services.Data;
 using IdeviceGui.Services.Imaging;
 using IdeviceGui.Services.Parsing;
@@ -113,13 +114,14 @@ internal sealed class IpaScanner
         string rootPath,
         IProgress<ScanProgress>? progress = null,
         CancellationToken ct = default,
-        bool forceReparse = false)
+        bool forceReparse = false,
+        CancellationToken stopAndSaveCt = default)
     {
         // 同一库同时只跑一轮扫描（见 AppDatabase.ScanGate 注释）
         await _db.ScanGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await ScanCoreAsync(scanRootId, rootPath, progress, ct, forceReparse).ConfigureAwait(false);
+            return await ScanCoreAsync(scanRootId, rootPath, progress, ct, forceReparse, stopAndSaveCt).ConfigureAwait(false);
         }
         finally
         {
@@ -132,7 +134,8 @@ internal sealed class IpaScanner
         string rootPath,
         IProgress<ScanProgress>? progress,
         CancellationToken ct,
-        bool forceReparse)
+        bool forceReparse,
+        CancellationToken stopAndSaveCt)
     {
         var sw = Stopwatch.StartNew();
         var result = new ScanResult();
@@ -158,12 +161,26 @@ internal sealed class IpaScanner
             return result;
         }
 
-        var files = await Task.Run(() => Enumerate(rootPath, progress, ct), ct).ConfigureAwait(false);
+        if (stopAndSaveCt.IsCancellationRequested)
+        {
+            result.StoppedAndSaved = true;
+            result.TotalMs = sw.ElapsedMilliseconds;
+            return result;
+        }
+
+        var files = await Task.Run(() => Enumerate(rootPath, progress, ct, stopAndSaveCt), ct).ConfigureAwait(false);
+        if (files is null)
+        {
+            // 中止前尚未枚举完该根目录，不做半截对账，避免未枚举文件被误标为 ExistsFlag=0
+            result.StoppedAndSaved = true;
+            result.TotalMs = sw.ElapsedMilliseconds;
+            return result;
+        }
         result.TotalFiles = files.Count;
 
         var rows = PackageStore.LoadByRoot(_db, scanRootId);
-        var globalFileIdRows = PackageStore.LoadAllFileId(_db);
-        var changes = Reconcile(scanRootId, files, rows, globalFileIdRows, UtcText.Now(), result);
+        var otherRootFileIdRows = PackageStore.LoadOtherRootsFileId(_db, scanRootId);
+        var changes = Reconcile(scanRootId, files, rows, otherRootFileIdRows, UtcText.Now(), result);
         PackageStore.Save(_db, changes);
         // P2-10：对账期间被替换/身份翻转/下线的旧行通知上屏（非扫描状态或有观察者时保持一致）
         var deactivated = changes.Where(r => !r.ExistsFlag).ToList();
@@ -186,9 +203,19 @@ internal sealed class IpaScanner
         // **全量重扫**（2026-10-31 用户要的按钮）：连 Ok 行也重解析——
         // 用来补旧版本入库、深字段（体积 / 图标 / 架构）为空的行；ParseVersion 照常 +1。
         // 口径来自本次调用参数（不是共享可变属性，见 进度 §5.2 第 3 条）。
-        var pending = PackageStore.LoadByRoot(_db, scanRootId)
-            .Where(r => r.ExistsFlag && (forceReparse || r.ParseState is ParseStates.Pending or ParseStates.Failed))
-            .ToList();
+        // 复用已更新的 rows + 对账新增/跨根迁入的 changes，省去第二次全表 LoadByRoot。
+        var seenRows = new HashSet<PackageRow>(rows.Count + changes.Count, ReferenceEqualityComparer.Instance);
+        var pending = new List<PackageRow>();
+        foreach (var r in rows)
+        {
+            if (seenRows.Add(r) && r.ExistsFlag && (forceReparse || r.ParseState is ParseStates.Pending or ParseStates.Failed))
+                pending.Add(r);
+        }
+        foreach (var r in changes)
+        {
+            if (seenRows.Add(r) && r.ExistsFlag && (forceReparse || r.ParseState is ParseStates.Pending or ParseStates.Failed))
+                pending.Add(r);
+        }
         if (forceReparse) _log?.Invoke($"全量重扫：{pending.Count} 行全部重新解析（含已成功的行）");
         // 即使本轮没有待解析行也要走一遍：图标引用计数清理、LRU 兜底、图标解码统计行都在里面
         // （体检报告 P2-4：解析 0 的轮次原先整段跳过，统计行与清理都不发生）。
@@ -198,7 +225,7 @@ internal sealed class IpaScanner
         _saveAbortedBatches = 0;
         _consecutiveSaveFailures = 0;
         _saveRetryDeadline = Environment.TickCount64 + SaveRetryBudgetMs;
-        ParsePending(pending, progress, ct, result);
+        ParsePending(pending, progress, ct, result, forceReparse, stopAndSaveCt);
         result.SaveCount = _saveCount;
         result.SaveFailed = _saveFailed;
         result.SaveAborted = _saveAbortedBatches;
@@ -301,11 +328,12 @@ internal sealed class IpaScanner
             byFileId = PackageStore.FindByFileId(_db, fid.VolumeSerial, fid.FileIdHigh, fid.FileIdLow);
         }
 
-        // 同根或跨根硬链接：库里已有同一 FileId 且旧路径在盘上仍存在 → 跳过不插重复行并记告警
+        // 同根或跨根硬链接：库里已有同一 FileId 且旧路径在盘上仍存在且文件身份未变 → 跳过不插重复行并记告警
         if (byFileId is not null &&
             !string.Equals(byFileId.NormalizedPath ?? ScanPaths.Normalize(byFileId.FilePath), scanFile.NormalizedPath,
                 StringComparison.OrdinalIgnoreCase) &&
-            File.Exists(byFileId.FilePath))
+            scanFile.Identity is { } currentId &&
+            HasSameFileIdentityOnDisk(byFileId.FilePath, currentId))
         {
             _log?.Invoke($"单文件导入跳过硬链接重复文件：{scanFile.Path}（与 {byFileId.FilePath} 共享文件身份）");
             if (string.Equals(byFileId.ParseState, ParseStates.Ok, StringComparison.Ordinal))
@@ -497,7 +525,11 @@ internal sealed class IpaScanner
 
     // ── 列表阶段 ──────────────────────────────────────────────────────────────
 
-    private static List<ScanFile> Enumerate(string rootPath, IProgress<ScanProgress>? progress, CancellationToken ct)
+    private static List<ScanFile>? Enumerate(
+        string rootPath,
+        IProgress<ScanProgress>? progress,
+        CancellationToken ct,
+        CancellationToken stopAndSaveCt = default)
     {
         var options = new EnumerationOptions
         {
@@ -508,28 +540,41 @@ internal sealed class IpaScanner
             ReturnSpecialDirectories = false,
         };
 
+        var enumerable = new FileSystemEnumerable<ScanFile?>(
+            rootPath,
+            (ref FileSystemEntry entry) =>
+            {
+                var path = entry.ToFullPath();
+                try
+                {
+                    var identity = FileIdentityReader.TryRead(path, out var id) ? id : (FileIdentity?)null;
+                    return new ScanFile(
+                        path,
+                        ScanPaths.Normalize(path),
+                        entry.FileName.ToString(),
+                        identity,
+                        entry.Length,
+                        UtcText.FormatUtc(entry.LastWriteTimeUtc.UtcDateTime));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // 单个文件读不到：跳过，不影响整体
+                    return null;
+                }
+            },
+            options)
+        {
+            ShouldIncludePredicate = (ref FileSystemEntry entry) =>
+                !entry.IsDirectory && entry.FileName.EndsWith(".ipa", StringComparison.OrdinalIgnoreCase),
+        };
+
         var list = new List<ScanFile>();
-        foreach (var path in Directory.EnumerateFiles(rootPath, "*.ipa", options))
+        foreach (var file in enumerable)
         {
             ct.ThrowIfCancellationRequested();
-            try
-            {
-                var info = new FileInfo(path);
-                if (!info.Exists) continue;
-                var identity = FileIdentityReader.TryRead(path, out var id) ? id : (FileIdentity?)null;
-                list.Add(new ScanFile(
-                    path,
-                    ScanPaths.Normalize(path),
-                    info.Name,
-                    identity,
-                    info.Length,
-                    UtcText.FormatUtc(info.LastWriteTimeUtc)));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // 单个文件读不到：跳过，不影响整体
-            }
-
+            if (stopAndSaveCt.IsCancellationRequested) return null;
+            if (file is null) continue;
+            list.Add(file);
             if (list.Count % 200 == 0) progress?.Report(new ScanProgress("枚举", list.Count, 0));
         }
 
@@ -678,7 +723,7 @@ internal sealed class IpaScanner
                     }
 
                     if (!string.Equals(crossRow.NormalizedPath, file.NormalizedPath, StringComparison.OrdinalIgnoreCase)
-                        && File.Exists(crossRow.FilePath))
+                        && HasSameFileIdentityOnDisk(crossRow.FilePath, fid))
                     {
                         _log?.Invoke($"跳过跨根硬链接重复文件：{file.Path}（与 {crossRow.FilePath} 共享文件身份）");
                     }
@@ -763,7 +808,7 @@ internal sealed class IpaScanner
                 && otherRootsByIdentity.Remove((id.VolumeSerial, id.FileIdHigh, id.FileIdLow), out var crossRow))
             {
                 if (!string.Equals(crossRow.NormalizedPath, file.NormalizedPath, StringComparison.OrdinalIgnoreCase)
-                    && File.Exists(crossRow.FilePath))
+                    && HasSameFileIdentityOnDisk(crossRow.FilePath, id))
                 {
                     _log?.Invoke($"跳过跨根硬链接重复文件：{file.Path}（与 {crossRow.FilePath} 共享文件身份）");
                     used.Add(file);
@@ -783,6 +828,9 @@ internal sealed class IpaScanner
 
         return toSave;
     }
+
+    private static bool HasSameFileIdentityOnDisk(string path, FileIdentity expected)
+        => File.Exists(path) && (!FileIdentityReader.TryRead(path, out var actual) || actual == expected);
 
     private static void MigrateCrossRootRow(long rootId, PackageRow crossRow, ScanFile file, string now, ScanResult result)
     {
@@ -895,11 +943,12 @@ internal sealed class IpaScanner
         row.ParseVersion++;
         try
         {
-            // M3 + P3-1：一次打开 zip 同时读出浅字段 / 深字段 / 体积 / 架构与解码选中图标
+            // M3 + P3-1：一次打开 zip 同时读出浅字段 / 深字段 / 体积 / 架构与解码选中图标（缓存命中跳过解码）
             var deep = IpaDeepReader.Read(
                 row.FilePath,
                 SelectIconCandidate,
                 _jpegDecoder,
+                IsIconCachedOnDisk,
                 out var loadedIcon,
                 out var iconError);
             if (deep.Error is not null)
@@ -949,7 +998,7 @@ internal sealed class IpaScanner
     }
 
     private void ParsePending(List<PackageRow> pending, IProgress<ScanProgress>? progress,
-        CancellationToken ct, ScanResult result)
+        CancellationToken ct, ScanResult result, bool forceReparse, CancellationToken stopAndSaveCt = default)
     {
         // 统计按"本轮"清零：否则手动刷新多轮后日志里的"新写/已缓存"是进程累计值（P2-1）。
         _iconNewFiles = 0;
@@ -984,17 +1033,21 @@ internal sealed class IpaScanner
         var parseOk = 0;
         var parseFailed = 0;
         var parsed = 0;
+        using var parseCts = CancellationTokenSource.CreateLinkedTokenSource(ct, stopAndSaveCt);
+        var parseToken = parseCts.Token;
         var parseOptions = new ParallelOptions
         {
             MaxDegreeOfParallelism = Math.Max(1, _options.ParseConcurrency),
-            CancellationToken = ct,
+            CancellationToken = parseToken,
         };
 
         try
         {
+        try
+        {
         Parallel.ForEach(pending, parseOptions, row =>
         {
-            ct.ThrowIfCancellationRequested();
+            parseToken.ThrowIfCancellationRequested();
             if (ParseSingleRow(row)) Interlocked.Increment(ref parseOk);
             else Interlocked.Increment(ref parseFailed);
 
@@ -1015,8 +1068,13 @@ internal sealed class IpaScanner
             if (flush is not null) Enqueue(flush);
             if (finished % 50 == 0) progress?.Report(new ScanProgress("解析", finished, pending.Count));
         });
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && stopAndSaveCt.IsCancellationRequested)
+        {
+            result.StoppedAndSaved = true;
+        }
 
-        // 尾批 + 收尾
+        // 尾批 + 收尾（含「保存更改并中止」路径：把已解析完的尾批冲入提交队列）
         List<PackageRow>? tail = null;
         lock (batchGate)
         {
@@ -1043,6 +1101,9 @@ internal sealed class IpaScanner
             }
         }
 
+        if (!ct.IsCancellationRequested && stopAndSaveCt.IsCancellationRequested)
+            result.StoppedAndSaved = true;
+
         void Enqueue(List<PackageRow> rows)
         {
             try { queue.Add(rows); }
@@ -1051,7 +1112,9 @@ internal sealed class IpaScanner
 
         // 扫描结束：先按"引用计数"清掉没人引用的旧图标（包被删 / 被替换 / 换了档位），
         // 再按上限做 LRU 兜底（容量保护）。只删缓存目录里的 png。
-        if (_dataDirectory is not null && _iconOptions is not null)
+        // 当本轮无文件/解析变更、无新图标且非强制重扫时，跳过 4 遍目录遍历与全表清键（仍打印统计行）。
+        if (!result.StoppedAndSaved && _dataDirectory is not null && _iconOptions is not null &&
+            (forceReparse || _iconNewFiles > 0 || result.HasLibraryChange || parseOk > 0 || parseFailed > 0))
         {
             // 只把"仍存在"的行算作引用（P3-1：轻量只查 IconKey 列，不装载全表）。
             var referenced = PackageStore.LoadLiveIconKeys(_db);
@@ -1231,6 +1294,12 @@ internal sealed class IpaScanner
         row.OriginKind = null;
     }
 
+    private bool IsIconCachedOnDisk(string iconKey, int bucketPx)
+    {
+        if (_iconOptions is null || _dataDirectory is null || bucketPx <= 0) return false;
+        return File.Exists(IconCachePaths.FilePath(_dataDirectory, iconKey, bucketPx));
+    }
+
     private (IpaIconEntry Entry, int Bucket)? SelectIconCandidate(DeepParseResult deep)
     {
         if (_iconOptions is null || _dataDirectory is null || deep.IconCandidates.Count == 0)
@@ -1276,17 +1345,18 @@ internal sealed class IpaScanner
 
         if (loaded.UsedFallback) Interlocked.Increment(ref _iconFallback);
 
-        var picked = SelectIconCandidate(deep);
-        if (picked is null) return null;
-        var key = loaded.IconKey + "-" + picked.Value.Bucket;
+        var bucket = loaded.BucketPx > 0 ? loaded.BucketPx : SelectIconCandidate(deep)?.Bucket ?? 0;
+        if (bucket <= 0) return null;
+        var key = loaded.IconKey + "-" + bucket;
 
         var directory = IconCachePaths.CacheDirectory(_dataDirectory);
         var filePath = Path.Combine(directory, key + ".png");
         try
         {
             Directory.CreateDirectory(directory);
-            if (File.Exists(filePath))
+            if (loaded.PngBytes.Length == 0 || File.Exists(filePath))
             {
+                if (!File.Exists(filePath)) return null;
                 Interlocked.Increment(ref _iconCacheHits);
                 try { File.SetLastWriteTimeUtc(filePath, DateTime.UtcNow); } catch (IOException) { }
                 catch (UnauthorizedAccessException) { }

@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Runtime.ExceptionServices;
 using System.Text.Json.Nodes;
 using System.Windows;
@@ -412,7 +414,10 @@ public sealed class IdeviceIndexUiTests
     {
         var iconSpec = IndexGridColumns.Find(IndexGridColumns.Icon);
         Assert.NotNull(iconSpec);
-        Assert.True(iconSpec!.MinWidth <= IndexGridColumns.RowHeightSmall + 6);
+        Assert.True(iconSpec!.MinWidth <= IndexGridColumns.RowHeightSmall);
+        var minOsSpec = IndexGridColumns.Find(IndexGridColumns.MinOs);
+        Assert.NotNull(minOsSpec);
+        Assert.Equal("iOS", minOsSpec!.Header);
 
         var store = new DownloadQueueStore();
         var r1 = SampleRow("b1", "App One", "com.one");
@@ -430,7 +435,7 @@ public sealed class IdeviceIndexUiTests
 
         foreach (var key in new[]
         {
-            nameof(IndexStrings.License_Body),
+            nameof(IndexStrings.License_ThirdPartyDialog_Body),
             nameof(IndexStrings.App_SingleInstance_Title),
             nameof(IndexStrings.App_SingleInstance_AlreadyRunning),
             nameof(IndexStrings.Policy_Error_ForbiddenSystemDirFormat),
@@ -652,7 +657,10 @@ public sealed class IdeviceIndexUiTests
                     Assert.Equal(IndexStrings.Toolbar_HideRight, window.RightToggleButton.Content);
                     Assert.Equal(IndexStrings.Queue_Suspend, window.QueueSuspendButton.Content);
                     Assert.Equal(5, window.MinOsOpCombo.Items.Count);
-                    Assert.True(window.MergeBundleCheck.IsChecked);
+                    Assert.Equal(3, window.BundleModeCombo.Items.Count);
+                    Assert.Equal(1, window.BundleModeCombo.SelectedIndex);
+                    Assert.Equal(96, window.SearchBorder.MinWidth);
+                    Assert.Equal(160, window.SearchBorder.MaxWidth);
                     Assert.NotNull(window.SearchOptionsButton);
                     Assert.NotNull(window.AdvancedFilterToggle);
                     Assert.NotNull(window.AdvancedFilterButton);
@@ -688,7 +696,7 @@ public sealed class IdeviceIndexUiTests
                 window.UpdateLayout();
 
                 Assert.Equal(IndexStrings.Settings_Title, window.Title);
-                Assert.Equal(5, window.Tabs.Items.Count);
+                Assert.Equal(7, window.Tabs.Items.Count);
                 Assert.Equal(IndexStrings.Settings_Button_Ok, window.OkButton.Content);
                 Assert.Equal(IndexStrings.Settings_Button_Apply, window.ApplyButton.Content);
                 Assert.Equal(IndexStrings.Settings_Button_Cancel, window.CancelButton.Content);
@@ -696,9 +704,10 @@ public sealed class IdeviceIndexUiTests
                 Assert.Equal(10, window.QueueColumnsList.Items.Count);
                 Assert.NotNull(window.DisplayLimitBox);
                 Assert.NotNull(window.OpenLinkProgramBox);
-                Assert.Equal(IndexStrings.License_Body, window.LicenseTextBox.Text);
-                Assert.Equal(IndexStrings.Settings_License_OpenMain, window.OpenAppLicenseButton.Content);
-                Assert.Equal(IndexStrings.Settings_License_OpenAria2, window.OpenAria2LicenseButton.Content);
+                Assert.False(string.IsNullOrWhiteSpace(window.AboutVersionText.Text));
+                Assert.True(window.UpdateEnabledCheck.IsChecked);
+                Assert.Equal("7", window.UpdateIntervalDaysBox.Text);
+                Assert.Equal(AppUpdateSettings.DefaultUrl, window.UpdateUrlBox.Text);
 
                 for (var i = 0; i < window.Tabs.Items.Count; i++)
                 {
@@ -710,10 +719,12 @@ public sealed class IdeviceIndexUiTests
                 Assert.Equal(
                     [
                         IndexStrings.Settings_Tab_General,
+                        IndexStrings.Settings_Tab_Appearance,
                         IndexStrings.Settings_Tab_Download,
                         IndexStrings.Settings_Tab_NetworkSession,
                         IndexStrings.Settings_Tab_Security,
-                        IndexStrings.Settings_Tab_License,
+                        IndexStrings.Settings_Tab_Troubleshooting,
+                        IndexStrings.Settings_Tab_About,
                     ],
                     headers);
             }
@@ -1014,9 +1025,11 @@ public sealed class IdeviceIndexUiTests
         var dbPath = CreateGroupedIndexDatabase(ws);
         var defaultSettingsPath = IndexerSettings.DefaultPath;
         var hadDefaultSettings = File.Exists(defaultSettingsPath);
+        byte[]? prevSettingsBytes = hadDefaultSettings ? File.ReadAllBytes(defaultSettingsPath) : null;
 
         try
         {
+            IndexerSettings.SaveMergeSameBundle(true, defaultSettingsPath);
             RunOnStaWithBindingCheck("en", () =>
             {
                 var window = new IdeviceIndex.MainWindow(dbPath)
@@ -1077,7 +1090,11 @@ public sealed class IdeviceIndexUiTests
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (!hadDefaultSettings && File.Exists(defaultSettingsPath))
+            if (hadDefaultSettings && prevSettingsBytes is not null)
+            {
+                try { File.WriteAllBytes(defaultSettingsPath, prevSettingsBytes); } catch { }
+            }
+            else if (!hadDefaultSettings && File.Exists(defaultSettingsPath))
             {
                 try { File.Delete(defaultSettingsPath); } catch { }
             }
@@ -1640,5 +1657,113 @@ public sealed class IdeviceIndexUiTests
                 : format;
             errors.Add($"[{eventType}] {formatted}");
         }
+    }
+
+    [Fact]
+    public void AppUpdateSettings_NormalizeUrl_Interval_And_Schedule()
+    {
+        Assert.Equal(AppUpdateSettings.DefaultUrl, AppUpdateSettings.NormalizeUrl(null));
+        Assert.Equal(AppUpdateSettings.DefaultUrl, AppUpdateSettings.NormalizeUrl("   "));
+        Assert.Equal("https://example.com/releases", AppUpdateSettings.NormalizeUrl("example.com/releases"));
+        Assert.Equal("http://mirror.local/ver.json", AppUpdateSettings.NormalizeUrl("http://mirror.local/ver.json"));
+        Assert.Equal(7, AppUpdateSettings.Default.IntervalDays);
+        Assert.True(AppUpdateSettings.Default.Enabled);
+
+        var now = new DateTimeOffset(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
+        Assert.True(AppUpdateChecker.ShouldAutoCheck(AppUpdateSettings.Default, null, now));
+        Assert.False(AppUpdateChecker.ShouldAutoCheck(AppUpdateSettings.Default, now.AddDays(-6.5), now));
+        Assert.True(AppUpdateChecker.ShouldAutoCheck(AppUpdateSettings.Default, now.AddDays(-7.0), now));
+        Assert.False(AppUpdateChecker.ShouldAutoCheck(AppUpdateSettings.Default with { Enabled = false }, null, now));
+    }
+
+    [Fact]
+    public void IndexSettingsDraft_UpdateSettings_Persist_And_ResetAll()
+    {
+        using var ws = new TestWorkspace("index-update-settings");
+        var settingsPath = Path.Combine(ws.Root, "data", "indexer.json");
+
+        var draft = IndexSettingsDraft.Load(settingsPath, ws.Root);
+        Assert.True(draft.Update.Enabled);
+        Assert.Equal(7, draft.Update.IntervalDays);
+        Assert.Equal(AppUpdateSettings.DefaultUrl, draft.Update.Url);
+
+        draft.Update = new AppUpdateSettings(false, 14, "example.org/latest");
+        draft.Save(settingsPath, ws.Root);
+
+        var reloaded = IndexSettingsDraft.Load(settingsPath, ws.Root);
+        Assert.False(reloaded.Update.Enabled);
+        Assert.Equal(14, reloaded.Update.IntervalDays);
+        Assert.Equal("https://example.org/latest", reloaded.Update.Url);
+
+        reloaded.ResetAll(ws.Root);
+        Assert.True(reloaded.Update.Enabled);
+        Assert.Equal(7, reloaded.Update.IntervalDays);
+        Assert.Equal(AppUpdateSettings.DefaultUrl, reloaded.Update.Url);
+    }
+
+    [Fact]
+    public async Task AppUpdateChecker_ParsesUpdates_And_WrapsNetworkFailures()
+    {
+        var availableHandler = new FakeUpdateHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"tag_name":"v1.2.0","html_url":"https://github.com/yktkada/Legacy-IPA-Manager/releases/tag/v1.2.0"}"""),
+        });
+
+        var ct = TestContext.Current.CancellationToken;
+        var res = await AppUpdateChecker.CheckForUpdatesAsync(
+            AppUpdateSettings.Default,
+            currentVersion: "1.0.0",
+            httpHandler: availableHandler,
+            ct: ct);
+        Assert.True(res.Ok);
+        Assert.True(res.IsUpdateAvailable);
+        Assert.Equal("1.2.0", res.LatestVersion);
+
+        var upToDateHandler = new FakeUpdateHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"version":"1.0.0"}"""),
+        });
+        var upToDate = await AppUpdateChecker.CheckForUpdatesAsync(
+            new AppUpdateSettings(true, 7, "https://example.com/ver.json"),
+            currentVersion: "1.0.0",
+            httpHandler: upToDateHandler,
+            ct: ct);
+        Assert.True(upToDate.Ok);
+        Assert.False(upToDate.IsUpdateAvailable);
+
+        var throwingHandler = new FakeUpdateHttpHandler(_ => throw new HttpRequestException("offline"));
+        var failed = await AppUpdateChecker.CheckForUpdatesAsync(
+            AppUpdateSettings.Default,
+            currentVersion: "1.0.0",
+            httpHandler: throwingHandler,
+            ct: ct);
+        Assert.False(failed.Ok);
+        Assert.False(failed.IsUpdateAvailable);
+        Assert.False(string.IsNullOrWhiteSpace(failed.ErrorMessage));
+
+        // P3-索引-1: invalid UserAgent falls back to default UA instead of failing update check
+        string? observedUa = null;
+        var invalidUaHandler = new FakeUpdateHttpHandler(req =>
+        {
+            observedUa = req.Headers.UserAgent.ToString();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"version":"1.0.0"}"""),
+            };
+        });
+        var invalidUaRes = await AppUpdateChecker.CheckForUpdatesAsync(
+            new AppUpdateSettings(true, 7, "https://example.com/ver.json"),
+            currentVersion: "1.0.0",
+            downloadSettings: new DownloadSettings { UserAgent = "bad\r\nagent" },
+            httpHandler: invalidUaHandler,
+            ct: ct);
+        Assert.True(invalidUaRes.Ok);
+        Assert.Contains("LegacyIPAManager/1.0.0", observedUa ?? "", StringComparison.Ordinal);
+    }
+
+    private sealed class FakeUpdateHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(respond(request));
     }
 }

@@ -152,6 +152,10 @@ internal static class AlphabetBuckets
         return ZhCnCompare.Compare(left ?? "", right ?? "", CompareOptions.IgnoreCase);
     }
 
+    /// <summary>同桶内比较（调用方已按桶分好组时跳过重复 <see cref="ClassifyIndex"/>）。</summary>
+    public static int CompareWithinBucket(string? left, string? right)
+        => ZhCnCompare.Compare(left ?? "", right ?? "", CompareOptions.IgnoreCase);
+
     /// <summary>
     /// 一趟线性扫描生成 37 个桶的计数与首个可见行下标（-1 表示无匹配）。
     /// </summary>

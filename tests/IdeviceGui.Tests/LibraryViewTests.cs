@@ -44,7 +44,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并组_架构显示组内所有架构的全集()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "Gyro", "com.gyro", version: "1.0", arch: "armv6"),
@@ -89,7 +89,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并_同BundleId多包_组行带个数与版本范围_且默认收起()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "Asphalt", "com.gameloft.asphalt", version: "1.0", appSize: 300),
@@ -109,18 +109,18 @@ public sealed class LibraryViewTests
         Assert.True(group.IsCollapsed);
         Assert.DoesNotContain(rows, r => r.IsGroupMember);
 
-        // 双击展开后才能看到成员，且都带缩进
+        // 双击展开后才能看到成员，且名称不再带树形符号与缩进
         view.ToggleGroup("com.gameloft.asphalt");
         var expanded = view.Build();
         var members = expanded.Where(r => r.IsGroupMember).ToList();
         Assert.Equal(2, members.Count);
-        Assert.All(members, m => Assert.StartsWith("    └ ", m.NameText));
+        Assert.All(members, m => Assert.Equal("Asphalt", m.NameText));
     }
 
     [Fact]
     public void 合并_扫描中途新出现的组也默认收起()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[] { Row(1, "A", "com.a", appSize: 100) });
         var first = view.Build();                       // 单包不成组
 
@@ -141,7 +141,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并_关掉再勾选_组重新收起()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "A", "com.a", version: "1.0"),
@@ -166,7 +166,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并_组行的体积与最低iOS显示最小到最大_不相加()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "Asphalt", "com.gameloft.asphalt", version: "1.0", appSize: 300_000_000, fileSize: 60_000_000, minOs: "6.0"),
@@ -188,7 +188,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并_组内体积与最低iOS相同_只显示单值()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "A", "com.a", version: "1.0", appSize: 100_000_000, minOs: "7.0"),
@@ -203,7 +203,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并_GB体积范围_同单位只写一次单位()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "Big", "com.big", version: "1.0", appSize: 1_234_567_890),  // ≈1.15 GB（≥1 GiB 才用 GB 单位）
@@ -218,7 +218,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并_收起组后只留组行()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "A", "com.a", version: "1.0"),
@@ -445,7 +445,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并收起_筛选全集仍保留_全选可见口径不会选中组内成员()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[] { Row(1, "A", "com.a"), Row(2, "A", "com.a") });
 
         var rows = view.Build();
@@ -524,7 +524,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并组_状态按成员聚合_组收起时也算进去()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "Gyro", "com.gyro", version: "1.0"),
@@ -547,7 +547,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并组_成员安装成功则组行绿_与普通行同一套聚合()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "Gyro", "com.gyro", version: "1.0"),
@@ -565,7 +565,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并组_全部成员已装则打勾_成员失败则红()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "Gyro", "com.gyro", version: "1.0"),
@@ -596,7 +596,7 @@ public sealed class LibraryViewTests
     [Fact]
     public void 合并组_其他版本蓝底_但同版本成员优先绿勾()
     {
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "Gyro", "com.gyro", version: "1.0"),
@@ -623,7 +623,7 @@ public sealed class LibraryViewTests
         var missing = Row(99, "AaaMissing", "com.missing", appSize: 9999);
         missing.ExistsFlag = false;
 
-        var view = new LibraryView();
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Collapsed };
         view.ReplaceAll(new[]
         {
             Row(1, "Alpha", "com.alpha", appSize: 100),
@@ -659,6 +659,52 @@ public sealed class LibraryViewTests
         Assert.True(bySize[1].IsGroupEnd);
         Assert.True(bySize[2].IsGroupEnd);
         Assert.True(bySize[^1].IsMissing);
+    }
+
+    [Fact]
+    public void 勾列白底OtherVersion_仅同ID关显示_折叠与相邻隐藏()
+    {
+        var view = new LibraryView { BundleMode = LibraryBundleDisplayMode.Adjacent };
+        view.ReplaceAll(new[]
+        {
+            Row(1, "Game", "com.game", version: "1.0"),
+            Row(2, "Game", "com.game", version: "2.0"),
+            Row(3, "Solo", "com.solo", version: "1.0"),
+            Row(4, "OnlyOther", "com.other", version: "1.0"),
+            Row(5, "OnlyOther", "com.other", version: "2.0"),
+        });
+
+        view.Rows[0].InstalledState = LibraryInstalledState.Yes;
+        view.Rows[1].InstalledState = LibraryInstalledState.OtherVersion;
+        view.Rows[2].InstalledState = LibraryInstalledState.OtherVersion;
+        view.Rows[3].InstalledState = LibraryInstalledState.OtherVersion;
+        view.Rows[4].InstalledState = LibraryInstalledState.OtherVersion;
+
+        // 相邻：同版本绿勾显示，文件行白底 OtherVersion 隐藏
+        _ = view.Build();
+        Assert.True(view.Rows[0].ShowInstalledTick);
+        Assert.False(view.Rows[1].ShowInstalledTick);
+        Assert.False(view.Rows[2].ShowInstalledTick);
+        Assert.False(view.Rows[3].ShowInstalledTick);
+
+        // 折叠：组成员白底 OtherVersion 隐藏，组行自身仍保留聚合勾
+        view.BundleMode = LibraryBundleDisplayMode.Collapsed;
+        var collapsed = view.Build();
+        var gameGroup = Assert.Single(collapsed, r => r.IsGroup && r.GroupBundleId == "com.game");
+        var otherGroup = Assert.Single(collapsed, r => r.IsGroup && r.GroupBundleId == "com.other");
+        Assert.True(gameGroup.ShowInstalledTick);
+        Assert.True(otherGroup.ShowInstalledTick);
+        Assert.True(view.Rows[0].ShowInstalledTick);
+        Assert.False(view.Rows[1].ShowInstalledTick);
+        Assert.False(view.Rows[2].ShowInstalledTick);
+
+        // 关：同 BundleId 其他版本白底 + ✓ 正常显示
+        view.BundleMode = LibraryBundleDisplayMode.Off;
+        _ = view.Build();
+        Assert.True(view.Rows[0].ShowInstalledTick);
+        Assert.True(view.Rows[1].ShowInstalledTick);
+        Assert.True(view.Rows[2].ShowInstalledTick);
+        Assert.True(view.Rows[3].ShowInstalledTick);
     }
 
 }

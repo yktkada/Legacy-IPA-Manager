@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using IdeviceIndex.Resources;
 using Microsoft.Win32;
 
@@ -14,12 +15,15 @@ public partial class SettingsWindow : Window
 {
     private readonly Action<IndexSettingsDraft>? _onApplied;
     private readonly Action<string>? _onIndexImported;
+    private readonly Action<AppUpdateCheckResult>? _onUpdateChecked;
     private readonly string _programDir;
     private readonly string? _settingsPath;
     private readonly ObservableCollection<SectionItem> _sectionItems = [];
     private readonly ObservableCollection<QueueColumnItem> _queueColumnItems = [];
     private string? _currentDbPath;
     private IndexSettingsDraft _draft;
+    private string _savedFluentColorMode = ThemeConfig.ColorSystem;
+    private AppUpdateCheckResult? _latestUpdateResult;
     private bool _loading;
     private bool _applying;
     private bool _closed;
@@ -29,20 +33,28 @@ public partial class SettingsWindow : Window
         string? currentDbPath = null,
         Action<string>? onIndexImported = null,
         string? settingsPath = null,
-        string? programDir = null)
+        string? programDir = null,
+        AppUpdateCheckResult? initialUpdateResult = null,
+        Action<AppUpdateCheckResult>? onUpdateChecked = null)
     {
+        AppTheme.EnsureForWindow(this);
         InitializeComponent();
         _onApplied = onApplied;
         _currentDbPath = string.IsNullOrWhiteSpace(currentDbPath) ? null : currentDbPath;
         _onIndexImported = onIndexImported;
+        _onUpdateChecked = onUpdateChecked;
         _settingsPath = settingsPath;
         _programDir = string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir;
         _draft = IndexSettingsDraft.Load(_settingsPath, _programDir);
+        _latestUpdateResult = initialUpdateResult;
 
         RightSectionsList.ItemsSource = _sectionItems;
         QueueColumnsList.ItemsSource = _queueColumnItems;
+        AboutVersionText.Text = Strings.Format(nameof(Strings.Settings_About_CurrentVersionFormat), AppUpdateChecker.GetCurrentAppVersion());
+        AboutAppIconImage.Source = AppTheme.LoadLargeAppIcon(typeof(SettingsWindow).Assembly);
 
         LoadDraftToControls();
+        ApplyUpdateCheckResultToUi(_latestUpdateResult);
         Closing += OnWindowClosing;
         Closed += (_, _) => _closed = true;
     }
@@ -58,7 +70,12 @@ public partial class SettingsWindow : Window
         try
         {
             SelectComboTag(LanguageCombo, UiLanguage.NormalizeSetting(_draft.UiLanguageSetting));
+            _savedFluentColorMode = ThemeConfig.NormalizeColorMode(_draft.Theme.ColorMode);
+            SelectComboTag(ThemeStyleCombo, ThemeConfig.NormalizeStyle(_draft.Theme.Style));
+            MicaBackdropCheck.IsChecked = _draft.Theme.MicaEnabled;
+            ClickSpringCheck.IsChecked = _draft.Theme.ClickSpringEnabled;
             DisplayLimitBox.Text = _draft.DisplayLimit.ToString(CultureInfo.InvariantCulture);
+            LoadIconsWhileDraggingCheck.IsChecked = _draft.LoadIconsWhileDragging;
             OpenLinkProgramBox.Text = _draft.OpenLinkProgram;
             CurrentDbPathBox.Text = string.IsNullOrWhiteSpace(_currentDbPath)
                 ? Strings.Status_NoIndexLoaded
@@ -105,6 +122,11 @@ public partial class SettingsWindow : Window
             OpenFolderWhenDoneCheck.IsChecked = dl.OpenFolderWhenDone;
 
             AllowOutsideWriteCheck.IsChecked = _draft.AllowOutsideProgramDirWrite;
+
+            var update = (_draft.Update ?? AppUpdateSettings.Default).Normalize();
+            UpdateEnabledCheck.IsChecked = update.Enabled;
+            UpdateIntervalDaysBox.Text = update.IntervalDays.ToString(CultureInfo.InvariantCulture);
+            UpdateUrlBox.Text = update.Url;
         }
         finally
         {
@@ -117,7 +139,18 @@ public partial class SettingsWindow : Window
     private void ReadControlsToDraft()
     {
         _draft.UiLanguageSetting = UiLanguage.NormalizeSetting(GetSelectedComboTag(LanguageCombo, UiLanguage.SystemSetting));
+        var selectedStyle = ThemeConfig.NormalizeStyle(
+            GetSelectedComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent));
+        var selectedColorMode = string.Equals(selectedStyle, ThemeConfig.StyleFluent, StringComparison.Ordinal)
+            ? ThemeConfig.NormalizeColorMode(GetSelectedComboTag(ColorModeCombo, _savedFluentColorMode))
+            : _savedFluentColorMode;
+        _draft.Theme = new ThemeConfig(
+            selectedStyle,
+            selectedColorMode,
+            MicaBackdropCheck.IsChecked == true,
+            ClickSpringCheck.IsChecked == true).Normalize();
         _draft.DisplayLimit = IndexerSettings.ParseDisplayLimit(DisplayLimitBox.Text);
+        _draft.LoadIconsWhileDragging = LoadIconsWhileDraggingCheck.IsChecked == true;
         _draft.OpenLinkProgram = (OpenLinkProgramBox.Text ?? "").Trim();
 
         var sections = new List<RightSectionSetting>(_sectionItems.Count);
@@ -159,10 +192,16 @@ public partial class SettingsWindow : Window
             openFolderWhenDone: OpenFolderWhenDoneCheck.IsChecked == true);
 
         _draft.AllowOutsideProgramDirWrite = AllowOutsideWriteCheck.IsChecked == true;
+        _draft.Update = new AppUpdateSettings(
+            Enabled: UpdateEnabledCheck.IsChecked == true,
+            IntervalDays: AppUpdateSettings.ParseIntervalDays(UpdateIntervalDaysBox.Text, _draft.Update.IntervalDays),
+            Url: AppUpdateSettings.NormalizeUrl(UpdateUrlBox.Text)).Normalize();
     }
 
     private void UpdateDependentControlsState()
     {
+        UpdateAppearanceControlsState();
+
         var proxyMode = GetSelectedComboTag(ProxyModeCombo, DownloadSettings.ProxySystem);
         ProxyUrlBox.IsEnabled = string.Equals(proxyMode, DownloadSettings.ProxyManual, StringComparison.Ordinal);
 
@@ -170,6 +209,44 @@ public partial class SettingsWindow : Window
         var isCustomSession = string.Equals(sessionMode, DownloadSettings.SessionCustom, StringComparison.Ordinal);
         SessionDirCustomBox.IsEnabled = isCustomSession;
         BrowseSessionDirButton.IsEnabled = isCustomSession;
+    }
+
+    private void UpdateAppearanceControlsState()
+    {
+        var style = GetSelectedComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
+        var isFluent = string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal);
+
+        ColorModeCombo.IsEnabled = isFluent;
+        MicaBackdropCheck.IsEnabled = isFluent;
+        ClickSpringCheck.IsEnabled = isFluent;
+        AppearanceLegacyHintText.Visibility = isFluent ? Visibility.Collapsed : Visibility.Visible;
+
+        var wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            SelectComboTag(ColorModeCombo, isFluent ? _savedFluentColorMode : ThemeConfig.ColorLight);
+        }
+        finally
+        {
+            _loading = wasLoading;
+        }
+    }
+
+    private void OnThemeStyleChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading) UpdateAppearanceControlsState();
+    }
+
+    private void OnColorModeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        var style = GetSelectedComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
+        if (string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal))
+        {
+            _savedFluentColorMode = ThemeConfig.NormalizeColorMode(
+                GetSelectedComboTag(ColorModeCombo, ThemeConfig.ColorSystem));
+        }
     }
 
     private void OnProxyModeChanged(object sender, SelectionChangedEventArgs e)
@@ -275,45 +352,136 @@ public partial class SettingsWindow : Window
         dlg.ShowDialog();
     }
 
-    private void OnOpenMainLicenseClick(object sender, RoutedEventArgs e)
-        => _ = OpenProgramLicenseFileAsync("LICENSE");
-
-    private void OnOpenAria2LicenseClick(object sender, RoutedEventArgs e)
-        => _ = OpenProgramLicenseFileAsync("aria2-LICENSE.txt");
-
-    private async Task OpenProgramLicenseFileAsync(string fileName)
+    private void OnUpdateUrlLostFocus(object sender, RoutedEventArgs e)
     {
-        LicenseStatusText.Text = "";
+        if (_loading) return;
+        UpdateUrlBox.Text = AppUpdateSettings.NormalizeUrl(UpdateUrlBox.Text);
+    }
+
+    private async void OnCheckUpdateNowClick(object sender, RoutedEventArgs e)
+    {
+        if (_closed) return;
+        var normalizedUrl = AppUpdateSettings.NormalizeUrl(UpdateUrlBox.Text);
+        UpdateUrlBox.Text = normalizedUrl;
+        var settings = new AppUpdateSettings(
+            UpdateEnabledCheck.IsChecked == true,
+            AppUpdateSettings.ParseIntervalDays(UpdateIntervalDaysBox.Text, _draft.Update.IntervalDays),
+            normalizedUrl);
+        var download = DownloadSettings.CreateDefault(_programDir);
+        ReadControlsToDraft();
+        download = _draft.Download;
+
+        CheckUpdateNowButton.IsEnabled = false;
+        AboutUpdateStatusText.Text = Strings.Settings_About_Checking;
         try
         {
-            var (found, fullPath, error) = await Task.Run(() =>
-            {
-                var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, fileName));
-                if (!File.Exists(path))
-                    return (false, path, (string?)null);
-                try
-                {
-                    Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-                    return (true, path, (string?)null);
-                }
-                catch (Exception ex)
-                {
-                    return (true, path, ex.Message);
-                }
-            });
-
+            var result = await AppUpdateChecker.CheckForUpdatesAsync(settings, download);
             if (_closed) return;
-            if (!found)
-                LicenseStatusText.Text = Strings.Format(nameof(Strings.Settings_License_FileMissingFormat), fileName);
-            else if (!string.IsNullOrEmpty(error))
-                LicenseStatusText.Text = Strings.Format(nameof(Strings.Download_Error_FailedFormat), error);
-            else
-                LicenseStatusText.Text = Strings.Format(nameof(Strings.Settings_License_OpenedFormat), fullPath);
+
+            if (result.Ok)
+            {
+                await Task.Run(() => IndexerSettings.SaveLastUpdateCheckUtc(DateTimeOffset.UtcNow, _settingsPath));
+                if (_closed) return;
+            }
+
+            _latestUpdateResult = result;
+            _onUpdateChecked?.Invoke(result);
+            ApplyUpdateCheckResultToUi(result);
         }
         catch (Exception ex)
         {
             if (!_closed)
-                LicenseStatusText.Text = Strings.Format(nameof(Strings.Download_Error_FailedFormat), ex.Message);
+                AboutUpdateStatusText.Text = Strings.Format(nameof(Strings.Settings_About_CheckFailedFormat), ex.Message);
+        }
+        finally
+        {
+            if (!_closed)
+                CheckUpdateNowButton.IsEnabled = true;
+        }
+    }
+
+    private void ApplyUpdateCheckResultToUi(AppUpdateCheckResult? result)
+    {
+        if (result is null)
+        {
+            AboutUpdateBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (!result.Ok)
+        {
+            AboutUpdateBanner.Visibility = Visibility.Collapsed;
+            AboutUpdateStatusText.Text = Strings.Format(nameof(Strings.Settings_About_CheckFailedFormat), result.ErrorMessage ?? "");
+            return;
+        }
+
+        if (result.IsUpdateAvailable && !string.IsNullOrWhiteSpace(result.LatestVersion))
+        {
+            AboutUpdateAvailableText.Text = Strings.Format(nameof(Strings.Settings_About_UpdateAvailableFormat), result.LatestVersion);
+            AboutUpdateBanner.Visibility = Visibility.Visible;
+            AboutUpdateStatusText.Text = "";
+        }
+        else
+        {
+            AboutUpdateBanner.Visibility = Visibility.Collapsed;
+            AboutUpdateStatusText.Text = Strings.Format(nameof(Strings.Settings_About_UpToDateFormat), result.CurrentVersion);
+        }
+    }
+
+    private void OnOpenReleasePageClick(object sender, RoutedEventArgs e)
+    {
+        var url = _latestUpdateResult?.ReleaseUrl;
+        if (string.IsNullOrWhiteSpace(url))
+            url = AppUpdateSettings.NormalizeUrl(UpdateUrlBox.Text);
+
+        var launch = ExternalLinkOpener.TryBuildStartInfo(url, OpenLinkProgramBox.Text);
+        if (!launch.Ok || launch.StartInfo is null)
+        {
+            AboutUpdateStatusText.Text = launch.ErrorMessage ?? Strings.Status_SourceLinkInvalid;
+            return;
+        }
+
+        try
+        {
+            Process.Start(launch.StartInfo);
+        }
+        catch (Exception ex)
+        {
+            AboutUpdateStatusText.Text = ex.Message;
+        }
+    }
+
+    private void OnOpenPrimaryLicenseLinkClick(object sender, RoutedEventArgs e)
+        => IdeviceShared.LicenseDialogWindow.ShowPrimaryLicense(
+            this,
+            Strings.License_PrimaryDialog_Title,
+            Strings.License_PrimaryDialog_Header,
+            Strings.License_PrimaryDialog_Fallback,
+            Strings.License_PrimaryDialog_OpenFile,
+            Strings.License_Dialog_Close,
+            Strings.License_Dialog_MissingPathFormat);
+
+    private void OnOpenThirdPartyLicensesLinkClick(object sender, RoutedEventArgs e)
+        => IdeviceShared.LicenseDialogWindow.ShowThirdPartyNotices(
+            this,
+            Strings.License_ThirdPartyDialog_Title,
+            Strings.License_ThirdPartyDialog_Header,
+            Strings.License_ThirdPartyDialog_Body,
+            Strings.License_ThirdPartyDialog_OpenFolder,
+            Strings.License_Dialog_Close,
+            Strings.License_Dialog_MissingPathFormat);
+
+    private void OnListCheckBoxClick(object sender, RoutedEventArgs e)
+    {
+        var current = sender as DependencyObject;
+        while (current is not null)
+        {
+            if (current is ListBoxItem item)
+            {
+                item.IsSelected = true;
+                return;
+            }
+            current = VisualTreeHelper.GetParent(current);
         }
     }
 
@@ -335,13 +503,18 @@ public partial class SettingsWindow : Window
         listBox.SelectedIndex = target;
     }
 
-    private void OnResetGroupClick(object sender, RoutedEventArgs e)
+    private void OnResetAllSettingsClick(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.Tag is not string tag) return;
-        if (!Enum.TryParse<IndexSettingsGroup>(tag, ignoreCase: true, out var group)) return;
+        var confirm = AppDialog.Show(
+            this,
+            Strings.Settings_Troubleshoot_ResetAllConfirm,
+            Title,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (confirm != MessageBoxResult.Yes) return;
 
         ReadControlsToDraft();
-        _draft.ResetGroup(group);
+        _draft.ResetAll(_programDir);
         LoadDraftToControls();
     }
 
@@ -359,7 +532,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {
@@ -379,7 +552,7 @@ public partial class SettingsWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            AppDialog.Show(this, ex.Message, Title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
         finally
         {

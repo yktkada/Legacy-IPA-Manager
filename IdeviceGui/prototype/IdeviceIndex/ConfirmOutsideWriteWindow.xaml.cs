@@ -6,6 +6,7 @@ public partial class ConfirmOutsideWriteWindow : Window
 {
     public ConfirmOutsideWriteWindow()
     {
+        AppTheme.EnsureForWindow(this);
         InitializeComponent();
         Loaded += (_, _) => CancelButton.Focus();
     }

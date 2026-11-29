@@ -5,6 +5,13 @@ using System.Text.Json.Nodes;
 
 namespace IdeviceIndex;
 
+public enum IndexBundleDisplayMode
+{
+    Collapsed = 0,
+    Adjacent = 1,
+    Off = 2,
+}
+
 /// <summary>
 /// `IdeviceIndex.exe` 本地设置（`&lt;程序目录&gt;\data\indexer.json`，docs/12 §3.4.1 / §5.4）。
 /// 只读写自身设置，不写用户目录，不碰主程序 `library.db`。
@@ -19,12 +26,67 @@ internal static class IndexerSettings
     public const string IndexUpdateUrlKey = "Index.UpdateUrl";
     public const string ListDisplayLimitKey = "List.DisplayLimit";
     public const string ListMergeSameBundleKey = "List.MergeSameBundle";
+    public const string IconsLoadWhileDraggingKey = "Icons.LoadWhileDragging";
     public const string SearchScopeKey = "Search.Scope";
     public const string SearchMatchModeKey = "Search.MatchMode";
     public const string SearchAdvancedFilterKey = "Search.AdvancedFilter";
     public const string LinksOpenProgramKey = "Links.OpenProgram";
+    public const string UpdateEnabledKey = "Update.Enabled";
+    public const string UpdateIntervalDaysKey = "Update.IntervalDays";
+    public const string UpdateUrlKey = "Update.Url";
+    public const string UpdateLastCheckedUtcKey = "Update.LastCheckedUtc";
+    public const string DataDirectoryEnvVar = "IDEVICEINDEX_DATA";
+    public const string AllowTestDataDirArg = "--allow-test-data-dir";
 
-    public static string DefaultPath => Path.Combine(AppContext.BaseDirectory, "data", "indexer.json");
+#if DEBUG
+    internal static bool AllowDataDirectoryOverride { get; set; } = true;
+#else
+    internal static bool AllowDataDirectoryOverride { get; set; }
+#endif
+
+    public static string GetDataDirectory(string? programDir = null)
+    {
+        var baseDir = Path.GetFullPath(string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir);
+        var defaultBase = Path.GetFullPath(AppContext.BaseDirectory);
+        if (PathsEqual(baseDir, defaultBase))
+        {
+            var overridden = ActiveDataDirectoryOverride;
+            if (!string.IsNullOrWhiteSpace(overridden))
+                return overridden;
+        }
+
+        return Path.Combine(baseDir, "data");
+    }
+
+    internal static string? ActiveDataDirectoryOverride
+    {
+        get
+        {
+            if (!AllowDataDirectoryOverride) return null;
+            var raw = Environment.GetEnvironmentVariable(DataDirectoryEnvVar);
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            try
+            {
+                var trimmed = raw.Trim().Trim('"');
+                if (!Path.IsPathFullyQualified(trimmed)) return null;
+                var full = Path.GetFullPath(trimmed);
+                if (full.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+                return full;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+
+    public static string DefaultPath => Path.Combine(GetDataDirectory(), "indexer.json");
+
+    private static bool PathsEqual(string left, string right) =>
+        string.Equals(
+            left.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            right.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            StringComparison.OrdinalIgnoreCase);
 
     public static string LoadLanguage(string? path = null)
     {
@@ -39,6 +101,31 @@ internal static class IndexerSettings
 
     public static void SaveLanguage(string language, string? path = null) =>
         UpdateObject(path, obj => obj[UiLanguage.SettingKey] = UiLanguage.NormalizeSetting(language));
+
+    public static ThemeConfig LoadThemeConfig(string? path = null)
+    {
+        var defaults = ThemeConfig.Default;
+        var obj = TryReadObject(path);
+        if (obj is null) return defaults;
+
+        var style = ReadString(obj[ThemeConfig.StyleKey], defaults.Style);
+        var colorMode = ReadString(obj[ThemeConfig.ColorModeKey], defaults.ColorMode);
+        var mica = ReadBool(obj[ThemeConfig.MicaKey], defaults.MicaEnabled);
+        var clickSpring = ReadBool(obj[ThemeConfig.ClickSpringKey], defaults.ClickSpringEnabled);
+        return new ThemeConfig(style, colorMode, mica, clickSpring).Normalize();
+    }
+
+    public static void SaveThemeConfig(ThemeConfig config, string? path = null)
+    {
+        var normalized = (config ?? ThemeConfig.Default).Normalize();
+        UpdateObject(path, obj =>
+        {
+            obj[ThemeConfig.StyleKey] = normalized.Style;
+            obj[ThemeConfig.ColorModeKey] = normalized.ColorMode;
+            obj[ThemeConfig.MicaKey] = normalized.MicaEnabled;
+            obj[ThemeConfig.ClickSpringKey] = normalized.ClickSpringEnabled;
+        });
+    }
 
     public static IndexLayoutState LoadLayout(string? path = null)
     {
@@ -129,14 +216,43 @@ internal static class IndexerSettings
     public static void SaveDisplayLimit(int limit, string? path = null) =>
         UpdateObject(path, obj => obj[ListDisplayLimitKey] = NormalizeDisplayLimit(limit));
 
-    public static bool LoadMergeSameBundle(string? path = null)
+    public static bool LoadIconsLoadWhileDragging(string? path = null)
     {
         var obj = TryReadObject(path);
-        return obj is null || ReadBool(obj[ListMergeSameBundleKey], true);
+        return obj is null || ReadBool(obj[IconsLoadWhileDraggingKey], fallback: true);
     }
 
+    public static void SaveIconsLoadWhileDragging(bool enabled, string? path = null) =>
+        UpdateObject(path, obj => obj[IconsLoadWhileDraggingKey] = enabled);
+
+    public static IndexBundleDisplayMode ParseBundleDisplayMode(string? raw) => (raw ?? "").Trim().ToLowerInvariant() switch
+    {
+        "collapsed" or "true" or "1" => IndexBundleDisplayMode.Collapsed,
+        "off" or "false" or "0" => IndexBundleDisplayMode.Off,
+        _ => IndexBundleDisplayMode.Adjacent,
+    };
+
+    public static string FormatBundleDisplayMode(IndexBundleDisplayMode mode) => mode switch
+    {
+        IndexBundleDisplayMode.Collapsed => "collapsed",
+        IndexBundleDisplayMode.Off => "off",
+        _ => "adjacent",
+    };
+
+    public static IndexBundleDisplayMode LoadBundleDisplayMode(string? path = null)
+    {
+        var obj = TryReadObject(path);
+        return obj is null ? IndexBundleDisplayMode.Adjacent : ParseBundleDisplayMode(ReadRawText(obj[ListMergeSameBundleKey]));
+    }
+
+    public static void SaveBundleDisplayMode(IndexBundleDisplayMode mode, string? path = null) =>
+        UpdateObject(path, obj => obj[ListMergeSameBundleKey] = FormatBundleDisplayMode(mode));
+
+    public static bool LoadMergeSameBundle(string? path = null) =>
+        LoadBundleDisplayMode(path) != IndexBundleDisplayMode.Off;
+
     public static void SaveMergeSameBundle(bool merge, string? path = null) =>
-        UpdateObject(path, obj => obj[ListMergeSameBundleKey] = merge);
+        SaveBundleDisplayMode(merge ? IndexBundleDisplayMode.Collapsed : IndexBundleDisplayMode.Off, path);
 
     public static IndexSearchScope LoadSearchScope(string? path = null)
     {
@@ -192,6 +308,41 @@ internal static class IndexerSettings
 
     public static void SaveOpenLinkProgram(string? programPath, string? path = null) =>
         UpdateObject(path, obj => obj[LinksOpenProgramKey] = (programPath ?? "").Trim());
+
+    public static AppUpdateSettings LoadAppUpdateSettings(string? path = null)
+    {
+        var obj = TryReadObject(path);
+        if (obj is null) return AppUpdateSettings.Default;
+
+        var enabled = ReadBool(obj[UpdateEnabledKey], AppUpdateSettings.Default.Enabled);
+        var interval = ReadInt(obj[UpdateIntervalDaysKey], AppUpdateSettings.DefaultIntervalDays);
+        var url = ReadString(obj[UpdateUrlKey], AppUpdateSettings.DefaultUrl);
+        return new AppUpdateSettings(enabled, interval, url).Normalize();
+    }
+
+    public static void SaveAppUpdateSettings(AppUpdateSettings settings, string? path = null)
+    {
+        var normalized = (settings ?? AppUpdateSettings.Default).Normalize();
+        UpdateObject(path, obj =>
+        {
+            obj[UpdateEnabledKey] = normalized.Enabled;
+            obj[UpdateIntervalDaysKey] = normalized.IntervalDays;
+            obj[UpdateUrlKey] = normalized.Url;
+        });
+    }
+
+    public static DateTimeOffset? LoadLastUpdateCheckUtc(string? path = null)
+    {
+        var obj = TryReadObject(path);
+        if (obj is null) return null;
+        var raw = ReadStringAllowEmpty(obj[UpdateLastCheckedUtcKey], "").Trim();
+        return DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
+            ? parsed
+            : null;
+    }
+
+    public static void SaveLastUpdateCheckUtc(DateTimeOffset checkedUtc, string? path = null) =>
+        UpdateObject(path, obj => obj[UpdateLastCheckedUtcKey] = checkedUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
 
     public static DownloadSettings LoadDownloadSettings(string? path = null, string? programDir = null)
     {

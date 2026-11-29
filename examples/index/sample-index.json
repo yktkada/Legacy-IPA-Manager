@@ -1,0 +1,46 @@
+{
+  "schema": "legacy-ipa-index",
+  "schema_version": 1,
+  "revision": "2026-11-29.1",
+  "entries": [
+    {
+      "op": "upsert",
+      "id": "com.example.classicapp@1.4.2",
+      "bundle_id": "com.example.classicapp",
+      "title": "Example Classic App",
+      "version": "1.4.2",
+      "build": "142",
+      "min_os": "6.0",
+      "device_family": ["iPhone", "iPad"],
+      "arch": ["armv7", "arm64"],
+      "origin": "archive",
+      "size": 12582912,
+      "size_exact": true,
+      "icon": "icons/com.example.classicapp.png",
+      "category": "Utilities",
+      "subgenre": "Productivity",
+      "developer": "Example Studio",
+      "distribution": "public",
+      "updated_at": "2026-11-29T00:00:00Z",
+      "descriptions": {
+        "en": "Placeholder entry demonstrating the IdeviceIndex JSON schema.",
+        "zh-CN": "用于演示 IdeviceIndex JSON 接入格式的占位示例条目。"
+      },
+      "sources": [
+        {
+          "source_id": "mirror-primary",
+          "url": "https://example.com/ipa/com.example.classicapp-1.4.2.ipa",
+          "page": "https://example.com/apps/classicapp",
+          "size": 12582912,
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "status": "ok",
+          "last_checked": "2026-11-29T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "op": "delete",
+      "id": "com.example.deprecatedapp@1.0.0"
+    }
+  ]
+}

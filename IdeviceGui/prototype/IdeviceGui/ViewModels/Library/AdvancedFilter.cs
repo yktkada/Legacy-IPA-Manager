@@ -48,6 +48,127 @@ internal sealed class AdvancedFilterCondition
     public string PhoneSide { get; set; } = "";
     public string PadSide { get; set; } = "";
 
+    // 轻量缓存：避免 50k 筛选循环内逐行重解析边界或拼接设备族。
+    private string? _cachedMinVerSrc;
+    private int[]? _cachedMinVer;
+    private bool _cachedMinVerOk;
+    private string? _cachedMaxVerSrc;
+    private int[]? _cachedMaxVer;
+    private bool _cachedMaxVerOk;
+    private string? _cachedExactVerSrc;
+    private int[]? _cachedExactVer;
+    private bool _cachedExactVerOk;
+    private string? _cachedMinMbSrc;
+    private double _cachedMinMb;
+    private bool _cachedMinMbOk;
+    private string? _cachedMaxMbSrc;
+    private double _cachedMaxMb;
+    private bool _cachedMaxMbOk;
+    private string? _cachedPhoneSideSrc;
+    private string? _cachedPadSideSrc;
+    private string? _cachedNormFamily;
+
+    internal bool TryGetParsedMinVersion(out int[]? min, out bool parsedOk)
+    {
+        var raw = Min;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            min = null;
+            parsedOk = true;
+            return false;
+        }
+        if (!string.Equals(_cachedMinVerSrc, raw, StringComparison.Ordinal))
+        {
+            _cachedMinVerOk = DeviceCompat.TryParse(raw, out var parts);
+            _cachedMinVer = _cachedMinVerOk ? parts : null;
+            _cachedMinVerSrc = raw;
+        }
+        min = _cachedMinVer;
+        parsedOk = _cachedMinVerOk;
+        return true;
+    }
+
+    internal bool TryGetParsedMaxVersion(out int[]? max, out bool parsedOk)
+    {
+        var raw = Max;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            max = null;
+            parsedOk = true;
+            return false;
+        }
+        if (!string.Equals(_cachedMaxVerSrc, raw, StringComparison.Ordinal))
+        {
+            _cachedMaxVerOk = DeviceCompat.TryParse(raw, out var parts);
+            _cachedMaxVer = _cachedMaxVerOk ? parts : null;
+            _cachedMaxVerSrc = raw;
+        }
+        max = _cachedMaxVer;
+        parsedOk = _cachedMaxVerOk;
+        return true;
+    }
+
+    internal bool TryGetParsedExactVersion(out int[]? exact, out bool parsedOk)
+    {
+        var raw = Text;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            exact = null;
+            parsedOk = true;
+            return false;
+        }
+        if (!string.Equals(_cachedExactVerSrc, raw, StringComparison.Ordinal))
+        {
+            _cachedExactVerOk = DeviceCompat.TryParse(raw, out var parts);
+            _cachedExactVer = _cachedExactVerOk ? parts : null;
+            _cachedExactVerSrc = raw;
+        }
+        exact = _cachedExactVer;
+        parsedOk = _cachedExactVerOk;
+        return true;
+    }
+
+    internal bool TryGetMinMb(out double min)
+    {
+        var raw = Min;
+        if (!string.Equals(_cachedMinMbSrc, raw, StringComparison.Ordinal))
+        {
+            _cachedMinMbOk = double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out _cachedMinMb);
+            _cachedMinMbSrc = raw;
+        }
+        min = _cachedMinMb;
+        return _cachedMinMbOk;
+    }
+
+    internal bool TryGetMaxMb(out double max)
+    {
+        var raw = Max;
+        if (!string.Equals(_cachedMaxMbSrc, raw, StringComparison.Ordinal))
+        {
+            _cachedMaxMbOk = double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out _cachedMaxMb);
+            _cachedMaxMbSrc = raw;
+        }
+        max = _cachedMaxMb;
+        return _cachedMaxMbOk;
+    }
+
+    internal string GetNormalizedExpectedFamily()
+    {
+        var phone = PhoneSide ?? "";
+        var pad = PadSide ?? "";
+        if (!string.Equals(_cachedPhoneSideSrc, phone, StringComparison.Ordinal) ||
+            !string.Equals(_cachedPadSideSrc, pad, StringComparison.Ordinal))
+        {
+            var expected = phone.Length > 0 && pad.Length > 0 ? phone + " + " + pad
+                : phone.Length > 0 ? phone
+                : pad;
+            _cachedNormFamily = expected.Length == 0 ? "" : DeviceAdaptation.NormalizeDisplay(expected);
+            _cachedPhoneSideSrc = phone;
+            _cachedPadSideSrc = pad;
+        }
+        return _cachedNormFamily ?? "";
+    }
+
     public AdvancedFilterCondition Clone() => new()
     {
         Column = Column,
@@ -127,19 +248,27 @@ internal sealed class AdvancedFilterState
 
         foreach (var group in Groups)
         {
-            var conditions = group.Conditions.Where(c => c.IsActive).ToList();
-            if (conditions.Count == 0) continue;
+            var isAnd = group.Join == FilterJoin.And;
+            var hasActive = false;
+            var groupMatched = isAnd;
 
-            var all = true;
-            var any = false;
-            foreach (var condition in conditions)
+            foreach (var condition in group.Conditions)
             {
+                if (!condition.IsActive) continue;
+                hasActive = true;
+
                 var matched = Match(condition, row, productType, deviceVersion, hardwareModel);
-                any |= matched;
-                all &= matched;
+                if (isAnd)
+                {
+                    if (!matched) { groupMatched = false; break; }
+                }
+                else
+                {
+                    if (matched) { groupMatched = true; break; }
+                }
             }
 
-            if (group.Join == FilterJoin.And ? !all : !any) return false;
+            if (hasActive && !groupMatched) return false;
         }
 
         return true;
@@ -224,44 +353,37 @@ internal sealed class AdvancedFilterState
     {
         if (string.IsNullOrWhiteSpace(value) || !DeviceCompat.TryParse(value, out var actual)) return false;
 
-        var hasRange = !string.IsNullOrWhiteSpace(condition.Min) || !string.IsNullOrWhiteSpace(condition.Max);
-        if (hasRange)
+        var hasMin = condition.TryGetParsedMinVersion(out var min, out var minOk);
+        var hasMax = condition.TryGetParsedMaxVersion(out var max, out var maxOk);
+        if (hasMin || hasMax)
         {
-            if (!string.IsNullOrWhiteSpace(condition.Min) &&
-                (!DeviceCompat.TryParse(condition.Min, out var min) || DeviceCompat.Compare(actual, min) < 0))
+            if (hasMin && (!minOk || min is null || DeviceCompat.Compare(actual, min) < 0))
                 return false;
-            if (!string.IsNullOrWhiteSpace(condition.Max) &&
-                (!DeviceCompat.TryParse(condition.Max, out var max) || DeviceCompat.Compare(actual, max) > 0))
+            if (hasMax && (!maxOk || max is null || DeviceCompat.Compare(actual, max) > 0))
                 return false;
             return true;
         }
 
-        if (string.IsNullOrWhiteSpace(condition.Text)) return true;
-        return DeviceCompat.TryParse(condition.Text, out var exact) && DeviceCompat.Compare(actual, exact) == 0;
+        if (!condition.TryGetParsedExactVersion(out var exact, out var exactOk)) return true;
+        return exactOk && exact is not null && DeviceCompat.Compare(actual, exact) == 0;
     }
 
     private static bool MatchMb(long bytes, AdvancedFilterCondition condition)
     {
         var mb = bytes / 1024d / 1024d;
-        if (double.TryParse(condition.Min, NumberStyles.Float, CultureInfo.InvariantCulture, out var min) && mb < min)
+        if (condition.TryGetMinMb(out var min) && mb < min)
             return false;
-        if (double.TryParse(condition.Max, NumberStyles.Float, CultureInfo.InvariantCulture, out var max) && mb > max)
+        if (condition.TryGetMaxMb(out var max) && mb > max)
             return false;
         return true;
     }
 
     private static bool MatchDeviceFamily(string? actual, AdvancedFilterCondition condition)
     {
-        var phone = condition.PhoneSide ?? "";
-        var pad = condition.PadSide ?? "";
-        var expected = phone.Length > 0 && pad.Length > 0 ? phone + " + " + pad
-            : phone.Length > 0 ? phone
-            : pad;
-
-        if (expected.Length == 0) return true;
+        var normalizedExpected = condition.GetNormalizedExpectedFamily();
+        if (normalizedExpected.Length == 0) return true;
 
         var value = DeviceAdaptation.NormalizeDisplay(actual);
-        var normalizedExpected = DeviceAdaptation.NormalizeDisplay(expected);
         // Universal Retina 是 4.7 + iPad Retina 的合并写法
         if (value == "Universal Retina" && normalizedExpected == "4.7\"/5.5\" + iPad Retina") return true;
         return string.Equals(value, normalizedExpected, StringComparison.Ordinal);
@@ -285,8 +407,9 @@ internal static class AdvancedFilterCodec
         {
             return JsonSerializer.Deserialize<AdvancedFilterState>(json, Options) ?? new AdvancedFilterState();
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Trace.TraceWarning($"AdvancedFilterCodec.Parse failed: {ex.GetType().Name}: {ex.Message}");
             return new AdvancedFilterState();
         }
     }

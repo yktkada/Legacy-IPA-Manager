@@ -161,6 +161,8 @@ internal static class ScanRootStore
     });
 }
 
+internal sealed record DbCleanupReport(int OrphanQueueItems, int OrphanPackages, int DirtyFailedRows);
+
 /// <summary><c>Packages</c>：整行读写（B7 不需要部分更新——对账结果一次算完再落库）。</summary>
 internal static class PackageStore
 {
@@ -224,6 +226,18 @@ internal static class PackageStore
         cmd.CommandText = SelectSql +
             " WHERE IdentityKind = 'FileId'" +
             " AND VolumeSerial IS NOT NULL AND FileIdHigh IS NOT NULL AND FileIdLow IS NOT NULL;";
+        using var reader = cmd.ExecuteReader();
+        return ReadRows(reader);
+    });
+
+    /// <summary>只加载其他扫描根（排除 <paramref name="excludeScanRootId"/>）带有 FileId 的行，供单根对账跨根迁移判重用。</summary>
+    public static List<PackageRow> LoadOtherRootsFileId(AppDatabase db, long excludeScanRootId) => db.Read(conn =>
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = SelectSql +
+            " WHERE ScanRootId <> $root AND IdentityKind = 'FileId'" +
+            " AND VolumeSerial IS NOT NULL AND FileIdHigh IS NOT NULL AND FileIdLow IS NOT NULL;";
+        cmd.Parameters.AddWithValue("$root", excludeScanRootId);
         using var reader = cmd.ExecuteReader();
         return ReadRows(reader);
     });
@@ -336,49 +350,151 @@ internal static class PackageStore
         return cmd.ExecuteNonQuery();
     });
 
-    /// <summary>插入（<c>Id == 0</c>）或整行更新；一次事务写完。返回写入行数。</summary>
+    /// <summary>
+    /// 逻辑脏数据自愈（全量重扫后执行）：
+    /// 1) 清理指向不存在的 <c>Packages.Id</c> 或孤儿扫描根包的残留 <c>QueueItems</c>；
+    /// 2) 清理所属 <c>ScanRootId</c> 已不存在的孤儿 <c>Packages</c>（保留合法 <c>ExistsFlag=0</c> 行）；
+    /// 3) 清空失败行（<c>ParseState='Failed'</c>）上遗留的非空解析字段。
+    /// </summary>
+    public static DbCleanupReport CleanupOrphansAndDirtyRows(AppDatabase db) => db.Write(conn =>
+    {
+        using var tx = conn.BeginTransaction();
+
+        int orphanQueue;
+        using (var qCmd = conn.CreateCommand())
+        {
+            qCmd.Transaction = tx;
+            qCmd.CommandText = """
+                DELETE FROM QueueItems
+                WHERE Kind = 'Install' AND (
+                    PackageId IS NULL
+                    OR NOT EXISTS (SELECT 1 FROM Packages p WHERE p.Id = QueueItems.PackageId)
+                    OR EXISTS (
+                        SELECT 1 FROM Packages p
+                        WHERE p.Id = QueueItems.PackageId
+                          AND p.ScanRootId IS NOT NULL
+                          AND NOT EXISTS (SELECT 1 FROM ScanRoots r WHERE r.Id = p.ScanRootId)
+                    )
+                );
+                """;
+            orphanQueue = qCmd.ExecuteNonQuery();
+        }
+
+        int orphanPackages;
+        using (var pCmd = conn.CreateCommand())
+        {
+            pCmd.Transaction = tx;
+            pCmd.CommandText = """
+                DELETE FROM Packages
+                WHERE ScanRootId IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM ScanRoots r WHERE r.Id = Packages.ScanRootId);
+                """;
+            orphanPackages = pCmd.ExecuteNonQuery();
+        }
+
+        int dirtyFailed;
+        using (var fCmd = conn.CreateCommand())
+        {
+            fCmd.Transaction = tx;
+            fCmd.CommandText = """
+                UPDATE Packages
+                SET BundleId = NULL,
+                    DisplayName = NULL,
+                    Version = NULL,
+                    Build = NULL,
+                    MinOs = NULL,
+                    AppDirName = NULL,
+                    Sdk = NULL,
+                    DeviceFamily = NULL,
+                    RequiredCaps = NULL,
+                    Arch = NULL,
+                    CompressedSize = 0,
+                    UncompressedSize = 0,
+                    PayloadSize = 0,
+                    AppSize = 0,
+                    ExecutableSize = 0,
+                    FrameworksSize = 0,
+                    PlugInsSize = 0,
+                    IconKey = NULL,
+                    LaunchImageJson = NULL,
+                    OriginKind = NULL
+                WHERE ParseState = 'Failed'
+                  AND (
+                    BundleId IS NOT NULL OR DisplayName IS NOT NULL OR Version IS NOT NULL
+                    OR Build IS NOT NULL OR MinOs IS NOT NULL OR AppDirName IS NOT NULL
+                    OR Sdk IS NOT NULL OR DeviceFamily IS NOT NULL OR RequiredCaps IS NOT NULL
+                    OR Arch IS NOT NULL OR CompressedSize <> 0 OR UncompressedSize <> 0
+                    OR PayloadSize <> 0 OR AppSize <> 0 OR ExecutableSize <> 0
+                    OR FrameworksSize <> 0 OR PlugInsSize <> 0 OR IconKey IS NOT NULL
+                    OR LaunchImageJson IS NOT NULL OR OriginKind IS NOT NULL
+                  );
+                """;
+            dirtyFailed = fCmd.ExecuteNonQuery();
+        }
+
+        tx.Commit();
+        return new DbCleanupReport(orphanQueue, orphanPackages, dirtyFailed);
+    });
+
+    private static readonly string InsertSql = "INSERT INTO Packages (" + Columns + ") VALUES (" + Values(Columns) + ");";
+    private static readonly string UpdateSql = "UPDATE Packages SET " + Assignments(Columns) + " WHERE Id = $id;";
+
+    /// <summary>插入（<c>Id == 0</c>）或整行更新；一次事务写完（复用预编译命令）。返回写入行数。</summary>
     public static int Save(AppDatabase db, IReadOnlyList<PackageRow> rows)
     {
         if (rows.Count == 0) return 0;
         return db.Write(conn =>
         {
             using var tx = conn.BeginTransaction();
-            var count = 0;
-            foreach (var row in rows)
+            SqliteCommand? insertCmd = null;
+            SqliteCommand? idCmd = null;
+            SqliteCommand? updateCmd = null;
+            try
             {
-                using var cmd = conn.CreateCommand();
-                cmd.Transaction = tx;
-                if (row.Id == 0)
+                var count = 0;
+                foreach (var row in rows)
                 {
-                    using (var insert = conn.CreateCommand())
+                    if (row.Id == 0)
                     {
-                        insert.Transaction = tx;
-                        insert.CommandText = "INSERT INTO Packages (" + Columns + ") VALUES (" + Values(Columns) + ");";
-                        Bind(insert, row);
-                        insert.ExecuteNonQuery();
+                        if (insertCmd is null)
+                        {
+                            insertCmd = conn.CreateCommand();
+                            insertCmd.Transaction = tx;
+                            insertCmd.CommandText = InsertSql;
+                            idCmd = conn.CreateCommand();
+                            idCmd.Transaction = tx;
+                            idCmd.CommandText = "SELECT last_insert_rowid();";
+                        }
+
+                        Bind(insertCmd, row, includeId: false);
+                        insertCmd.ExecuteNonQuery();
+                        row.Id = Convert.ToInt64(idCmd!.ExecuteScalar());
+                    }
+                    else
+                    {
+                        if (updateCmd is null)
+                        {
+                            updateCmd = conn.CreateCommand();
+                            updateCmd.Transaction = tx;
+                            updateCmd.CommandText = UpdateSql;
+                        }
+
+                        Bind(updateCmd, row, includeId: true);
+                        updateCmd.ExecuteNonQuery();
                     }
 
-                    using (var idCmd = conn.CreateCommand())
-                    {
-                        idCmd.Transaction = tx;
-                        idCmd.CommandText = "SELECT last_insert_rowid();";
-                        row.Id = Convert.ToInt64(idCmd.ExecuteScalar());
-                    }
-                }
-                else
-                {
-                    cmd.CommandText =
-                        "UPDATE Packages SET " + Assignments(Columns) + " WHERE Id = $id;";
-                    Bind(cmd, row);
-                    cmd.Parameters.AddWithValue("$id", row.Id);
-                    cmd.ExecuteNonQuery();
+                    count++;
                 }
 
-                count++;
+                tx.Commit();
+                return count;
             }
-
-            tx.Commit();
-            return count;
+            finally
+            {
+                insertCmd?.Dispose();
+                idCmd?.Dispose();
+                updateCmd?.Dispose();
+            }
         });
     }
 
@@ -446,47 +562,57 @@ internal static class PackageStore
     private static string Assignments(string columns) =>
         string.Join(", ", SplitColumns(columns).Select(c => c + " = $" + c));
 
-    private static void Bind(SqliteCommand cmd, PackageRow row)
+    private static void Bind(SqliteCommand cmd, PackageRow row, bool includeId)
     {
-        cmd.Parameters.AddWithValue("$ScanRootId", row.ScanRootId);
-        cmd.Parameters.AddWithValue("$FilePath", row.FilePath);
-        cmd.Parameters.AddWithValue("$FileName", row.FileName);
-        cmd.Parameters.AddWithValue("$NormalizedPath", (object?)row.NormalizedPath ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$IdentityKind", row.IdentityKind.ToString());
-        cmd.Parameters.AddWithValue("$VolumeSerial", (object?)RowToLong(row.VolumeSerial) ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$FileIdHigh", (object?)RowToLong(row.FileIdHigh) ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$FileIdLow", (object?)RowToLong(row.FileIdLow) ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$FileSize", row.FileSize);
-        cmd.Parameters.AddWithValue("$FileMtimeUtc", row.FileMtimeUtc);
-        cmd.Parameters.AddWithValue("$ContentHash", (object?)row.ContentHash ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$DisplayName", (object?)row.DisplayName ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$BundleId", (object?)row.BundleId ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$Version", (object?)row.Version ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$Build", (object?)row.Build ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$MinOs", (object?)row.MinOs ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$AppDirName", (object?)row.AppDirName ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$Sdk", (object?)row.Sdk ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$DeviceFamily", (object?)row.DeviceFamily ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$RequiredCaps", (object?)row.RequiredCaps ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$Arch", (object?)row.Arch ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$CompressedSize", row.CompressedSize);
-        cmd.Parameters.AddWithValue("$UncompressedSize", row.UncompressedSize);
-        cmd.Parameters.AddWithValue("$PayloadSize", row.PayloadSize);
-        cmd.Parameters.AddWithValue("$AppSize", row.AppSize);
-        cmd.Parameters.AddWithValue("$ExecutableSize", row.ExecutableSize);
-        cmd.Parameters.AddWithValue("$FrameworksSize", row.FrameworksSize);
-        cmd.Parameters.AddWithValue("$PlugInsSize", row.PlugInsSize);
-        cmd.Parameters.AddWithValue("$IconKey", (object?)row.IconKey ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$LaunchImageJson", (object?)row.LaunchImageJson ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$OriginKind", (object?)row.OriginKind ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$ParseVersion", row.ParseVersion);
-        cmd.Parameters.AddWithValue("$ParseState", row.ParseState);
-        cmd.Parameters.AddWithValue("$ParseError", (object?)row.ParseError ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$ExistsFlag", row.ExistsFlag ? 1 : 0);
-        cmd.Parameters.AddWithValue("$FirstSeenUtc", (object?)row.FirstSeenUtc ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$LastSeenUtc", (object?)row.LastSeenUtc ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$LastInstallUtc", (object?)row.LastInstallUtc ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$LastInstallUdid", (object?)row.LastInstallUdid ?? DBNull.Value);
+        var idx = 0;
+        var reuse = cmd.Parameters.Count > 0;
+        void Set(string name, object? value)
+        {
+            var dbVal = value ?? DBNull.Value;
+            if (reuse) cmd.Parameters[idx++].Value = dbVal;
+            else cmd.Parameters.AddWithValue(name, dbVal);
+        }
+
+        Set("$ScanRootId", row.ScanRootId);
+        Set("$FilePath", row.FilePath);
+        Set("$FileName", row.FileName);
+        Set("$NormalizedPath", row.NormalizedPath);
+        Set("$IdentityKind", row.IdentityKind.ToString());
+        Set("$VolumeSerial", RowToLong(row.VolumeSerial));
+        Set("$FileIdHigh", RowToLong(row.FileIdHigh));
+        Set("$FileIdLow", RowToLong(row.FileIdLow));
+        Set("$FileSize", row.FileSize);
+        Set("$FileMtimeUtc", row.FileMtimeUtc);
+        Set("$ContentHash", row.ContentHash);
+        Set("$DisplayName", row.DisplayName);
+        Set("$BundleId", row.BundleId);
+        Set("$Version", row.Version);
+        Set("$Build", row.Build);
+        Set("$MinOs", row.MinOs);
+        Set("$AppDirName", row.AppDirName);
+        Set("$Sdk", row.Sdk);
+        Set("$DeviceFamily", row.DeviceFamily);
+        Set("$RequiredCaps", row.RequiredCaps);
+        Set("$Arch", row.Arch);
+        Set("$CompressedSize", row.CompressedSize);
+        Set("$UncompressedSize", row.UncompressedSize);
+        Set("$PayloadSize", row.PayloadSize);
+        Set("$AppSize", row.AppSize);
+        Set("$ExecutableSize", row.ExecutableSize);
+        Set("$FrameworksSize", row.FrameworksSize);
+        Set("$PlugInsSize", row.PlugInsSize);
+        Set("$IconKey", row.IconKey);
+        Set("$LaunchImageJson", row.LaunchImageJson);
+        Set("$OriginKind", row.OriginKind);
+        Set("$ParseVersion", row.ParseVersion);
+        Set("$ParseState", row.ParseState);
+        Set("$ParseError", row.ParseError);
+        Set("$ExistsFlag", row.ExistsFlag ? 1 : 0);
+        Set("$FirstSeenUtc", row.FirstSeenUtc);
+        Set("$LastSeenUtc", row.LastSeenUtc);
+        Set("$LastInstallUtc", row.LastInstallUtc);
+        Set("$LastInstallUdid", row.LastInstallUdid);
+        if (includeId) Set("$id", row.Id);
     }
 
     private static long? RowToLong(ulong? value) => value is null ? null : unchecked((long)value.Value);

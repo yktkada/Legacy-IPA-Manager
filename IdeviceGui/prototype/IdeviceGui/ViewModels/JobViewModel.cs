@@ -1,5 +1,6 @@
 using System.IO;
 using IdeviceGui.Services;
+using IdeviceShared;
 
 namespace IdeviceGui.ViewModels;
 
@@ -15,6 +16,7 @@ internal sealed class JobViewModel : ObservableObject
     private double _percent;
     private double _installPercent;
     private bool _installStarted;
+    private QueueProgressVisualState _progressVisual;
 
     public JobViewModel(QueueItem item, string deviceName)
     {
@@ -160,7 +162,31 @@ internal sealed class JobViewModel : ObservableObject
 
     public System.Windows.Media.Brush RowBrush => _visual.ToBrush();
 
-    private void RefreshVisual() => Visual = OperationVisuals.Resolve(Kind, _status);
+    public bool HasQueueProgress => _progressVisual.HasProgress;
+    public bool IsQueueProgressIndeterminate => _progressVisual.IsIndeterminate;
+    public bool IsQueueProgressPaused => _progressVisual.IsPaused;
+    public double QueueProgressRatio => _progressVisual.Ratio;
+
+    private void RefreshVisual()
+    {
+        Visual = OperationVisuals.Resolve(Kind, _status);
+        RefreshProgressVisual();
+    }
+
+    private void RefreshProgressVisual()
+    {
+        var next = QueueProgressHelper.Resolve(
+            isActiveProgressStage: _status == QueueStatus.Installing && !_installStarted,
+            isPausedStage: _status == QueueStatus.Paused && Kind == JobKind.Install && !_installStarted,
+            percent: _percent);
+        var prev = _progressVisual;
+        if (next == prev) return;
+        _progressVisual = next;
+        if (next.HasProgress != prev.HasProgress) OnPropertyChanged(nameof(HasQueueProgress));
+        if (next.IsIndeterminate != prev.IsIndeterminate) OnPropertyChanged(nameof(IsQueueProgressIndeterminate));
+        if (next.IsPaused != prev.IsPaused) OnPropertyChanged(nameof(IsQueueProgressPaused));
+        if (Math.Abs(next.Ratio - prev.Ratio) > 1e-6) OnPropertyChanged(nameof(QueueProgressRatio));
+    }
 
     public string StatusText => _status.ToText();
 
@@ -179,8 +205,14 @@ internal sealed class JobViewModel : ObservableObject
         get => _percent;
         set
         {
+            var prevText = DisplayPercentText;
             if (!SetProperty(ref _percent, value)) return;
-            OnPropertyChanged(nameof(Display));
+            RefreshProgressVisual();
+            if (!string.Equals(prevText, DisplayPercentText, StringComparison.Ordinal))
+            {
+                OnPropertyChanged(nameof(DisplayPercentText));
+                OnPropertyChanged(nameof(Display));
+            }
         }
     }
 
@@ -191,7 +223,11 @@ internal sealed class JobViewModel : ObservableObject
     public bool InstallStarted
     {
         get => _installStarted;
-        private set => SetProperty(ref _installStarted, value);
+        private set
+        {
+            if (!SetProperty(ref _installStarted, value)) return;
+            RefreshProgressVisual();
+        }
     }
 
     /// <summary>标记"安装段已开始"（不受百分比是否为 0 影响）。</summary>
@@ -213,9 +249,13 @@ internal sealed class JobViewModel : ObservableObject
         get => _installPercent;
         set
         {
+            var prevText = DisplayPercentText;
             if (!SetProperty(ref _installPercent, value)) return;
-            OnPropertyChanged(nameof(Display));
-            OnPropertyChanged(nameof(DisplayPercentText));
+            if (!string.Equals(prevText, DisplayPercentText, StringComparison.Ordinal))
+            {
+                OnPropertyChanged(nameof(DisplayPercentText));
+                OnPropertyChanged(nameof(Display));
+            }
         }
     }
 

@@ -281,4 +281,129 @@ public sealed class DatabaseTests
             AppDatabase.WriteWaitMs = original;
         }
     }
+
+    [Fact]
+    public void 全量重扫维护与增量B1_体检与孤儿清理与Vacuum按契约生效()
+    {
+        var db = OpenTempDatabase();
+        Assert.True(db.QuickCheck().Ok);
+
+        var root = ScanRootStore.Add(db, Path.GetTempPath()).Row!;
+        var validMissing = new PackageRow
+        {
+            ScanRootId = root.Id,
+            FilePath = Path.Combine(root.Path, "keep-missing.ipa"),
+            FileName = "keep-missing.ipa",
+            NormalizedPath = "KEEP-MISSING.IPA",
+            IdentityKind = IdentityKind.PathFallback,
+            FileSize = 123,
+            FileMtimeUtc = "2026-11-28T00:00:00Z",
+            ParseState = ParseStates.Ok,
+            ExistsFlag = false,
+            DisplayName = "KeepMissing",
+            BundleId = "com.example.missing",
+        };
+        var failedDirty = new PackageRow
+        {
+            ScanRootId = root.Id,
+            FilePath = Path.Combine(root.Path, "failed-dirty.ipa"),
+            FileName = "failed-dirty.ipa",
+            NormalizedPath = "FAILED-DIRTY.IPA",
+            IdentityKind = IdentityKind.PathFallback,
+            FileSize = 456,
+            FileMtimeUtc = "2026-11-28T00:00:00Z",
+            ParseState = ParseStates.Failed,
+            ParseError = "corrupt zip",
+            ExistsFlag = true,
+            DisplayName = "StaleName",
+            BundleId = "com.example.stale",
+            IconKey = "stale-icon",
+            AppSize = 9999,
+        };
+        PackageStore.Save(db, [validMissing, failedDirty]);
+
+        // 模拟外键关闭下历史残留的孤儿包与孤儿安装队列项
+        db.Write(conn =>
+        {
+            using var fkOff = conn.CreateCommand();
+            fkOff.CommandText = "PRAGMA foreign_keys = OFF;";
+            fkOff.ExecuteNonQuery();
+
+            using var insPkg = conn.CreateCommand();
+            insPkg.CommandText = """
+                INSERT INTO Packages (ScanRootId, FilePath, FileName, NormalizedPath, IdentityKind, ParseState, ExistsFlag)
+                VALUES (99999, 'C:\orphan\ghost.ipa', 'ghost.ipa', 'GHOST.IPA', 'PathFallback', 'Ok', 1);
+                """;
+            insPkg.ExecuteNonQuery();
+
+            using var insQ = conn.CreateCommand();
+            insQ.CommandText = """
+                INSERT INTO QueueItems (Udid, PackageId, BundleId, Kind, OrderIndex, Status)
+                VALUES ('udid-1', 888888, 'com.example.ghost', 'Install', 0, 'Pending');
+                """;
+            insQ.ExecuteNonQuery();
+
+            using var fkOn = conn.CreateCommand();
+            fkOn.CommandText = "PRAGMA foreign_keys = ON;";
+            fkOn.ExecuteNonQuery();
+            return 0;
+        });
+
+        var cleanup = PackageStore.CleanupOrphansAndDirtyRows(db);
+        Assert.Equal(1, cleanup.OrphanPackages);
+        Assert.Equal(1, cleanup.OrphanQueueItems);
+        Assert.Equal(1, cleanup.DirtyFailedRows);
+
+        var remaining = PackageStore.LoadAll(db);
+        Assert.Contains(remaining, r => r.Id == validMissing.Id && !r.ExistsFlag);
+        var cleanedFailed = Assert.Single(remaining, r => r.Id == failedDirty.Id);
+        Assert.Null(cleanedFailed.DisplayName);
+        Assert.Null(cleanedFailed.BundleId);
+        Assert.Null(cleanedFailed.IconKey);
+        Assert.Equal(0, cleanedFailed.AppSize);
+        Assert.Equal("corrupt zip", cleanedFailed.ParseError);
+
+        // 全量重扫 B2 必执行 REINDEX + optimize + Checkpoint + VACUUM
+        var fullMaint = db.RunMaintenance(isFullRepair: true);
+        Assert.True(fullMaint.Reindexed);
+        Assert.True(fullMaint.Optimized);
+        Assert.True(fullMaint.Checkpointed);
+        Assert.True(fullMaint.Vacuumed);
+
+        // 刚 VACUUM 完的干净库跑增量 B1（空闲页=0 <=20%）应跳过 VACUUM
+        var cleanIncMaint = db.RunMaintenance(isFullRepair: false);
+        Assert.False(cleanIncMaint.Reindexed);
+        Assert.True(cleanIncMaint.Optimized);
+        Assert.True(cleanIncMaint.Checkpointed);
+        Assert.False(cleanIncMaint.Vacuumed);
+
+        // 插入大文本并删除以产生 >20% freelist 页 → 增量 B1 应自动触发 VACUUM
+        var filler = new string('X', 2048);
+        db.Write(conn =>
+        {
+            using var tx = conn.BeginTransaction();
+            using var cmd = conn.CreateCommand();
+            cmd.Transaction = tx;
+            cmd.CommandText = "INSERT INTO Settings (Key, Value) VALUES ($k, $v);";
+            var kp = cmd.Parameters.Add("$k", Microsoft.Data.Sqlite.SqliteType.Text);
+            var vp = cmd.Parameters.Add("$v", Microsoft.Data.Sqlite.SqliteType.Text);
+            for (var i = 0; i < 120; i++)
+            {
+                kp.Value = "PerfFiller_" + i;
+                vp.Value = filler;
+                cmd.ExecuteNonQuery();
+            }
+            using var del = conn.CreateCommand();
+            del.Transaction = tx;
+            del.CommandText = "DELETE FROM Settings WHERE Key LIKE 'PerfFiller_%';";
+            del.ExecuteNonQuery();
+            tx.Commit();
+            return 0;
+        });
+
+        var freelistIncMaint = db.RunMaintenance(isFullRepair: false);
+        Assert.True(freelistIncMaint.FreelistPages * 5 > freelistIncMaint.TotalPages);
+        Assert.True(freelistIncMaint.Vacuumed);
+        Assert.True(db.QuickCheck().Ok);
+    }
 }

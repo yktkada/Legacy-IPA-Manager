@@ -1,8 +1,4 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
-using System.Security.Principal;
-using System.Text;
 using System.Threading;
 using System.Windows;
 using IdeviceIndex.Resources;
@@ -19,26 +15,27 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        var openFolderPath = IdeviceShared.ShellFolderOpener.TryExtractPathArg(e.Args, "--open-folder");
+        if (!string.IsNullOrWhiteSpace(openFolderPath))
+        {
+            var ok = false;
+            try
+            {
+                ok = IdeviceShared.ShellFolderOpener.RevealDirect(openFolderPath, out _, out _);
+            }
+            catch
+            {
+                ok = false;
+            }
+            Shutdown(ok ? 0 : 1);
+            return;
+        }
+
+        if (e.Args.Any(a => string.Equals(a, IndexerSettings.AllowTestDataDirArg, StringComparison.OrdinalIgnoreCase)))
+            IndexerSettings.AllowDataDirectoryOverride = true;
+
         var cliLang = GetArgument(e.Args, "--lang");
         UiLanguage.Apply(cliLang, UiLanguage.SystemSetting);
-
-        // Probe BEFORE UAC elevation so double-clicking when already running never prompts UAC needlessly (C39).
-        if (!HasElevatedMarker(e.Args) && IsAnotherInstanceRunning())
-        {
-            MessageBox.Show(
-                Strings.App_SingleInstance_AlreadyRunning,
-                Strings.App_SingleInstance_Title,
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            Shutdown(0);
-            return;
-        }
-
-        if (ShouldRequestElevation(e.Args) && TryRelaunchElevated(e.Args))
-        {
-            Shutdown(0);
-            return;
-        }
 
         // Acquire session-scoped single-instance mutex BEFORE any disk read/write.
         if (!TryAcquireSingleInstanceMutex(SingleInstanceMutexName, out _singleInstance))
@@ -65,152 +62,34 @@ public partial class App : Application
 
         var savedLang = IndexerSettings.LoadLanguage();
         UiLanguage.Apply(cliLang, savedLang);
+        AppDialog.ConfigureLabels(Strings.Dialog_OK, Strings.Dialog_Cancel, Strings.Dialog_Yes, Strings.Dialog_No);
+
+        var themeConfig = IndexerSettings.LoadThemeConfig();
+        AppTheme.Initialize(this, themeConfig);
 
         var rawDbPath = GetArgument(e.Args, "--db");
         var resolvedDbPath = IndexImporter.ResolveStartupDbPath(rawDbPath);
-        var effectiveDbPath = File.Exists(resolvedDbPath) ? resolvedDbPath : null;
 
         try
         {
-            var window = new MainWindow(effectiveDbPath);
+            var window = new MainWindow(resolvedDbPath, probeDbOnLoad: true);
             MainWindow = window;
             window.Show();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
+            AppDialog.Show(
                 Strings.Format(nameof(Strings.App_DbOpenFailedFormat), ex.Message),
                 Strings.App_Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            AppTheme.Shutdown();
             Shutdown(3);
         }
-    }
-
-    internal static bool HasElevatedMarker(string[] args)
-        => args.Any(a => string.Equals(a, "--elevated", StringComparison.OrdinalIgnoreCase));
-
-    private static bool IsAnotherInstanceRunning()
-    {
-        try
-        {
-            using var mutex = Mutex.OpenExisting(SingleInstanceMutexName);
-            return true;
-        }
-        catch (WaitHandleCannotBeOpenedException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    internal static bool ShouldRequestElevation(string[] args, string? programDir = null)
-    {
-        if (Environment.GetEnvironmentVariable("IDEVICEGUI_SKIP_ELEVATION") == "1") return false;
-
-        var baseDir = string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir;
-        try
-        {
-            if (File.Exists(Path.Combine(baseDir, "data", ".skip-elevation"))) return false;
-        }
-        catch
-        {
-            // Ignore malformed path checks
-        }
-
-        if (HasElevatedMarker(args)) return false;
-        return !IsElevated();
-    }
-
-    private static bool IsElevated()
-    {
-        try
-        {
-            using var identity = WindowsIdentity.GetCurrent();
-            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static bool TryRelaunchElevated(string[] args)
-    {
-        var exe = Environment.ProcessPath;
-        if (string.IsNullOrEmpty(exe)) return false;
-
-        try
-        {
-            var psi = new ProcessStartInfo(exe)
-            {
-                UseShellExecute = true,
-                Verb = "runas",
-                WorkingDirectory = AppContext.BaseDirectory,
-                Arguments = BuildRelaunchArguments(args),
-            };
-            Process.Start(psi);
-            return true;
-        }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
-        {
-            // User declined UAC prompt -> fall back cleanly to standard privileges
-            return false;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    internal static string BuildRelaunchArguments(string[] args)
-    {
-        var list = new List<string> { "--elevated" };
-        foreach (var arg in args)
-        {
-            if (string.Equals(arg, "--elevated", StringComparison.OrdinalIgnoreCase)) continue;
-            list.Add(QuoteArg(arg));
-        }
-        return string.Join(' ', list);
-    }
-
-    private static string QuoteArg(string arg)
-    {
-        if (arg.Length > 0 && !arg.Any(c => c is ' ' or '\t' or '"')) return arg;
-
-        var sb = new StringBuilder(arg.Length + 8);
-        sb.Append('"');
-        var backslashes = 0;
-        foreach (var ch in arg)
-        {
-            if (ch == '\\')
-            {
-                backslashes++;
-                continue;
-            }
-            if (ch == '"')
-            {
-                sb.Append('\\', backslashes * 2 + 1).Append('"');
-                backslashes = 0;
-                continue;
-            }
-            sb.Append('\\', backslashes);
-            backslashes = 0;
-            sb.Append(ch);
-        }
-        sb.Append('\\', backslashes * 2).Append('"');
-        return sb.ToString();
     }
 
     internal static bool TryUseProgramTempDirectory(string programDir, out string? warningMessage)
     {
         warningMessage = null;
-        var tmpDir = Path.Combine(programDir, "data", "tmp");
+        var tmpDir = Path.Combine(IndexerSettings.GetDataDirectory(programDir), "tmp");
         try
         {
             Directory.CreateDirectory(tmpDir);
@@ -232,6 +111,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        AppTheme.Shutdown();
         ReleaseSingleInstanceMutex(ref _singleInstance);
         base.OnExit(e);
     }

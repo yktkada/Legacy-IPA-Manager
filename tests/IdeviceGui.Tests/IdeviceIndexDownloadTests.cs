@@ -14,7 +14,7 @@ using Xunit;
 
 namespace IdeviceGui.Tests;
 
-[Collection("Aria2Process")]
+[Collection("WpfUiSmoke")]
 public sealed class IdeviceIndexDownloadTests
 {
     private static string ToolkitDir { get; } = ResolveToolkitDir();
@@ -1541,6 +1541,51 @@ public sealed class IdeviceIndexDownloadTests
         Assert.False(DownloadPathPolicy.VerifyPartFile(partPath, exactExpected, null).Ok);
     }
 
+    [Fact]
+    public void Aria2Security_NoConf_NoDhtLpdPex_ControlCharsCleaned_And_PartSafetyGuarded()
+    {
+        var args = Aria2Daemon.BuildArguments(
+            new DownloadSettings
+            {
+                ControlFileMode = DownloadSettings.ControlSameAsPart,
+                UserAgent = "SafeAgent/1.0\r\nX-Injected: evil",
+            },
+            port: 16888,
+            secret: "secret123",
+            sessionFile: "C:\\tmp\\aria2.session");
+
+        Assert.Contains("--no-conf=true", args);
+        Assert.Contains("--rpc-listen-all=false", args);
+        Assert.Contains("--enable-dht=false", args);
+        Assert.Contains("--enable-dht6=false", args);
+        Assert.Contains("--bt-enable-lpd=false", args);
+        Assert.Contains("--enable-peer-exchange=false", args);
+        Assert.Contains("--check-certificate=true", args);
+        Assert.Contains("--user-agent=SafeAgent/1.0X-Injected: evil", args);
+
+        var normalized = new DownloadSettings
+        {
+            ProxyMode = DownloadSettings.ProxyManual,
+            ProxyUrl = "file:///C:/secret.txt\r\n",
+            ProxyBypass = "<local>\n*.evil",
+            UserAgent = "\r\n\t",
+        }.Normalize();
+        Assert.Equal("", normalized.ProxyUrl);
+        Assert.Equal("<local>*.evil", normalized.ProxyBypass);
+        Assert.Equal("LegacyIPAManager/1.0", normalized.UserAgent);
+
+        var validProxy = DownloadSettings.NormalizeProxyUrl(" http://127.0.0.1:7890/ ");
+        Assert.Equal("http://127.0.0.1:7890", validProxy);
+
+        using var ws = new TestWorkspace("part-safety");
+        var normalPart = ws.Full("app.ipa.part");
+        Assert.True(DownloadPathPolicy.EnsurePartPathSafeForWrite(normalPart).Ok);
+
+        // 若目标 .part 或 .part.aria2 已被建为目录，写前校验必须拦截
+        Directory.CreateDirectory(normalPart + ".aria2");
+        Assert.False(DownloadPathPolicy.EnsurePartPathSafeForWrite(normalPart).Ok);
+    }
+
     private sealed class InlineProgress(Action<DownloadProgressSnapshot> handler) : IProgress<DownloadProgressSnapshot>
     {
         public void Report(DownloadProgressSnapshot value) => handler(value);
@@ -1579,7 +1624,9 @@ public sealed class IdeviceIndexDownloadTests
                     HttpListenerContext ctx;
                     try
                     {
-                        ctx = await _listener.GetContextAsync().WaitAsync(_cts.Token);
+                        var acceptTask = _listener.GetContextAsync();
+                        _ = acceptTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                        ctx = await acceptTask.WaitAsync(_cts.Token);
                     }
                     catch
                     {

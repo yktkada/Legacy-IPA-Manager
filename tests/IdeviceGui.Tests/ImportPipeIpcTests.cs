@@ -17,7 +17,7 @@ using IndexStrings = IdeviceIndex.Resources.Strings;
 
 namespace IdeviceGui.Tests;
 
-[Collection("Aria2Process")]
+[Collection("WpfUiSmoke")]
 public sealed class ImportPipeIpcTests
 {
     private static string ToolkitDir { get; } = ResolveToolkitDir();
@@ -498,7 +498,9 @@ public sealed class ImportPipeIpcTests
                     HttpListenerContext ctx;
                     try
                     {
-                        ctx = await _listener.GetContextAsync().WaitAsync(_cts.Token);
+                        var acceptTask = _listener.GetContextAsync();
+                        _ = acceptTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                        ctx = await acceptTask.WaitAsync(_cts.Token);
                     }
                     catch
                     {

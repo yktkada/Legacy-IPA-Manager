@@ -90,15 +90,25 @@ internal static class DeviceScreen
     }
 
     /// <summary>
+    /// 纯设备营销型号（不带 <c>(ProductType)</c> 后缀），供空间紧凑的设备页签使用。
+    /// </summary>
+    public static string ModelName(string? hardwareModel, string? productType, string? fallbackName = "")
+    {
+        var product = (productType ?? "").Trim();
+        var model = HardwareName(hardwareModel) ?? ProductName(product);
+        if (string.IsNullOrWhiteSpace(model)) model = fallbackName ?? "";
+        if (string.IsNullOrWhiteSpace(model)) model = product;
+        return model;
+    }
+
+    /// <summary>
     /// 顶栏型号文案（2026-11-05 用户定）：`营销名(ProductType)`，例如 `iPod touch 5(iPad2,1)`。
     /// 营销名优先取 HardwareModel（严格大小写），未知再回落 ProductType；都未知用 fallback（设备名）。
     /// </summary>
     public static string ModelLabel(string? hardwareModel, string? productType, string? fallbackName = "")
     {
         var product = (productType ?? "").Trim();
-        var model = HardwareName(hardwareModel) ?? ProductName(product);
-        if (string.IsNullOrWhiteSpace(model)) model = fallbackName ?? "";
-        if (string.IsNullOrWhiteSpace(model)) model = product;
+        var model = ModelName(hardwareModel, product, fallbackName);
         if (string.IsNullOrWhiteSpace(product)) return model;
         return $"{model}({product})";
     }

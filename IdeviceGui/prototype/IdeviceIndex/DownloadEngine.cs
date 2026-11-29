@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using IdeviceIndex.Resources;
@@ -89,10 +90,11 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         _loadSources = loadSources ?? throw new ArgumentNullException(nameof(loadSources));
         _progress = progress;
         _programDir = Path.GetFullPath(string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir);
+        var dataDir = IndexerSettings.GetDataDirectory(_programDir);
         _settingsPath = string.IsNullOrWhiteSpace(settingsPath)
-            ? Path.Combine(_programDir, "data", "indexer.json")
+            ? Path.Combine(dataDir, "indexer.json")
             : Path.GetFullPath(settingsPath);
-        _deadLinksPath = Path.Combine(_programDir, "data", "dead_links.json");
+        _deadLinksPath = Path.Combine(dataDir, "dead_links.json");
         _preVerifiedAria2 = preVerifiedAria2;
 
         LoadDeadLinks();
@@ -154,9 +156,9 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
 
             if (_active.TryGetValue(row.Id, out var active))
             {
-                // If user cancelled and immediately re-enqueued before RunActiveJobAsync finished cleanup,
-                // record a pending re-enqueue instead of dropping it (P1-14).
-                if (active.WasCancelledByUser)
+                // If user cancelled or a newer job generation was enqueued before RunActiveJobAsync finished cleanup,
+                // record a pending re-enqueue instead of dropping it (P1-14 / P3-增-7).
+                if (active.WasCancelledByUser || pending.Generation > active.Generation)
                     _pendingReenqueue[row.Id] = pending;
                 return;
             }
@@ -479,14 +481,15 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         {
             if (_engineCts.IsCancellationRequested || _shuttingDown) return;
 
-            IReadOnlyList<SourceRow> sources;
+            IReadOnlyList<SourceRow>? sources = null;
+            Exception? sourcesError = null;
             try
             {
                 sources = _loadSources(job.EntryId);
             }
-            catch
+            catch (Exception ex)
             {
-                sources = [];
+                sourcesError = ex;
             }
 
             lock (_stateLock)
@@ -494,20 +497,25 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
                 if (_shuttingDown) return;
                 if (!_pending.Any(p => ReferenceEquals(p, job))) continue;
 
-                // 若该条目所有有效镜像都已被记为死链，用户手动重新入队时清除这些 URL 以允许显式重试（D22）
-                var validUrls = sources
-                    .Select(s => s.Url?.Trim() ?? "")
-                    .Where(u => u.Length > 0)
-                    .ToList();
-                if (validUrls.Count > 0 && validUrls.All(u => _deadUrls.Contains(u)))
+                job.PreparedSources = sources;
+                job.SourcesLoadError = sourcesError;
+                if (sources is not null)
                 {
-                    foreach (var url in validUrls)
+                    // 若该条目所有有效镜像都已被记为死链，用户手动重新入队时清除这些 URL 以允许显式重试（D22）
+                    var validUrls = sources
+                        .Select(s => s.Url?.Trim() ?? "")
+                        .Where(u => u.Length > 0)
+                        .ToList();
+                    if (validUrls.Count > 0 && validUrls.All(u => _deadUrls.Contains(u)))
                     {
-                        if (_deadUrls.Remove(url)) anyDeadLinksChanged = true;
+                        foreach (var url in validUrls)
+                        {
+                            if (_deadUrls.Remove(url)) anyDeadLinksChanged = true;
+                        }
                     }
-                }
 
-                job.InitialHost = PickInitialHostLocked(sources);
+                    job.InitialHost = PickInitialHostLocked(sources);
+                }
                 job.SourcesPrepared = true;
             }
         }
@@ -553,7 +561,11 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
                     next.Version,
                     next.ExistingTargetPath,
                     next.Generation,
-                    _engineCts.Token);
+                    _engineCts.Token)
+                {
+                    PreparedSources = next.PreparedSources,
+                    SourcesLoadError = next.SourcesLoadError,
+                };
 
                 if (!string.IsNullOrEmpty(next.InitialHost))
                 {
@@ -663,7 +675,10 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         }
         targetDir = dirCheck.NormalizedPath;
 
-        var rawSources = _loadSources(active.EntryId);
+        if (active.SourcesLoadError is { } loadEx)
+            ExceptionDispatchInfo.Capture(loadEx).Throw();
+
+        var rawSources = active.PreparedSources ?? _loadSources(active.EntryId);
         var validSources = rawSources
             .Where(s => Uri.TryCreate(s.Url?.Trim(), UriKind.Absolute, out var u) &&
                         (string.Equals(u.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
@@ -719,7 +734,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         active.TargetPath = targetPath;
         active.PartPath = partPath;
 
-        var daemon = await EnsureDaemonAsync(verify, settings, ct).ConfigureAwait(false);
+        var daemon = await EnsureDaemonAsync(settings, ct).ConfigureAwait(false);
 
         string? lastFailureMessage = null;
         var sawDeadLink = false;
@@ -768,6 +783,15 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
                     {
                         ReportProgress(new DownloadProgressSnapshot(
                             active.EntryId, DownloadJobStatus.Failed, 0, "", attemptPreCheck.ErrorMessage,
+                            targetPath, mirrorLabel, Generation: active.Generation));
+                        return;
+                    }
+
+                    var partSafetyCheck = DownloadPathPolicy.EnsurePartPathSafeForWrite(partPath);
+                    if (!partSafetyCheck.Ok)
+                    {
+                        ReportProgress(new DownloadProgressSnapshot(
+                            active.EntryId, DownloadJobStatus.Failed, 0, "", partSafetyCheck.ErrorMessage,
                             targetPath, mirrorLabel, Generation: active.Generation));
                         return;
                     }
@@ -1183,7 +1207,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         return TimeSpan.FromMilliseconds(Math.Min(30_000.0, Math.Max(10.0, scaled)));
     }
 
-    private async Task<Aria2Daemon> EnsureDaemonAsync(Aria2VerifyResult verified, DownloadSettings settings, CancellationToken ct)
+    private async Task<Aria2Daemon> EnsureDaemonAsync(DownloadSettings settings, CancellationToken ct)
     {
         await _daemonLock.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -1216,7 +1240,14 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
                 _lastDaemonSettings = null;
             }
 
-            _daemon = await Aria2Daemon.StartAsync(verified, settings, _programDir, _settingsPath, ct).ConfigureAwait(false);
+            var effectiveVerified = _preVerifiedAria2 ?? VerifyToolchain();
+            if (!effectiveVerified.Ok)
+            {
+                throw new InvalidOperationException(
+                    effectiveVerified.Message ?? Strings.Format(nameof(Strings.Download_Error_DaemonFailedFormat), "aria2 not verified"));
+            }
+
+            _daemon = await Aria2Daemon.StartAsync(effectiveVerified, settings, _programDir, _settingsPath, ct).ConfigureAwait(false);
             _lastDaemonSettings = settings;
             return _daemon;
         }
@@ -1254,7 +1285,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         ["timeout"] = settings.Timeout.ToString(CultureInfo.InvariantCulture),
         ["connect-timeout"] = settings.Timeout.ToString(CultureInfo.InvariantCulture),
         ["continue"] = settings.Continue ? "true" : "false",
-        ["user-agent"] = settings.UserAgent,
+        ["user-agent"] = DownloadSettings.SanitizeUserAgent(settings.UserAgent),
     };
 
     private static bool AreGlobalDaemonOptionsEqual(DownloadSettings a, DownloadSettings b)
@@ -1286,7 +1317,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         options["continue"] = settings.Continue ? "true" : "false";
         options["timeout"] = settings.Timeout.ToString(CultureInfo.InvariantCulture);
         options["connect-timeout"] = settings.Timeout.ToString(CultureInfo.InvariantCulture);
-        options["user-agent"] = settings.UserAgent;
+        options["user-agent"] = DownloadSettings.SanitizeUserAgent(settings.UserAgent);
         options["allow-overwrite"] = "true";
         options["auto-file-renaming"] = "false";
         return options;
@@ -1514,6 +1545,8 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         public long Generation { get; } = generation;
         public string InitialHost { get; set; } = "";
         public bool SourcesPrepared { get; set; }
+        public IReadOnlyList<SourceRow>? PreparedSources { get; set; }
+        public Exception? SourcesLoadError { get; set; }
     }
 
     internal sealed class ActiveJob(
@@ -1531,6 +1564,8 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         public string Version { get; } = version;
         public string ExistingTargetPath { get; } = existingTargetPath;
         public long Generation { get; } = generation;
+        public IReadOnlyList<SourceRow>? PreparedSources { get; init; }
+        public Exception? SourcesLoadError { get; init; }
         public CancellationTokenSource CancelSource { get; } = CancellationTokenSource.CreateLinkedTokenSource(engineToken);
         public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

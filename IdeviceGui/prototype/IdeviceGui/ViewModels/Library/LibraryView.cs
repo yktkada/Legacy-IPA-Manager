@@ -21,6 +21,14 @@ internal enum LibrarySortField
 
 internal sealed record LibrarySort(LibrarySortField Field, bool Descending);
 
+/// <summary>同 BundleId 的三种显示方式（2026-11-28 升级三态）。</summary>
+public enum LibraryBundleDisplayMode
+{
+    Collapsed = 0,
+    Adjacent = 1,
+    Off = 2,
+}
+
 /// <summary>
 /// 资料库列表的**视图逻辑**（纯逻辑、不碰 WPF，便于单测）：
 /// 过滤（名称 + BundleId 子串）→ 同 `BundleId` 合并 → 排序 → 产出「组行 + 文件行」的扁平序列。
@@ -35,7 +43,7 @@ internal sealed class LibraryView
     private readonly List<LibraryRow> _transient = new();   // 「添加 IPA…」的临时行（未入库，见进度 §5.1 1.1）
     private readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
 
-    private bool _mergeSameBundle = true;
+    private LibraryBundleDisplayMode _bundleMode = LibraryBundleDisplayMode.Adjacent;
 
     /// <summary>已见过（≥2 个成员）的组。首次出现即默认收起，覆盖"扫描中途新增组"的情况（复审 B6/B7）。</summary>
     private readonly HashSet<string> _knownGroups = new(StringComparer.OrdinalIgnoreCase);
@@ -80,6 +88,8 @@ internal sealed class LibraryView
     private string _sigFilter = "";
     private HashSet<long>? _groupRowIds;
     private long _groupFilterVersion;
+    private HashSet<long>? _hiddenRootIds;
+    private long _hiddenRootsVersion;
     private string _sigMasterSort = "";
     private string _sigGroup = "";
     private long _dataVersion;
@@ -109,18 +119,33 @@ internal sealed class LibraryView
     public string SearchText { get; set; } = "";
 
     /// <summary>
-    /// 同 BundleId 合并显示（默认开）。**勾选合并后组默认收起**（2026-10-31 用户拍板：
-    /// 先看包、需要时再双击展开，不要一勾选就铺开所有文件行）。
+    /// 同 BundleId 显示方式：折叠（默认收起成组）、相邻（展开且不可折叠，保留左蓝线）或关（平铺）。
     /// </summary>
-    public bool MergeSameBundle
+    public LibraryBundleDisplayMode BundleMode
     {
-        get => _mergeSameBundle;
+        get => _bundleMode;
         set
         {
-            if (_mergeSameBundle == value) return;
-            _mergeSameBundle = value;
-            if (value) CollapseCurrentGroups();   // 重新开启合并：直接折叠当前所有组（不再依赖"下一次 Build"，复审 B7）
+            if (_bundleMode == value) return;
+            _bundleMode = value;
+            SyncOtherVersionTickVisibility();
+            if (value == LibraryBundleDisplayMode.Collapsed)
+                CollapseCurrentGroups();   // 切回折叠：直接收起当前所有组（复审 B7）
         }
+    }
+
+    private void SyncOtherVersionTickVisibility()
+    {
+        var showOther = _bundleMode == LibraryBundleDisplayMode.Off;
+        foreach (var row in _rows) row.ShowOtherVersionTick = showOther;
+        foreach (var row in _transient) row.ShowOtherVersionTick = showOther;
+    }
+
+    /// <summary>兼容旧接口（true = Collapsed，false = Off）。</summary>
+    public bool MergeSameBundle
+    {
+        get => _bundleMode != LibraryBundleDisplayMode.Off;
+        set => BundleMode = value ? LibraryBundleDisplayMode.Collapsed : LibraryBundleDisplayMode.Off;
     }
 
     /// <summary>排序（默认解压后体积降序，同体积按名称升序）。</summary>
@@ -133,6 +158,7 @@ internal sealed class LibraryView
     /// 标记刷新必须覆盖它们，否则收起的组成员带着旧状态、组行聚合会漏（2026-11-02）。
     /// </summary>
     internal IEnumerable<LibraryRow> AllFiles => _rows.Concat(_transient);
+    internal int AllFilesCount => _rows.Count + _transient.Count;
 
     /// <summary>当前搜索/筛选命中的文件行（未按组合并、未按展开状态裁剪）；多选「全选」口径用。</summary>
     internal IReadOnlyList<LibraryRow> FilteredFiles => _filteredSorted;
@@ -148,6 +174,17 @@ internal sealed class LibraryView
         {
             _groupRowIds = value;
             _groupFilterVersion++;
+        }
+    }
+
+    /// <summary>主列表临时隐藏的扫描根 Id；null / 空 = 不隐藏。由 MainViewModel 在应用扫描根可见性时下发。</summary>
+    internal HashSet<long>? HiddenRootIds
+    {
+        get => _hiddenRootIds;
+        set
+        {
+            _hiddenRootIds = value;
+            _hiddenRootsVersion++;
         }
     }
 
@@ -251,7 +288,13 @@ internal sealed class LibraryView
                 continue;
             }
 
-            var created = new LibraryRow { Id = row.Id, FilePath = row.FilePath, FileName = row.FileName };
+            var created = new LibraryRow
+            {
+                Id = row.Id,
+                FilePath = row.FilePath,
+                FileName = row.FileName,
+                ShowOtherVersionTick = _bundleMode == LibraryBundleDisplayMode.Off,
+            };
             created.UpdateFrom(row);
             _byId[row.Id] = created;
             _rows.Add(created);
@@ -279,7 +322,13 @@ internal sealed class LibraryView
                 continue;
             }
 
-            var created = new LibraryRow { Id = row.Id, FilePath = row.FilePath, FileName = row.FileName };
+            var created = new LibraryRow
+            {
+                Id = row.Id,
+                FilePath = row.FilePath,
+                FileName = row.FileName,
+                ShowOtherVersionTick = _bundleMode == LibraryBundleDisplayMode.Off,
+            };
             created.UpdateFrom(row);
             _byId[row.Id] = created;
             _rows.Add(created);
@@ -295,6 +344,7 @@ internal sealed class LibraryView
             FilePath = info.Path,
             FileName = System.IO.Path.GetFileName(info.Path),
             IsTransient = true,
+            ShowOtherVersionTick = _bundleMode == LibraryBundleDisplayMode.Off,
         };
         row.UpdateFrom(new PackageRow
         {
@@ -352,9 +402,10 @@ internal sealed class LibraryView
         return removed;
     }
 
-    /// <summary>切换某个组的展开 / 收起。**每次都改变状态**，返回 true 便于调用方统一处理（审核 P3-1）。</summary>
+    /// <summary>切换某个组的展开 / 收起（仅在折叠模式下生效）。</summary>
     public bool ToggleGroup(string bundleId)
     {
+        if (_bundleMode != LibraryBundleDisplayMode.Collapsed) return false;
         if (!_collapsed.Remove(bundleId)) _collapsed.Add(bundleId);
         return true;
     }
@@ -391,8 +442,8 @@ internal sealed class LibraryView
 
         FilterAndSort();
         Regroup();
-        // 调用方（多选追加隐藏已选行）不能再改内部缓存；返回副本，避免 _lastAssembled 被污染。
-        return new List<LibraryRow>(Assemble());
+        // 返回已拼装集合；需要追加隐藏行时由调用方显式复制，避免每次过滤都克隆整份 50k 列表。
+        return Assemble();
     }
 
     /// <summary>
@@ -427,15 +478,21 @@ internal sealed class LibraryView
             _stage1Version++;
         }
 
-        var filterSig = string.Join("|", _dataVersion, SearchText.Trim(), Scope.Format(), MatchMode,
+        var searchQuery = SearchText.Trim();
+        var scopeSig = searchQuery.Length == 0 ? "" : Scope.Format();
+        var modeSig = searchQuery.Length == 0 ? SearchMatchMode.Contains : MatchMode;
+        var filterSig = string.Join("|", _dataVersion, searchQuery, scopeSig, modeSig,
             CompatFilter, DeviceProductType, DeviceVersion, DeviceHardwareModel, LibraryRow.UseRetinaText,
-            AdvancedFilter.Version, AdvancedFilter.Enabled, _groupFilterVersion);
+            AdvancedFilter.Version, AdvancedFilter.Enabled, _groupFilterVersion, _hiddenRootsVersion);
         if (!string.Equals(filterSig, _sigFilter, StringComparison.Ordinal))
         {
+            var searchFields = searchQuery.Length == 0 || Scope.IsEmpty
+                ? Array.Empty<SearchField>()
+                : Scope.Fields.ToArray();
             _filteredSet.Clear();
             foreach (var row in _sortedMaster)
             {
-                if (Matches(row)) _filteredSet.Add(row);
+                if (Matches(row, searchQuery, searchFields)) _filteredSet.Add(row);
             }
 
             _sigFilter = filterSig;
@@ -453,7 +510,8 @@ internal sealed class LibraryView
     /// <summary>B1 第②段：成组 + 组内容快照缓存（成员引用列表没变就复用快照）。</summary>
     private void Regroup()
     {
-        var sig = string.Join("|", _stage1Version, _dataVersion, MergeSameBundle);
+        var mergeActive = _bundleMode != LibraryBundleDisplayMode.Off;
+        var sig = string.Join("|", _stage1Version, _dataVersion, mergeActive);
         if (string.Equals(sig, _sigGroup, StringComparison.Ordinal)) return;
         _sigGroup = sig;
 
@@ -462,7 +520,7 @@ internal sealed class LibraryView
         if (dataChanged) _groupSnapshots.Clear();
 
         var groups = new Dictionary<string, List<LibraryRow>>(StringComparer.OrdinalIgnoreCase);
-        if (MergeSameBundle)
+        if (mergeActive)
         {
             foreach (var file in _filteredSorted)
             {
@@ -517,8 +575,10 @@ internal sealed class LibraryView
     {
         var result = new List<LibraryRow>(_filteredSorted.Count + 16);
         var missingMatched = 0;
+        var mergeActive = _bundleMode != LibraryBundleDisplayMode.Off;
+        var collapsible = _bundleMode == LibraryBundleDisplayMode.Collapsed;
         _groupIndex.Clear();
-        var emittedGroups = MergeSameBundle && _groupMembers.Count > 0
+        var emittedGroups = mergeActive && _groupMembers.Count > 0
             ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             : null;
 
@@ -538,10 +598,26 @@ internal sealed class LibraryView
             {
                 if (!emittedGroups.Add(file.BundleId)) continue;
 
+                if (_bundleMode == LibraryBundleDisplayMode.Adjacent)
+                {
+                    // 相邻模式不输出组头行，仅保留紧邻排布的成员行与左侧蓝线
+                    for (var i = 0; i < members.Count; i++)
+                    {
+                        var member = members[i];
+                        member.IsGroupMember = true;
+                        member.IsGroupStart = i == 0;
+                        member.IsGroupEnd = i == members.Count - 1;
+                        result.Add(member);
+                    }
+                    continue;
+                }
+
                 ApplyGroupState(groupRow, members);   // 组行状态 = 成员聚合，必须每轮重算
-                var collapsed = _collapsed.Contains(file.BundleId);
+                var collapsed = collapsible && _collapsed.Contains(file.BundleId);
+                groupRow.IsCollapsible = collapsible;
                 groupRow.IsCollapsed = collapsed;
                 groupRow.IsGroupMember = false;
+                groupRow.IsGroupStart = false;
                 groupRow.IsGroupEnd = false;
                 _groupIndex[file.BundleId] = result.Count;
                 result.Add(groupRow);
@@ -556,6 +632,7 @@ internal sealed class LibraryView
                 {
                     var member = members[i];
                     member.IsGroupMember = true;
+                    member.IsGroupStart = false;
                     member.IsGroupEnd = i == members.Count - 1;
                     result.Add(member);
                 }
@@ -564,6 +641,7 @@ internal sealed class LibraryView
             }
 
             file.IsGroupMember = false;
+            file.IsGroupStart = false;
             file.IsGroupEnd = false;
             result.Add(file);
         }
@@ -574,6 +652,7 @@ internal sealed class LibraryView
             {
                 if (!file.IsMissing) continue;
                 file.IsGroupMember = false;
+                file.IsGroupStart = false;
                 file.IsGroupEnd = false;
                 result.Add(file);
             }
@@ -581,7 +660,7 @@ internal sealed class LibraryView
 
         LastCounts = (
             _filteredSorted.Count - missingMatched,
-            MergeSameBundle ? _groupMembers.Count : 0,
+            mergeActive ? _groupMembers.Count : 0,
             ShowMissingFiles ? missingMatched : 0);
         _lastAssembled = result;
         return result;
@@ -593,6 +672,7 @@ internal sealed class LibraryView
     /// </summary>
     public List<LibraryRow> ToggleGroupFast(string bundleId)
     {
+        if (_bundleMode != LibraryBundleDisplayMode.Collapsed) return _lastAssembled.ToList();
         if (!_collapsed.Remove(bundleId)) _collapsed.Add(bundleId);
 
         if (_lastAssembled.Count == 0 ||
@@ -623,6 +703,7 @@ internal sealed class LibraryView
             foreach (var member in members)
             {
                 member.IsGroupMember = false;
+                member.IsGroupStart = false;
                 member.IsGroupEnd = false;
             }
         }
@@ -630,10 +711,12 @@ internal sealed class LibraryView
         {
             list.InsertRange(index + 1, members);
             groupRow.IsCollapsed = false;
+            groupRow.IsGroupStart = false;
             groupRow.IsGroupEnd = false;
             for (var i = 0; i < members.Count; i++)
             {
                 members[i].IsGroupMember = true;
+                members[i].IsGroupStart = false;
                 members[i].IsGroupEnd = i == members.Count - 1;
             }
         }
@@ -796,7 +879,11 @@ internal sealed class LibraryView
     /// </summary>
     public (int Files, int Groups, int Missing) CountFiltered()
     {
-        var all = _rows.Concat(_transient).Where(Matches).ToList();
+        var searchQuery = SearchText.Trim();
+        var searchFields = searchQuery.Length == 0 || Scope.IsEmpty
+            ? Array.Empty<SearchField>()
+            : Scope.Fields.ToArray();
+        var all = _rows.Concat(_transient).Where(r => Matches(r, searchQuery, searchFields)).ToList();
         if (!ShowMissingFiles) all = all.Where(f => !f.IsMissing).ToList();
         var files = all.Where(f => !f.IsMissing).ToList();
         var missing = all.Count(f => f.IsMissing);
@@ -811,20 +898,20 @@ internal sealed class LibraryView
         return (files.Count, groups, missing);
     }
 
-    private bool Matches(LibraryRow row)
+    private bool Matches(LibraryRow row, string searchQuery, SearchField[] searchFields)
     {
+        if (_hiddenRootIds is not null && row.ScanRootId > 0 && _hiddenRootIds.Contains(row.ScanRootId)) return false;
         if (_groupRowIds is not null && !_groupRowIds.Contains(row.Id)) return false;
         if (CompatFilter != CompatFilterMode.Off &&
             !DeviceCompat.Pass(row, CompatFilter, DeviceProductType, DeviceVersion, DeviceHardwareModel)) return false;
         if (!AdvancedFilter.Matches(row, DeviceProductType, DeviceVersion, DeviceHardwareModel)) return false;
 
-        var text = SearchText.Trim();
-        if (text.Length == 0) return true;
-        if (Scope.IsEmpty) return true;
+        if (searchQuery.Length == 0) return true;
+        if (searchFields.Length == 0) return true;
 
-        foreach (var field in Scope.Fields)
+        foreach (var field in searchFields)
         {
-            if (SearchMatch.IsMatch(FieldText(row, field), text, MatchMode)) return true;
+            if (SearchMatch.IsMatch(FieldText(row, field), searchQuery, MatchMode)) return true;
         }
 
         return false;
@@ -902,8 +989,54 @@ internal sealed class LibraryView
         }
     }
 
-    /// <summary>版本比较：能解析成数字段的按段比；解析不了的按字符串比。</summary>
+    /// <summary>版本比较：能解析成数字段的按段比（零分配 Span 快速路径）；解析不了的按字符串比。</summary>
     internal static int CompareVersion(string? left, string? right)
+    {
+        Span<int> a = stackalloc int[16];
+        Span<int> b = stackalloc int[16];
+        var aStatus = TryParseVersionSpan(left, a, out var aLen);
+        var bStatus = TryParseVersionSpan(right, b, out var bLen);
+        if (aStatus == 1 && bStatus == 1)
+        {
+            var length = Math.Max(aLen, bLen);
+            for (var i = 0; i < length; i++)
+            {
+                var x = i < aLen ? a[i] : 0;
+                var y = i < bLen ? b[i] : 0;
+                if (x != y) return x.CompareTo(y);
+            }
+            return 0;
+        }
+
+        if (aStatus < 0 || bStatus < 0)
+            return CompareVersionSlow(left, right);
+
+        return string.Compare(left ?? "", right ?? "", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // 返回：1 = 成功解析、0 = 不可解析为纯数字段、-1 = 超过缓冲区上限需回退慢路径
+    private static int TryParseVersionSpan(string? text, Span<int> dst, out int count)
+    {
+        count = 0;
+        if (string.IsNullOrWhiteSpace(text)) return 0;
+        var span = text.AsSpan().Trim().TrimStart("vV");
+        if (span.IsEmpty) return 0;
+
+        while (true)
+        {
+            if (count >= dst.Length) return -1;
+            var sep = span.IndexOfAny('.', '-', '_');
+            var part = sep >= 0 ? span[..sep] : span;
+            if (!int.TryParse(part, NumberStyles.Integer, CultureInfo.InvariantCulture, out dst[count++]))
+                return 0;
+            if (sep < 0) break;
+            span = span[(sep + 1)..];
+        }
+
+        return 1;
+    }
+
+    private static int CompareVersionSlow(string? left, string? right)
     {
         var a = ParseVersion(left);
         var b = ParseVersion(right);

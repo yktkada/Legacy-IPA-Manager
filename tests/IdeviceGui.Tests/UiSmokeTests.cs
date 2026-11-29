@@ -42,17 +42,24 @@ public sealed class UiSmokeTests
                 await MeasureAndLayoutAsync(window);
 
                 var settingsBtn = Assert.IsType<Button>(window.FindName("SettingsButton"));
-                var installToBtn = Assert.IsType<Button>(window.FindName("InstallToButton"));
-                var logToggleBtn = Assert.IsType<Button>(window.FindName("LogToggleButton"));
+                var addRootBtn = Assert.IsType<Button>(window.FindName("AddRootButton"));
+                var incrementalScanBtn = Assert.IsType<Button>(window.FindName("IncrementalScanButton"));
                 var libraryModeBtn = Assert.IsType<Button>(window.FindName("LibraryModeButton"));
                 var deviceAppsModeBtn = Assert.IsType<Button>(window.FindName("DeviceAppsModeButton"));
+                var stopAndSaveBtn = Assert.IsType<Button>(window.FindName("StopAndSaveScanButton"));
                 var deviceTabs = Assert.IsType<TabControl>(window.FindName("DeviceTabs"));
 
+                Assert.Null(window.FindName("LogToggleButton"));
+                Assert.Null(window.FindName("InstallToButton"));
+                Assert.Null(window.FindName("ManageGroupsButton"));
+                Assert.Null(window.FindName("RescanAllButton"));
+                Assert.Null(addRootBtn.Content);
+                Assert.Equal(Strings.Main_Toolbar_AddRoot, System.Windows.Automation.AutomationProperties.GetName(addRootBtn));
                 Assert.Equal(Strings.Main_Toolbar_Settings, settingsBtn.Content);
-                Assert.Equal(Strings.Main_Toolbar_InstallTo, installToBtn.Content);
-                Assert.Equal(Strings.Main_Toolbar_HideLog, logToggleBtn.Content);
+                Assert.Equal(Strings.Main_Library_IncrementalScan, incrementalScanBtn.Content);
                 Assert.Equal(Strings.Main_Library_ModeTitle, libraryModeBtn.Content);
                 Assert.Equal(Strings.Main_DeviceApps_ModeTitle, deviceAppsModeBtn.Content);
+                Assert.Equal(Strings.Main_Scan_StopAndSave, stopAndSaveBtn.Content);
                 Assert.Equal(2, deviceTabs.Items.Count);
             }
             finally
@@ -84,19 +91,35 @@ public sealed class UiSmokeTests
                 await MeasureAndLayoutAsync(window);
 
                 var groupCombo = Assert.IsType<ComboBox>(window.FindName("GroupFilterCombo"));
-                var installToBtn = Assert.IsType<Button>(window.FindName("InstallToButton"));
                 var moreDeviceBtn = Assert.IsType<Button>(window.FindName("MoreDeviceButton"));
+                var singleInstallToMenu = Assert.IsType<MenuItem>(window.FindName("SingleInstallToMenu"));
+                var singleInstallOptionsMenu = Assert.IsType<MenuItem>(window.FindName("SingleInstallOptionsMenu"));
+                var multiSelectBtn = Assert.IsType<Button>(window.FindName("MultiSelectButton"));
+                var selectedCountBadge = Assert.IsType<Border>(window.FindName("LibrarySelectedCountBadge"));
+                var deviceAppsSelectAllBtn = Assert.IsType<Button>(window.FindName("DeviceAppsSelectAllButton"));
+                var deviceAppsClearBtn = Assert.IsType<Button>(window.FindName("DeviceAppsClearSelectionButton"));
                 var deviceTabs = Assert.IsType<TabControl>(window.FindName("DeviceTabs"));
                 var deviceAppsModeBtn = Assert.IsType<Button>(window.FindName("DeviceAppsModeButton"));
                 var queueSuspendBtn = Assert.IsType<Button>(window.FindName("QueueSuspendButton"));
                 var queueCancelBtn = Assert.IsType<Button>(window.FindName("QueueCancelButton"));
                 var clearQueueBtn = Assert.IsType<Button>(window.FindName("ClearQueueButton"));
                 var queueHintText = Assert.IsType<TextBlock>(window.FindName("QueueEmptyHintText"));
+                var libraryGrid = Assert.IsType<DataGrid>(window.FindName("LibraryGrid"));
 
                 var selectedGroup = Assert.IsType<MainViewModel.GroupFilterOption>(groupCombo.SelectedItem);
                 Assert.Equal(vm.ActiveGroupName, selectedGroup.Name);
+                Assert.Contains(vm.GroupComboOptions, o => o.IsManageAction && o.Name == Strings.Main_Menu_ManageGroups);
+                Assert.Equal(Strings.Main_Toolbar_InstallTo, singleInstallToMenu.Header);
+                Assert.Equal(Strings.Main_Menu_InstallOptions, singleInstallOptionsMenu.Header);
+                Assert.Equal(28d, multiSelectBtn.Width);
+                Assert.Null(multiSelectBtn.Content);
+                Assert.Equal(Visibility.Collapsed, selectedCountBadge.Visibility);
+                window.ApplyLibraryColumns(IdeviceGui.ViewModels.Library.LibraryColumns.DefaultStates);
+                Assert.Equal("", libraryGrid.Columns[0].Header);
+                Assert.Equal("", libraryGrid.Columns[1].Header);
+                Assert.Equal(Visibility.Collapsed, deviceAppsSelectAllBtn.Visibility);
+                Assert.Equal(Visibility.Collapsed, deviceAppsClearBtn.Visibility);
 
-                Assert.False(installToBtn.IsEnabled);
                 Assert.False(deviceAppsModeBtn.IsEnabled);
                 Assert.Equal(Visibility.Collapsed, moreDeviceBtn.Visibility);
                 Assert.Equal(Visibility.Collapsed, deviceTabs.Visibility);
@@ -110,7 +133,6 @@ public sealed class UiSmokeTests
                 AddSampleDevices(vm, cli, afc);
                 await MeasureAndLayoutAsync(window);
 
-                Assert.True(installToBtn.IsEnabled);
                 Assert.True(deviceAppsModeBtn.IsEnabled);
                 Assert.Equal(Visibility.Visible, moreDeviceBtn.Visibility);
                 Assert.Equal(Visibility.Visible, deviceTabs.Visibility);
@@ -152,18 +174,22 @@ public sealed class UiSmokeTests
 
                 Assert.Equal(Strings.Settings_Title, settingsWindow.Title);
                 var tabs = Assert.IsType<TabControl>(settingsWindow.FindName("Tabs"));
-                Assert.Equal(9, tabs.Items.Count);
+                Assert.Equal(10, tabs.Items.Count);
 
                 var headers = tabs.Items.OfType<TabItem>().Select(t => t.Header as string).ToList();
                 Assert.Contains(Strings.Settings_Tab_Library, headers);
                 Assert.Contains(Strings.Settings_Tab_Scan, headers);
                 Assert.Contains(Strings.Settings_Tab_Icons, headers);
-                Assert.Contains(Strings.Settings_Tab_Log, headers);
-                Assert.Contains(Strings.Settings_Tab_Layout, headers);
+                Assert.Contains(Strings.Settings_Tab_LogLayout, headers);
+                Assert.Contains(Strings.Settings_Tab_Appearance, headers);
                 Assert.Contains(Strings.Settings_Tab_Queue, headers);
                 Assert.Contains(Strings.Settings_Tab_Device, headers);
                 Assert.Contains(Strings.Settings_Tab_Security, headers);
+                Assert.Contains(Strings.Settings_Tab_Troubleshooting, headers);
                 Assert.Contains(Strings.Settings_Tab_About, headers);
+
+                var fullRescanBtn = Assert.IsType<Button>(settingsWindow.FindName("TroubleshootFullRescanButton"));
+                Assert.Equal(Strings.Main_Library_FullRescan, fullRescanBtn.Content);
 
                 var expectedSecurityHeader = cultureName == "zh-CN" ? "安全" : "Security";
                 Assert.Equal(expectedSecurityHeader, Strings.Settings_Tab_Security);
@@ -189,6 +215,58 @@ public sealed class UiSmokeTests
             }
 
             bindingGuard.AssertNoErrors($"SettingsWindow ({cultureName})");
+        }));
+    }
+
+    [Fact]
+    public void SettingsWindow_OkButton_AppliesSavesAndClosesWindow()
+    {
+        using var ws = new TestWorkspace("ui-smoke-settings-ok");
+        RunWithDataDirectory(ws.Root, () => RunOnStaAsync(async ct =>
+        {
+            using var _ = Strings.UseCultureScope(CultureInfo.GetCultureInfo("zh-CN"));
+            using var bindingGuard = new DataBindingErrorScope();
+
+            var cli = new FakeCliRunner();
+            var afc = new FakeAfcHelper();
+            var mainWindow = new MainWindow(cli, afc, scanRootOverride: ws.Root);
+            var vm = Assert.IsType<MainViewModel>(mainWindow.DataContext);
+            SettingsWindow? settingsWindow = null;
+
+            try
+            {
+                await vm.InitializeAsync();
+                await MeasureAndLayoutAsync(mainWindow);
+
+                settingsWindow = new SettingsWindow(vm, mainWindow)
+                {
+                    Left = -32000,
+                    Top = -32000,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                };
+                var closed = false;
+                settingsWindow.Closed += (_, _) => closed = true;
+                settingsWindow.Show();
+                await MeasureAndLayoutAsync(settingsWindow);
+
+                settingsWindow.ThemeStyleCombo.SelectedIndex = 1; // legacy
+                var okPeer = new System.Windows.Automation.Peers.ButtonAutomationPeer(settingsWindow.OkButton);
+                ((System.Windows.Automation.Provider.IInvokeProvider)okPeer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)).Invoke();
+
+                for (var i = 0; i < 100 && !closed; i++)
+                    await Task.Delay(25, ct);
+
+                Assert.True(closed, "Clicking OK in SettingsWindow must complete ApplyAllAsync and close the window without OnClosing blocking it.");
+            }
+            finally
+            {
+                if (settingsWindow is { IsVisible: true })
+                    settingsWindow.Close();
+                await CloseMainWindowCleanlyAsync(mainWindow, vm, ct);
+            }
+
+            bindingGuard.AssertNoErrors("SettingsWindow.OkButton");
         }));
     }
 

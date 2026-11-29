@@ -47,6 +47,7 @@ internal sealed partial class InstallToWindow : Window, INotifyPropertyChanged
 
     internal InstallToWindow(MainViewModel vm)
     {
+        AppTheme.EnsureForWindow(this);
         InitializeComponent();
         _vm = vm;
         DataContext = this;

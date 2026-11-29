@@ -65,6 +65,7 @@ internal partial class AdvancedFilterWindow : Window
 
     public AdvancedFilterWindow(AdvancedFilterState state, Action<AdvancedFilterState> onApply, Window owner)
     {
+        AppTheme.EnsureForWindow(this);
         InitializeComponent();
         Owner = owner;
         _onApply = onApply;
@@ -75,7 +76,8 @@ internal partial class AdvancedFilterWindow : Window
 
     private void AddGroupUi(AdvancedFilterGroup group)
     {
-        var box = new GroupBox { Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(6) };
+        var box = new GroupBox { Margin = new Thickness(0, 0, 0, 10) };
+        box.SetResourceReference(StyleProperty, "Theme_DialogCardStyle");
         var header = new StackPanel { Orientation = Orientation.Horizontal };
         header.Children.Add(new TextBlock
         {
@@ -149,7 +151,7 @@ internal partial class AdvancedFilterWindow : Window
             .FirstOrDefault(g => g.Count() > 1);
         if (duplicate is not null)
         {
-            MessageBox.Show(this,
+            AppDialog.Show(this,
                 Strings.Format(nameof(Strings.Filter_DuplicateColumnFormat), LabelOf(duplicate.Key)),
                 Strings.Filter_Title,
                 MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -254,8 +256,9 @@ internal partial class AdvancedFilterWindow : Window
                 Child = root,
                 Margin = new Thickness(0, 2, 0, 2),
                 Padding = new Thickness(4),
-                Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF7, 0xF7)),
+                CornerRadius = new CornerRadius(4),
             };
+            Root.SetResourceReference(Border.BackgroundProperty, AppTheme.SurfaceSubtleBrushKey);
             BuildEditor();
             ApplyEnabled();
         }
@@ -352,7 +355,8 @@ internal partial class AdvancedFilterWindow : Window
                 {
                     _phone = new ComboBox { Width = 120, ItemsSource = PhoneSides, SelectedItem = _source.PhoneSide ?? "" };
                     _pad = new ComboBox { Width = 120, ItemsSource = PadSides, SelectedItem = _source.PadSide ?? "", Margin = new Thickness(6, 0, 0, 0) };
-                    _familyPreview = new TextBlock { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Brushes.DimGray };
+                    _familyPreview = new TextBlock { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                    _familyPreview.SetResourceReference(TextBlock.ForegroundProperty, AppTheme.TextSecondaryBrushKey);
                     _phone.SelectionChanged += (_, _) => UpdateFamilyPreview();
                     _pad.SelectionChanged += (_, _) => UpdateFamilyPreview();
                     panel.Children.Add(new TextBlock { Text = Strings.Filter_Family_PhoneSide, VerticalAlignment = VerticalAlignment.Center });

@@ -49,36 +49,34 @@ An **IPA** is the installation package format of an iOS app. This program scans,
 
 | Region | Content |
 |---|---|
-| Top bar | `Add...`, `IPA Index...`, `Install to...`, `Hide log`, `Settings`, plus active device details and `More ▾` |
-| Device tab strip | Fixed leftmost block shows active device run-state colour; one tab per online device with segmented progress blocks; offline tabs greyed out and moved to the end |
-| Left · view switch | `Library` and `Device apps` as two equal-width fixed buttons |
-| Left · library toolbar | Multi-select, user group dropdown, `Manage groups`, `Incremental scan`, `Full rescan`, compatibility filter, advanced filter, merge by BundleId |
-| Left · quick jump bar | Above the grid: horizontal `0–9`, `A–Z`, `#` buttons (supports Chinese Pinyin initials), shared by `Library` and `Device apps` |
-| Left · grid | Virtualized Library rows or Device apps rows; supports `Shift + Mouse Wheel` horizontal scrolling with a 2–3 px slim scrollbar |
-| Right · queue | Queue and progress of the current device tab; defaults to Status / Note / Name / Version / Installed size |
-| Bottom right · log | Operation log; verbose/concise toggle, export, clear; collapsible via button or `Ctrl+L` |
+| Top bar | Segmented capsule (`[+ \| Scan Changes]` for adding a scan root and reconciling changes), `IPA Index...`, `Settings`, plus active device details and `More ▾` |
+| Device tab strip | Icon-only `Refresh` button on the left; one tab per online device (`Model · Version · Total Capacity`, without `iOS` prefix) with full-bleed rounded progress blocks filling the tab background and a `20×20` active-job status block on the left; offline tabs turn muted italic and move to the end |
+| Left · shared toolbar | Single wrapping `ResponsiveToolbarWrapPanel` starting with the `Library \| This Device` segmented switch: Library shows icon-only multi-select, group selector (with `Manage groups...`), compatibility dropdown, filter toggle + `Filter Options...`, 3-state BundleId dropdown (`Collapsed` / `Adjacent` / `Off`), stepless adaptive search box (`96–160 DIP`), and count badges; `This Device` hides `Uninstall Selected / Select All / Clear Selection` until multi-select is active |
+| Left · quick jump bar | Above the grid: horizontal `0–9`, `A–Z`, `#` buttons (supports Chinese Pinyin initials); narrows smoothly with continuous stepless spacing and width compression |
+| Left · grid | Row-virtualized (`ScrollUnit="Pixel"`) for Library or `This Device` rows; first two columns (`✓` at fixed `24 DIP` and `1:1` Icon) are header-text-free, width/order-locked, and unaffected by row highlight colours; hides horizontal scrollbars across lists while supporting `Shift + Mouse Wheel` horizontal scrolling; displays `Enumerating Rootx (1/N)...` during scan and a `Processing...` overlay during large-list (`>2000` rows) filter/BundleId/sort rebuilds |
+| Right · queue | Queue header displays `<Model> · <Device Name> · <Version(Build)> · <Run State>`; queue cards use uniform `3px` spacing and concentric `3px` corner radii, defaulting to Status / Note / Name / Version / Installed size |
+| Bottom right · log | Operation log; verbose/concise toggle, export, clear; collapsible via `Ctrl+L` or `Settings → Log & Layout` |
 
 ### 2.2 Top Bar
 
 | Control | Function |
 |---|---|
-| `Add...` | Submenu: `Add files...` imports selected `.ipa` files; `Add folder...` adds a recursive scan root and triggers a scan |
+| Folder icon button (`+`) | Picks a folder to register as a recursive scan root (rejects overlaps) and immediately scans it |
+| `Scan Changes` | Reconciles new, changed, and missing `.ipa` files across enabled scan roots |
 | `IPA Index...` | Opens the bundled `IdeviceIndex.exe` browser/downloader |
-| `Install to...` | Queues selected packages to all online devices, a picked device, or via the multi-device selection dialog |
-| `Hide log` | Collapses or expands the log pane (`Ctrl+L`) |
-| `Settings` | Opens the settings window (8 setting tabs + About) |
+| `Settings` | Opens the settings window (left vertical navigation across 10 sections including Troubleshooting & About) |
 | Device info & `More ▾` | Shows `Name · Model · iOS(Build) · Free/Total GB · Color · Battery Health%` (+ ECID when wide enough); `More ▾` shows battery telemetry and copies ECID / Serial / UDID / ModelNumber / HardwareModel |
 
 ### 2.3 Devices and Queue
 
 | Control | Function |
 |---|---|
-| `Refresh` | Forces a full re-probe of all connected devices; normal plug/unplug detection is driven by Windows USB events with low-frequency fallback, and automatic incremental refreshes **only probe newly added or recovered devices without disturbing active installs** |
+| `Refresh` (icon button) | Forces a full re-probe of all connected devices; normal plug/unplug detection is driven by Windows USB events with low-frequency fallback, and automatic incremental refreshes **only probe newly added or recovered devices without disturbing active installs** |
 | `Suspend` / `Resume` | One button matching device run state: `Suspend` when Idle/Running; `Resume` when Paused/Suspended/Offline |
 | `Cancel` | Cancels the selected job. During transfer it kills the process tree cleanly; once installing begins, it waits for completion and uninstalls automatically |
 | `Clear` | Removes finished jobs and clears red/yellow/green marks in the library |
 
-Default queue row layout:
+Queue header format: `<Model> · <Device Name> · <Version(Build)> · <Run State>` (name is omitted when identical to model). Default queue row layout:
 
 ```text
 [status progress] | note | app name | version | installed size
@@ -86,30 +84,32 @@ Default queue row layout:
 
 - Notes only appear on Failed / Paused / Suspended jobs.
 - When switching between device tabs, the main window saves and restores the **Library grid's vertical scroll offset** per device `UDID` in memory (queue and log scroll positions are not tracked per tab).
-- `Device apps` supports independent multi-select and batch uninstall.
+- `This Device` supports independent multi-select and batch uninstall; `Install To...` is in the Library context menu.
 
 ### 2.4 Library Toolbar
 
 | Control | Function |
 |---|---|
-| `Multi-select: off` / `Multi-select: N selected` | Toggles multi-select mode and shows selection count |
-| Group dropdown | Switches between `All` and user groups (empty groups greyed out) |
-| `Manage groups` | Creates, renames, and deletes user groups |
-| `Incremental scan` | Reconciles new, changed, and missing files |
-| `Full rescan` | Re-parses every present file cleanly |
+| `Library \| This Device` | Switches left-pane mode; clicking `Library` while active (or right-clicking) adjusts row height (`Small` / `Medium` / `Large`) |
+| Multi-select icon button | Toggles multi-select mode (double-check icon when off, `×` when on); selection count displays in the right badge |
+| Group dropdown | Switches between `All`, user groups, or `Manage groups...` (empty groups greyed out) |
 | Compatibility dropdown | `Off` / `Installable` / `Adapted` (rules in 4.1) |
-| Advanced filter switch + `Advanced filter (N)` | Group-internal AND/OR, cross-group AND; filters by version range, size range, architecture, origin, state, compatibility |
-| `Merge packages with the same BundleID` | Collapses matching BundleIds into group rows with version range and count |
+| Filter toggle + `Filter Options...` | Group-internal AND/OR, cross-group AND; filters by version range, size range, architecture, origin, state, compatibility |
+| BundleId mode dropdown | `Adjacent` (default: no group header row; members grouped adjacently with left blue bar) / `BundleId: Collapsed` (collapsed group rows with range & count) / `Off` (flat sort) |
+| Search box (`96–160 DIP`) | Positioned immediately left of the total count badge; expands/shrinks continuously to fit the current toolbar row, with in-box placeholder (`Search...`), clear button `×`, and options menu `▾` |
+
+> **Tip**: `Full Rescan` (re-parses all present files cleanly) is available under **`Settings → Troubleshooting`**.
 
 ### 2.5 Quick Jump Bar & Grid
 
 | Item | Content |
 |---|---|
-| Quick jump bar | Horizontal **`0–9` / `A–Z` / `#`** bar above the grid supporting English letters, digits, **Chinese Pinyin initials**, and `#` for symbols; adapts on narrow windows in 3 stages: hide unavailable grey buttons → tighten spacing → 2–3 px slim horizontal scrollbar (`Shift + Wheel`) |
-| Columns | Check (`✓`) · Icon · Name · Uncompressed size · Version · Minimum iOS · Device family · Origin · BundleId · Architecture · Original size · Status · File path |
-| Column operations | Drag headers to reorder; drag edges to resize; toggle visibility under `Settings → Library` (all persisted) |
+| Quick jump bar | Horizontal **`0–9` / `A–Z` / `#`** bar above the grid supporting English letters, digits, **Chinese Pinyin initials**, and `#` for symbols; dims unavailable letters and compresses spacing/button widths continuously on narrow windows, falling back to a slim horizontal scrollbar (`Shift + Wheel`) |
+| Columns | `✓` (`24 DIP` fixed) · Icon (`1:1` square) · Name · Installed Size · Version · iOS · Device Family · Origin · BundleId · Architecture · Original Size · Status · File Path |
+| Locked leading columns | `✓` and Icon hide header text (accessible names & `Settings → Library` column toggles remain descriptive), cannot be resized or reordered, and retain status colours without selection tinting |
+| Column operations | Drag headers (from column 3 onward) to reorder; drag edges to resize; toggle visibility under `Settings → Library` (all persisted) |
 | Row height | Small (24 DIP) / Medium (32 DIP) / Large (40 DIP) |
-| Group row | Version range + `N` count; collapsed by default; crisp integer `1` DIP borders |
+| Group row | Shown in `Collapsed` mode with group name, version range, and member count; sorted inline by top matching member, with `1` DIP bottom divider and `7px` left `RowHeader` blue bar/dot cues (`Adjacent` omits group header rows and child prefixes) |
 | Check column | Shows installed status on the active device (rules in 4.2) |
 | Missing rows | Rows whose file is absent on disk turn grey (`IsMissing`); hide via `H` or clean records + rescan via `D` |
 
@@ -126,10 +126,10 @@ Default queue row layout:
 | Gesture | Effect |
 |---|---|
 | Click a column header | Sorts ascending/descending |
-| Click a group row | Expands or collapses that group |
+| Click a group row | Expands or collapses that group in `Collapsed` mode |
 | Double-click a file row (≤ 400 ms) | Arms blue and enqueues or removes from the current device queue |
 | Drag in multi-select mode | Toggles checked state across dragged rows |
-| `Shift + Mouse Wheel` | Horizontal scrolling in grids and the quick jump bar (2–3 px slim scrollbar) |
+| `Shift + Mouse Wheel` | Horizontal scrolling in grids and the quick jump bar (slim scrollbar) |
 | Right-click a data row | Selects that row and opens the context menu (empty grid area clears menu) |
 
 ### 2.8 Context Menu & Keyboard Shortcuts
@@ -152,14 +152,14 @@ Context menu items render their single-letter mnemonic inside the **left icon gu
 | `H` | Show / Hide missing files | Toggles grey missing-file rows |
 | `D` | Delete missing records | Removes dead DB records immediately (never deletes disk files) and automatically runs an incremental rescan |
 
-**Main App — Multi-Select & Device Apps:**
+**Main App — Multi-Select & This Device:**
 
 | Scope | Key | Action |
 |---|---|---|
 | Library (Multi-select) | `A` / `K` | `A` enqueue to all online devices; `K` open `Install to...` dialog |
 | Library (Multi-select) | `S` / `Z` | `S` select all visible rows; `Z` clear selection |
-| Device Apps | `U` / `T` / `D` | `U` uninstall focused app; `T` toggle multi-select; `D` batch uninstall checked apps |
-| Device Apps (Multi-select) | `S` / `Z` | `S` select all; `Z` clear selection |
+| This Device | `U` / `T` / `D` | `U` uninstall focused app; `T` toggle multi-select; `D` batch uninstall checked apps |
+| This Device (Multi-select) | `S` / `Z` | `S` select all; `Z` clear selection |
 
 ### 2.9 Closing Progress Status
 
@@ -217,9 +217,9 @@ Each device has one dedicated serial pump and one memory-only lock (zero IO or c
 | Case | Display |
 |---|---|
 | Same BundleId & exact same version installed | **Green background + ✓** |
-| Same BundleId & different/unknown version installed | **Light blue (`#D6E9FF`), no ✓** |
+| Same BundleId & different/unknown version installed | **White background + ✓ only when Same ID is `Off`**; hidden in `Collapsed` / `Adjacent` |
 | Not installed | White background, no ✓ |
-| Group row | Any member exact match → **Green + ✓**; else any alternate version → **Light blue** |
+| Group row | Any member installed (exact or same-BundleId alternate version) → **Green + ✓** |
 
 ### 4.3 Queue Ordering & Space Accounting
 
@@ -245,23 +245,26 @@ Each device has one dedicated serial pump and one memory-only lock (zero IO or c
 
 ---
 
-## 6. Settings (8 Tabs + About)
+## 6. Settings (10 Navigation Sections)
 
-1. **Library**: row height (24/32/40 DIP), search debounce threshold/delay, default sort column/direction, match mode (`Contains`/`Prefix`/`Exact`), default search columns, merge same BundleId, show missing files, Retina vs `R` label toggle, per-column visibility switches.
-2. **Scan**: scan root list (`RootN`), batch DB write size, **Skip incremental scan on startup** (`SkipStartupScan`).
+Per-tab reset buttons have been unified into **Troubleshooting → Reset all settings to defaults**. Preview changes take effect immediately while only **OK / Apply** persists them; **Cancel** rolls back.
+
+1. **Library**: row height (24/32/40 DIP slider + input), search debounce threshold/delay, default sort column/direction, match mode (`Contains`/`Prefix`/`Exact`), default search columns, same-BundleId display (`Collapsed`/`Adjacent`/`Off`), show missing files, Retina vs `R` label toggle, per-column visibility switches.
+2. **Scan**: scan root list (`RootN` + per-root `Startup` / `Changes` / `Library` visibility toggles), batch DB write size, **Skip incremental scan on startup** (`SkipStartupScan`).
 3. **Icons**: cache limit (default 2048 MB), scale matching, disk downscaling.
-4. **Log**: file log `logs\app.log` toggle (off by default; 5 MB × 3 rotation), detailed mode toggle.
-5. **Layout (and Language)**: hide log pane, overlay width, reset default 45/27/28 column split, **UI language** (`System` / `Simplified Chinese` / `English`, applies on restart).
+4. **Log & Layout**: file log `logs\app.log` toggle (off by default; 5 MB × 3 rotation), detailed mode toggle, hide right log panel (`Ctrl+L`), reset default 45/27/28 column split.
+5. **Appearance**: **Theme style** (`Fluent` default / `Legacy`), **Color mode** (`System`/`Light`/`Dark`), Win11 Mica backdrop & `0.97x` click spring toggles (**all apply live without restart**); **UI language** (`System` / `Simplified Chinese` / `English`, applies on restart).
 6. **Queue**: queue column order & visibility.
 7. **Devices**: poll interval (2 s), disconnect stability window (3 s), auto-resume toggle, automatic retry count (2–5), device info field order & visibility.
 8. **Security**: **Allow writing outside program directory** (off by default; requires confirming an explicit risk dialog with no pre-checked box).
-9. **About**: version & licensing (unaffected by Apply/Cancel/Reset).
+9. **Troubleshooting**: **Full rescan** (pre-scan `QuickCheck`, deep re-parse present files, orphan/dirty cleanup & `REINDEX`/`VACUUM`; incremental scans also run lightweight optimize/WAL checkpoint maintenance) & **Reset all settings to defaults**.
+10. **About**: concise localized summary (`Legacy IPA Manager`), dynamic version, target support (`iOS 10 or earlier`), inline **PolyForm Noncommercial 1.0.0** & **Third-Party Licenses..** dialog links, and link to `IdeviceIndex` update check (unaffected by Apply/Cancel/Reset).
 
 ---
 
-## 7. Data Locations & Privacy
+## 7. Data Locations, Recovery & Privacy
 
-All state lives inside `<program dir>\data` and `<program dir>\logs` (`library.db`, `groups.json`, `icons/`, `deviceicons/`, `tmp/`, `indexer.json`, `index/`, `app.log`, `crash.log`). Writing to `%TEMP%`, `AppData`, `Windows`, or reparse points outside the program directory is always blocked. The main app makes zero network connections.
+All state lives inside `<program dir>\data` and `<program dir>\logs` (`library.db`, `groups.json`, `icons/`, `deviceicons/`, `tmp/`, `indexer.json`, `index/`, `app.log`, `crash.log`). Writing to `%TEMP%`, `AppData`, `Windows`, or reparse points outside the program directory is always blocked. If `library.db` is corrupted, startup automatically renames the damaged database and its WAL/SHM sidecars to `*.corrupt.<timestamp>` and recreates a clean database. The main app makes zero network connections.
 
 ---
 
@@ -270,14 +273,14 @@ All state lives inside `<program dir>\data` and `<program dir>\logs` (`library.d
 <p><img src="assets/index-icon.png" width="72" alt="IdeviceIndex icon" /></p>
 
 Open via `IPA Index...` or `IdeviceIndex.exe`:
-- **Import & Remote Updates**: supports local `index.db` (copy or read-only external link), `manifest.json` / `entries.jsonl(.gz)` / `.json` full rebuilds or incremental `upsert`/`delete` deltas, and `Index.UpdateUrl` remote updates.
-- **200,000+ Row Virtual List & Shortcuts**: defaults to full virtualized scrolling (optional 500-row paging in Settings), shared **`0–9 / A–Z / #` Pinyin jump bar**, `Shift + Wheel` horizontal scroll, and `93`-version iOS quick filter (`2.0`–`10.3.4`). Shortcuts (`<Letter>` in menu / `Ctrl+Alt+<Letter>` global): `G` expand/collapse, `Q` enqueue focused, `S` enqueue checked, `C` copy submenu (`N/B/V/O`), `H` row height (`S/M/L`), `Z` clear selection, `Ctrl+L` toggle right pane.
-- **Verified `aria2c` & IPC Auto-Import**: validates `<program dir>\aria2c.exe` (1.37.0) via 4-step SHA-256 verification and notifies `IdeviceGui` via the `IdeviceGui.Import.v1` named pipe when downloads finish inside a scan root.
+- **Import & Remote Updates**: supports local `index.db` (copy or read-only external link), `manifest.json` / `entries.jsonl(.gz)` / `.json` full rebuilds or incremental `upsert`/`delete` deltas, and `Index.UpdateUrl` remote updates. Third-party index integrators can follow [docs/INDEX-SCHEMA.md](docs/INDEX-SCHEMA.md) and [examples/index/sample-index.json](examples/index/sample-index.json).
+- **200,000+ Row Virtual List, Unified Toolbar & Shortcuts**: row-virtualized (`ScrollUnit="Pixel"`) full scrolling with drag-muted viewport icon decoding (optional 500-row batch paging in Settings), shared **stepless `0–9 / A–Z / #` Pinyin jump bar**, hidden horizontal scrollbars across lists with `Shift + Wheel` horizontal scroll, merged **`Device: All`** filter dropdown, unified segmented **`iOS`** filter capsule (`≤ / < / = / ≥ / >`, fixed-width input fitting `26.7.10` with `Version` watermark, and `93`-version `2.0`–`10.3.4` catalog), **`BundleId` 3-state selector** (`Collapsed` / `Adjacent` / `Off`), unified **`96–160 DIP` adaptive search box**, and clean Details panel (hidden when unselected, collapsed empty description section, and auto-sized source list with no nested scrollbars). Shortcuts (`<Letter>` in menu / `Ctrl+Alt+<Letter>` global): `G` expand/collapse (in `Collapsed` mode), `Q` enqueue focused, `S` enqueue checked, `C` copy submenu (`N/B/V/O`), `H` row height (`S/M/L`), `Z` clear selection, `Ctrl+L` toggle right pane.
+- **7-Tab Settings, Update Check & Hardened `aria2c` IPC Auto-Import**: shares the left-rail navigation design (`General & UI` / `Appearance` / `Download` / `Network & Import` / `Security` / `Troubleshooting` / `About` with configurable release checks and a unified dual-resolution `app.ico`), re-verifies `<program dir>\aria2c.exe` (1.37.0) via 4-step SHA-256 before spawning (`--no-conf=true`, DHT/LPD/PEX disabled, `--check-certificate=true`, control-char/proxy sanitization, and `.part` reparse-point guards), and notifies `IdeviceGui` via the `IdeviceGui.Import.v1` named pipe when downloads finish inside a scan root.
 
 ---
 
 ## 9. License & Assets
 
 - Application code (`1.1.0+`): **PolyForm Noncommercial License 1.0.0** ([LICENSE](LICENSE)).
-- Bundled `aria2c.exe` (1.37.0): **GPL-2.0** (`aria2-LICENSE.txt`, `aria2-SOURCE.txt`).
+- Third-party components & bundled `aria2c.exe` (1.37.0, GPL-2.0) / `ideviceinstaller` / `libimobiledevice`: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `LICENSES\` (`LICENSES\aria2-LICENSE.txt`, `LICENSES\aria2-SOURCE.txt`, etc.).
 - Custom application icons were created with Gemini and ChatGPT.

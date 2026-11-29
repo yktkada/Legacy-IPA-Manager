@@ -66,7 +66,7 @@ internal static class LibraryColumns
 
     public static IReadOnlyList<ColumnSpec> Defaults { get; } = new[]
     {
-        new ColumnSpec(Installed, static () => "✓", 13, 11),   // 2026-11-02 用户定：宽度砍半
+        new ColumnSpec(Installed, static () => "✓", 24, 24),   // 2026-11-28 用户定：勾列改宽为 24px（表头去左右留白）
         new ColumnSpec(Icon, static () => Strings.Main_Column_Icon, 44, 40),
         new ColumnSpec(Name, static () => Strings.Main_Column_Name, 170, 120),
         new ColumnSpec(Origin, static () => Strings.Main_Column_Origin, 110, 90),
@@ -146,8 +146,9 @@ internal static class LibraryColumns
             SettingsStore.SetString(db, GridColumnsVersionKey, LayoutVersion.ToString(CultureInfo.InvariantCulture));
             return migrated;
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Trace.TraceWarning($"LibraryColumns.Load failed: {ex.GetType().Name}: {ex.Message}");
             return DefaultStates;
         }
     }
@@ -276,8 +277,9 @@ internal static class LibraryColumns
         {
             items = JsonSerializer.Deserialize<ColumnDto[]>(raw, JsonOptions);
         }
-        catch
+        catch (Exception ex)
         {
+            System.Diagnostics.Trace.TraceWarning($"LibraryColumns.ParseCore failed: {ex.GetType().Name}: {ex.Message}");
             return DefaultStates;
         }
 

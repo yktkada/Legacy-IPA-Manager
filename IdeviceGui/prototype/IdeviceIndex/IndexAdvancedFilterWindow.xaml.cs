@@ -30,6 +30,7 @@ internal partial class IndexAdvancedFilterWindow : Window
         Action<IndexAdvancedFilterState> onApply,
         Window? owner = null)
     {
+        AppTheme.EnsureForWindow(this);
         InitializeComponent();
         Owner = owner;
         _onApply = onApply;
@@ -43,7 +44,8 @@ internal partial class IndexAdvancedFilterWindow : Window
 
     private void AddGroupUi(IndexAdvancedFilterGroup group)
     {
-        var box = new GroupBox { Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(6) };
+        var box = new GroupBox { Margin = new Thickness(0, 0, 0, 10) };
+        box.SetResourceReference(StyleProperty, "Theme_DialogCardStyle");
         var header = new StackPanel { Orientation = Orientation.Horizontal };
         header.Children.Add(new TextBlock
         {
@@ -227,8 +229,8 @@ internal partial class IndexAdvancedFilterWindow : Window
                 Child = root,
                 Margin = new Thickness(0, 2, 0, 2),
                 Padding = new Thickness(4),
-                Background = new SolidColorBrush(Color.FromRgb(0xF7, 0xF7, 0xF7)),
             };
+            Root.SetResourceReference(Border.BackgroundProperty, AppTheme.SurfaceSubtleBrushKey);
             BuildEditor();
             ApplyEnabled();
         }

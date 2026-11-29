@@ -100,9 +100,9 @@ internal sealed record DownloadSettings
             Timeout = FallbackInt(Timeout, 10, 600, 60),
             Continue = Continue,
             ProxyMode = NormalizeEnum(ProxyMode, ProxySystem, ProxySystem, ProxyManual, ProxyNone),
-            ProxyUrl = (ProxyUrl ?? "").Trim(),
-            ProxyBypass = ProxyBypass is null ? "<local>" : ProxyBypass.Trim(),
-            UserAgent = string.IsNullOrWhiteSpace(UserAgent) ? "LegacyIPAManager/1.0" : UserAgent.Trim(),
+            ProxyUrl = NormalizeProxyUrl(ProxyUrl),
+            ProxyBypass = ProxyBypass is null ? "<local>" : SanitizeSingleLine(ProxyBypass),
+            UserAgent = SanitizeUserAgent(UserAgent),
             SessionDirMode = NormalizeEnum(SessionDirMode, SessionProgram, SessionProgram, SessionTarget, SessionCustom),
             SessionDirCustom = (SessionDirCustom ?? "").Trim(),
             ControlFileMode = NormalizeEnum(ControlFileMode, ControlSameAsPart, ControlSameAsPart, ControlSession),
@@ -118,6 +118,38 @@ internal sealed record DownloadSettings
 
     internal static int FallbackInt(int value, int min, int max, int fallback)
         => value >= min && value <= max ? value : fallback;
+
+    internal static string SanitizeSingleLine(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        var chars = new char[raw.Length];
+        var len = 0;
+        foreach (var ch in raw.Trim())
+        {
+            if (ch < 0x20 || ch == 0x7F) continue;
+            chars[len++] = ch;
+        }
+        return new string(chars, 0, len).Trim();
+    }
+
+    internal static string SanitizeUserAgent(string? raw)
+    {
+        var cleaned = SanitizeSingleLine(raw);
+        return string.IsNullOrWhiteSpace(cleaned) ? "LegacyIPAManager/1.0" : cleaned;
+    }
+
+    internal static string NormalizeProxyUrl(string? raw)
+    {
+        var cleaned = SanitizeSingleLine(raw);
+        if (cleaned.Length == 0) return "";
+        if (!Uri.TryCreate(cleaned, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host))
+            return "";
+        return uri.Scheme.ToLowerInvariant() switch
+        {
+            "http" or "https" or "socks4" or "socks4a" or "socks5" or "socks5h" => uri.AbsoluteUri.TrimEnd('/'),
+            _ => "",
+        };
+    }
 
     internal static string NormalizeDir(string? raw, string fallbackDir)
     {

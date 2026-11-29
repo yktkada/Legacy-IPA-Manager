@@ -32,6 +32,26 @@ internal sealed class BulkObservableCollection<T> : ObservableCollection<T>
         OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
     }
 
+    public void AddRange(IReadOnlyList<T> items)
+    {
+        if (items.Count == 0) return;
+        CheckReentrancy();
+        _suppressNotification = true;
+        try
+        {
+            if (Items is List<T> backingList) backingList.EnsureCapacity(Items.Count + items.Count);
+            for (var i = 0; i < items.Count; i++) Items.Add(items[i]);
+        }
+        finally
+        {
+            _suppressNotification = false;
+        }
+
+        OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+
     protected override void OnCollectionChanged(NotifyCollectionChangedEventArgs e)
     {
         if (!_suppressNotification) base.OnCollectionChanged(e);

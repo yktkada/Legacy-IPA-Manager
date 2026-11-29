@@ -149,6 +149,13 @@ public sealed class JumpBarAndMenuTests
             bar.UpdateAvailability(counts);
             bar.ApplyResponsiveLayoutForTests(760);
             Assert.Equal(GuiJumpTier.Compact, bar.CurrentTierForTests);
+            var scaleAt760 = bar.CurrentScaleForTests;
+            bar.ApplyResponsiveLayoutForTests(620);
+            Assert.Equal(GuiJumpTier.Compact, bar.CurrentTierForTests);
+            var scaleAt620 = bar.CurrentScaleForTests;
+            Assert.True(scaleAt760 is > 0.0 and < 1.0);
+            Assert.True(scaleAt620 is > 0.0 and < 1.0);
+            Assert.True(scaleAt760 > scaleAt620, $"Stepless scale should compress continuously: 760={scaleAt760}, 620={scaleAt620}");
 
             bar.ApplyResponsiveLayoutForTests(120);
             Assert.Equal(GuiJumpTier.Scroll, bar.CurrentTierForTests);

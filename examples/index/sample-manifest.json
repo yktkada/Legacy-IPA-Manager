@@ -1,0 +1,17 @@
+{
+  "schema": "legacy-ipa-index",
+  "schema_version": 1,
+  "revision": "2026-11-29.1",
+  "entries": {
+    "path": "entries.jsonl.gz",
+    "format": "jsonl",
+    "compression": "gzip"
+  },
+  "deltas": [
+    {
+      "path": "delta-2026-11-29.jsonl",
+      "format": "jsonl",
+      "compression": "none"
+    }
+  ]
+}

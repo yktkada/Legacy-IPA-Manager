@@ -1,0 +1,485 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime"
+                    xmlns:theme="clr-namespace:IdeviceShared">
+
+    <!-- Classic Legacy Theme Metrics (restores exact 7c8805f Aero2 look) -->
+    <Thickness x:Key="Theme_MainDockMargin">12</Thickness>
+    <Thickness x:Key="Theme_IndexDockMargin">10</Thickness>
+    <Thickness x:Key="Theme_DialogMargin">16,14,16,14</Thickness>
+    <Thickness x:Key="Theme_DialogButtonBarMargin">0,12,0,0</Thickness>
+    <Thickness x:Key="Theme_SettingsScrollPadding">14</Thickness>
+    <Thickness x:Key="Theme_WorkspaceGap">0</Thickness>
+    <Thickness x:Key="Theme_ToolbarItemMargin">0,0,6,6</Thickness>
+    <Thickness x:Key="Theme_CellSeparatorThickness">0,0,0.5,0</Thickness>
+    <Thickness x:Key="Theme_CellPadding">2,0</Thickness>
+    <Thickness x:Key="Theme_CountBadgeMargin">2,0,0,6</Thickness>
+    <Thickness x:Key="Theme_IndexCountBadgeMargin">0,0,10,4</Thickness>
+    <Thickness x:Key="Theme_StatusPopupMargin">0</Thickness>
+    <sys:Double x:Key="Theme_StatusPopupHOffset">0</sys:Double>
+    <sys:Double x:Key="Theme_StatusPopupVOffset">-1</sys:Double>
+    <Thickness x:Key="Theme_CjkOpticalOffset">0</Thickness>
+
+    <CornerRadius x:Key="Theme_CardCornerRadius">0</CornerRadius>
+    <CornerRadius x:Key="Theme_ControlCornerRadius">0</CornerRadius>
+    <CornerRadius x:Key="Theme_ListCornerRadius">0</CornerRadius>
+    <CornerRadius x:Key="Theme_JumpBarCornerRadius">0</CornerRadius>
+    <Thickness x:Key="Theme_JumpBarBorderThickness">0,0,0,1</Thickness>
+
+    <sys:Double x:Key="Theme_ToolbarControlHeight">24</sys:Double>
+    <FontFamily x:Key="Theme_ToolbarFontFamily">Microsoft YaHei UI</FontFamily>
+    <Visibility x:Key="Theme_FluentOnlyVisibility">Collapsed</Visibility>
+    <Visibility x:Key="Theme_LegacyOnlyVisibility">Visible</Visibility>
+
+    <Style TargetType="ComboBox">
+        <Setter Property="theme:ThemeEffects.PopupPassThrough" Value="True" />
+    </Style>
+
+    <Style x:Key="Theme_ToolbarButtonStyle" TargetType="Button">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style x:Key="Theme_MultiSelectIconButtonStyle" TargetType="Button" BasedOn="{StaticResource Theme_ToolbarButtonStyle}">
+        <Setter Property="Width" Value="24" />
+        <Setter Property="MinWidth" Value="24" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Content" Value="{x:Null}" />
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <Path x:Name="IconPath"
+                          Width="12" Height="12" Stretch="Uniform"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"
+                          Data="{x:Static theme:ThemeIcons.MultiSelect}" />
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ButtonBase}}" Value="Active">
+                            <Setter TargetName="IconPath" Property="Data" Value="{x:Static theme:ThemeIcons.Cancel}" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <Trigger Property="Tag" Value="Active">
+                <Setter Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="Theme_AccentButtonStyle" TargetType="Button">
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
+    <Style x:Key="Theme_SubtleButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <Style x:Key="Theme_ResetButtonStyle" TargetType="Button">
+        <Setter Property="Padding" Value="8,2" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+
+    <Style x:Key="Theme_ToolbarComboBoxStyle" TargetType="ComboBox">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FontSize" Value="12" />
+    </Style>
+
+    <Style x:Key="Theme_SearchBoxBorderStyle" TargetType="ContentControl">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Theme_BorderBrush}" />
+        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="4">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Theme_IndexSearchBoxBorderStyle" TargetType="ContentControl" BasedOn="{StaticResource Theme_SearchBoxBorderStyle}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="0">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Theme_SearchTextBoxStyle" TargetType="TextBox">
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
+
+    <Style x:Key="Theme_SegmentedGroupBorderStyle" TargetType="Border">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="Theme_SegmentedInnerCheckStyle" TargetType="CheckBox">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="2,0,4,0" />
+    </Style>
+
+    <Style x:Key="Theme_SegmentedInnerButtonStyle" TargetType="Button" BasedOn="{StaticResource Theme_ToolbarButtonStyle}">
+        <Style.Triggers>
+            <Trigger Property="Tag" Value="Active">
+                <Setter Property="FontWeight" Value="Bold" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="Theme_SegmentedInnerComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource Theme_ToolbarComboBoxStyle}">
+        <Setter Property="Height" Value="22" />
+        <Setter Property="MinHeight" Value="22" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+
+    <Style x:Key="Theme_AddRootIconButtonStyle" TargetType="Button" BasedOn="{StaticResource Theme_SegmentedInnerButtonStyle}">
+        <Setter Property="Width" Value="24" />
+        <Setter Property="MinWidth" Value="24" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Content" Value="{x:Null}" />
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <Path Width="12" Height="12" Stretch="Uniform"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"
+                          Data="{x:Static theme:ThemeIcons.AddFolder}" />
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Theme_RefreshIconButtonStyle" TargetType="Button" BasedOn="{StaticResource Theme_ToolbarButtonStyle}">
+        <Setter Property="Width" Value="24" />
+        <Setter Property="MinWidth" Value="24" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Content" Value="{x:Null}" />
+        <Setter Property="ContentTemplate">
+            <Setter.Value>
+                <DataTemplate>
+                    <Path Width="12" Height="12" Stretch="Uniform"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"
+                          Data="{x:Static theme:ThemeIcons.Refresh}" />
+                </DataTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="Theme_InstalledColumnHeaderStyle" TargetType="DataGridColumnHeader">
+        <Setter Property="Padding" Value="0,5" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="Theme_CountBadgeStyle" TargetType="Border">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <Style x:Key="Theme_SectionCardStyle" TargetType="GroupBox">
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="Margin" Value="0" />
+    </Style>
+
+    <Style x:Key="Theme_DialogCardStyle" TargetType="GroupBox">
+        <Setter Property="Padding" Value="10,8" />
+        <Setter Property="Margin" Value="0" />
+    </Style>
+
+    <Style x:Key="Theme_GridSplitterStyle" TargetType="GridSplitter">
+        <Setter Property="Background" Value="{DynamicResource Theme_SplitterBrush}" />
+    </Style>
+
+    <Style x:Key="Theme_CardListBoxStyle" TargetType="ListBox">
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Hidden" />
+        <Setter Property="theme:ThemeEffects.SmartWheelScrolling" Value="True" />
+    </Style>
+
+    <Style x:Key="Theme_SettingsCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+
+    <Style x:Key="Theme_SettingsTabControlStyle" TargetType="TabControl">
+        <Setter Property="TabStripPlacement" Value="Left" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+
+    <Style x:Key="Theme_SettingsTabItemStyle" TargetType="TabItem">
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="MinWidth" Value="136" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    </Style>
+
+    <Style x:Key="Theme_StatusBarStyle" TargetType="StatusBar" />
+
+    <Style x:Key="Theme_StatusPopupBorderStyle" TargetType="ContentControl">
+        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Theme_BorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="10,8" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="6"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <ControlTemplate x:Key="Theme_DeviceTabTemplate" TargetType="TabItem">
+        <Border x:Name="Bd"
+                Height="{DynamicResource Theme_ToolbarControlHeight}"
+                Background="{DynamicResource Theme_TabInactiveBgBrush}"
+                BorderBrush="{DynamicResource Theme_BorderBrush}"
+                BorderThickness="1,1,1,0"
+                SnapsToDevicePixels="True">
+            <Grid>
+                <ItemsControl ItemsSource="{Binding TabBlocks}" Panel.ZIndex="0" IsHitTestVisible="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="1" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Rectangle Stroke="{DynamicResource Theme_SurfaceCardBrush}" StrokeThickness="0.5">
+                                <Rectangle.Style>
+                                    <Style TargetType="Rectangle">
+                                        <Setter Property="Fill" Value="Transparent" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Visual}" Value="Failed">
+                                                <Setter Property="Fill" Value="{DynamicResource Theme_FailedRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Visual}" Value="UninstallActive">
+                                                <Setter Property="Fill" Value="{DynamicResource Theme_UninstallActiveRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Visual}" Value="InstallActive">
+                                                <Setter Property="Fill" Value="{DynamicResource Theme_InstallActiveRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Visual}" Value="Paused">
+                                                <Setter Property="Fill" Value="{DynamicResource Theme_PausedRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Visual}" Value="UninstallWaiting">
+                                                <Setter Property="Fill" Value="{DynamicResource Theme_UninstallWaitingRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Visual}" Value="InstallWaiting">
+                                                <Setter Property="Fill" Value="{DynamicResource Theme_InstallWaitingRowBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Visual}" Value="Succeeded">
+                                                <Setter Property="Fill" Value="{DynamicResource Theme_InstalledRowBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Rectangle.Style>
+                            </Rectangle>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ContentPresenter ContentSource="Header"
+                                  Margin="8,0"
+                                  Panel.ZIndex="1"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme_TabSelectedBgBrush}" />
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <Style x:Key="Theme_QueueItemAccentStyle" TargetType="ListBoxItem">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+    </Style>
+
+    <Style x:Key="Theme_IndexQueueItemAccentStyle" TargetType="ListBoxItem" BasedOn="{StaticResource Theme_QueueItemAccentStyle}">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+
+    <Thickness x:Key="Theme_QueueItemPadding">4,0</Thickness>
+    <Thickness x:Key="Theme_QueueItemMargin">0</Thickness>
+    <ControlTemplate x:Key="Theme_QueueItemTemplate" TargetType="ListBoxItem">
+        <Border x:Name="ItemCard"
+                Background="{TemplateBinding Background}"
+                SnapsToDevicePixels="True">
+            <Grid>
+                <Border x:Name="ProgressTrack"
+                        Background="{DynamicResource Theme_InstallWaitingRowBrush}"
+                        ClipToBounds="True"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"
+                        SnapsToDevicePixels="True">
+                    <Grid>
+                        <Border x:Name="ProgressFill"
+                                Background="{DynamicResource Theme_InstallActiveRowBrush}"
+                                RenderTransformOrigin="0,0"
+                                theme:ThemeEffects.QueueProgressRatio="{Binding QueueProgressRatio, FallbackValue=0}"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True">
+                            <Border.RenderTransform>
+                                <ScaleTransform ScaleX="0" />
+                            </Border.RenderTransform>
+                        </Border>
+                        <Border x:Name="PulseFill"
+                                Background="{DynamicResource Theme_InstallActiveRowBrush}"
+                                Opacity="0.9"
+                                Visibility="Collapsed"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True">
+                            <Border.OpacityMask>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0.45,0">
+                                    <LinearGradientBrush.RelativeTransform>
+                                        <TranslateTransform X="-0.45" />
+                                    </LinearGradientBrush.RelativeTransform>
+                                    <GradientStop Color="#00FFFFFF" Offset="0" />
+                                    <GradientStop Color="#FFFFFFFF" Offset="0.5" />
+                                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.OpacityMask>
+                        </Border>
+                    </Grid>
+                </Border>
+                <Border x:Name="SelectionBorder"
+                        BorderBrush="{DynamicResource Theme_SelectedAccentPillBrush}"
+                        BorderThickness="1"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"
+                        SnapsToDevicePixels="True" />
+                <Grid Margin="{TemplateBinding Padding}">
+                    <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />
+                </Grid>
+            </Grid>
+        </Border>
+        <ControlTemplate.Triggers>
+            <DataTrigger Binding="{Binding HasQueueProgress, FallbackValue=False}" Value="True">
+                <Setter TargetName="ProgressTrack" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsQueueProgressPaused, FallbackValue=False}" Value="True">
+                <Setter TargetName="ProgressTrack" Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+                <Setter TargetName="ProgressFill" Property="Background" Value="{DynamicResource Theme_PausedRowBrush}" />
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding HasQueueProgress, FallbackValue=False}" Value="True" />
+                    <Condition Binding="{Binding IsQueueProgressIndeterminate, FallbackValue=False}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="ProgressFill" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="PulseFill" Property="Visibility" Value="Visible" />
+                <MultiDataTrigger.EnterActions>
+                    <BeginStoryboard x:Name="QueuePulseStoryboard">
+                        <Storyboard RepeatBehavior="Forever">
+                            <DoubleAnimation Storyboard.TargetName="PulseFill"
+                                             Storyboard.TargetProperty="(UIElement.OpacityMask).(Brush.RelativeTransform).(TranslateTransform.X)"
+                                             From="-0.45" To="1.05" Duration="0:0:1.25">
+                                <DoubleAnimation.EasingFunction>
+                                    <CubicEase EasingMode="EaseInOut" />
+                                </DoubleAnimation.EasingFunction>
+                            </DoubleAnimation>
+                        </Storyboard>
+                    </BeginStoryboard>
+                </MultiDataTrigger.EnterActions>
+                <MultiDataTrigger.ExitActions>
+                    <StopStoryboard BeginStoryboardName="QueuePulseStoryboard" />
+                </MultiDataTrigger.ExitActions>
+            </MultiDataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True" />
+                    <Condition Binding="{Binding HasQueueProgress, FallbackValue=False}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="SelectionBorder" Property="Visibility" Value="Visible" />
+            </MultiDataTrigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <ControlTemplate x:Key="Theme_DataGridCellTemplate" TargetType="DataGridCell">
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                Padding="{TemplateBinding Padding}"
+                SnapsToDevicePixels="True">
+            <ContentPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+        </Border>
+    </ControlTemplate>
+
+    <Style x:Key="{ComponentResourceKey ResourceId=DataGridSelectAllButtonStyle, TypeInTargetAssembly={x:Type DataGrid}}" TargetType="Button">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{DynamicResource Theme_SurfaceSubtleBrush}"
+                            BorderBrush="{DynamicResource Theme_GridLineBrush}"
+                            BorderThickness="0,0,0,1" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

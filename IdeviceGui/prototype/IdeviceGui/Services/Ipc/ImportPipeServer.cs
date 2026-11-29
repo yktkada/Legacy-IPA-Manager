@@ -130,7 +130,17 @@ internal sealed class ImportPipeServer : IAsyncDisposable
 
     private async Task HandleClientAsync(NamedPipeServerStream stream)
     {
-        using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        if (_disposed || _cts.IsCancellationRequested) return;
+        CancellationTokenSource reqCts;
+        try
+        {
+            reqCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        using var _ = reqCts;
         reqCts.CancelAfter(RequestIoTimeout);
         var ct = reqCts.Token;
 
@@ -357,6 +367,7 @@ internal sealed class ImportPipeServer : IAsyncDisposable
             }
         }
 
-        _cts.Dispose();
+        if (_inFlight.IsEmpty)
+            _cts.Dispose();
     }
 }

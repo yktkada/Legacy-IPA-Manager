@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.IO;
 using System.IO.Compression;
@@ -60,10 +61,17 @@ internal sealed class DeepParseResult
 }
 
 /// <summary>图标解码结果（已还原成标准 PNG 字节 + 缓存键）。</summary>
-internal sealed record IconLoadResult(byte[] PngBytes, string IconKey, int Width, int Height, bool UsedFallback = false)
+internal sealed record IconLoadResult(
+    byte[] PngBytes,
+    string IconKey,
+    int Width,
+    int Height,
+    bool UsedFallback = false,
+    int BucketPx = 0)
 {
-    /// <summary>图标内容置空（只留键），用于把"该行引用了哪些图标"传出来做引用计数。</summary>
-    public static IconLoadResult KeyOnly(string iconKey) => new(Array.Empty<byte>(), iconKey, 0, 0);
+    /// <summary>图标内容置空（只留键），用于已命中磁盘缓存或仅传回缓存键的场景。</summary>
+    public static IconLoadResult KeyOnly(string iconKey, int bucketPx = 0) =>
+        new(Array.Empty<byte>(), iconKey, 0, 0, BucketPx: bucketPx);
 }
 
 /// <summary>
@@ -88,6 +96,20 @@ internal static class IpaDeepReader
         Func<DeepParseResult, (IpaIconEntry Entry, int Bucket)?>? iconPicker,
         Func<byte[], PngCodec.DecodedPng?>? fallbackDecoder,
         out IconLoadResult? loadedIcon,
+        out string? iconError) =>
+        Read(path, iconPicker, fallbackDecoder, isIconCached: null, out loadedIcon, out iconError);
+
+    /// <summary>
+    /// 一次打开 zip 完成深解析并顺带解码选中图标（P3-1：避免每个带图 IPA 两次打开 zip）。
+    /// 当 <paramref name="isIconCached"/> 命中时跳过 PNG/CgBI 解码、缩放与重编码。
+    /// 图标解码失败只记入 <paramref name="iconError"/>，不影响 <see cref="DeepParseResult.Error"/>。
+    /// </summary>
+    internal static DeepParseResult Read(
+        string path,
+        Func<DeepParseResult, (IpaIconEntry Entry, int Bucket)?>? iconPicker,
+        Func<byte[], PngCodec.DecodedPng?>? fallbackDecoder,
+        Func<string, int, bool>? isIconCached,
+        out IconLoadResult? loadedIcon,
         out string? iconError)
     {
         loadedIcon = null;
@@ -97,9 +119,12 @@ internal static class IpaDeepReader
         {
             using var zip = ZipFile.OpenRead(path);
             var infoEntry = zip.Entries.FirstOrDefault(e =>
-                EntryName(e).StartsWith("Payload/", StringComparison.OrdinalIgnoreCase) &&
-                EntryName(e).EndsWith(".app/Info.plist", StringComparison.OrdinalIgnoreCase) &&
-                CountSlashes(EntryName(e)) == 2);
+            {
+                var entryName = EntryName(e);
+                return entryName.StartsWith("Payload/", StringComparison.OrdinalIgnoreCase) &&
+                       entryName.EndsWith(".app/Info.plist", StringComparison.OrdinalIgnoreCase) &&
+                       CountSlashes(entryName) == 2;
+            });
             if (infoEntry is null)
             {
                 result.Error = "包内未找到 Payload/*.app/Info.plist";
@@ -134,8 +159,9 @@ internal static class IpaDeepReader
             var exeFullName = result.Executable.Length > 0 ? appPrefix + result.Executable : null;
             var hasEmbeddedProvision = false;
             var hasScInfo = false;
+            ZipArchiveEntry? exeEntry = null;
 
-            // 一次遍历：体积累加 + 收集图标候选
+            // 一次遍历：体积累加 + 收集图标候选 + 捕获主可执行条目
             foreach (var entry in zip.Entries)
             {
                 var name = EntryName(entry);
@@ -153,7 +179,10 @@ internal static class IpaDeepReader
                         if (name.StartsWith(appPrefix + "PlugIns/", StringComparison.OrdinalIgnoreCase))
                             result.PlugInsSize += entry.Length;
                         if (exeFullName is not null && name.Equals(exeFullName, StringComparison.OrdinalIgnoreCase))
+                        {
                             result.ExecutableSize = entry.Length;
+                            exeEntry = entry;
+                        }
                         if (name.Equals(appPrefix + "embedded.mobileprovision", StringComparison.OrdinalIgnoreCase))
                             hasEmbeddedProvision = true;
                         if (name.StartsWith(appPrefix + "SC_Info/", StringComparison.OrdinalIgnoreCase))
@@ -171,8 +200,7 @@ internal static class IpaDeepReader
                 bool isCgbi, isJpeg;
                 try
                 {
-                    var head = ReadHead(entry, 65536);   // JPEG 的 EXIF/APP 段可能很长，4 KB 读不到 SOF
-                    (width, height, isCgbi, isJpeg) = ImageProbe.Probe(head);
+                    (width, height, isCgbi, isJpeg) = ReadImageHead(entry);
                 }
                 catch
                 {
@@ -196,7 +224,6 @@ internal static class IpaDeepReader
             // 架构：按 CFBundleExecutable 定位可执行文件，读前 4 KB
             if (exeFullName is not null)
             {
-                var exeEntry = zip.Entries.FirstOrDefault(e => EntryName(e).Equals(exeFullName, StringComparison.OrdinalIgnoreCase));
                 if (exeEntry is not null)
                     result.Arch = MachO.ReadArch(ReadHead(exeEntry, 4096));
                 else
@@ -209,7 +236,7 @@ internal static class IpaDeepReader
 
             if (iconPicker is not null && iconPicker(result) is { } picked)
             {
-                loadedIcon = LoadIconFromZip(zip, picked.Entry, picked.Bucket, fallbackDecoder, out iconError);
+                loadedIcon = LoadIconFromZip(zip, picked.Entry, picked.Bucket, fallbackDecoder, isIconCached, out iconError);
             }
 
             return result;
@@ -239,7 +266,7 @@ internal static class IpaDeepReader
         try
         {
             using var zip = ZipFile.OpenRead(path);
-            return LoadIconFromZip(zip, candidate, bucketPx, fallbackDecoder, out error);
+            return LoadIconFromZip(zip, candidate, bucketPx, fallbackDecoder, isIconCached: null, out error);
         }
         catch (Exception ex)
         {
@@ -249,7 +276,7 @@ internal static class IpaDeepReader
     }
 
     private static IconLoadResult? LoadIconFromZip(ZipArchive zip, IpaIconEntry candidate, int bucketPx,
-        Func<byte[], PngCodec.DecodedPng?>? fallbackDecoder, out string? error)
+        Func<byte[], PngCodec.DecodedPng?>? fallbackDecoder, Func<string, int, bool>? isIconCached, out string? error)
     {
         error = null;
         try
@@ -263,6 +290,8 @@ internal static class IpaDeepReader
 
             var raw = ReadEntry(entry);
             var iconKey = Convert.ToHexString(SHA1.HashData(raw)).ToLowerInvariant();
+            if (isIconCached is not null && isIconCached(iconKey, bucketPx))
+                return IconLoadResult.KeyOnly(iconKey, bucketPx);
 
             PngCodec.DecodedPng decoded;
             var usedFallback = false;
@@ -293,7 +322,7 @@ internal static class IpaDeepReader
 
             var scaled = PngCodec.Downscale(decoded, bucketPx);
             var png = PngCodec.Encode(scaled);
-            return new IconLoadResult(png, iconKey, scaled.Width, scaled.Height, usedFallback);
+            return new IconLoadResult(png, iconKey, scaled.Width, scaled.Height, usedFallback, bucketPx);
         }
         catch (Exception ex)
         {
@@ -304,7 +333,11 @@ internal static class IpaDeepReader
 
     // ── 辅助 ────────────────────────────────────────────────────────────────
 
-    private static string EntryName(ZipArchiveEntry entry) => entry.FullName.Replace('\\', '/');
+    private static string EntryName(ZipArchiveEntry entry)
+    {
+        var fullName = entry.FullName;
+        return fullName.Contains('\\') ? fullName.Replace('\\', '/') : fullName;
+    }
 
     private static int CountSlashes(string value)
     {
@@ -469,6 +502,41 @@ internal static class IpaDeepReader
         return ms.ToArray();
     }
 
+    /// <summary>读图片头：PNG 先读 256 B 小前缀即可命中 IHDR；仅当不足（如长 EXIF JPEG）时在同一流内续读至 64 KB。</summary>
+    private static (int Width, int Height, bool IsCgbi, bool IsJpeg) ReadImageHead(ZipArchiveEntry entry)
+    {
+        const int smallPrefix = 256;
+        const int fullLimit = 65536;
+        var buffer = ArrayPool<byte>.Shared.Rent(fullLimit);
+        try
+        {
+            using var stream = entry.Open();
+            var read = ReadChunk(stream, buffer, 0, smallPrefix);
+            var probed = ImageProbe.Probe(buffer.AsSpan(0, read));
+            if (probed.Width > 0 && probed.Height > 0) return probed;
+            if (read < smallPrefix) return probed;
+
+            read += ReadChunk(stream, buffer, read, fullLimit - read);
+            return ImageProbe.Probe(buffer.AsSpan(0, read));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        static int ReadChunk(Stream s, byte[] buf, int offset, int count)
+        {
+            var total = 0;
+            while (total < count)
+            {
+                var n = s.Read(buf, offset + total, count - total);
+                if (n <= 0) break;
+                total += n;
+            }
+            return total;
+        }
+    }
+
     /// <summary>读取条目头部（最多 <paramref name="count"/> 字节；图标头与 Mach-O 头都够用）。</summary>
     private static byte[] ReadHead(ZipArchiveEntry entry, int count)
     {
@@ -492,21 +560,25 @@ internal static class IpaDeepReader
 /// <summary>读图片头：PNG（按 chunk 走，CgBI 也能过）/ JPEG（SOF 段）。</summary>
 internal static class ImageProbe
 {
-    public static (int Width, int Height, bool IsCgbi, bool IsJpeg) Probe(byte[] head)
+    public static (int Width, int Height, bool IsCgbi, bool IsJpeg) Probe(byte[] head) =>
+        Probe(head.AsSpan());
+
+    public static (int Width, int Height, bool IsCgbi, bool IsJpeg) Probe(ReadOnlySpan<byte> head)
     {
         if (head.Length >= 24 && head[0] == 0x89 && head[1] == 0x50)
         {
-            var isCgbi = head.Length >= 16 && Encoding.ASCII.GetString(head, 12, 4) == "CgBI";
+            var isCgbi = head.Length >= 16 &&
+                         head[12] == (byte)'C' && head[13] == (byte)'g' && head[14] == (byte)'B' && head[15] == (byte)'I';
             var offset = 8;
             while (offset <= head.Length - 12)
             {
-                var length = BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(offset, 4));
-                var type = Encoding.ASCII.GetString(head, offset + 4, 4);
-                if (type == "IHDR")
+                var length = BinaryPrimitives.ReadUInt32BigEndian(head.Slice(offset, 4));
+                var t = head.Slice(offset + 4, 4);
+                if (t[0] == (byte)'I' && t[1] == (byte)'H' && t[2] == (byte)'D' && t[3] == (byte)'R')
                 {
                     if (length < 13 || offset + 16 > head.Length) break;
-                    var width = BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(offset + 8, 4));
-                    var height = BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(offset + 12, 4));
+                    var width = BinaryPrimitives.ReadUInt32BigEndian(head.Slice(offset + 8, 4));
+                    var height = BinaryPrimitives.ReadUInt32BigEndian(head.Slice(offset + 12, 4));
                     if (width == 0 || height == 0 || width > int.MaxValue || height > int.MaxValue)
                         return (0, 0, isCgbi, false);
                     return ((int)width, (int)height, isCgbi, false);

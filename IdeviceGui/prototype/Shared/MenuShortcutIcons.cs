@@ -16,22 +16,12 @@ namespace IdeviceGui.Views;
 /// </summary>
 internal static class MenuShortcutIcons
 {
-    private static readonly SolidColorBrush NormalBrush = CreateFrozenBrush(0x64, 0x74, 0x8B);
-    private static readonly SolidColorBrush DisabledBrush = CreateFrozenBrush(0xB0, 0xB0, 0xB8);
-
-    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
-    {
-        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-        brush.Freeze();
-        return brush;
-    }
-
     public static TextBlock CreateBadge(string letter, MenuItem owner)
     {
         var style = new Style(typeof(TextBlock));
         style.Setters.Add(new Setter(TextBlock.FontSizeProperty, 11.0));
         style.Setters.Add(new Setter(TextBlock.FontWeightProperty, FontWeights.SemiBold));
-        style.Setters.Add(new Setter(TextBlock.ForegroundProperty, NormalBrush));
+        style.Setters.Add(new Setter(TextBlock.ForegroundProperty, new DynamicResourceExtension(AppTheme.MenuIconNormalBrushKey)));
         style.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center));
         style.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));
         style.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Center));
@@ -41,7 +31,7 @@ internal static class MenuShortcutIcons
             Binding = new Binding(nameof(UIElement.IsEnabled)) { Source = owner },
             Value = false,
         };
-        disabledTrigger.Setters.Add(new Setter(TextBlock.ForegroundProperty, DisabledBrush));
+        disabledTrigger.Setters.Add(new Setter(TextBlock.ForegroundProperty, new DynamicResourceExtension(AppTheme.MenuIconDisabledBrushKey)));
         style.Triggers.Add(disabledTrigger);
 
         return new TextBlock

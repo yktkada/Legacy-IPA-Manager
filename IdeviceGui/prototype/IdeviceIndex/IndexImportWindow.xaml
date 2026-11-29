@@ -5,12 +5,13 @@
         Title="{x:Static res:Strings.Import_Title}"
         Width="600" SizeToContent="Height" MinWidth="540"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
-    <DockPanel Margin="14">
-        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+    <DockPanel Margin="{DynamicResource Theme_DialogMargin}">
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="{DynamicResource Theme_DialogButtonBarMargin}">
             <Button x:Name="ImportButton" Content="{x:Static res:Strings.Import_StartButton}"
-                    Width="92" Padding="0,4" IsDefault="True" Click="OnImportClick" />
+                    Style="{DynamicResource Theme_AccentButtonStyle}"
+                    Width="92" IsDefault="True" Click="OnImportClick" />
             <Button x:Name="CancelCloseButton" Content="{x:Static res:Strings.Import_CancelButton}"
-                    Width="92" Padding="0,4" Margin="8,0,0,0" IsCancel="True" Click="OnCancelOrCloseClick" />
+                    Width="92" Margin="8,0,0,0" IsCancel="True" Click="OnCancelOrCloseClick" />
         </StackPanel>
 
         <StackPanel>
@@ -21,14 +22,16 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{x:Static res:Strings.Import_FileLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <TextBox x:Name="FilePathBox" Grid.Column="1" VerticalContentAlignment="Center" Height="24"
+                <TextBox x:Name="FilePathBox" Grid.Column="1" VerticalContentAlignment="Center" Height="26"
                          TextChanged="OnFilePathChanged" />
                 <Button x:Name="BrowseButton" Grid.Column="2" Content="{x:Static res:Strings.DownloadDir_Browse}"
-                        Height="24" Padding="10,0" Margin="6,0,0,0" Click="OnBrowseClick" />
+                        Style="{DynamicResource Theme_ToolbarButtonStyle}"
+                        Height="26" Padding="10,0" Margin="6,0,0,0" Click="OnBrowseClick" />
             </Grid>
 
             <GroupBox x:Name="RemoteUpdatePanel" Header="{x:Static res:Strings.Import_RemoteGroup}"
-                      Margin="0,10,0,0" Padding="8">
+                      Style="{DynamicResource Theme_DialogCardStyle}"
+                      Margin="0,10,0,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="88" />
@@ -36,16 +39,18 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="{x:Static res:Strings.Import_UpdateUrlLabel}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBox x:Name="UpdateUrlBox" Grid.Column="1" VerticalContentAlignment="Center" Height="24"
+                    <TextBox x:Name="UpdateUrlBox" Grid.Column="1" VerticalContentAlignment="Center" Height="26"
                              TextChanged="OnUpdateUrlChanged" />
                     <Button x:Name="DownloadUpdateButton" Grid.Column="2"
                             Content="{x:Static res:Strings.Import_DownloadApplyButton}"
-                            Height="24" Padding="10,0" Margin="6,0,0,0" Click="OnDownloadUpdateClick" />
+                            Style="{DynamicResource Theme_AccentButtonStyle}"
+                            Height="26" Padding="10,0" Margin="6,0,0,0" Click="OnDownloadUpdateClick" />
                 </Grid>
             </GroupBox>
 
             <GroupBox x:Name="DbModePanel" Header="{x:Static res:Strings.Import_DbModeGroup}"
-                      Margin="0,10,0,0" Padding="8" Visibility="Collapsed">
+                      Style="{DynamicResource Theme_DialogCardStyle}"
+                      Margin="0,10,0,0" Visibility="Collapsed">
                 <StackPanel>
                     <RadioButton x:Name="DbCopyRadio" GroupName="DbMode"
                                  Content="{x:Static res:Strings.Import_DbCopyRadio}" IsChecked="True" />
@@ -55,7 +60,8 @@
             </GroupBox>
 
             <GroupBox x:Name="JsonModePanel" Header="{x:Static res:Strings.Import_JsonModeGroup}"
-                      Margin="0,10,0,0" Padding="8" Visibility="Visible">
+                      Style="{DynamicResource Theme_DialogCardStyle}"
+                      Margin="0,10,0,0" Visibility="Visible">
                 <StackPanel>
                     <RadioButton x:Name="JsonIncrementalRadio" GroupName="JsonMode"
                                  Content="{x:Static res:Strings.Import_JsonIncrementalRadio}" />
@@ -68,9 +74,9 @@
                 </StackPanel>
             </GroupBox>
 
-            <ProgressBar x:Name="ImportProgressBar" Height="14" Margin="0,12,0,4" Minimum="0" Maximum="100" />
+            <ProgressBar x:Name="ImportProgressBar" Height="8" Margin="0,12,0,6" Minimum="0" Maximum="100" />
             <TextBlock x:Name="ImportStatusText" Text="{x:Static res:Strings.Import_ReadyHint}"
-                       Foreground="#FF555555" TextWrapping="Wrap" />
+                       Foreground="{DynamicResource Theme_TextSecondaryBrush}" TextWrapping="Wrap" LineHeight="18" />
         </StackPanel>
     </DockPanel>
 </Window>

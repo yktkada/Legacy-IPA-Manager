@@ -86,14 +86,18 @@ public sealed class XamlBindingTests
             .ToList();
         if (names.Count == 0) return;   // 设置窗口的绑定都挂在代码里的 FieldItem 上：没有简单绑定也不算失败
 
-        // 设置窗口的列表项模型是 XAML 代码里的私有嵌套类型（FieldItem）：用反射拿，别为了测试改可见性
+        // 设置窗口的列表项模型是 XAML 代码里的私有嵌套类型（FieldItem / QueueFieldItem / RootItem）：用反射拿，别为了测试改可见性
         var settingsWindow = typeof(IdeviceGui.Views.SettingsWindow);
         var fieldItem = settingsWindow.GetNestedType("FieldItem", BindingFlags.NonPublic);
+        var queueFieldItem = settingsWindow.GetNestedType("QueueFieldItem", BindingFlags.NonPublic);
+        var rootItem = settingsWindow.GetNestedType("RootItem", BindingFlags.NonPublic);
         var candidateTypes = new List<Type>
         {
             typeof(DeviceQueueViewModel), typeof(LibraryRow), typeof(MainViewModel), typeof(LogLine),
         };
         if (fieldItem is not null) candidateTypes.Add(fieldItem);
+        if (queueFieldItem is not null) candidateTypes.Add(queueFieldItem);
+        if (rootItem is not null) candidateTypes.Add(rootItem);
 
         var properties = candidateTypes
             .SelectMany(type => type.GetProperties(BindingFlags.Public | BindingFlags.Instance))

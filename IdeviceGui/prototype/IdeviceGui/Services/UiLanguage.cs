@@ -84,6 +84,67 @@ internal static class UiLanguage
         }
     }
 
+    /// <summary>
+    /// 启动期建窗前以只读短连接预读外观主题配置；库不存在、未建表或损坏时静默回落默认 Fluent + 跟随系统。
+    /// </summary>
+    public static IdeviceGui.Views.ThemeConfig PeekThemeConfigFromDatabase(string databasePath)
+    {
+        if (string.IsNullOrWhiteSpace(databasePath) || !File.Exists(databasePath))
+            return IdeviceGui.Views.ThemeConfig.Default;
+
+        try
+        {
+            var connStr = new SqliteConnectionStringBuilder
+            {
+                DataSource = databasePath,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false,
+            }.ToString();
+            using var conn = new SqliteConnection(connStr);
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText =
+                "SELECT Key, Value FROM Settings WHERE Key IN ($k1, $k2, $k3, $k4);";
+            cmd.Parameters.AddWithValue("$k1", IdeviceGui.Views.ThemeConfig.StyleKey);
+            cmd.Parameters.AddWithValue("$k2", IdeviceGui.Views.ThemeConfig.ColorModeKey);
+            cmd.Parameters.AddWithValue("$k3", IdeviceGui.Views.ThemeConfig.MicaKey);
+            cmd.Parameters.AddWithValue("$k4", IdeviceGui.Views.ThemeConfig.ClickSpringKey);
+
+            var values = new Dictionary<string, string?>(StringComparer.Ordinal);
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                if (!reader.IsDBNull(0))
+                    values[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+            }
+
+            var style = values.TryGetValue(IdeviceGui.Views.ThemeConfig.StyleKey, out var rawStyle)
+                ? IdeviceGui.Views.ThemeConfig.NormalizeStyle(rawStyle)
+                : IdeviceGui.Views.ThemeConfig.StyleFluent;
+            var colorMode = values.TryGetValue(IdeviceGui.Views.ThemeConfig.ColorModeKey, out var rawColor)
+                ? IdeviceGui.Views.ThemeConfig.NormalizeColorMode(rawColor)
+                : IdeviceGui.Views.ThemeConfig.ColorSystem;
+            var mica = ParseBool(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.MicaKey), fallback: true);
+            var spring = ParseBool(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.ClickSpringKey), fallback: false);
+            return new IdeviceGui.Views.ThemeConfig(style, colorMode, mica, spring).Normalize();
+        }
+        catch
+        {
+            return IdeviceGui.Views.ThemeConfig.Default;
+        }
+    }
+
+    private static bool ParseBool(string? raw, bool fallback)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        var trimmed = raw.Trim().Trim('"');
+        if (string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase) || string.Equals(trimmed, "1", StringComparison.Ordinal))
+            return true;
+        if (string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase) || string.Equals(trimmed, "0", StringComparison.Ordinal))
+            return false;
+        return fallback;
+    }
+
     private static bool IsChineseTag(string? tag)
     {
         if (string.IsNullOrWhiteSpace(tag)) return false;

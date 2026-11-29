@@ -72,19 +72,28 @@ public sealed class IndexDatabase
         return cmd.ExecuteScalar() as string;
     }
 
-    public long Count(IndexQuery query)
+    public long Count(IndexQuery query) => CountWithCancellation(query, CancellationToken.None);
+
+    public long CountWithCancellation(IndexQuery query, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         using var connection = Open();
         using var cmd = connection.CreateCommand();
         cmd.CommandText = "SELECT count(*) FROM entries e " + BuildWhere(cmd, query);
+        using var reg = ct.CanBeCanceled ? ct.Register(static s => ((SqliteCommand)s!).Cancel(), cmd) : default;
         return Convert.ToInt64(cmd.ExecuteScalar());
     }
 
-    public (long TotalEntries, long TotalGroups) CountGrouped(IndexQuery query)
+    public (long TotalEntries, long TotalGroups) CountGrouped(IndexQuery query) =>
+        CountGroupedWithCancellation(query, CancellationToken.None);
+
+    public (long TotalEntries, long TotalGroups) CountGroupedWithCancellation(IndexQuery query, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         using var connection = Open();
         using var cmd = connection.CreateCommand();
         cmd.CommandText = "SELECT count(*), count(DISTINCT e.bundle_lower) FROM entries e " + BuildWhere(cmd, query);
+        using var reg = ct.CanBeCanceled ? ct.Register(static s => ((SqliteCommand)s!).Cancel(), cmd) : default;
         using var reader = cmd.ExecuteReader();
         if (!reader.Read()) return (0, 0);
         var entries = reader.IsDBNull(0) ? 0L : reader.GetInt64(0);
@@ -92,8 +101,12 @@ public sealed class IndexDatabase
         return (entries, groups);
     }
 
-    public List<IndexRow> Search(IndexQuery query, int limit, int offset = 0, bool includeSourceCount = true, bool skipSqlOrder = false)
+    public List<IndexRow> Search(IndexQuery query, int limit, int offset = 0, bool includeSourceCount = true, bool skipSqlOrder = false) =>
+        SearchWithCancellation(query, limit, offset, includeSourceCount, skipSqlOrder, CancellationToken.None);
+
+    public List<IndexRow> SearchWithCancellation(IndexQuery query, int limit, int offset, bool includeSourceCount, bool skipSqlOrder, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         using var connection = Open();
         using var cmd = connection.CreateCommand();
         var effectiveLimit = limit <= 0 ? -1 : limit;
@@ -113,14 +126,23 @@ public sealed class IndexDatabase
         cmd.Parameters.AddWithValue("$limit", effectiveLimit);
         cmd.Parameters.AddWithValue("$offset", Math.Max(0, offset));
 
+        using var reg = ct.CanBeCanceled ? ct.Register(static s => ((SqliteCommand)s!).Cancel(), cmd) : default;
         var rows = new List<IndexRow>();
         using var reader = cmd.ExecuteReader();
-        while (reader.Read()) rows.Add(ReadRow(reader));
+        while (reader.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+            rows.Add(ReadRow(reader));
+        }
         return rows;
     }
 
-    public List<IndexRow> SearchGrouped(IndexQuery query, int limit, int offset = 0, bool includeSourceCount = true, bool skipSqlOrder = false)
+    public List<IndexRow> SearchGrouped(IndexQuery query, int limit, int offset = 0, bool includeSourceCount = true, bool skipSqlOrder = false) =>
+        SearchGroupedWithCancellation(query, limit, offset, includeSourceCount, skipSqlOrder, CancellationToken.None);
+
+    public List<IndexRow> SearchGroupedWithCancellation(IndexQuery query, int limit, int offset, bool includeSourceCount, bool skipSqlOrder, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         using var connection = Open();
         using var cmd = connection.CreateCommand();
         var effectiveLimit = limit <= 0 ? -1 : limit;
@@ -172,9 +194,14 @@ public sealed class IndexDatabase
         cmd.Parameters.AddWithValue("$limit", effectiveLimit);
         cmd.Parameters.AddWithValue("$offset", Math.Max(0, offset));
 
+        using var reg = ct.CanBeCanceled ? ct.Register(static s => ((SqliteCommand)s!).Cancel(), cmd) : default;
         var rows = new List<IndexRow>();
         using var reader = cmd.ExecuteReader();
-        while (reader.Read()) rows.Add(ReadGroupedRow(reader));
+        while (reader.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+            rows.Add(ReadGroupedRow(reader));
+        }
         return rows;
     }
 
@@ -201,6 +228,146 @@ public sealed class IndexDatabase
         return rows;
     }
 
+    public List<IndexRow> ExpandGroupsBatchWithCancellation(
+        IndexQuery query,
+        IReadOnlyList<IndexRow> groupHeaders,
+        bool isCollapsible,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (groupHeaders.Count == 0) return [];
+
+        var multiKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var header in groupHeaders)
+        {
+            if (header.IsGroup && header.GroupCount > 1 && !string.IsNullOrWhiteSpace(header.GroupKey))
+                multiKeys.Add(header.GroupKey.Trim().ToLowerInvariant());
+        }
+
+        if (multiKeys.Count == 0)
+            return groupHeaders.ToList();
+
+        var membersByKey = new Dictionary<string, List<IndexRow>>(multiKeys.Count, StringComparer.OrdinalIgnoreCase);
+        using var connection = Open();
+
+        if (multiKeys.Count <= 400)
+        {
+            using var cmd = connection.CreateCommand();
+            var where = BuildWhere(cmd, query);
+            var keyParams = new List<string>(multiKeys.Count);
+            var idx = 0;
+            foreach (var key in multiKeys)
+            {
+                var pName = $"$g{idx++}";
+                cmd.Parameters.AddWithValue(pName, key);
+                keyParams.Add(pName);
+            }
+            var sortOrder = OrderBy(query, "e");
+            var strippedSort = sortOrder.StartsWith("ORDER BY ", StringComparison.OrdinalIgnoreCase)
+                ? sortOrder["ORDER BY ".Length..]
+                : sortOrder;
+            cmd.CommandText = $"""
+                SELECT e.id, e.bundle_id, e.title, e.version, e.min_os, e.size, e.size_exact,
+                       e.device_mask, e.icon, e.category, e.subgenre, e.developer,
+                       (SELECT count(*) FROM sources s WHERE s.entry_id = e.id) AS source_count,
+                       e.bundle_lower
+                FROM entries e
+                {where} AND e.bundle_lower IN ({string.Join(",", keyParams)})
+                ORDER BY e.bundle_lower ASC, {strippedSort}
+                """;
+            using var reg = ct.CanBeCanceled ? ct.Register(static s => ((SqliteCommand)s!).Cancel(), cmd) : default;
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                var key = reader.IsDBNull(13) ? "" : reader.GetString(13);
+                var member = ReadRow(reader, isGroupMember: true, groupKey: key);
+                if (!membersByKey.TryGetValue(key, out var list))
+                {
+                    list = new List<IndexRow>();
+                    membersByKey[key] = list;
+                }
+                list.Add(member);
+            }
+        }
+        else
+        {
+            using var cmd = connection.CreateCommand();
+            var where = BuildWhere(cmd, query);
+            var sortOrder = OrderBy(query, "e");
+            var strippedSort = sortOrder.StartsWith("ORDER BY ", StringComparison.OrdinalIgnoreCase)
+                ? sortOrder["ORDER BY ".Length..]
+                : sortOrder;
+            cmd.CommandText = $"""
+                SELECT e.id, e.bundle_id, e.title, e.version, e.min_os, e.size, e.size_exact,
+                       e.device_mask, e.icon, e.category, e.subgenre, e.developer,
+                       (SELECT count(*) FROM sources s WHERE s.entry_id = e.id) AS source_count,
+                       e.bundle_lower
+                FROM entries e
+                {where}
+                ORDER BY e.bundle_lower ASC, {strippedSort}
+                """;
+            using var reg = ct.CanBeCanceled ? ct.Register(static s => ((SqliteCommand)s!).Cancel(), cmd) : default;
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                var key = reader.IsDBNull(13) ? "" : reader.GetString(13);
+                if (!multiKeys.Contains(key)) continue;
+                var member = ReadRow(reader, isGroupMember: true, groupKey: key);
+                if (!membersByKey.TryGetValue(key, out var list))
+                {
+                    list = new List<IndexRow>();
+                    membersByKey[key] = list;
+                }
+                list.Add(member);
+            }
+        }
+
+        var result = new List<IndexRow>(groupHeaders.Count * 2);
+        foreach (var header in groupHeaders)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!header.IsGroup ||
+                header.GroupCount <= 1 ||
+                !membersByKey.TryGetValue(header.GroupKey, out var members) ||
+                members.Count == 0)
+            {
+                result.Add(header);
+                continue;
+            }
+
+            if (!isCollapsible)
+            {
+                // 相邻模式不输出组头行，仅保留成员行与左侧蓝线
+                var multi = members.Count > 1;
+                for (var i = 0; i < members.Count; i++)
+                {
+                    var m = members[i];
+                    m.IsGroupMember = multi;
+                    m.IsGroupStart = multi && i == 0;
+                    m.IsGroupEnd = multi && i == members.Count - 1;
+                    result.Add(m);
+                }
+                continue;
+            }
+
+            header.IsGroupCollapsible = isCollapsible;
+            header.IsExpanded = true;
+            header.IsGroupStart = false;
+            header.IsGroupEnd = false;
+            result.Add(header);
+            for (var i = 0; i < members.Count; i++)
+            {
+                var m = members[i];
+                m.IsGroupStart = false;
+                m.IsGroupEnd = i == members.Count - 1;
+                result.Add(m);
+            }
+        }
+        return result;
+    }
+
     public IndexRow? GetById(string entryId)
     {
         using var connection = Open();
@@ -223,23 +390,48 @@ public sealed class IndexDatabase
         var rows = new List<IndexRow>(entryIds.Count);
         if (entryIds.Count == 0) return rows;
 
-        using var connection = Open();
-        using var cmd = connection.CreateCommand();
-        cmd.CommandText = """
-            SELECT e.id, e.bundle_id, e.title, e.version, e.min_os, e.size, e.size_exact,
-                   e.device_mask, e.icon, e.category, e.subgenre, e.developer,
-                   (SELECT count(*) FROM sources s WHERE s.entry_id = e.id) AS source_count
-            FROM entries e
-            WHERE e.id = $id
-            LIMIT 1
-            """;
-        var idParam = cmd.Parameters.Add("$id", SqliteType.Text);
+        var uniqueIds = new List<string>(entryIds.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entryId in entryIds)
         {
-            if (string.IsNullOrEmpty(entryId)) continue;
-            idParam.Value = entryId;
+            if (!string.IsNullOrEmpty(entryId) && seen.Add(entryId))
+                uniqueIds.Add(entryId);
+        }
+        if (uniqueIds.Count == 0) return rows;
+
+        const int chunkSize = 500;
+        var fetched = new Dictionary<string, IndexRow>(uniqueIds.Count, StringComparer.Ordinal);
+        using var connection = Open();
+        for (var offset = 0; offset < uniqueIds.Count; offset += chunkSize)
+        {
+            var count = Math.Min(chunkSize, uniqueIds.Count - offset);
+            using var cmd = connection.CreateCommand();
+            var placeholders = new string[count];
+            for (var i = 0; i < count; i++)
+            {
+                var paramName = "$p" + i.ToString(CultureInfo.InvariantCulture);
+                placeholders[i] = paramName;
+                cmd.Parameters.AddWithValue(paramName, uniqueIds[offset + i]);
+            }
+            cmd.CommandText = $"""
+                SELECT e.id, e.bundle_id, e.title, e.version, e.min_os, e.size, e.size_exact,
+                       e.device_mask, e.icon, e.category, e.subgenre, e.developer,
+                       (SELECT count(*) FROM sources s WHERE s.entry_id = e.id) AS source_count
+                FROM entries e
+                WHERE e.id IN ({string.Join(", ", placeholders)})
+                """;
             using var reader = cmd.ExecuteReader();
-            if (reader.Read()) rows.Add(ReadRow(reader));
+            while (reader.Read())
+            {
+                var row = ReadRow(reader);
+                fetched[row.Id] = row;
+            }
+        }
+
+        foreach (var entryId in entryIds)
+        {
+            if (!string.IsNullOrEmpty(entryId) && fetched.TryGetValue(entryId, out var row))
+                rows.Add(row);
         }
         return rows;
     }
@@ -379,17 +571,23 @@ public sealed class IndexDatabase
             j++;
         }
 
-        if (i < a.Length && IsVersionSeparator(a[i]))
-        {
-            var rest = a.AsSpan(i + 1);
-            if (rest.SequenceEqual("0")) return 0;
-        }
-        if (j < b.Length && IsVersionSeparator(b[j]))
-        {
-            var rest = b.AsSpan(j + 1);
-            if (rest.SequenceEqual("0")) return 0;
-        }
+        if (i < a.Length && IsRemainingZeroSegments(a.AsSpan(i))) return 0;
+        if (j < b.Length && IsRemainingZeroSegments(b.AsSpan(j))) return 0;
         return (a.Length - i).CompareTo(b.Length - j);
+    }
+
+    private static bool IsRemainingZeroSegments(ReadOnlySpan<char> rest)
+    {
+        var idx = 0;
+        while (idx < rest.Length)
+        {
+            if (!IsVersionSeparator(rest[idx])) return false;
+            idx++;
+            var digitStart = idx;
+            while (idx < rest.Length && rest[idx] == '0') idx++;
+            if (idx == digitStart) return false;
+        }
+        return true;
     }
 
     private static bool IsVersionSeparator(char c) => c is '.' or '-' or '_';

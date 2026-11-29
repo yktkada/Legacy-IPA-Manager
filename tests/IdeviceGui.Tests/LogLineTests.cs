@@ -107,8 +107,8 @@ public sealed class LogLineTests
 
         Assert.Contains("Binding=\"{Binding IsError}\"", xaml);
         Assert.Contains("Binding=\"{Binding IsEnd}\"", xaml);
-        Assert.Contains("#FFC62828", xaml);   // Error 红
-        Assert.Contains("#FF2E7D32", xaml);   // End 绿
+        Assert.Contains("Theme_LogErrorBrush", xaml);   // Error 红
+        Assert.Contains("Theme_LogEndBrush", xaml);     // End 绿
         Assert.Contains("VirtualizingStackPanel.IsVirtualizing=\"True\"", xaml);
         Assert.Contains("ToolTipText", xaml);
         Assert.Contains("TextTrimming", xaml);

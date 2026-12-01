@@ -6,15 +6,15 @@ IPA library manager, compatibility analyzer, and multi-device installer for lega
 
 ### English
 
-This release delivers major search/sort performance upgrades for large libraries and 200k-row indexes, MSIX/Store storage adaptation, refined device tab progress, updated bilingual guides with screenshots, and `zstd --ultra -22` `.tar.zst` release packages.
+This release brings much faster search and sorting for large libraries and 200k-row indexes, refined device tab progress, Microsoft Store compatibility, updated bilingual guides with screenshots, and smaller `.tar.zst` downloads.
 
 #### Highlights
-- **Fast Search & Background Library Rebuild**: `IdeviceIndex` introduces an in-memory snapshot (`IndexMemorySnapshot`), `60 ms` debounce, and IME composition skip; `IdeviceGui` moves > 2,000-row filtering, grouping, and sorting off the UI thread while preserving sort direction arrows.
-- **Refined Queue Stages & Shortcuts**: Added layered device tab progress, explicit `Transferring` / `Extracting` / `Installing` stages, and unified multi-select menu shortcuts.
-- **MSIX / Store Storage Isolation**: Added `MsixRuntime` support for Store packaging while keeping portable unpackaged builds strictly inside `<program dir>`.
-- **Updated Bilingual Guides & Screenshots**: Refreshed [USER-GUIDE.md](USER-GUIDE.md) and [使用指南.md](使用指南.md) with 12 sanitized screenshots.
-- **Smaller `.tar.zst` Releases (`zstd --ultra -22`)**:
-  - `Legacy-IPA-Manager-1.2.1.tar.zst` — Framework-dependent (**Recommended**, requires .NET 10 Desktop Runtime)
+- **Much Faster Search & Large-Library Sorting**: `IdeviceIndex` now searches and sorts 200,000+ entries smoothly with 60 ms typing debounce and IME composition support; `IdeviceGui` processes large-library (> 2,000 IPAs) filtering, grouping, and sorting in the background without freezing the UI.
+- **Refined Queue Stages & Shortcuts**: Added layered progress display on device tabs, clearer `Transferring` / `Extracting` / `Installing` stages, and unified single-key shortcuts for multi-selection and context menus.
+- **Microsoft Store Compatible**: Ready for Store packaging while keeping the portable version strictly inside the program folder.
+- **Updated User Guides & Screenshots**: Refreshed [USER-GUIDE.md](USER-GUIDE.md) and [使用指南.md](使用指南.md) with new screenshots.
+- **Smaller `.tar.zst` Downloads**:
+  - `Legacy-IPA-Manager-1.2.1.tar.zst` — **Recommended** (requires .NET 10 Desktop Runtime)
   - `Legacy-IPA-Manager-1.2.1--self-contained.tar.zst` — Self-contained (includes .NET 10 runtime)
 
 - **Full Changelog**: [CHANGELOG.md](CHANGELOG.md)
@@ -22,16 +22,16 @@ This release delivers major search/sort performance upgrades for large libraries
 
 ### 简体中文
 
-此版本重点大幅提升了大规模资料库与 20 万行索引的搜索排序性能，补全了 Microsoft Store / MSIX 路径适配、设备页签叠层进度、新版双语指南与脱敏截图，并将发布包切换为高压缩率的 `zstd --ultra -22` `.tar.zst` 格式。
+此版本大幅提升了大资料库与 20 万行索引的搜索排序流畅度，改进了设备页签进度显示与快捷键体验，补全了微软商店兼容适配与新版使用指南截图，并改用体积更小的 `.tar.zst` 发布包。
 
 #### 更新亮点
-- **搜索与大列表排序全面提速**：`IdeviceIndex` 引入全量内存快照、`60 ms` 防抖与输入法合成期跳过；主程序 `IdeviceGui` 将超过 2,000 行的筛选、同 ID 分组与排序移至后台构建并修复列头排序箭头。
-- **队列阶段与快捷键精修**：设备页签新增叠层进度填充，细化 `传输中` / `解压中` / `安装中` 阶段状态，并统一多选与菜单单字母快捷键。
-- **Microsoft Store / MSIX 适配**：新增 `MsixRuntime` 沙箱目录适配，非打包便携版继续严格保持零用户目录写入。
-- **双语指南与脱敏截图**：更新 [使用指南.md](使用指南.md) 与 [USER-GUIDE.md](USER-GUIDE.md)，新增 12 张主程序与 `IdeviceIndex` 脱敏截图。
-- **`zstd --ultra -22` 双变体发布包**：
+- **搜索与大列表排序明显提速**：`IdeviceIndex` 在 20 万行以上索引下依然流畅响应，支持 60 ms 输入防抖并在中文输入法打字期间不触发多余卡顿；主程序 `IdeviceGui` 将超过 2,000 行的筛选、同 ID 分组与排序移至后台处理并修复列头排序箭头。
+- **队列进度与快捷键体验提升**：设备页签新增叠层进度显示，细化「传输中 / 解压中 / 安装中」阶段状态，并统一多选与右键菜单单字母快捷键。
+- **Microsoft Store 兼容**：支持商店安装模式下的目录隔离，便携版继续保持零用户目录写入。
+- **新版双语指南与截图**：更新 [使用指南.md](使用指南.md) 与 [USER-GUIDE.md](USER-GUIDE.md)，补充主程序与 `IdeviceIndex` 界面截图。
+- **更小体积的双版本下载**：
   - `Legacy-IPA-Manager-1.2.1.tar.zst` — 框架依赖版（**推荐**，需安装 .NET 10 Desktop Runtime）
-  - `Legacy-IPA-Manager-1.2.1--self-contained.tar.zst` — 独立包含依赖版（内置 .NET 10 运行时）
+  - `Legacy-IPA-Manager-1.2.1--self-contained.tar.zst` — 独立包含依赖版（内置 .NET 10 运行时，解压即用）
 
 - **完整更新日志**：[CHANGELOG.md](CHANGELOG.md)
 - **使用指南**：[使用指南.md](使用指南.md)

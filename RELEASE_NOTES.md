@@ -2,6 +2,42 @@
 
 IPA library manager, compatibility analyzer, and multi-device installer for legacy iOS devices on Windows.
 
+## v1.2.1
+
+### English
+
+This release delivers major search/sort performance upgrades for large libraries and 200k-row indexes, MSIX/Store storage adaptation, refined device tab progress, updated bilingual guides with screenshots, and `zstd --ultra -22` `.tar.zst` release packages.
+
+#### Highlights
+- **Fast Search & Background Library Rebuild**: `IdeviceIndex` introduces an in-memory snapshot (`IndexMemorySnapshot`), `60 ms` debounce, and IME composition skip; `IdeviceGui` moves > 2,000-row filtering, grouping, and sorting off the UI thread while preserving sort direction arrows.
+- **Refined Queue Stages & Shortcuts**: Added layered device tab progress, explicit `Transferring` / `Extracting` / `Installing` stages, and unified multi-select menu shortcuts.
+- **MSIX / Store Storage Isolation**: Added `MsixRuntime` support for Store packaging while keeping portable unpackaged builds strictly inside `<program dir>`.
+- **Updated Bilingual Guides & Screenshots**: Refreshed [USER-GUIDE.md](USER-GUIDE.md) and [使用指南.md](使用指南.md) with 12 sanitized screenshots.
+- **Smaller `.tar.zst` Releases (`zstd --ultra -22`)**:
+  - `Legacy-IPA-Manager-1.2.1.tar.zst` — Framework-dependent (**Recommended**, requires .NET 10 Desktop Runtime)
+  - `Legacy-IPA-Manager-1.2.1--self-contained.tar.zst` — Self-contained (includes .NET 10 runtime)
+
+- **Full Changelog**: [CHANGELOG.md](CHANGELOG.md)
+- **User Guide**: [USER-GUIDE.md](USER-GUIDE.md)
+
+### 简体中文
+
+此版本重点大幅提升了大规模资料库与 20 万行索引的搜索排序性能，补全了 Microsoft Store / MSIX 路径适配、设备页签叠层进度、新版双语指南与脱敏截图，并将发布包切换为高压缩率的 `zstd --ultra -22` `.tar.zst` 格式。
+
+#### 更新亮点
+- **搜索与大列表排序全面提速**：`IdeviceIndex` 引入全量内存快照、`60 ms` 防抖与输入法合成期跳过；主程序 `IdeviceGui` 将超过 2,000 行的筛选、同 ID 分组与排序移至后台构建并修复列头排序箭头。
+- **队列阶段与快捷键精修**：设备页签新增叠层进度填充，细化 `传输中` / `解压中` / `安装中` 阶段状态，并统一多选与菜单单字母快捷键。
+- **Microsoft Store / MSIX 适配**：新增 `MsixRuntime` 沙箱目录适配，非打包便携版继续严格保持零用户目录写入。
+- **双语指南与脱敏截图**：更新 [使用指南.md](使用指南.md) 与 [USER-GUIDE.md](USER-GUIDE.md)，新增 12 张主程序与 `IdeviceIndex` 脱敏截图。
+- **`zstd --ultra -22` 双变体发布包**：
+  - `Legacy-IPA-Manager-1.2.1.tar.zst` — 框架依赖版（**推荐**，需安装 .NET 10 Desktop Runtime）
+  - `Legacy-IPA-Manager-1.2.1--self-contained.tar.zst` — 独立包含依赖版（内置 .NET 10 运行时）
+
+- **完整更新日志**：[CHANGELOG.md](CHANGELOG.md)
+- **使用指南**：[使用指南.md](使用指南.md)
+
+---
+
 ## v1.2.0
 
 ### English

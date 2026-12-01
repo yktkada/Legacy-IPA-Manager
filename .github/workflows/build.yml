@@ -51,6 +51,7 @@ jobs:
           $dist = Join-Path $PWD 'dist'
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           $proj = "IdeviceGui/prototype/IdeviceGui/IdeviceGui.csproj"
+          $ver = ([xml](Get-Content 'Directory.Build.props')).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 
           function New-ReleaseArchive([string]$OutDir, [string]$ArchiveName) {
             $stage = Join-Path $dist "Legacy IPA Manager"
@@ -73,12 +74,12 @@ jobs:
 
           # 1. Recommended (framework-dependent)
           dotnet build $proj -c Release --nologo -p:ToolkitDir="$toolkit"
-          New-ReleaseArchive "IdeviceGui/prototype/IdeviceGui/bin/Release/net10.0-windows" "Legacy-IPA-Manager-Windows-win-x64-recommended.tar.zst"
+          New-ReleaseArchive "IdeviceGui/prototype/IdeviceGui/bin/Release/net10.0-windows" "Legacy-IPA-Manager-$ver.tar.zst"
 
           # 2. Self-contained (.NET 10 runtime bundled)
           $scOut = Join-Path $dist "_sc_out"
           dotnet publish $proj -c Release -r win-x64 --self-contained true --nologo -p:ToolkitDir="$toolkit" -o $scOut
-          New-ReleaseArchive $scOut "Legacy-IPA-Manager-Windows-win-x64-self-contained.tar.zst"
+          New-ReleaseArchive $scOut "Legacy-IPA-Manager-$ver--self-contained.tar.zst"
           Remove-Item $scOut -Recurse -Force -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v4

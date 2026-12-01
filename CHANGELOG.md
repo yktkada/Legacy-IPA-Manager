@@ -8,6 +8,50 @@ For **v1.1.0** release notes, see [GitHub Releases (v1.1.0)](https://github.com/
 
 ---
 
+## [1.2.1] - 2026-12-01
+
+[English](#121-english) | [简体中文](#121-zh)
+
+<a id="121-english"></a>
+### English
+
+#### Added
+- **MSIX / Microsoft Store Packaging Adaptation**: Added `MsixRuntime` detection so packaged Store builds isolate writable `data/`, `logs/`, and `library/` under `LocalState` while keeping unpackaged portable builds strictly inside `<program dir>`.
+- **Refined Device Tab Progress & Queue Stages**: Added layered progress fill on device tabs, explicit queue stages (`Transferring` / `Extracting` / `Installing`), and unified single-key multi-select menu shortcuts.
+
+#### Performance
+- **In-Memory Index Snapshot & Short Debounce (`IdeviceIndex`)**: Added `IndexMemorySnapshot` for instant 200k-row search/sort, `60 ms` search debounce, and IME composition skip so intermediate Pinyin/IME keystrokes do not trigger redundant filtering.
+- **Off-UI Library Rebuild (`IdeviceGui`)**: Moved large-library (> 2,000 rows) filtering, BundleId grouping, and sorting to background tasks (`LibraryView.OffUi`) with version cancellation while preserving column sort direction arrows.
+
+#### Fixed
+- **Index Snapshot & Settings Polish**: Included `-wal` timestamp/size checks in `IndexDatabase` snapshot freshness detection, and refined `LicenseDialogWindow` / `SettingsWindow` edge cases.
+
+#### Docs & Release
+- **Updated Guides & Screenshots**: Refreshed [USER-GUIDE.md](USER-GUIDE.md) and [使用指南.md](使用指南.md) with 12 sanitized screenshots (`assets/screenshots/`).
+- **`.tar.zst` (`zstd --ultra -22`) Dual Packages**: Switched release archives to `Legacy-IPA-Manager-1.2.1.tar.zst` (Framework-dependent, Recommended) and `Legacy-IPA-Manager-1.2.1--self-contained.tar.zst` (Self-contained).
+
+---
+
+<a id="121-zh"></a>
+### 简体中文
+
+#### 新增（Added）
+- **Microsoft Store / MSIX 沙箱路径适配**：新增 `MsixRuntime` 运行态识别，Store 打包版自动将可写 `data/`、`logs/` 与 `library/` 隔离到 `LocalState`，非打包便携版仍严格保持在 `<程序目录>` 内。
+- **设备页签叠层进度与队列阶段**：精细化设备页签叠层进度显示，细化队列阶段（`传输中` / `解压中` / `安装中`），并统一多选与菜单单字母快捷键。
+
+#### 性能（Performance）
+- **`IdeviceIndex` 全量内存快照与短防抖**：引入 `IndexMemorySnapshot` 提速 20 万行索引搜索与排序，默认开启 `60 ms` 搜索防抖并在中文输入法合成期跳过中间过滤。
+- **主程序资料库后台构建（`IdeviceGui`）**：超过 2,000 行的筛选、同 ID 分组与排序移至后台异步构建（`LibraryView.OffUi`），同时修复后台构建后列头排序方向箭头丢失的问题。
+
+#### 修复（Fixed）
+- **快照新鲜度与窗口细节修复**：在 `IndexDatabase` 文件戳检测中纳入 `-wal` 变化判断，并完善许可弹窗与设置窗口细节。
+
+#### 文档与打包（Docs & Release）
+- **使用指南与脱敏截图更新**：重写 [USER-GUIDE.md](USER-GUIDE.md) 与 [使用指南.md](使用指南.md)，补充 12 张主程序与 `IdeviceIndex` 脱敏截图（`assets/screenshots/`）。
+- **`.tar.zst`（`zstd --ultra -22`）双变体打包**：发布产物升级为 `Legacy-IPA-Manager-1.2.1.tar.zst`（框架依赖，推荐）与 `Legacy-IPA-Manager-1.2.1--self-contained.tar.zst`（独立包含 .NET 10 运行时）。
+
+---
+
 ## [1.2.0] - 2026-11-29
 
 [English](#120-english) | [简体中文](#120-zh)

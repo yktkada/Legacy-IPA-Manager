@@ -69,14 +69,14 @@ jobs:
             $tarFile = Join-Path $dist "$ArchiveName.tar"
             $outFile = Join-Path $dist $ArchiveName
             $verifyTar = Join-Path $dist "$ArchiveName.verify.tar"
-            tar -C $dist -cf $tarFile "Legacy IPA Manager"
+            python -c "import tarfile; tf = tarfile.open(r'$tarFile', 'w', format=tarfile.PAX_FORMAT); tf.add(r'$stage', arcname='Legacy IPA Manager'); tf.close()"
             if ($LASTEXITCODE -ne 0) { throw "Failed creating tar for $ArchiveName" }
             zstd --ultra -22 -T0 -f $tarFile -o $outFile
             if ($LASTEXITCODE -ne 0) { throw "Failed creating $ArchiveName" }
             Remove-Item $tarFile -Force
             zstd -d -f $outFile -o $verifyTar
             if ($LASTEXITCODE -ne 0) { throw "Failed zstd verify for $ArchiveName" }
-            tar -tf $verifyTar | Out-Null
+            python -c "import tarfile; tf = tarfile.open(r'$verifyTar', 'r:'); members = tf.getmembers(); tf.close(); print(f'Verified {len(members)} tar entries')"
             if ($LASTEXITCODE -ne 0) { throw "Failed tar verify for $ArchiveName" }
             Remove-Item $verifyTar -Force
           }

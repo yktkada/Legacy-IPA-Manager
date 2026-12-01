@@ -8,6 +8,8 @@ IPA library manager, compatibility analyzer, and multi-device installer for lega
 
 This release brings much faster search and sorting for large libraries and 200k-row indexes, refined device tab progress, Microsoft Store compatibility, updated bilingual guides with screenshots, and smaller `.tar.zst` downloads.
 
+This update includes performance optimizations, reliability improvements, and other enhancements.
+
 #### Highlights
 - **Much Faster Search & Large-Library Sorting**: `IdeviceIndex` now searches and sorts 200,000+ entries smoothly with 60 ms typing debounce and IME composition support; `IdeviceGui` processes large-library (> 2,000 IPAs) filtering, grouping, and sorting in the background without freezing the UI.
 - **Refined Queue Stages & Shortcuts**: Added layered progress display on device tabs, clearer `Transferring` / `Extracting` / `Installing` stages, and unified single-key shortcuts for multi-selection and context menus.
@@ -23,6 +25,8 @@ This release brings much faster search and sorting for large libraries and 200k-
 ### 简体中文
 
 此版本大幅提升了大资料库与 20 万行索引的搜索排序流畅度，改进了设备页签进度显示与快捷键体验，补全了微软商店兼容适配与新版使用指南截图，并改用体积更小的 `.tar.zst` 发布包。
+
+本更新包含性能优化、可靠性改善与其他改进。
 
 #### 更新亮点
 - **搜索与大列表排序明显提速**：`IdeviceIndex` 在 20 万行以上索引下依然流畅响应，支持 60 ms 输入防抖并在中文输入法打字期间不触发多余卡顿；主程序 `IdeviceGui` 将超过 2,000 行的筛选、同 ID 分组与排序移至后台处理并修复列头排序箭头。

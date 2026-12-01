@@ -15,6 +15,8 @@ For **v1.1.0** release notes, see [GitHub Releases (v1.1.0)](https://github.com/
 <a id="121-english"></a>
 ### English
 
+This update includes performance optimizations, reliability improvements, and other enhancements.
+
 #### Added
 - **Microsoft Store Compatibility**: Added Store-compatible storage isolation while keeping the standalone portable version strictly inside the program folder.
 - **Layered Device Tab Progress & Queue Stages**: Added layered progress display on device tabs, clearer queue stages (Transferring / Extracting / Installing), and unified single-key shortcuts for multi-selection and context menus.
@@ -34,6 +36,8 @@ For **v1.1.0** release notes, see [GitHub Releases (v1.1.0)](https://github.com/
 
 <a id="121-zh"></a>
 ### 简体中文
+
+本更新包含性能优化、可靠性改善与其他改进。
 
 #### 新增（Added）
 - **Microsoft Store 兼容**：支持微软商店打包的目录隔离；独立便携版仍严格将数据、缓存与日志保留在程序目录内。

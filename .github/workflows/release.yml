@@ -23,6 +23,27 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toolkit = (Resolve-Path 'toolkit').Path
+          dotnet test tests/IdeviceGui.Tests/IdeviceGui.Tests.csproj -c Release --nologo -p:ToolkitDir="$toolkit" -- --filter-not-trait Category=Integration --output Detailed
+          if ($LASTEXITCODE -ne 0) {
+            Get-ChildItem 'tests/IdeviceGui.Tests/bin/Release/net10.0-windows/TestResults' -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Host "=== $($_.Name) ==="
+              Get-Content $_.FullName
+            }
+            exit $LASTEXITCODE
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results
+          path: tests/IdeviceGui.Tests/bin/Release/net10.0-windows/TestResults/
+          if-no-files-found: ignore
+
       - name: Build and package (.tar.zst, zstd -22)
         shell: pwsh
         run: |

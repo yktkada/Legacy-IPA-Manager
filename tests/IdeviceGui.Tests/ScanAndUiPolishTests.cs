@@ -624,6 +624,14 @@ public sealed class ScanAndUiPolishTests
         Assert.Equal("iPhone 4 · 4.0(8A293)", info.QueueDisplayName);
         Assert.Equal("iPhone 4 · 4.0(8A293) · Suspended", qvm.QueueHeader);
 
+        // Running with active progress does not append "% / Current" suffix
+        var runningItem = queue.Enqueue(info.Udid, IdeviceGui.Services.JobKind.Install, "com.test.run", @"C:\fake\run.ipa", @"C:\fake\run.ipa");
+        qvm.AddJob(runningItem.Item);
+        qvm.Apply(new IdeviceGui.Services.DeviceRunStateEvent(info.Udid, IdeviceGui.Services.QueueRunState.Running, Note: null));
+        qvm.Apply(new IdeviceGui.Services.JobProgressEvent(info.Udid, runningItem.Item.Id, 40));
+        Assert.Equal("iPhone 4 · 4.0(8A293) · Running", qvm.QueueHeader);
+        Assert.DoesNotContain("%", qvm.QueueHeader, StringComparison.Ordinal);
+
         // Enqueued item while suspended uses localized Note instead of hardcoded Chinese
         var item = queue.Enqueue(info.Udid, IdeviceGui.Services.JobKind.Install, "com.test.app", @"C:\fake\app.ipa", @"C:\fake\app.ipa");
         Assert.Equal(Strings.Queue_Note_Suspended, item.Item.Note);
@@ -2117,7 +2125,10 @@ public sealed class ScanAndUiPolishTests
         guiJob.Status = IdeviceGui.Services.QueueStatus.Installing;
         guiJob.NoteInstallStarted();
         guiJob.InstallPercent = 20d;
-        Assert.False(guiJob.HasQueueProgress);
+        Assert.True(guiJob.HasQueueProgress);
+        Assert.True(guiJob.IsQueueProgressIndeterminate);
+        Assert.False(guiJob.IsQueueProgressPaused);
+        Assert.Equal(0d, guiJob.QueueProgressRatio);
 
         guiJob.Status = IdeviceGui.Services.QueueStatus.Done;
         Assert.False(guiJob.HasQueueProgress);

@@ -19,13 +19,13 @@ namespace IdeviceGui.ViewModels;
 
 internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 {
-    private static readonly string IpaFolder = Path.Combine(AppContext.BaseDirectory, "library");
+    private static string DefaultIpaFolder => AppPaths.DefaultLibraryDirectory;
     private const int MaxLogLines = 2000;
 
     /// <summary>b3b：日志批量上屏间隔（原逐行 Add + 逐行 ScrollIntoView，扫描时把 UI 拖死）。</summary>
     private static readonly TimeSpan LogBatchInterval = TimeSpan.FromMilliseconds(50);
 
-    /// <summary>b3b：搜索输入防抖（设置键 Grid.SearchDebounceMs，默认 200 ms；可在设置窗口改）。</summary>
+    /// <summary>b3b：搜索输入防抖（设置键 Grid.SearchDebounceMs，默认 60 ms；可在设置窗口改）。</summary>
     private TimeSpan _searchDebounce = TimeSpan.FromMilliseconds(LibraryPrefs.DefaultSearchDebounceMs);
 
     /// <summary>b3b：显示行数不超过这个值就**不延迟**搜索（设置键 Grid.SearchDebounceRows，默认 1000）。</summary>
@@ -418,7 +418,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     {
         _cli = cli;
         _uiTimer = uiTimer;   // null = 立即上屏（单测默认；生产由 MainWindow 注入 DispatcherUiTimer）
-        _ipaFolder = string.IsNullOrWhiteSpace(scanRootOverride) ? IpaFolder : scanRootOverride;
+        _ipaFolder = string.IsNullOrWhiteSpace(scanRootOverride) ? DefaultIpaFolder : scanRootOverride;
         _pipeNameOverride = pipeNameOverride;
 
         // Progress<T> 在创建线程（UI）捕获同步上下文：后台 Report 异步投递，不阻塞调用方（硬约束 #2）
@@ -502,9 +502,53 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     }
 
     internal event Action? JumpBucketsChanged;
+    internal event Action? LibraryPrefetchCompleted;
+    internal bool HasValidLibraryPrefetchForTest => _libraryView.HasValidPrefetch;
+
+    internal sealed record LibraryRebuildPerfSample(
+        string Source,
+        string QueryText,
+        LibrarySort Sort,
+        LibraryBundleDisplayMode BundleMode,
+        int InputFiles,
+        int OutputRows,
+        bool UsedPrefetch,
+        double DebounceMs,
+        double DispatchWaitMs,
+        double RootMs,
+        double BuildMs,
+        double FilterSortMs,
+        double RegroupMs,
+        double AssembleMs,
+        double IndexMapMs,
+        double BindAndJumpMs,
+        double JumpIndexMs,
+        double SelectMs,
+        double CountMs,
+        double IconsMs,
+        double TotalSyncMs);
+
+    internal Action<LibraryRebuildPerfSample>? LibraryRebuildMeasured { get; set; }
+
+    private long _searchQueuedTimestamp;
+    private long _rebuildQueuedTimestamp;
+    private double _pendingDebounceMs;
+    private string _pendingRebuildSource = "other";
+    private double _lastJumpIndexMs;
+    private CancellationTokenSource? _libraryBuildCts;
+    private int[]? _precomputedJumpCounts;
+    private int[]? _precomputedJumpFirstIndices;
 
     internal void BuildActiveJumpIndex(int[] counts, int[] firstIndices)
     {
+        if (!IsDeviceAppsMode && _precomputedJumpCounts is not null && _precomputedJumpFirstIndices is not null)
+        {
+            Array.Copy(_precomputedJumpCounts, counts, counts.Length);
+            Array.Copy(_precomputedJumpFirstIndices, firstIndices, firstIndices.Length);
+            return;
+        }
+
+        var t0 = Stopwatch.GetTimestamp();
         if (IsDeviceAppsMode)
         {
             AlphabetBuckets.BuildIndex(DeviceApps, static r => r.Name, null, counts, firstIndices);
@@ -518,6 +562,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 counts,
                 firstIndices);
         }
+        _lastJumpIndexMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
     }
 
     /// <summary>左侧当前视图：false = 资料库，true = 当前设备的用户 App（系统 App 不展示）。</summary>
@@ -1367,6 +1412,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             CancelReconnectResume(udid);
 
         CancelIndexPrefetch();   // 后台预热任务进关窗链（2026-11-04 审查 P2）
+        CancelBackgroundLibraryBuild();
         DetachAppEvents();
         try
         {
@@ -2639,6 +2685,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
             _searchTimer?.Dispose();
             _searchTimer = null;
+            _searchQueuedTimestamp = Stopwatch.GetTimestamp();
 
             // 日常（≤1000 行）不延迟；10k 规模才 300 ms 防抖，避免连打时每键整表重建
             if (_uiTimer is null || _libraryView.Rows.Count <= _searchDebounceRowThreshold)
@@ -2666,13 +2713,18 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         _searchTimer?.Dispose();
         _searchTimer = null;
 
+        var debounceMs = _searchQueuedTimestamp > 0
+            ? Stopwatch.GetElapsedTime(_searchQueuedTimestamp).TotalMilliseconds
+            : 0d;
+        _searchQueuedTimestamp = 0;
+
         var text = _pendingSearchText ?? "";
         _pendingSearchText = null;
         if (string.Equals(_libraryView.SearchText, text, StringComparison.Ordinal)) return;
 
         _libraryView.SearchText = text;
         OnPropertyChanged(nameof(LibrarySearchText));
-        TriggerInteractiveRebuild();
+        TriggerInteractiveRebuild("search", debounceMs);
     }
 
     /// <summary>同 BundleId 三态显示（折叠 / 相邻 / 关）。</summary>
@@ -2796,17 +2848,29 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     {
         _libraryView.Sort = new LibrarySort(field, descending);
         OnPropertyChanged(nameof(LibrarySort));
-        TriggerInteractiveRebuild();
+        TriggerInteractiveRebuild("sort", 0d);
         // 当前排序只影响当前视图；默认排序由设置窗口保存（2026-11-08 用户要求）。
     }
 
     /// <summary>超过该行数后排序/筛选切换异步让出 UI 帧并显示操作遮罩（实测 2000 行以内同步重建 &lt; 30ms 无感知卡顿）。</summary>
     internal const int InteractiveOverlayThreshold = 2000;
 
-    private void TriggerInteractiveRebuild()
+    private void CancelBackgroundLibraryBuild()
+    {
+        var cts = _libraryBuildCts;
+        _libraryBuildCts = null;
+        if (cts is null) return;
+        try { cts.Cancel(); } catch { }
+        cts.Dispose();
+    }
+
+    private void TriggerInteractiveRebuild(string source = "other", double debounceMs = 0d)
     {
         if (_isScanningLibrary || _shuttingDown)
         {
+            _pendingRebuildSource = source;
+            _pendingDebounceMs = debounceMs;
+            _rebuildQueuedTimestamp = 0;
             RefreshLibraryRows(force: true);
             return;
         }
@@ -2815,27 +2879,146 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             SynchronizationContext.Current is null ||
             _libraryView.AllFilesCount <= InteractiveOverlayThreshold)
         {
+            _pendingRebuildSource = source;
+            _pendingDebounceMs = debounceMs;
+            _rebuildQueuedTimestamp = 0;
             RefreshLibraryRows(force: true);
             return;
         }
 
-        var version = Interlocked.Increment(ref _libraryOperateVersion);
-        IsOperatingLibrary = true;
-        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        CancelBackgroundLibraryBuild();
+        CancellationTokenSource nextCts;
+        try
         {
-            if (version != _libraryOperateVersion || _shuttingDown)
-                return;
+            nextCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        _libraryBuildCts = nextCts;
+        var token = nextCts.Token;
+        var version = Interlocked.Increment(ref _libraryOperateVersion);
 
+        var queuedTs = Stopwatch.GetTimestamp();
+        ApplyRootDisplayToRows();
+        var buildInput = _libraryView.CaptureBackgroundBuildInput();
+        var multiSelectActive = IsMultiSelectMode && _multiSelectedCount > 0;
+
+        IsOperatingLibrary = true;
+        _ = SafeFireAndForget.Run(
+            () => RunBackgroundLibraryRebuildAsync(version, source, debounceMs, queuedTs, buildInput, multiSelectActive, token),
+            "后台重建资料库视图");
+    }
+
+    private async Task RunBackgroundLibraryRebuildAsync(
+        long version,
+        string rebuildSource,
+        double debounceMs,
+        long queuedTs,
+        LibraryView.BackgroundBuildInput buildInput,
+        bool multiSelectActive,
+        CancellationToken ct)
+    {
+        try
+        {
+            var result = await Task.Run(
+                () => LibraryView.ExecuteBackgroundBuild(buildInput, multiSelectActive, ct),
+                ct).ConfigureAwait(true);
+
+            if (ct.IsCancellationRequested ||
+                version != _libraryOperateVersion ||
+                _shuttingDown ||
+                buildInput.DataVersion != _libraryView.DataVersion)
+            {
+                return;
+            }
+
+            var dispatchWaitMs = Stopwatch.GetElapsedTime(queuedTs).TotalMilliseconds -
+                (result.FilterSortMs + result.RegroupMs + result.AssembleMs + result.IndexMapMs + result.JumpIndexMs);
+            if (dispatchWaitMs < 0d) dispatchWaitMs = 0d;
+
+            var perfObserver = LibraryRebuildMeasured;
+            var measureTiming = PerfProbe || perfObserver is not null;
+            var swCommit = measureTiming ? Stopwatch.StartNew() : null;
+
+            _libraryView.CommitBackgroundBuild(result);
+            _visibleFilteredRows = result.VisibleFiltered;
+            _visibleRowIndexByRow = result.VisibleIndex;
+            _lastLibraryUiRefreshMs = _libraryUiClock.ElapsedMilliseconds;
+
+            var keep = _selectedRow;
+            _lastJumpIndexMs = result.JumpIndexMs;
+            _precomputedJumpCounts = result.JumpCounts;
+            _precomputedJumpFirstIndices = result.JumpFirstIndices;
             try
             {
-                RefreshLibraryRows(force: true);
+                LibraryRows = result.FinalRows;
             }
             finally
             {
-                if (version == _libraryOperateVersion)
-                    IsOperatingLibrary = false;
+                _precomputedJumpCounts = null;
+                _precomputedJumpFirstIndices = null;
             }
-        });
+            var perfBind = swCommit?.Elapsed.TotalMilliseconds ?? 0;
+            swCommit?.Restart();
+
+            var restored = RestoreLibrarySelection(keep, result.FinalRows, fallbackGroupBundleId: null);
+            if (!ReferenceEquals(restored, keep)) SelectedLibraryRow = restored;
+            var perfSelect = swCommit?.Elapsed.TotalMilliseconds ?? 0;
+            swCommit?.Restart();
+
+            var (files, groups, missing) = result.Counts;
+            var countText = groups > 0
+                ? Strings.Format(nameof(Strings.Main_Library_CountWithGroupsFormat), files, groups)
+                : Strings.Format(nameof(Strings.Main_Library_CountFormat), files);
+            if (missing > 0) countText += Strings.Format(nameof(Strings.Main_Library_CountMissingSuffixFormat), missing);
+            LibraryCountText = countText;
+            var perfCount = swCommit?.Elapsed.TotalMilliseconds ?? 0;
+            swCommit?.Restart();
+
+            RequestViewportIconsRefresh();
+            swCommit?.Stop();
+            var perfIcons = swCommit?.Elapsed.TotalMilliseconds ?? 0;
+            var perfBuildOnly = result.FilterSortMs + result.RegroupMs + result.AssembleMs;
+            var totalSyncMs = perfBind + perfSelect + perfCount + perfIcons;
+
+            PerfProbeLog(
+                $"async-refresh rows={result.FinalRows.Count} bgBuild={perfBuildOnly:F2} jumpIdx={result.JumpIndexMs:F2} " +
+                $"uiBind={perfBind:F2} uiTotal={totalSyncMs:F2}");
+            perfObserver?.Invoke(new LibraryRebuildPerfSample(
+                rebuildSource,
+                buildInput.SearchText,
+                buildInput.Sort,
+                buildInput.BundleMode,
+                buildInput.AllRows.Length,
+                result.FinalRows.Count,
+                buildInput.PrefetchOrder is not null,
+                debounceMs,
+                dispatchWaitMs,
+                0d,
+                perfBuildOnly,
+                result.FilterSortMs,
+                result.RegroupMs,
+                result.AssembleMs,
+                result.IndexMapMs,
+                perfBind,
+                result.JumpIndexMs,
+                perfSelect,
+                perfCount,
+                perfIcons,
+                totalSyncMs));
+            ScheduleRefreshLibraryMarkers();
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer search/sort/scan
+        }
+        finally
+        {
+            if (version == _libraryOperateVersion)
+                IsOperatingLibrary = false;
+        }
     }
 
     /// <summary>
@@ -2908,8 +3091,24 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         _libraryRefreshThrottleTimer?.Dispose();
         _libraryRefreshThrottleTimer = null;
+        CancelBackgroundLibraryBuild();
+        Interlocked.Increment(ref _libraryOperateVersion);
+        IsOperatingLibrary = false;
+        _precomputedJumpCounts = null;
+        _precomputedJumpFirstIndices = null;
         _lastLibraryUiRefreshMs = _libraryUiClock.ElapsedMilliseconds;
-        var perfTotal = PerfProbe ? Stopwatch.StartNew() : null;
+        var rebuildSource = _pendingRebuildSource;
+        var debounceMs = _pendingDebounceMs;
+        var dispatchWaitMs = _rebuildQueuedTimestamp > 0
+            ? Stopwatch.GetElapsedTime(_rebuildQueuedTimestamp).TotalMilliseconds
+            : 0d;
+        _pendingRebuildSource = "other";
+        _pendingDebounceMs = 0d;
+        _rebuildQueuedTimestamp = 0;
+
+        var perfObserver = LibraryRebuildMeasured;
+        var measureTiming = PerfProbe || perfObserver is not null;
+        var perfTotal = measureTiming ? Stopwatch.StartNew() : null;
 
         // 路径列显示（RootN\子路径）要先下发到行，再产出视图序列（行对象是复用的）
         ApplyRootDisplayToRows();
@@ -2917,6 +3116,9 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         perfTotal?.Restart();
 
         var rows = _libraryView.Build();
+        var perfBuildOnly = perfTotal?.Elapsed.TotalMilliseconds ?? 0;
+        perfTotal?.Restart();
+
         var visibleFiltered = new List<LibraryRow>(rows.Count);
         var visibleIndex = new Dictionary<LibraryRow, int>(rows.Count);
         for (var i = 0; i < rows.Count; i++)
@@ -2952,11 +3154,13 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             }
         }
 
-        var perfBuild = perfTotal?.Elapsed.TotalMilliseconds ?? 0;
+        var perfIndexMap = perfTotal?.Elapsed.TotalMilliseconds ?? 0;
+        var perfBuild = perfBuildOnly + perfIndexMap;
         perfTotal?.Restart();
 
         // 重建期间保留选中：文件行按 Id 找（对象是复用的）；组行按 BundleId 找
         var keep = _selectedRow;
+        _lastJumpIndexMs = 0d;
         LibraryRows = rows;
         var perfBind = perfTotal?.Elapsed.TotalMilliseconds ?? 0;
         perfTotal?.Restart();
@@ -2980,9 +3184,32 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         RequestViewportIconsRefresh();
         perfTotal?.Stop();
         var perfIcons = perfTotal?.Elapsed.TotalMilliseconds ?? 0;
+        var totalSyncMs = perfRoot + perfBuild + perfBind + perfSelect + perfCount + perfIcons;
         PerfProbeLog(
             $"refresh rows={rows.Count} root={perfRoot:F2} build={perfBuild:F2} bind={perfBind:F2} select={perfSelect:F2} " +
-            $"count={perfCount:F2} icons={perfIcons:F2} total={perfRoot + perfBuild + perfBind + perfSelect + perfCount + perfIcons:F2}");
+            $"count={perfCount:F2} icons={perfIcons:F2} total={totalSyncMs:F2}");
+        perfObserver?.Invoke(new LibraryRebuildPerfSample(
+            rebuildSource,
+            _libraryView.SearchText,
+            _libraryView.Sort,
+            _libraryView.BundleMode,
+            _libraryView.AllFilesCount,
+            rows.Count,
+            _libraryView.HasValidPrefetch,
+            debounceMs,
+            dispatchWaitMs,
+            perfRoot,
+            perfBuildOnly,
+            _libraryView.LastFilterSortMs,
+            _libraryView.LastRegroupMs,
+            _libraryView.LastAssembleMs,
+            perfIndexMap,
+            perfBind,
+            _lastJumpIndexMs,
+            perfSelect,
+            perfCount,
+            perfIcons,
+            totalSyncMs));
         ScheduleRefreshLibraryMarkers();
     }
 
@@ -3253,6 +3480,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         {
             if (token.IsCancellationRequested) return;
             _libraryView.ApplyPrefetch(result.Indexes, result.Version);
+            LibraryPrefetchCompleted?.Invoke();
             AppendLog(
                 $"排序索引预热完成：{LibraryView.PrefetchFieldCount} 字段 × 2 方向 / {rows.Count} 行，用时 {result.ElapsedMs} ms",
                 LogKind.Detail);
@@ -5081,6 +5309,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         if (newPeak <= 0) return true;
 
         var startedById = queue.Jobs.ToDictionary(j => j.Id, j => j.InFlightStartedUtc);
+        var completedById = queue.Jobs.ToDictionary(j => j.Id, j => j.CompletedUtc);
         var snapshot = _queue.Snapshot(queue.Device.Udid);
         if (CheckEnqueueSpace(
                 usage.FreeBytes,
@@ -5090,7 +5319,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 ipa.BundleId,
                 newPeak,
                 ipa.AppSize > 0 ? ipa.AppSize : null,
-                out var required))
+                out var required,
+                completedById))
         {
             return true;
         }
@@ -5119,7 +5349,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         string candidateBundleId,
         long candidatePeakBytes,
         long? candidateAppSize,
-        out long required)
+        out long required,
+        IReadOnlyDictionary<Guid, DateTimeOffset?>? completedByJobId = null)
     {
         required = 0;
         if (freeBytes <= 0 || candidatePeakBytes <= 0) return true;
@@ -5130,7 +5361,24 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         foreach (var item in snapshot)
         {
-            if (item.Kind != JobKind.Install || item.Status.IsFinished())
+            if (item.Kind != JobKind.Install)
+                continue;
+
+            if (item.Status == QueueStatus.Done)
+            {
+                if (completedByJobId is null ||
+                    !completedByJobId.TryGetValue(item.Id, out var completedUtc) ||
+                    DeviceQueueViewModel.IsDoneIncludedInSpaceSnapshot(completedUtc, spaceCapturedUtc) ||
+                    string.Equals(item.BundleId, candidateBundleId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                inFlightUnreflected.Add(CloneAsPendingForProjection(item));
+                continue;
+            }
+
+            if (item.Status.IsFinished())
                 continue;
 
             if (item.Status.IsInFlight())
@@ -5139,18 +5387,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 if (DeviceQueueViewModel.IsJobIncludedInSpaceSnapshot(startedUtc, spaceCapturedUtc))
                     continue;
 
-                inFlightUnreflected.Add(new QueueItem
-                {
-                    Udid = item.Udid,
-                    Kind = JobKind.Install,
-                    BundleId = item.BundleId,
-                    FilePath = item.FilePath,
-                    ExpectedUncompressedBytes = item.ExpectedUncompressedBytes,
-                    PeakBytes = item.PeakBytes,
-                    FinalBytes = item.FinalBytes,
-                    OrderIndex = item.OrderIndex,
-                    Status = QueueStatus.Pending,
-                });
+                inFlightUnreflected.Add(CloneAsPendingForProjection(item));
                 continue;
             }
 
@@ -5207,6 +5444,19 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         required = consumedBeforeCandidate + candidatePeakBytes + QueueSpaceProjectionCalculator.MarginBytes;
         return false;
     }
+
+    private static QueueItem CloneAsPendingForProjection(QueueItem item) => new()
+    {
+        Udid = item.Udid,
+        Kind = JobKind.Install,
+        BundleId = item.BundleId,
+        FilePath = item.FilePath,
+        ExpectedUncompressedBytes = item.ExpectedUncompressedBytes,
+        PeakBytes = item.PeakBytes,
+        FinalBytes = item.FinalBytes,
+        OrderIndex = item.OrderIndex,
+        Status = QueueStatus.Pending,
+    };
 
     /// <summary>把一行 IPA 加入指定设备队列（单包入队与双击入队共用；入队检查见 docs/07 §12）。</summary>
     private bool TryEnqueueRowAsync(DeviceQueueViewModel queue, LibraryRow ipa, bool fileExistsChecked = false, bool forceInstall = false)

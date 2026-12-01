@@ -18,8 +18,9 @@ namespace IdeviceIndex;
 public partial class MainWindow : Window
 {
     private IndexDatabase? _db;
-    private readonly BulkObservableCollection<IndexRow> _rows = new();
+    private BulkObservableCollection<IndexRow> _rows = new();
     private readonly Dictionary<string, List<IndexRow>> _rowsById = new(StringComparer.Ordinal);
+    private bool _rowsByIdDirty = true;
     private Dictionary<IndexRow, int> _rowIndexByRow = new(ReferenceEqualityComparer.Instance);
     private bool _rowIndexDirty = true;
     private readonly int[] _jumpCounts = new int[AlphabetBuckets.BucketCount];
@@ -97,6 +98,39 @@ public partial class MainWindow : Window
     private int _dragAnchorIndex = -1;
     private int _dragPrevFirst = -1;
     private int _dragPrevLast = -1;
+
+    private long _searchInputTimestamp;
+    private string _pendingReloadTrigger = "init";
+    private string _debounceTrigger = "search";
+    private bool _isSearchImeComposing;
+    internal const int SearchDebounceMs = 60;
+    internal const int MinOsDebounceMs = 150;
+
+    internal sealed record IndexReloadPerfSample(
+        string Trigger,
+        string QueryText,
+        IndexSort Sort,
+        bool Descending,
+        IndexBundleDisplayMode BundleMode,
+        int DisplayLimit,
+        int ResultRows,
+        double DebounceMs,
+        double DbQueryMs,
+        double DbCountMs,
+        double PinyinSortMs,
+        double GroupExpandMs,
+        double BucketBuildMs,
+        double UiBindAndJumpMs,
+        double UiMetaMs,
+        double TotalReloadMs);
+
+    internal Action<IndexReloadPerfSample>? ReloadMeasuredForTests { get; set; }
+
+    internal DataGridColumn? FindResultsColumnForTests(string key) =>
+        _columnKeys.FirstOrDefault(p => string.Equals(p.Value, key, StringComparison.Ordinal)).Key;
+
+    internal void TriggerResultsSortForTests(DataGridColumn column) =>
+        OnResultsGridSorting(ResultsGrid, new DataGridSortingEventArgs(column));
 
     private DownloadJobRow? _queueArmedJob;
     private long _queueArmedAtMs;
@@ -208,12 +242,32 @@ public partial class MainWindow : Window
         RefreshDownloadDirSelector();
         UpdateDownloadDirWarning();
 
-        _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(SearchDebounceMs) };
         _debounce.Tick += async (_, _) =>
         {
             _debounce.Stop();
+            _pendingReloadTrigger = _debounceTrigger;
             await ReloadAsync();
         };
+
+        SearchBox.AddHandler(
+            TextCompositionManager.PreviewTextInputStartEvent,
+            new TextCompositionEventHandler((_, _) => _isSearchImeComposing = true),
+            handledEventsToo: true);
+        SearchBox.AddHandler(
+            TextCompositionManager.PreviewTextInputUpdateEvent,
+            new TextCompositionEventHandler((_, e) =>
+                _isSearchImeComposing = !string.IsNullOrEmpty(e.TextComposition?.CompositionText)),
+            handledEventsToo: true);
+        SearchBox.AddHandler(
+            TextCompositionManager.PreviewTextInputEvent,
+            new TextCompositionEventHandler((_, _) =>
+            {
+                _isSearchImeComposing = false;
+                ScheduleSearchDebounceIfReady();
+            }),
+            handledEventsToo: true);
+        SearchBox.LostKeyboardFocus += (_, _) => _isSearchImeComposing = false;
 
         _iconDebounceTimer = new DispatcherTimer(DispatcherPriority.Loaded, Dispatcher)
         {
@@ -299,6 +353,9 @@ public partial class MainWindow : Window
 
     private async Task RunStartupUpdateCheckAsync()
     {
+        if (MsixRuntime.IsStoreMode)
+            return;
+
         try
         {
             var (shouldCheck, updateSettings, downloadSettings) = await Task.Run(() =>
@@ -539,6 +596,9 @@ public partial class MainWindow : Window
                 if (_selectedIds.Count == 0) return false;
                 ClearMultiSelection();
                 return true;
+            case Key.L:
+                OnToggleMultiSelectClick(this, new RoutedEventArgs());
+                return true;
             default:
                 return false;
         }
@@ -745,6 +805,7 @@ public partial class MainWindow : Window
             _expandingGroups.Clear();
             _rows.Clear();
             _rowsById.Clear();
+            _rowsByIdDirty = false;
             _rowIndexByRow.Clear();
             _rowIndexDirty = false;
             RefreshJumpCountsFromRows();
@@ -775,6 +836,14 @@ public partial class MainWindow : Window
             return;
         }
 
+        var trigger = _pendingReloadTrigger;
+        _pendingReloadTrigger = "other";
+        var searchTs = Interlocked.Exchange(ref _searchInputTimestamp, 0);
+        var debounceMs = searchTs > 0 && string.Equals(trigger, "search", StringComparison.Ordinal)
+            ? Stopwatch.GetElapsedTime(searchTs).TotalMilliseconds
+            : 0d;
+        var reloadStartTs = Stopwatch.GetTimestamp();
+
         var query = BuildQuery();
         StatusText.Text = Strings.Status_Querying;
         try
@@ -787,41 +856,79 @@ public partial class MainWindow : Window
             var selectedIdsSnapshot = _isMultiSelectMode && _selectedIds.Count > 0
                 ? _selectedIds.ToHashSet(StringComparer.Ordinal)
                 : null;
+            var visualsSnapshot = _queue.SnapshotVisuals();
 
             long totalEntries;
             long totalGroups;
             int sqlGroupCount;
-            List<IndexRow> rows;
+            BulkObservableCollection<IndexRow> nextRows;
+            double dbQueryMs = 0, dbCountMs = 0, pinyinSortMs = 0, groupExpandMs = 0, bucketBuildMs = 0;
             var counts = new int[AlphabetBuckets.BucketCount];
             var firstIndices = new int[AlphabetBuckets.BucketCount];
 
-            (totalEntries, totalGroups, sqlGroupCount, rows) = await Task.Run(() =>
+            (totalEntries, totalGroups, sqlGroupCount, nextRows, dbQueryMs, dbCountMs, pinyinSortMs, groupExpandMs, bucketBuildMs) = await Task.Run(() =>
             {
                 long entriesCount;
                 long groupsCount;
                 int loadedGroupCount;
                 List<IndexRow> loaded;
+                double qMs;
+                double cMs = 0d;
+                double pMs = 0d;
+                double eMs = 0d;
+                double bMs = 0d;
+
+                if (fullLoad)
+                {
+                    var snapRes = db.QueryFullSnapshotWithCancellation(query, bundleMode, reloadToken);
+                    entriesCount = snapRes.TotalEntries;
+                    groupsCount = snapRes.TotalGroups;
+                    loadedGroupCount = snapRes.SqlGroupCount;
+                    loaded = snapRes.Rows;
+                    Array.Copy(snapRes.BucketCounts, counts, counts.Length);
+                    Array.Copy(snapRes.BucketFirstIndices, firstIndices, firstIndices.Length);
+                    qMs = snapRes.FilterAndGroupMs;
+                    pMs = snapRes.SortMs;
+                    bMs = snapRes.BucketMs;
+
+                    if (selectedIdsSnapshot is not null || visualsSnapshot is not null)
+                    {
+                        foreach (var r in loaded)
+                        {
+                            reloadToken.ThrowIfCancellationRequested();
+                            if (r.IsGroup) continue;
+                            if (selectedIdsSnapshot is not null && selectedIdsSnapshot.Contains(r.Id))
+                                r.IsMultiSelected = true;
+                            if (visualsSnapshot is not null && visualsSnapshot.TryGetValue(r.Id, out var vis))
+                                r.Visual = vis;
+                        }
+                    }
+
+                    var builtCollection = new BulkObservableCollection<IndexRow>(loaded);
+                    return (entriesCount, groupsCount, loadedGroupCount, builtCollection, qMs, cMs, pMs, eMs, bMs);
+                }
+
+                var t0 = Stopwatch.GetTimestamp();
                 if (merge)
                 {
                     loaded = db.SearchGroupedWithCancellation(
                         query,
                         limit,
                         offset: 0,
-                        includeSourceCount: !fullLoad,
-                        skipSqlOrder: pinyinSort,
+                        includeSourceCount: true,
+                        skipSqlOrder: false,
                         ct: reloadToken);
+                    var tQueryDone = Stopwatch.GetTimestamp();
+                    qMs = Stopwatch.GetElapsedTime(t0, tQueryDone).TotalMilliseconds;
                     loadedGroupCount = loaded.Count;
-                    if (fullLoad)
-                    {
-                        groupsCount = loaded.Count;
-                        entriesCount = 0;
-                        foreach (var r in loaded)
-                            entriesCount += r.IsGroup ? r.GroupCount : 1;
-                    }
-                    else
-                    {
-                        (entriesCount, groupsCount) = db.CountGroupedWithCancellation(query, reloadToken);
-                    }
+                    var tCountStart = Stopwatch.GetTimestamp();
+                    (entriesCount, groupsCount) = db.CountGroupedWithCancellation(query, reloadToken);
+                    cMs = Stopwatch.GetElapsedTime(tCountStart).TotalMilliseconds;
+
+                    var tExpandStart = Stopwatch.GetTimestamp();
+                    if (bundleMode == IndexBundleDisplayMode.Adjacent && loaded.Count > 0)
+                        loaded = db.ExpandGroupsBatchWithCancellation(query, loaded, isCollapsible: false, reloadToken);
+                    eMs = Stopwatch.GetElapsedTime(tExpandStart).TotalMilliseconds;
                 }
                 else
                 {
@@ -829,54 +936,56 @@ public partial class MainWindow : Window
                         query,
                         limit,
                         offset: 0,
-                        includeSourceCount: !fullLoad,
-                        skipSqlOrder: pinyinSort,
+                        includeSourceCount: true,
+                        skipSqlOrder: false,
                         ct: reloadToken);
+                    var tQueryDone = Stopwatch.GetTimestamp();
+                    qMs = Stopwatch.GetElapsedTime(t0, tQueryDone).TotalMilliseconds;
                     loadedGroupCount = loaded.Count;
-                    if (fullLoad)
-                    {
-                        entriesCount = loaded.Count;
-                        groupsCount = loaded.Count;
-                    }
-                    else
-                    {
-                        var count = db.CountWithCancellation(query, reloadToken);
-                        entriesCount = count;
-                        groupsCount = count;
-                    }
+                    var tCountStart = Stopwatch.GetTimestamp();
+                    var count = db.CountWithCancellation(query, reloadToken);
+                    entriesCount = count;
+                    groupsCount = count;
+                    cMs = Stopwatch.GetElapsedTime(tCountStart).TotalMilliseconds;
                 }
 
-                if (pinyinSort && loaded.Count > 1)
-                    loaded = SortRowsByPinyinNameWithCancellation(loaded, query.Descending, reloadToken);
-
-                if (bundleMode == IndexBundleDisplayMode.Adjacent && loaded.Count > 0)
-                    loaded = db.ExpandGroupsBatchWithCancellation(query, loaded, isCollapsible: false, reloadToken);
-
-                if (selectedIdsSnapshot is not null)
+                if (selectedIdsSnapshot is not null || visualsSnapshot is not null)
                 {
                     foreach (var r in loaded)
                     {
                         reloadToken.ThrowIfCancellationRequested();
-                        if (!r.IsGroup) r.IsMultiSelected = selectedIdsSnapshot.Contains(r.Id);
+                        if (r.IsGroup) continue;
+                        if (selectedIdsSnapshot is not null && selectedIdsSnapshot.Contains(r.Id))
+                            r.IsMultiSelected = true;
+                        if (visualsSnapshot is not null && visualsSnapshot.TryGetValue(r.Id, out var vis))
+                            r.Visual = vis;
                     }
                 }
 
+                var tBucketStart = Stopwatch.GetTimestamp();
                 AlphabetBuckets.BuildIndex(loaded, static r => r.BaseTitle, null, counts, firstIndices);
-                return (entriesCount, groupsCount, loadedGroupCount, loaded);
+                bMs = Stopwatch.GetElapsedTime(tBucketStart).TotalMilliseconds;
+
+                var pagedCollection = new BulkObservableCollection<IndexRow>(loaded);
+                return (entriesCount, groupsCount, loadedGroupCount, pagedCollection, qMs, cMs, pMs, eMs, bMs);
             }, reloadToken);
 
             if (reloadToken.IsCancellationRequested || version != Volatile.Read(ref _reloadVersion)) return;
 
+            var tUiStart = Stopwatch.GetTimestamp();
             ClearArmedRow();
             _expandingGroups.Clear();
-            foreach (var row in rows)
-                row.Visual = row.IsGroup ? DownloadRowVisual.None : _queue.GetVisual(row.Id);
-            _rows.ReplaceAll(rows);
-            RebuildRowsById();
+            _rows = nextRows;
+            _rowsById.Clear();
+            _rowsByIdDirty = true;
+            _rowIndexByRow.Clear();
+            _rowIndexDirty = true;
+            ResultsGrid.ItemsSource = nextRows;
 
             Array.Copy(counts, _jumpCounts, _jumpCounts.Length);
             Array.Copy(firstIndices, _jumpFirstIndices, _jumpFirstIndices.Length);
             JumpBar.UpdateAvailability(_jumpCounts);
+            var tUiMetaStart = Stopwatch.GetTimestamp();
 
             _loadedSqlOffset = sqlGroupCount;
             _activeTotal = merge ? totalGroups : totalEntries;
@@ -884,7 +993,7 @@ public partial class MainWindow : Window
             CountText.Text = merge
                 ? Strings.Format(nameof(Strings.Toolbar_CountMergedFormat), totalEntries, totalGroups)
                 : Strings.Format(nameof(Strings.Toolbar_CountUnmergedFormat), totalEntries);
-            StatusText.Text = rows.Count == 0 ? Strings.Status_NoMatches : Strings.Status_Ready;
+            StatusText.Text = nextRows.Count == 0 ? Strings.Status_NoMatches : Strings.Status_Ready;
             ClearDetails();
             SyncSortIndicators();
 
@@ -893,6 +1002,25 @@ public partial class MainWindow : Window
                 _pendingJumpBucket = null;
                 ScrollToBucket(jumpBucket);
             }
+            var tUiDone = Stopwatch.GetTimestamp();
+
+            ReloadMeasuredForTests?.Invoke(new IndexReloadPerfSample(
+                trigger,
+                query.Text,
+                query.Sort,
+                query.Descending,
+                bundleMode,
+                limit,
+                nextRows.Count,
+                debounceMs,
+                dbQueryMs,
+                dbCountMs,
+                pinyinSortMs,
+                groupExpandMs,
+                bucketBuildMs,
+                Stopwatch.GetElapsedTime(tUiStart, tUiMetaStart).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(tUiMetaStart, tUiDone).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(reloadStartTs, tUiDone).TotalMilliseconds));
         }
         catch (OperationCanceledException)
         {
@@ -1037,8 +1165,9 @@ public partial class MainWindow : Window
             {
                 row.IsMultiSelected = _isMultiSelectMode && !row.IsGroup && _selectedIds.Contains(row.Id);
                 row.Visual = row.IsGroup ? DownloadRowVisual.None : _queue.GetVisual(row.Id);
-                AddRowToIndex(row);
+                if (!_rowsByIdDirty) AddRowToIndex(row);
             }
+            _rowIndexDirty = true;
             _rows.AddRange(batch);
 
             _loadedSqlOffset += pageCount;
@@ -1092,7 +1221,18 @@ public partial class MainWindow : Window
     private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
     {
         UpdateSearchBoxVisualState();
+        if (string.IsNullOrEmpty(SearchBox.Text))
+            _isSearchImeComposing = false;
+        if (_isSearchImeComposing) return;
+        ScheduleSearchDebounceIfReady();
+    }
+
+    private void ScheduleSearchDebounceIfReady()
+    {
         if (!_ready) return;
+        Volatile.Write(ref _searchInputTimestamp, Stopwatch.GetTimestamp());
+        _debounceTrigger = "search";
+        _debounce.Interval = TimeSpan.FromMilliseconds(SearchDebounceMs);
         _debounce.Stop();
         _debounce.Start();
     }
@@ -1218,6 +1358,8 @@ public partial class MainWindow : Window
         UpdateSearchBoxVisualState();
         UpdateMinOsValidationVisual();
         if (!_ready || _suppressFilterEvents) return;
+        _debounceTrigger = "other";
+        _debounce.Interval = TimeSpan.FromMilliseconds(MinOsDebounceMs);
         _debounce.Stop();
         _debounce.Start();
     }
@@ -1347,6 +1489,7 @@ public partial class MainWindow : Window
             _descending = targetSort.Value == IndexSort.Size;
         }
         SyncSortIndicators();
+        _pendingReloadTrigger = "sort";
         await ReloadAsync();
     }
 
@@ -1771,6 +1914,15 @@ public partial class MainWindow : Window
             menu.Items.Add(clearItem);
         }
 
+        menu.Items.Add(new Separator());
+        var multiSelectItem = new MenuItem
+        {
+            Header = _isMultiSelectMode ? Strings.ContextMenu_ExitMultiSelect : Strings.ContextMenu_EnterMultiSelect,
+            Tag = "L",
+        };
+        multiSelectItem.Click += OnToggleMultiSelectClick;
+        menu.Items.Add(multiSelectItem);
+
         MenuShortcutIcons.ApplyFromTags(menu);
         return menu;
     }
@@ -1805,7 +1957,8 @@ public partial class MainWindow : Window
             }
             groupRow.IsExpanded = false;
             groupRow.IsGroupEnd = true;
-            RebuildRowsById();
+            _rowsByIdDirty = true;
+            _rowIndexDirty = true;
             RefreshJumpCountsFromRows();
             IdeviceShared.ThemeEffects.SyncHoverAfterLayout(ResultsGrid);
             return;
@@ -1841,7 +1994,8 @@ public partial class MainWindow : Window
             }
             groupRow.IsExpanded = true;
             groupRow.IsGroupEnd = members.Count == 0;
-            RebuildRowsById();
+            _rowsByIdDirty = true;
+            _rowIndexDirty = true;
             RefreshJumpCountsFromRows();
             IdeviceShared.ThemeEffects.SyncHoverAfterLayout(ResultsGrid);
         }
@@ -1904,8 +2058,15 @@ public partial class MainWindow : Window
     private void RebuildRowsById()
     {
         _rowsById.Clear();
-        _rowIndexDirty = true;
         foreach (var row in _rows) AddRowToIndex(row);
+        _rowsByIdDirty = false;
+        _rowIndexDirty = true;
+    }
+
+    private void EnsureRowsById()
+    {
+        if (!_rowsByIdDirty) return;
+        RebuildRowsById();
     }
 
     private void AddRowToIndex(IndexRow row)
@@ -1933,6 +2094,7 @@ public partial class MainWindow : Window
     {
         var result = new HashSet<IndexRow>(ReferenceEqualityComparer.Instance);
         if (_selectedIds.Count == 0) return result;
+        EnsureRowsById();
         foreach (var id in _selectedIds)
         {
             if (!_rowsById.TryGetValue(id, out var list)) continue;
@@ -1946,6 +2108,7 @@ public partial class MainWindow : Window
 
     private void SyncSingleEntryVisual(string entryId)
     {
+        EnsureRowsById();
         if (!_rowsById.TryGetValue(entryId, out var list)) return;
         var visual = _queue.GetVisual(entryId);
         foreach (var row in list)
@@ -2908,7 +3071,7 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFolderDialog
         {
-            InitialDirectory = AppContext.BaseDirectory,
+            InitialDirectory = IndexerSettings.GetWritableRoot(),
         };
         if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
             SelectActiveDownloadDir(dialog.FolderName);
@@ -2933,9 +3096,10 @@ public partial class MainWindow : Window
 
     private void RefreshDownloadDirSelector()
     {
-        var choices = BuildDownloadDirChoices(_activeDownloadDir, Volatile.Read(ref _knownScanRoots), AppContext.BaseDirectory);
+        var writableRoot = IndexerSettings.GetWritableRoot();
+        var choices = BuildDownloadDirChoices(_activeDownloadDir, Volatile.Read(ref _knownScanRoots), writableRoot);
         var options = choices
-            .Select(c => new DownloadDirOption(c, FormatDownloadDirDisplay(c, AppContext.BaseDirectory)))
+            .Select(c => new DownloadDirOption(c, FormatDownloadDirDisplay(c, writableRoot)))
             .ToList();
         _suppressDownloadDirChanged = true;
         try
@@ -2988,7 +3152,7 @@ public partial class MainWindow : Window
             Volatile.Read(ref _knownScanRoots),
             _mainAppConnected,
             _allowOutsideWrite,
-            AppContext.BaseDirectory);
+            IndexerSettings.GetWritableRoot());
 
         if (string.IsNullOrWhiteSpace(warning))
         {
@@ -3061,7 +3225,10 @@ public partial class MainWindow : Window
 
         var isUnc = fullTarget.StartsWith(@"\\", StringComparison.Ordinal) ||
                     (Uri.TryCreate(fullTarget, UriKind.Absolute, out var uri) && uri.IsUnc);
-        var insideProgram = !isUnc && DownloadPathPolicy.IsUnderDirectory(fullTarget, fullProgram);
+        var writableRoot = Path.GetFullPath(IndexerSettings.GetWritableRoot(fullProgram));
+        var insideProgram = !isUnc &&
+            (DownloadPathPolicy.IsUnderDirectory(fullTarget, fullProgram) ||
+             DownloadPathPolicy.IsUnderDirectory(fullTarget, writableRoot));
         if (!insideProgram && !allowOutsideWrite)
             return Strings.DownloadDir_Warning_OutsideBlocked;
 
@@ -3176,7 +3343,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var initialDir = AppContext.BaseDirectory;
+        var initialDir = IndexerSettings.GetWritableRoot();
         if (!string.IsNullOrWhiteSpace(_openLinkProgram))
         {
             try

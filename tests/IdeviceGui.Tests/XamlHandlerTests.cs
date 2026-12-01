@@ -75,10 +75,26 @@ public sealed class XamlHandlerTests
         var legacyXaml = File.ReadAllText(Path.Combine(
             root, "IdeviceGui", "prototype", "Shared", "Themes", "Theme.Legacy.xaml"));
 
-        // 当前状态块在 MainWindow.xaml；TabBlocks 全背景进度条位于 Theme.Fluent / Theme.Legacy 的 Theme_DeviceTabTemplate 中。
+        var tabStart = fluentXaml.IndexOf("<ControlTemplate x:Key=\"Theme_DeviceTabTemplate\"", StringComparison.Ordinal);
+        var tabEnd = fluentXaml.IndexOf("</ControlTemplate>", tabStart, StringComparison.Ordinal);
+        var fluentDeviceTab = fluentXaml[tabStart..tabEnd];
+
+        // 当前状态圆角矩形（11px 宽拉伸撑满右轨高度作底色 + 居中 3x14 蓝条）在 MainWindow.xaml（Hidden 固定左占位防跳宽）；TabBlocks 固定缩进进度条与高对比菜单高亮位于主题文件中。
         Assert.Contains("CurrentVisual", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("Width=\"11\" Margin=\"0,2,7,2\"", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("VerticalAlignment=\"Stretch\"", mainXaml, StringComparison.Ordinal);
+        Assert.Contains("Property=\"Visibility\" Value=\"Hidden\"", mainXaml, StringComparison.Ordinal);
         Assert.Contains("ItemsSource=\"{Binding TabBlocks}\"", fluentXaml, StringComparison.Ordinal);
         Assert.Contains("ItemsSource=\"{Binding TabBlocks}\"", legacyXaml, StringComparison.Ordinal);
+        Assert.Contains("Margin=\"15,2,2,2\"", fluentDeviceTab, StringComparison.Ordinal);
+        Assert.Contains("Margin=\"6,0,0,0\"", fluentDeviceTab, StringComparison.Ordinal);
+        Assert.Contains("Width=\"3\"", fluentDeviceTab, StringComparison.Ordinal);
+        Assert.Contains("Height=\"14\"", fluentDeviceTab, StringComparison.Ordinal);
+        Assert.Contains("Margin=\"15,2,2,2\"", legacyXaml, StringComparison.Ordinal);
+        Assert.Contains("Theme_MenuItemHoverBrush", fluentXaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("StrokeThickness=\"0.5\"", fluentDeviceTab, StringComparison.Ordinal);
+        Assert.DoesNotContain("StrokeThickness=\"0.5\"", legacyXaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("RoundedClip=\"6\"", fluentDeviceTab, StringComparison.Ordinal);
         Assert.DoesNotContain("AncestorType=TabItem", mainXaml, StringComparison.Ordinal);
         foreach (var xaml in new[] { mainXaml, fluentXaml, legacyXaml })
         {

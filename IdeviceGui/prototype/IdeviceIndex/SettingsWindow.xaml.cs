@@ -53,6 +53,9 @@ public partial class SettingsWindow : Window
         AboutVersionText.Text = Strings.Format(nameof(Strings.Settings_About_CurrentVersionFormat), AppUpdateChecker.GetCurrentAppVersion());
         AboutAppIconImage.Source = AppTheme.LoadLargeAppIcon(typeof(SettingsWindow).Assembly);
 
+        var isStore = MsixRuntime.IsStoreMode;
+        UpdateSettingsPanel.Visibility = isStore ? Visibility.Collapsed : Visibility.Visible;
+        AboutStoreUpdatesText.Visibility = isStore ? Visibility.Visible : Visibility.Collapsed;
         LoadDraftToControls();
         ApplyUpdateCheckResultToUi(_latestUpdateResult);
         Closing += OnWindowClosing;
@@ -281,9 +284,10 @@ public partial class SettingsWindow : Window
 
     private void OnBrowseDownloadDirClick(object sender, RoutedEventArgs e)
     {
+        var fallbackRoot = IndexerSettings.GetWritableRoot();
         var dialog = new OpenFolderDialog
         {
-            InitialDirectory = string.IsNullOrWhiteSpace(DownloadDirBox.Text) ? AppContext.BaseDirectory : DownloadDirBox.Text,
+            InitialDirectory = string.IsNullOrWhiteSpace(DownloadDirBox.Text) ? fallbackRoot : DownloadDirBox.Text,
         };
         if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
             DownloadDirBox.Text = dialog.FolderName;
@@ -291,9 +295,10 @@ public partial class SettingsWindow : Window
 
     private void OnBrowseSessionDirClick(object sender, RoutedEventArgs e)
     {
+        var fallbackRoot = IndexerSettings.GetWritableRoot();
         var dialog = new OpenFolderDialog
         {
-            InitialDirectory = string.IsNullOrWhiteSpace(SessionDirCustomBox.Text) ? AppContext.BaseDirectory : SessionDirCustomBox.Text,
+            InitialDirectory = string.IsNullOrWhiteSpace(SessionDirCustomBox.Text) ? fallbackRoot : SessionDirCustomBox.Text,
         };
         if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
             SessionDirCustomBox.Text = dialog.FolderName;
@@ -402,6 +407,12 @@ public partial class SettingsWindow : Window
 
     private void ApplyUpdateCheckResultToUi(AppUpdateCheckResult? result)
     {
+        if (MsixRuntime.IsStoreMode)
+        {
+            AboutUpdateBanner.Visibility = Visibility.Collapsed;
+            return;
+        }
+
         if (result is null)
         {
             AboutUpdateBanner.Visibility = Visibility.Collapsed;
@@ -459,7 +470,8 @@ public partial class SettingsWindow : Window
             Strings.License_PrimaryDialog_Fallback,
             Strings.License_PrimaryDialog_OpenFile,
             Strings.License_Dialog_Close,
-            Strings.License_Dialog_MissingPathFormat);
+            Strings.License_Dialog_MissingPathFormat,
+            Strings.License_Dialog_OpenFileFailedFormat);
 
     private void OnOpenThirdPartyLicensesLinkClick(object sender, RoutedEventArgs e)
         => IdeviceShared.LicenseDialogWindow.ShowThirdPartyNotices(

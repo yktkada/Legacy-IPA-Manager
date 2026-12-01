@@ -86,7 +86,11 @@ internal static class ShellFolderOpener
                     return;
                 }
 
-                if (!IsElevated() && TryRevealElevated(path, elevatedSwitch))
+#if IDEVICEINDEX
+                if (!global::IdeviceIndex.MsixRuntime.IsPackaged && !IsElevated() && TryRevealElevated(path, elevatedSwitch))
+#else
+                if (!global::IdeviceGui.Services.MsixRuntime.IsPackaged && !IsElevated() && TryRevealElevated(path, elevatedSwitch))
+#endif
                 {
                     tcs.TrySetResult(new ShellRevealResult(true, false, true, true));
                     return;

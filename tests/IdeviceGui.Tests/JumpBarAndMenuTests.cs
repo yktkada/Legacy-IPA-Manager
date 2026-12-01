@@ -302,9 +302,20 @@ public sealed class JumpBarAndMenuTests
                         }
                     }
 
-                    // Top-level menu shortcut tags are all unique
+                    // Top-level menu shortcut tags are all unique, including unified L multi-select entry
+                    var multiEntry = Assert.Single(topItems, i => Equals(i.Tag, "L"));
+                    Assert.Equal(IdeviceGui.Resources.Strings.Main_Menu_EnterMultiSelect, multiEntry.Header?.ToString());
                     var topTags = topItems.Select(i => i.Tag?.ToString()).Where(t => !string.IsNullOrEmpty(t)).ToList();
                     Assert.Equal(topTags.Count, topTags.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+
+                    // Triggering enter multi-select updates context menu to expose exit multi-select on tag L
+                    multiEntry.RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent, multiEntry));
+                    var multiMenu = Assert.IsType<ContextMenu>(window.LibraryGrid.ContextMenu);
+                    var multiItems = multiMenu.Items.OfType<MenuItem>().ToList();
+                    var multiExit = Assert.Single(multiItems, i => Equals(i.Tag, "L"));
+                    Assert.Equal(IdeviceGui.Resources.Strings.Main_Menu_ExitMultiSelect, multiExit.Header?.ToString());
+                    var multiTags = multiItems.Select(i => i.Tag?.ToString()).Where(t => !string.IsNullOrEmpty(t)).ToList();
+                    Assert.Equal(multiTags.Count, multiTags.Distinct(StringComparer.OrdinalIgnoreCase).Count());
                 }
                 finally
                 {

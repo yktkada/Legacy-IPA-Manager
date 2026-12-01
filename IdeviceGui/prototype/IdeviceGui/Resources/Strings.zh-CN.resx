@@ -342,8 +342,11 @@
   <data name="Main_DeviceApps_MenuUninstallSelectedFormat" xml:space="preserve">
     <value>卸载选中 ({0})</value>
   </data>
-  <data name="Main_DeviceApps_MenuEnterMultiSelect" xml:space="preserve">
+  <data name="Main_Menu_EnterMultiSelect" xml:space="preserve">
     <value>进入多选模式</value>
+  </data>
+  <data name="Main_Menu_ExitMultiSelect" xml:space="preserve">
+    <value>退出多选模式</value>
   </data>
   <data name="Main_Settings_OpenFailedFormat" xml:space="preserve">
     <value>未能打开设置窗口：{0}</value>
@@ -799,17 +802,17 @@
   <data name="Queue_Status_Pending" xml:space="preserve">
     <value>等待中</value>
   </data>
-  <data name="Queue_Status_VerifyDevice" xml:space="preserve">
-    <value>校验设备</value>
-  </data>
   <data name="Queue_Status_Precheck" xml:space="preserve">
     <value>检验中</value>
   </data>
   <data name="Queue_Status_Cleaning" xml:space="preserve">
     <value>清理中</value>
   </data>
-  <data name="Queue_Status_SpaceCheck" xml:space="preserve">
-    <value>检查空间</value>
+  <data name="Queue_Status_Transferring" xml:space="preserve">
+    <value>传输中</value>
+  </data>
+  <data name="Queue_Status_Extracting" xml:space="preserve">
+    <value>解压中</value>
   </data>
   <data name="Queue_Status_Installing" xml:space="preserve">
     <value>安装中</value>
@@ -864,9 +867,6 @@
   </data>
   <data name="Queue_InstalledApps_CountFormat" xml:space="preserve">
     <value>已安装：{0} 个 App</value>
-  </data>
-  <data name="Queue_Header_CurrentJobPercentFormat" xml:space="preserve">
-    <value> · 当前任务 {0}%</value>
   </data>
   <data name="Queue_StateNote_DeviceOffline" xml:space="preserve">
     <value>设备离线</value>
@@ -1573,5 +1573,8 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
   </data>
   <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
     <value>未找到：{0}</value>
+  </data>
+  <data name="License_Dialog_OpenFileFailedFormat" xml:space="preserve">
+    <value>无法启动记事本（{1}），请使用默认文本编辑器打开 {0}。</value>
   </data>
 </root>

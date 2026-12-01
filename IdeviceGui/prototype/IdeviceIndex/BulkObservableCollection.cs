@@ -12,6 +12,14 @@ internal sealed class BulkObservableCollection<T> : ObservableCollection<T>
 {
     private bool _suppressNotification;
 
+    public BulkObservableCollection()
+    {
+    }
+
+    public BulkObservableCollection(List<T> items) : base(items)
+    {
+    }
+
     public void ReplaceAll(IReadOnlyList<T> items)
     {
         CheckReentrancy();

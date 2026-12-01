@@ -231,6 +231,80 @@ public sealed class UiAuditFixTests
         };
         Assert.True(MainViewModel.CheckEnqueueSpace(
             250 * mb, capturedAt, [tooBigPending], new Dictionary<Guid, DateTimeOffset?>(), "com.test.fits", 100 * mb, 50 * mb, out _));
+
+        // 4) 刚 Done 但尚未被 spaceCapturedUtc 覆盖的任务仍需计入已消耗空间
+        var doneItem = new QueueItem
+        {
+            Udid = "u1",
+            Kind = JobKind.Install,
+            BundleId = "com.test.done",
+            PeakBytes = 100 * mb,
+            FinalBytes = 60 * mb,
+            ExpectedUncompressedBytes = 60 * mb,
+            Status = QueueStatus.Done,
+        };
+        var completedMap = new Dictionary<Guid, DateTimeOffset?> { [doneItem.Id] = capturedAt.AddSeconds(1) };
+        Assert.False(MainViewModel.CheckEnqueueSpace(
+            169 * mb, capturedAt, [doneItem], new Dictionary<Guid, DateTimeOffset?>(), "com.test.new", 100 * mb, 50 * mb, out required, completedMap));
+        Assert.Equal(170 * mb, required);
+        Assert.True(MainViewModel.CheckEnqueueSpace(
+            169 * mb, capturedAt.AddSeconds(5), [doneItem], new Dictionary<Guid, DateTimeOffset?>(), "com.test.new", 100 * mb, 50 * mb, out _, completedMap));
+    }
+
+    [Fact]
+    public void 空间预报_任务Done后快照未刷新时不提前扣减且VerifyDevice不误打在飞时间戳()
+    {
+        const long gb = 1024L * 1024 * 1024;
+        var queue = new QueueService(new FakeCliRunner(), new FakeAfcHelper(), null, new RecordingProgress<QueueEvent>(), new RecordingProgress<LogLine>());
+        var device = new DeviceInfo { Udid = "space-done-udid", Name = "iPhone" };
+        var capturedAt = new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+        device.SetSpace(new DiskUsage(true, 10 * gb, 6 * gb, capturedAt)); // 4 GB used / 10 GB total
+
+        var qvm = new DeviceQueueViewModel(queue, device);
+        var doneJob = qvm.AddJob(new QueueItem
+        {
+            Udid = "space-done-udid",
+            Kind = JobKind.Install,
+            BundleId = "com.test.done",
+            FilePath = @"C:\fake\done.ipa",
+            ExpectedUncompressedBytes = 2 * gb,
+            PeakBytes = 3 * gb,
+            FinalBytes = 2 * gb,
+            Status = QueueStatus.Pending,
+        });
+        var nextJob = qvm.AddJob(new QueueItem
+        {
+            Udid = "space-done-udid",
+            Kind = JobKind.Install,
+            BundleId = "com.test.next",
+            FilePath = @"C:\fake\next.ipa",
+            ExpectedUncompressedBytes = 1 * gb,
+            PeakBytes = 2 * gb,
+            FinalBytes = 1 * gb,
+            Status = QueueStatus.Pending,
+        });
+
+        Assert.Equal("7/10GB", qvm.SpaceAfterText); // 4 + 2 + 1 = 7 GB
+
+        // 第一个包进入 Done（在快照之后完成），但 Device.Space 仍停留在 capturedAt：不能漏掉刚 Done 的 2 GB！
+        doneJob.Status = QueueStatus.Done;
+        doneJob.CompletedUtc = capturedAt.AddSeconds(2);
+        // 第二个包仅进入 VerifyDevice/Precheck：不应提前打 InFlightStartedUtc
+        nextJob.Status = QueueStatus.VerifyDevice;
+        Assert.Null(nextJob.InFlightStartedUtc);
+        nextJob.Status = QueueStatus.Cleaning;
+        Assert.Null(nextJob.InFlightStartedUtc);
+        qvm.RecomputeProgress();
+        Assert.Equal("7/10GB", qvm.SpaceAfterText);
+
+        // 若此时上一次异步回读刚完成于 doneJob 之后（capturedAt+3s）但早于 nextJob 进入 Installing（capturedAt+5s）
+        device.SetSpace(new DiskUsage(true, 10 * gb, 4 * gb, capturedAt.AddSeconds(3))); // 6 GB used (含 doneJob)
+        Assert.Equal("7/10GB", qvm.SpaceAfterText);
+
+        nextJob.Status = QueueStatus.Installing;
+        nextJob.InFlightStartedUtc = capturedAt.AddSeconds(5);
+        qvm.RecomputeProgress();
+        Assert.Equal("7/10GB", qvm.SpaceAfterText);
     }
 
     [Fact]

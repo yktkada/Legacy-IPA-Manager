@@ -59,7 +59,7 @@ public sealed class InstallProgressParseTests
     }
 
     [Fact]
-    public void 队列行_安装中显示百分比()
+    public void 队列行_安装段按15划分解压与安装且不显示百分比()
     {
         var item = new QueueItem
         {
@@ -70,15 +70,24 @@ public sealed class InstallProgressParseTests
             PackageKey = @"C:\tmp\a.ipa",
             Status = QueueStatus.Installing,
         };
-        var job = new JobViewModel(item, "iPhone 4") { InstallPercent = 50 };
-        job.Status = QueueStatus.Installing;
+        var job = new JobViewModel(item, "iPhone 4");
+        job.NoteInstallStarted();
+        job.InstallPercent = 5;
+        Assert.Contains($"[{Strings.Queue_Status_Extracting}]", job.Display, StringComparison.Ordinal);
+        Assert.DoesNotContain("%", job.Display, StringComparison.Ordinal);
 
-        Assert.Contains($"[{Strings.Queue_Status_Installing} 50%]", job.Display, StringComparison.Ordinal);
-        Assert.Contains($"[{Strings.Queue_Status_Installing} 50%]", job.ToString(), StringComparison.Ordinal);
+        job.InstallPercent = 15;
+        Assert.Contains($"[{Strings.Queue_Status_Extracting}]", job.Display, StringComparison.Ordinal);
+        Assert.DoesNotContain("%", job.Display, StringComparison.Ordinal);
+
+        job.InstallPercent = 50;
+        Assert.Contains($"[{Strings.Queue_Status_Installing}]", job.Display, StringComparison.Ordinal);
+        Assert.Contains($"[{Strings.Queue_Status_Installing}]", job.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("%", job.Display, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void 队列行_传输阶段用传输百分比()
+    public void 队列行_传输阶段显示传输中且不带百分比()
     {
         var item = new QueueItem
         {
@@ -92,7 +101,8 @@ public sealed class InstallProgressParseTests
         var job = new JobViewModel(item, "iPhone 4") { Percent = 40 };
         job.Status = QueueStatus.Installing;
 
-        Assert.Contains($"[{Strings.Queue_Status_Installing} 40%]", job.Display, StringComparison.Ordinal);
+        Assert.Contains($"[{Strings.Queue_Status_Transferring}]", job.Display, StringComparison.Ordinal);
+        Assert.DoesNotContain("%", job.Display, StringComparison.Ordinal);
     }
 
     [Fact]

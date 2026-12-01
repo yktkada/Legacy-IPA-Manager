@@ -510,13 +510,27 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         get
         {
             var culture = Strings.Culture ?? CultureInfo.CurrentUICulture;
-            if (_nameTextCache is not null && Equals(_nameTextCulture, culture))
-                return _nameTextCache;
-            _nameTextCulture = culture;
-            return _nameTextCache = IsTransient && !IsGroup
+            var cached = Volatile.Read(ref _nameTextCache);
+            if (cached is not null && Equals(_nameTextCulture, culture))
+                return cached;
+            var value = IsTransient && !IsGroup
                 ? Name + Strings.Library_Row_TransientSuffix
                 : Name;
+            _nameTextCulture = culture;
+            Volatile.Write(ref _nameTextCache, value);
+            return value;
         }
+    }
+
+    /// <summary>批量设置组边界标记，仅在任一标记变化时触发对应通知。</summary>
+    internal void SetGroupFlags(bool isGroupMember, bool isGroupStart, bool isGroupEnd)
+    {
+        if (_isGroupMember == isGroupMember && _isGroupStart == isGroupStart && _isGroupEnd == isGroupEnd)
+            return;
+
+        if (_isGroupMember != isGroupMember) IsGroupMember = isGroupMember;
+        if (_isGroupStart != isGroupStart) IsGroupStart = isGroupStart;
+        if (_isGroupEnd != isGroupEnd) IsGroupEnd = isGroupEnd;
     }
 
     // 路径必须**可更新**：扫描识别"移动/改名"时同一个 Id 的路径会变（审核 P1-1；
@@ -708,10 +722,13 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         get
         {
             var culture = Strings.Culture ?? CultureInfo.CurrentUICulture;
-            if (_originTextCache is not null && Equals(_originTextCulture, culture))
-                return _originTextCache;
+            var cached = Volatile.Read(ref _originTextCache);
+            if (cached is not null && Equals(_originTextCulture, culture))
+                return cached;
+            var value = PackageOrigin.DisplayText(_originKind);
             _originTextCulture = culture;
-            return _originTextCache = PackageOrigin.DisplayText(_originKind);
+            Volatile.Write(ref _originTextCache, value);
+            return value;
         }
     }
 
@@ -859,10 +876,10 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         get
         {
             var culture = Strings.Culture ?? CultureInfo.CurrentUICulture;
-            if (_stateTextCache is not null && Equals(_stateTextCulture, culture))
-                return _stateTextCache;
-            _stateTextCulture = culture;
-            return _stateTextCache = IsMissing
+            var cached = Volatile.Read(ref _stateTextCache);
+            if (cached is not null && Equals(_stateTextCulture, culture))
+                return cached;
+            var value = IsMissing
                 ? Strings.Filter_State_Missing
                 : ParseState switch
                 {
@@ -876,6 +893,9 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
                             : Strings.Format(nameof(Strings.Library_State_NotInstallableWithReasonFormat), CompatConflict.Reason))
                         : Strings.Filter_State_Normal,
                 };
+            _stateTextCulture = culture;
+            Volatile.Write(ref _stateTextCache, value);
+            return value;
         }
     }
 

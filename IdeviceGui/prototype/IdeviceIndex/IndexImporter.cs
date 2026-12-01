@@ -75,7 +75,7 @@ internal static class IndexImporter
 
     public static string DefaultDbPath(string? programDir = null)
     {
-        var baseDir = string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir;
+        var baseDir = IndexerSettings.GetWritableRoot(programDir);
         return Path.Combine(baseDir, "index", "index.db");
     }
 
@@ -97,7 +97,18 @@ internal static class IndexImporter
             }
         }
 
-        return DefaultDbPath(programDir);
+        var writableDefault = DefaultDbPath(programDir);
+        if (!File.Exists(writableDefault) && MsixRuntime.IsPackaged)
+        {
+            var installFallback = Path.Combine(
+                string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir,
+                "index",
+                "index.db");
+            if (File.Exists(installFallback))
+                return installFallback;
+        }
+
+        return writableDefault;
     }
 
     public static IndexDbValidationResult ValidateDatabase(string dbPath)

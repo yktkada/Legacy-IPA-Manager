@@ -524,41 +524,50 @@
                             </Grid>
                         </Border>
 
-                        <TextBlock Text="{x:Static res:Strings.Settings_About_UpdatesSection}" Style="{StaticResource SectionTitle}" />
-                        <CheckBox x:Name="UpdateEnabledCheck"
-                                  Content="{x:Static res:Strings.Settings_About_UpdateEnabled}"
-                                  Margin="0,4,0,6" />
-                        <Grid Margin="0,2,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="150" />
-                                <ColumnDefinition Width="80" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="{x:Static res:Strings.Settings_About_IntervalDays}" Style="{StaticResource RowLabel}" />
-                            <TextBox x:Name="UpdateIntervalDaysBox" Grid.Column="1" VerticalContentAlignment="Center" />
-                            <TextBlock Grid.Column="2" Text="{x:Static res:Strings.Settings_About_IntervalDaysUnit}"
-                                       Foreground="{DynamicResource Theme_TextSecondaryBrush}"
-                                       VerticalAlignment="Center" Margin="8,0,0,0" />
-                        </Grid>
-                        <Grid Margin="0,8,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="150" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="{x:Static res:Strings.Settings_About_UpdateUrl}" Style="{StaticResource RowLabel}" />
-                            <TextBox x:Name="UpdateUrlBox" Grid.Column="1" VerticalContentAlignment="Center"
-                                     LostFocus="OnUpdateUrlLostFocus" />
-                            <Button x:Name="CheckUpdateNowButton" Grid.Column="2"
-                                    Content="{x:Static res:Strings.Settings_About_CheckNow}"
-                                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Refresh}"
-                                    Padding="10,2" Margin="6,0,0,0"
-                                    Click="OnCheckUpdateNowClick" />
-                        </Grid>
-                        <TextBlock x:Name="AboutUpdateStatusText"
-                                   Margin="150,4,0,0"
+                        <TextBlock x:Name="AboutStoreUpdatesText"
+                                   Text="{x:Static res:Strings.Settings_About_StoreManagedUpdates}"
+                                   Margin="0,4,0,0"
                                    Foreground="{DynamicResource Theme_TextSecondaryBrush}"
-                                   FontSize="11" TextWrapping="Wrap" />
+                                   TextWrapping="Wrap"
+                                   Visibility="Collapsed" />
+
+                        <StackPanel x:Name="UpdateSettingsPanel">
+                            <TextBlock Text="{x:Static res:Strings.Settings_About_UpdatesSection}" Style="{StaticResource SectionTitle}" />
+                            <CheckBox x:Name="UpdateEnabledCheck"
+                                      Content="{x:Static res:Strings.Settings_About_UpdateEnabled}"
+                                      Margin="0,4,0,6" />
+                            <Grid Margin="0,2,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="80" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{x:Static res:Strings.Settings_About_IntervalDays}" Style="{StaticResource RowLabel}" />
+                                <TextBox x:Name="UpdateIntervalDaysBox" Grid.Column="1" VerticalContentAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="{x:Static res:Strings.Settings_About_IntervalDaysUnit}"
+                                           Foreground="{DynamicResource Theme_TextSecondaryBrush}"
+                                           VerticalAlignment="Center" Margin="8,0,0,0" />
+                            </Grid>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="150" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{x:Static res:Strings.Settings_About_UpdateUrl}" Style="{StaticResource RowLabel}" />
+                                <TextBox x:Name="UpdateUrlBox" Grid.Column="1" VerticalContentAlignment="Center"
+                                         LostFocus="OnUpdateUrlLostFocus" />
+                                <Button x:Name="CheckUpdateNowButton" Grid.Column="2"
+                                        Content="{x:Static res:Strings.Settings_About_CheckNow}"
+                                        theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Refresh}"
+                                        Padding="10,2" Margin="6,0,0,0"
+                                        Click="OnCheckUpdateNowClick" />
+                            </Grid>
+                            <TextBlock x:Name="AboutUpdateStatusText"
+                                       Margin="150,4,0,0"
+                                       Foreground="{DynamicResource Theme_TextSecondaryBrush}"
+                                       FontSize="11" TextWrapping="Wrap" />
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

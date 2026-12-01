@@ -138,16 +138,7 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     public double CurrentPercent
     {
         get => _currentPercent;
-        private set
-        {
-            var prevVisible = _runState == QueueRunState.Running && _currentPercent > 0 && _currentPercent < 100;
-            var prevText = prevVisible ? _currentPercent.ToString("0", CultureInfo.InvariantCulture) : "";
-            if (!SetProperty(ref _currentPercent, value)) return;
-            var nextVisible = _runState == QueueRunState.Running && _currentPercent > 0 && _currentPercent < 100;
-            var nextText = nextVisible ? _currentPercent.ToString("0", CultureInfo.InvariantCulture) : "";
-            if (!string.Equals(prevText, nextText, StringComparison.Ordinal))
-                OnPropertyChanged(nameof(QueueHeader));
-        }
+        private set => SetProperty(ref _currentPercent, value);
     }
 
     public bool IsBusy => _runState == QueueRunState.Running;
@@ -191,6 +182,11 @@ internal sealed class DeviceQueueViewModel : ObservableObject
         spaceCapturedUtc != DateTimeOffset.MinValue &&
         startedUtc <= spaceCapturedUtc;
 
+    internal static bool IsDoneIncludedInSpaceSnapshot(DateTimeOffset? completedUtc, DateTimeOffset spaceCapturedUtc) =>
+        completedUtc is { } doneUtc &&
+        spaceCapturedUtc != DateTimeOffset.MinValue &&
+        spaceCapturedUtc > doneUtc;
+
     private void RefreshSpaceForecast()
     {
         var usage = Device.Space;
@@ -202,16 +198,26 @@ internal sealed class DeviceQueueViewModel : ObservableObject
             // 当前已用 = 最近一次设备空间回读的稳态占用（安装完成后 staging 已清空）。
             var usedNow = Math.Clamp(usage.TotalBytes - usage.FreeBytes, 0, usage.TotalBytes);
 
-            // 仅累计“剩余安装任务”的**最终安装大小**；PeakBytes 是临时校验口径，不用于这里。
-            // 仅当在飞任务的开始时间早于等于 SpaceCapturedUtc 时，才视为已包含在设备当前已用空间里（审查 P2-12）。
-            // 缺 InstalledBytes 时退回 PeakBytes，并把文本标成“≥”（审查 P2-2）。
+            // 仅累计尚未反映在 Device.Space 快照中的安装任务最终大小；PeakBytes 不用于这里。
+            // 1) Done 任务必须等到 SpaceCapturedUtc 严格晚于 CompletedUtc 才视为已落入 usedNow，
+            //    防止 Done 后异步刷新滞后导致刚完成任务被提前剔除、预报数字漏算或倒退；
+            // 2) 在飞任务仅在进入 Installing/Readback 且开始时间 <= SpaceCapturedUtc 时视为已包含；
+            // 3) 缺 InstalledBytes 时退回 PeakBytes，并把文本标成“≥”（审查 P2-2）。
             var remainingFinal = 0L;
             var estimated = false;
             foreach (var job in Jobs)
             {
-                if (job.Kind != JobKind.Install || job.Status.IsFinished()) continue;
-                if (job.Status.IsInFlight() && IsJobIncludedInSpaceSnapshot(job.InFlightStartedUtc, Device.SpaceCapturedUtc))
+                if (job.Kind != JobKind.Install || job.Status is QueueStatus.Failed or QueueStatus.Cancelled)
                     continue;
+                if (job.Status == QueueStatus.Done)
+                {
+                    if (IsDoneIncludedInSpaceSnapshot(job.CompletedUtc, Device.SpaceCapturedUtc))
+                        continue;
+                }
+                else if (job.Status.IsInFlight() && IsJobIncludedInSpaceSnapshot(job.InFlightStartedUtc, Device.SpaceCapturedUtc))
+                {
+                    continue;
+                }
                 if (job.InstalledBytes is > 0)
                 {
                     remainingFinal += job.InstalledBytes.Value;
@@ -241,14 +247,12 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     private static string FormatGigabytes(long bytes) =>
         (bytes / 1024d / 1024d / 1024d).ToString("0.#", CultureInfo.InvariantCulture);
 
-    /// <summary>中栏标题：`型号 设备名称 版本(build) · 状态 [· 当前任务 45%]`。</summary>
+    /// <summary>中栏标题：`型号 · 设备名称 · 版本(build) · 状态`（去掉 `当前任务 %`）。</summary>
     public string QueueHeader
     {
         get
         {
             var text = $"{Device.QueueDisplayName} · {RunStateText}";
-            if (_runState == QueueRunState.Running && _currentPercent > 0 && _currentPercent < 100)
-                text += Strings.Format(nameof(Strings.Queue_Header_CurrentJobPercentFormat), _currentPercent.ToString("0", CultureInfo.InvariantCulture));
             if (!string.IsNullOrEmpty(_stateNote) &&
                 !string.Equals(_stateNote, RunStateText, StringComparison.OrdinalIgnoreCase))
                 text += $" · {_stateNote}";

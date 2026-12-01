@@ -84,6 +84,25 @@ public partial class MainWindow : Window
         LibraryGrid.LoadingRow += OnLibraryLoadingRow;
         LibraryGrid.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnLibraryThumbDragStarted), handledEventsToo: true);
         LibraryGrid.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnLibraryThumbDragCompleted), handledEventsToo: true);
+        SearchBox.AddHandler(
+            System.Windows.Input.TextCompositionManager.PreviewTextInputStartEvent,
+            new System.Windows.Input.TextCompositionEventHandler((_, _) => _isSearchImeComposing = true),
+            handledEventsToo: true);
+        SearchBox.AddHandler(
+            System.Windows.Input.TextCompositionManager.PreviewTextInputUpdateEvent,
+            new System.Windows.Input.TextCompositionEventHandler((_, e) =>
+                _isSearchImeComposing = !string.IsNullOrEmpty(e.TextComposition?.CompositionText)),
+            handledEventsToo: true);
+        SearchBox.AddHandler(
+            System.Windows.Input.TextCompositionManager.PreviewTextInputEvent,
+            new System.Windows.Input.TextCompositionEventHandler((_, _) =>
+            {
+                _isSearchImeComposing = false;
+                if (_vm is not null && !string.Equals(_vm.LibrarySearchText, SearchBox.Text, StringComparison.Ordinal))
+                    _vm.LibrarySearchText = SearchBox.Text;
+            }),
+            handledEventsToo: true);
+        SearchBox.LostKeyboardFocus += (_, _) => _isSearchImeComposing = false;
         JumpBar.BucketClicked += OnJumpBarBucketClicked;
         RefreshJumpBar();
         Closing += OnClosing;
@@ -382,7 +401,7 @@ public partial class MainWindow : Window
                 if (!_vm.IsDeviceAppsMultiSelectMode || _vm.DeviceAppsSelectedCount <= 0) return false;
                 _vm.UninstallSelectedDeviceApps();
                 return true;
-            case Key.T:
+            case Key.L:
                 _vm.ToggleDeviceAppsMultiSelectMode();
                 RefreshDeviceAppsSelectionBindings();
                 return true;
@@ -510,6 +529,10 @@ public partial class MainWindow : Window
                 return true;
             case Key.D:
                 SafeFireAndForget.RunHandler(() => _vm.DeleteMissingRecordsAsync(), "删除不存在文件的记录");
+                return true;
+            case Key.L:
+                _vm.ToggleMultiSelectMode();
+                ApplyMultiSelectMode();
                 return true;
             default:
                 return false;
@@ -765,12 +788,15 @@ public partial class MainWindow : Window
 
     private readonly int[] _jumpCounts = new int[AlphabetBuckets.BucketCount];
     private readonly int[] _jumpFirstIndices = new int[AlphabetBuckets.BucketCount];
+    private bool _isSearchImeComposing;
 
     private void RefreshJumpBar()
     {
         if (_vm is null) return;
         _vm.BuildActiveJumpIndex(_jumpCounts, _jumpFirstIndices);
         JumpBar.UpdateAvailability(_jumpCounts);
+        if (!_vm.IsDeviceAppsMode)
+            SyncSortIndicatorsFromViewModel();
     }
 
     private void OnJumpBarBucketClicked(int bucketIndex)
@@ -1810,6 +1836,8 @@ public partial class MainWindow : Window
             };
             clear.Click += (_, _) => _vm?.ClearMultiSelection();
             menu.Items.Add(clear);
+            menu.Items.Add(new Separator());
+            AddShortcutItem(menu, Strings.Main_Menu_ExitMultiSelect, "L", OnToggleMultiSelectClick);
         }
 
         NormalizeMenuSeparators(menu);
@@ -1891,7 +1919,10 @@ public partial class MainWindow : Window
             SearchClearButton.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
 
         if (_vm is null) return;      // InitializeComponent 期间可能先触发
-        // 防抖在 ViewModel 里做（b3b：>1000 行才延迟 300 ms，日常即时；可单测）
+        if (string.IsNullOrEmpty(SearchBox.Text))
+            _isSearchImeComposing = false;
+        if (_isSearchImeComposing) return;
+        // 防抖在 ViewModel 里做（>1000 行才默认 60 ms 延迟，日常即时；可单测）
         _vm.LibrarySearchText = SearchBox.Text;
     }
 
@@ -2169,14 +2200,27 @@ public partial class MainWindow : Window
                 RefreshDeviceAppsSelectionBindings();
             };
             menu.Items.Add(clear);
+            menu.Items.Add(new Separator());
+            var exitMulti = new MenuItem
+            {
+                Header = Strings.Main_Menu_ExitMultiSelect,
+                Tag = "L",
+            };
+            exitMulti.Click += (_, _) =>
+            {
+                if (_vm is null) return;
+                _vm.ToggleDeviceAppsMultiSelectMode();
+                RefreshDeviceAppsSelectionBindings();
+            };
+            menu.Items.Add(exitMulti);
         }
         else
         {
             menu.Items.Add(new Separator());
             var multi = new MenuItem
             {
-                Header = Strings.Main_DeviceApps_MenuEnterMultiSelect,
-                Tag = "T",
+                Header = Strings.Main_Menu_EnterMultiSelect,
+                Tag = "L",
             };
             multi.Click += (_, _) =>
             {
@@ -2500,6 +2544,12 @@ public partial class MainWindow : Window
         _layout = _layout with { Columns = LayoutState.Default.Columns };
         ApplyLayout(_layout);
     }
+
+    internal DataGridColumn? FindLibraryColumnForTests(string key) =>
+        _columnKeys.FirstOrDefault(p => string.Equals(p.Value, key, StringComparison.Ordinal)).Key;
+
+    internal void TriggerLibrarySortForTests(DataGridColumn column) =>
+        OnLibrarySorting(LibraryGrid, new DataGridSortingEventArgs(column));
 
     private void OnOpenSettingsClick(object sender, RoutedEventArgs e)
     {

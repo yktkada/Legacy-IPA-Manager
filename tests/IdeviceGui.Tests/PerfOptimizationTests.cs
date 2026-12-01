@@ -339,6 +339,116 @@ public sealed class PerfOptimizationTests
     }
 
     [Fact]
+    public void ThemeSettings_DatabaseAndIndexerJson_RoundTrip()
+    {
+        using var ws = new TestWorkspace("theme-cfg");
+
+        var dbPath = ws.Full("library.db");
+        Assert.Equal(IdeviceGui.Views.ThemeConfig.Default, IdeviceGui.Services.UiLanguage.PeekThemeConfigFromDatabase(dbPath));
+
+        using (var db = AppDatabase.Open(dbPath))
+        {
+            SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.StyleKey, IdeviceGui.Views.ThemeConfig.StyleLegacy);
+            SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.ColorModeKey, IdeviceGui.Views.ThemeConfig.ColorDark);
+            SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.MicaKey, "false");
+            SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.ClickSpringKey, "false");
+        }
+
+        var fromDb = IdeviceGui.Services.UiLanguage.PeekThemeConfigFromDatabase(dbPath);
+        Assert.Equal(IdeviceGui.Views.ThemeConfig.StyleLegacy, fromDb.Style);
+        Assert.Equal(IdeviceGui.Views.ThemeConfig.ColorDark, fromDb.ColorMode);
+        Assert.False(fromDb.MicaEnabled);
+        Assert.False(fromDb.ClickSpringEnabled);
+
+        var jsonPath = ws.Full("indexer.json");
+        var draft = IdeviceIndex.IndexSettingsDraft.Load(jsonPath, ws.Root);
+        Assert.Equal(IdeviceIndex.ThemeConfig.Default, draft.Theme);
+
+        draft.Theme = new IdeviceIndex.ThemeConfig(
+            IdeviceIndex.ThemeConfig.StyleLegacy,
+            IdeviceIndex.ThemeConfig.ColorLight,
+            MicaEnabled: false,
+            ClickSpringEnabled: false);
+        draft.Save(jsonPath, ws.Root);
+
+        var reloaded = IdeviceIndex.IndexSettingsDraft.Load(jsonPath, ws.Root);
+        Assert.Equal(IdeviceIndex.ThemeConfig.StyleLegacy, reloaded.Theme.Style);
+        Assert.False(reloaded.Theme.MicaEnabled);
+        Assert.False(reloaded.Theme.ClickSpringEnabled);
+
+        reloaded.ResetGroup(IdeviceIndex.IndexSettingsGroup.Appearance, ws.Root);
+        Assert.Equal(IdeviceIndex.ThemeConfig.Default, reloaded.Theme);
+    }
+
+    [Fact]
+    public void LicenseDialogWindow_NotepadFallbackAndFailureFormat_WorkInBothApps()
+    {
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var assemblies = new[]
+        {
+            (Type: typeof(IdeviceGui.Views.MainWindow).Assembly.GetType("IdeviceShared.LicenseDialogWindow")!,
+             Format: IdeviceGui.Resources.Strings.License_Dialog_OpenFileFailedFormat),
+            (Type: typeof(IdeviceIndex.MainWindow).Assembly.GetType("IdeviceShared.LicenseDialogWindow")!,
+             Format: IdeviceIndex.Resources.Strings.License_Dialog_OpenFileFailedFormat),
+        };
+
+        foreach (var (dialogType, format) in assemblies)
+        {
+            Assert.NotNull(dialogType);
+            Assert.Contains("{0}", format);
+            Assert.Contains("{1}", format);
+
+            var resolveMethod = dialogType.GetMethod("ResolveNotepadExecutable", flags)!;
+            var tryOpenMethod = dialogType.GetMethod("TryOpenExtensionlessWithNotepad", flags)!;
+            var formatMethod = dialogType.GetMethod("FormatOpenFileFailure", flags)!;
+
+            var systemNotepad = Path.Combine(Environment.SystemDirectory, "notepad.exe");
+            Assert.Equal(systemNotepad, resolveMethod.Invoke(null, [(Func<string, bool>)(_ => true)]));
+            Assert.Equal("notepad.exe", resolveMethod.Invoke(null, [(Func<string, bool>)(_ => false)]));
+
+            System.Diagnostics.ProcessStartInfo? captured = null;
+            object?[] okArgs =
+            [
+                @"D:\App\LICENSE",
+                null,
+                (Func<System.Diagnostics.ProcessStartInfo, System.Diagnostics.Process?>)(psi =>
+                {
+                    captured = psi;
+                    return null;
+                }),
+                (Func<string, bool>)(_ => false),
+            ];
+            var ok = Assert.IsType<bool>(tryOpenMethod.Invoke(null, okArgs));
+            Assert.True(ok);
+            Assert.Null(okArgs[1]);
+            Assert.NotNull(captured);
+            Assert.Equal("notepad.exe", captured!.FileName);
+            Assert.Equal("\"D:\\App\\LICENSE\"", captured.Arguments);
+
+            object?[] failArgs =
+            [
+                @"D:\App\LICENSE",
+                null,
+                (Func<System.Diagnostics.ProcessStartInfo, System.Diagnostics.Process?>)(_ =>
+                    throw new System.ComponentModel.Win32Exception(2, "notepad missing")),
+                (Func<string, bool>)(_ => false),
+            ];
+            var failed = Assert.IsType<bool>(tryOpenMethod.Invoke(null, failArgs));
+            Assert.False(failed);
+            var err = Assert.IsType<string>(failArgs[1]);
+            Assert.Contains("notepad missing", err);
+
+            var rendered = Assert.IsType<string>(formatMethod.Invoke(null, [format, @"D:\App\LICENSE", err]));
+            Assert.Contains("LICENSE", rendered);
+            Assert.Contains("notepad missing", rendered);
+        }
+    }
+}
+
+[Collection("WpfUiSmoke")]
+public sealed class PerfOptimizationThemeTests
+{
+    [Fact]
     public void AppTheme_LightAndDark_PopulateAllSemanticBrushesWithoutMutatingGlobalDarkState()
     {
         var originalDark = IdeviceGui.Views.AppTheme.IsDarkMode;
@@ -419,48 +529,6 @@ public sealed class PerfOptimizationTests
             Assert.IsType<System.Windows.Media.SolidColorBrush>(fluentLightDict[IdeviceGui.Views.AppTheme.ArmedRowBrushKey]).Color);
         Assert.Equal(System.Windows.Media.Color.FromRgb(0x1E, 0x22, 0x29),
             Assert.IsType<System.Windows.Media.SolidColorBrush>(fluentLightDict[IdeviceGui.Views.AppTheme.ArmedTextBrushKey]).Color);
-    }
-
-    [Fact]
-    public void ThemeSettings_DatabaseAndIndexerJson_RoundTrip()
-    {
-        using var ws = new TestWorkspace("theme-cfg");
-
-        var dbPath = ws.Full("library.db");
-        Assert.Equal(IdeviceGui.Views.ThemeConfig.Default, IdeviceGui.Services.UiLanguage.PeekThemeConfigFromDatabase(dbPath));
-
-        using (var db = AppDatabase.Open(dbPath))
-        {
-            SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.StyleKey, IdeviceGui.Views.ThemeConfig.StyleLegacy);
-            SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.ColorModeKey, IdeviceGui.Views.ThemeConfig.ColorDark);
-            SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.MicaKey, "false");
-            SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.ClickSpringKey, "false");
-        }
-
-        var fromDb = IdeviceGui.Services.UiLanguage.PeekThemeConfigFromDatabase(dbPath);
-        Assert.Equal(IdeviceGui.Views.ThemeConfig.StyleLegacy, fromDb.Style);
-        Assert.Equal(IdeviceGui.Views.ThemeConfig.ColorDark, fromDb.ColorMode);
-        Assert.False(fromDb.MicaEnabled);
-        Assert.False(fromDb.ClickSpringEnabled);
-
-        var jsonPath = ws.Full("indexer.json");
-        var draft = IdeviceIndex.IndexSettingsDraft.Load(jsonPath, ws.Root);
-        Assert.Equal(IdeviceIndex.ThemeConfig.Default, draft.Theme);
-
-        draft.Theme = new IdeviceIndex.ThemeConfig(
-            IdeviceIndex.ThemeConfig.StyleLegacy,
-            IdeviceIndex.ThemeConfig.ColorLight,
-            MicaEnabled: false,
-            ClickSpringEnabled: false);
-        draft.Save(jsonPath, ws.Root);
-
-        var reloaded = IdeviceIndex.IndexSettingsDraft.Load(jsonPath, ws.Root);
-        Assert.Equal(IdeviceIndex.ThemeConfig.StyleLegacy, reloaded.Theme.Style);
-        Assert.False(reloaded.Theme.MicaEnabled);
-        Assert.False(reloaded.Theme.ClickSpringEnabled);
-
-        reloaded.ResetGroup(IdeviceIndex.IndexSettingsGroup.Appearance, ws.Root);
-        Assert.Equal(IdeviceIndex.ThemeConfig.Default, reloaded.Theme);
     }
 }
 

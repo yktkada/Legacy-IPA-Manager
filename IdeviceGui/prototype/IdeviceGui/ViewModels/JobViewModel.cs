@@ -1,4 +1,5 @@
 using System.IO;
+using IdeviceGui.Resources;
 using IdeviceGui.Services;
 using IdeviceShared;
 
@@ -34,7 +35,8 @@ internal sealed class JobViewModel : ObservableObject
         DeviceFamily = item.PackageDeviceFamilyText;
         DeviceName = deviceName;
         _status = item.Status;
-        if (_status.IsInFlight()) InFlightStartedUtc = DateTimeOffset.UtcNow;
+        if (IsDeployingSpace(_status)) InFlightStartedUtc = DateTimeOffset.UtcNow;
+        if (_status == QueueStatus.Done) CompletedUtc = DateTimeOffset.UtcNow;
         _note = item.Note;
         RefreshVisual();
     }
@@ -119,6 +121,7 @@ internal sealed class JobViewModel : ObservableObject
         InstallPercent = item.InstallPercent;
         InstallStarted = item.InstallPercent > 0;   // 重入队时由 QueueService 把 InstallPercent 归零
         RefreshVisual();
+        OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(FileName));
         OnPropertyChanged(nameof(Display));
     }
@@ -126,8 +129,14 @@ internal sealed class JobViewModel : ObservableObject
 
     public string FileName => FilePath is null ? BundleId : Path.GetFileName(FilePath);
 
-    /// <summary>进入在飞态的时间戳（用于判断设备空间快照是否已包含本任务占用）。</summary>
+    /// <summary>进入实际安装/回读段的时间戳（仅 Installing/Readback 开始影响设备空间占用）。</summary>
     internal DateTimeOffset? InFlightStartedUtc { get; set; }
+
+    /// <summary>进入完成态的时间戳（用于判断设备空间快照是否已反映本任务最终占用）。</summary>
+    internal DateTimeOffset? CompletedUtc { get; set; }
+
+    private static bool IsDeployingSpace(QueueStatus status) =>
+        status is QueueStatus.Installing or QueueStatus.Readback;
 
     public QueueStatus Status
     {
@@ -135,10 +144,14 @@ internal sealed class JobViewModel : ObservableObject
         set
         {
             if (!SetProperty(ref _status, value)) return;
-            if (value.IsInFlight())
+            if (IsDeployingSpace(value))
                 InFlightStartedUtc ??= DateTimeOffset.UtcNow;
             else
                 InFlightStartedUtc = null;
+            if (value == QueueStatus.Done)
+                CompletedUtc ??= DateTimeOffset.UtcNow;
+            else
+                CompletedUtc = null;
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(DisplayPercentText));
             OnPropertyChanged(nameof(Display));
@@ -176,9 +189,9 @@ internal sealed class JobViewModel : ObservableObject
     private void RefreshProgressVisual()
     {
         var next = QueueProgressHelper.Resolve(
-            isActiveProgressStage: _status == QueueStatus.Installing && !_installStarted,
+            isActiveProgressStage: _status == QueueStatus.Installing,
             isPausedStage: _status == QueueStatus.Paused && Kind == JobKind.Install && !_installStarted,
-            percent: _percent);
+            percent: _installStarted ? 0d : _percent);
         var prev = _progressVisual;
         if (next == prev) return;
         _progressVisual = next;
@@ -188,7 +201,13 @@ internal sealed class JobViewModel : ObservableObject
         if (Math.Abs(next.Ratio - prev.Ratio) > 1e-6) OnPropertyChanged(nameof(QueueProgressRatio));
     }
 
-    public string StatusText => _status.ToText();
+    public string StatusText => _status == QueueStatus.Installing
+        ? !_installStarted
+            ? Strings.Queue_Status_Transferring
+            : _installPercent <= 15d
+                ? Strings.Queue_Status_Extracting
+                : Strings.Queue_Status_Installing
+        : _status.ToText();
 
     public string? Note
     {
@@ -205,28 +224,28 @@ internal sealed class JobViewModel : ObservableObject
         get => _percent;
         set
         {
-            var prevText = DisplayPercentText;
             if (!SetProperty(ref _percent, value)) return;
             RefreshProgressVisual();
-            if (!string.Equals(prevText, DisplayPercentText, StringComparison.Ordinal))
-            {
-                OnPropertyChanged(nameof(DisplayPercentText));
-                OnPropertyChanged(nameof(Display));
-            }
         }
     }
 
     /// <summary>
     /// 安装段是否已开始（收到过第一条 `Install: <阶段> (NN%)`，**含 0%**）。
-    /// 页签条用它判"进入安装段"（审查 N9：`InstallPercent &gt; 0` 会把 `Install: … (0%)` 误当成传输段）。
+    /// 队列行用于从「传输中」+进度条切到「解压中 / 安装中」+脉冲动画（审查 N9）。
     /// </summary>
     public bool InstallStarted
     {
         get => _installStarted;
         private set
         {
+            var prevText = StatusText;
             if (!SetProperty(ref _installStarted, value)) return;
             RefreshProgressVisual();
+            if (!string.Equals(prevText, StatusText, StringComparison.Ordinal))
+            {
+                OnPropertyChanged(nameof(StatusText));
+                OnPropertyChanged(nameof(Display));
+            }
         }
     }
 
@@ -241,30 +260,26 @@ internal sealed class JobViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 安装段进度 0–100（2026-11-03 用户定）：来自 CLI 的 `Install: <阶段> (NN%)`；
-    /// 队列行显示 `[安装中 NN%]`，页签条后 40% 也用它。
+    /// 安装段进度 0–100（来自 CLI 的 `Install: <阶段> (NN%)`）；
+    /// 队列行仅用于 `<=15%` 解压中 / `>15%` 安装中分界判定，不再拼数字百分比。
     /// </summary>
     public double InstallPercent
     {
         get => _installPercent;
         set
         {
-            var prevText = DisplayPercentText;
+            var prevText = StatusText;
             if (!SetProperty(ref _installPercent, value)) return;
-            if (!string.Equals(prevText, DisplayPercentText, StringComparison.Ordinal))
+            if (!string.Equals(prevText, StatusText, StringComparison.Ordinal))
             {
-                OnPropertyChanged(nameof(DisplayPercentText));
+                OnPropertyChanged(nameof(StatusText));
                 OnPropertyChanged(nameof(Display));
             }
         }
     }
 
-    /// <summary>队列行百分比后缀：安装段用 `InstallPercent`，其余（传输等）用 `Percent`；0/100 不显示。</summary>
-    public string DisplayPercentText => _status == QueueStatus.Installing && _installPercent > 0 && _installPercent < 100
-        ? $" {_installPercent:0}%"
-        : _percent > 0 && _percent < 100
-            ? $" {_percent:0}%"
-            : "";
+    /// <summary>队列行取消数字百分比显示（2026-12-01 用户定），保留属性兼容格式化调用方。</summary>
+    public string DisplayPercentText => "";
 
     public bool CanRetry => _status.IsRetryable();
 

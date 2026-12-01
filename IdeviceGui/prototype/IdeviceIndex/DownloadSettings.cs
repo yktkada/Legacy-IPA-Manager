@@ -47,7 +47,7 @@ internal sealed record DownloadSettings
     public const string ControlSameAsPart = "same-as-part";
     public const string ControlSession = "session";
 
-    public string Dir { get; init; } = DefaultDir(AppContext.BaseDirectory);
+    public string Dir { get; init; } = DefaultDir(null);
     public bool RememberLastDir { get; init; } = true;
     public int Connections { get; init; } = 8;
     public int Splits { get; init; } = 8;
@@ -75,7 +75,7 @@ internal sealed record DownloadSettings
     public int MaxFileSizeMB { get; init; }
 
     public static string DefaultDir(string? programDir = null)
-        => Path.Combine(Path.GetFullPath(programDir ?? AppContext.BaseDirectory), "library");
+        => Path.Combine(Path.GetFullPath(IndexerSettings.GetWritableRoot(programDir)), "library");
 
     public static DownloadSettings CreateDefault(string? programDir = null)
         => new() { Dir = DefaultDir(programDir) };

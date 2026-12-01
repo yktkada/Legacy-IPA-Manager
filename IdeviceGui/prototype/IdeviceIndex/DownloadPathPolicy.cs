@@ -50,10 +50,12 @@ internal static class DownloadPathPolicy
 
         string fullTarget;
         string fullProgramDir;
+        string fullWritableRoot;
         try
         {
             fullTarget = TrimTrailingSeparators(Path.GetFullPath(directoryPath.Trim()));
             fullProgramDir = TrimTrailingSeparators(Path.GetFullPath(string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir));
+            fullWritableRoot = TrimTrailingSeparators(Path.GetFullPath(IndexerSettings.GetWritableRoot(programDir)));
         }
         catch (Exception ex)
         {
@@ -69,7 +71,8 @@ internal static class DownloadPathPolicy
         }
 
         var isUnc = IsUncPath(fullTarget);
-        var insideProgramDir = !isUnc && IsUnderDirectory(fullTarget, fullProgramDir);
+        var insideProgramDir = !isUnc &&
+            (IsUnderDirectory(fullTarget, fullProgramDir) || IsUnderDirectory(fullTarget, fullWritableRoot));
         if (!isUnc && IsForbiddenSystemOrProfileRoot(fullTarget, insideProgramDir))
         {
             return new WriteBoundaryCheckResult(false, fullTarget,
@@ -163,7 +166,7 @@ internal static class DownloadPathPolicy
         string? settingsPath = null)
     {
         var fullProgramDir = Path.GetFullPath(string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir);
-        var defaultSessionDir = Path.Combine(fullProgramDir, "data");
+        var defaultSessionDir = IndexerSettings.GetDataDirectory(fullProgramDir);
 
         string? candidateDir = settings.SessionDirMode switch
         {

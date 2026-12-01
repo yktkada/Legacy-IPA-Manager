@@ -20,7 +20,7 @@ internal static class LibraryPrefs
     /// <summary>搜索防抖的行数阈值：显示行数**大于**该值才延迟（0–200000，默认 1000）。</summary>
     public const string SearchDebounceRowsSettingKey = "Grid.SearchDebounceRows";
 
-    /// <summary>搜索防抖延迟毫秒（0–5000，默认 200；0 = 下一轮消息循环立即生效）。</summary>
+    /// <summary>搜索防抖延迟毫秒（0–5000，默认 60；0 = 下一轮消息循环立即生效）。</summary>
     public const string SearchDebounceMsSettingKey = "Grid.SearchDebounceMs";
 
     /// <summary>设备族 Retina 文案开关（true=Retina，false=R；2026-11-05 用户定，默认 true）。</summary>
@@ -30,7 +30,7 @@ internal static class LibraryPrefs
     public const int MinSearchDebounceRows = 0;
     public const int MaxSearchDebounceRows = 200000;
 
-    public const int DefaultSearchDebounceMs = 200;
+    public const int DefaultSearchDebounceMs = 60;
     public const int MinSearchDebounceMs = 0;
     public const int MaxSearchDebounceMs = 5000;
 

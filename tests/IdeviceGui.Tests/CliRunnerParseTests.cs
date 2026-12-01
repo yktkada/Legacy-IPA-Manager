@@ -111,10 +111,10 @@ public sealed class QueueStatusTextTests
     public void 文案与07文档一致()
     {
         Assert.Equal(Strings.Queue_Status_Pending, QueueStatus.Pending.ToText());
-        Assert.Equal(Strings.Queue_Status_VerifyDevice, QueueStatus.VerifyDevice.ToText());
+        Assert.Equal(Strings.Queue_Status_Precheck, QueueStatus.VerifyDevice.ToText());
         Assert.Equal(Strings.Queue_Status_Precheck, QueueStatus.Precheck.ToText());
         Assert.Equal(Strings.Queue_Status_Cleaning, QueueStatus.Cleaning.ToText());
-        Assert.Equal(Strings.Queue_Status_SpaceCheck, QueueStatus.SpaceCheck.ToText());
+        Assert.Equal(Strings.Queue_Status_Cleaning, QueueStatus.SpaceCheck.ToText());
         Assert.Equal(Strings.Queue_Status_Installing, QueueStatus.Installing.ToText());
         Assert.Equal(Strings.Queue_Status_Uninstalling, QueueStatus.Uninstalling.ToText());
         Assert.Equal(Strings.Queue_Status_Readback, QueueStatus.Readback.ToText());

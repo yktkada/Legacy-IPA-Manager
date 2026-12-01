@@ -56,10 +56,10 @@ internal static class QueueStatusText
     public static string ToText(this QueueStatus status) => status switch
     {
         QueueStatus.Pending => Strings.Queue_Status_Pending,
-        QueueStatus.VerifyDevice => Strings.Queue_Status_VerifyDevice,
+        QueueStatus.VerifyDevice => Strings.Queue_Status_Precheck,
         QueueStatus.Precheck => Strings.Queue_Status_Precheck,
         QueueStatus.Cleaning => Strings.Queue_Status_Cleaning,
-        QueueStatus.SpaceCheck => Strings.Queue_Status_SpaceCheck,
+        QueueStatus.SpaceCheck => Strings.Queue_Status_Cleaning,
         QueueStatus.Installing => Strings.Queue_Status_Installing,
         QueueStatus.Uninstalling => Strings.Queue_Status_Uninstalling,
         QueueStatus.Readback => Strings.Queue_Status_Readback,

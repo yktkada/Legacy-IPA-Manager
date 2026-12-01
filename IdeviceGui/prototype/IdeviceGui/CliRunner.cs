@@ -290,6 +290,9 @@ internal sealed class CliRunner : ICliRunner
     /// <inheritdoc />
     public async Task<DiskUsage> QueryDiskUsageAsync(string udid, CancellationToken ct)
     {
+        // 在发起命令前采样时间戳：避免队列切到下一个任务后异步返回才取 UtcNow，
+        // 把新任务的开始时间误判为已包含在本份快照内。
+        var capturedUtc = DateTimeOffset.UtcNow;
         var result = await ProcessRunner.RunAsync(new ProcessRunOptions
         {
             FileName = Tool("ideviceinfo.exe"),
@@ -319,7 +322,7 @@ internal sealed class CliRunner : ICliRunner
             return DiskUsage.Unknown;
         }
 
-        return new DiskUsage(true, total.Value, free.Value, DateTimeOffset.UtcNow);
+        return new DiskUsage(true, total.Value, free.Value, capturedUtc);
     }
 
     /// <inheritdoc />

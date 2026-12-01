@@ -4,11 +4,12 @@ using IdeviceGui.Resources;
 namespace IdeviceGui.Services;
 
 /// <summary>
-/// 程序目录 / 日志 / 数据目录的唯一出口（硬约束 #7：只写程序目录，严禁写用户目录）。
+/// 程序目录 / 日志 / 数据目录的唯一出口（硬约束 #7：非打包模式只写程序目录，MSIX 下写包专属 LocalState，严禁写常规用户目录）。
 /// <para>
-/// 发布版：`data` 与 `logs` 都在 exe 同级。开发期可用环境变量 <c>IDEVICEGUI_DATA</c>
-/// 把**数据**目录指到项目内（避免 `dotnet clean` 删库，见 docs/10 §3.3）；
-/// <b>日志目录始终跟着程序目录</b>，不跟随该变量——崩溃日志要能在"刚部署到新机器"时也找到。
+/// 非打包便携版：<c>data</c> 与 <c>logs</c> 都在 exe 同级；MSIX 打包版（包目录 <c>WindowsApps</c> 只读）：
+/// 自动切到 <c>%LOCALAPPDATA%\Packages\&lt;PackageFamilyName&gt;\LocalState</c>。开发期可用环境变量
+/// <c>IDEVICEGUI_DATA</c> 把**数据**目录指到项目内（避免 `dotnet clean` 删库，见 docs/10 §3.3）；
+/// <b>日志目录始终跟着可写根目录</b>，不跟随该变量——崩溃日志要能在"刚部署到新机器"时也找到。
 /// </para>
 /// </summary>
 internal static class AppPaths
@@ -23,20 +24,26 @@ internal static class AppPaths
     internal static bool AllowDataDirectoryOverride { get; set; }
 #endif
 
-    /// <summary>exe 所在目录（带结尾分隔符，AppContext.BaseDirectory 的语义）。</summary>
+    /// <summary>exe 所在目录（带结尾分隔符，AppContext.BaseDirectory 的语义，读取只读工具链与协议文件）。</summary>
     public static string ProgramDirectory => AppContext.BaseDirectory;
 
-    /// <summary><c>&lt;程序目录&gt;\logs</c></summary>
-    public static string LogsDirectory => Path.Combine(ProgramDirectory, "logs");
+    /// <summary>应用可写根目录：非打包模式等于 <see cref="ProgramDirectory"/>；MSIX 包内等于 <c>LocalState</c>。</summary>
+    public static string WritableRootDirectory => MsixRuntime.ResolveWritableRoot(ProgramDirectory);
 
-    /// <summary>崩溃日志：<c>&lt;程序目录&gt;\logs\crash.log</c>（覆盖写，只留最后一次，见 08 §3.2）。</summary>
+    /// <summary><c>&lt;可写根目录&gt;\logs</c></summary>
+    public static string LogsDirectory => Path.Combine(WritableRootDirectory, "logs");
+
+    /// <summary>崩溃日志：<c>&lt;可写根目录&gt;\logs\crash.log</c>（覆盖写，只留最后一次，见 08 §3.2）。</summary>
     public static string CrashLogPath => Path.Combine(LogsDirectory, "crash.log");
 
+    /// <summary>默认扫描根目录：<c>&lt;可写根目录&gt;\library</c>。</summary>
+    public static string DefaultLibraryDirectory => Path.Combine(WritableRootDirectory, "library");
+
     /// <summary>
-    /// 数据目录：仅在允许覆盖且为有效本地绝对路径时读 <c>IDEVICEGUI_DATA</c>，否则 <c>&lt;程序目录&gt;\data</c>。
-    /// <b>不回退用户目录</b>（硬约束 #7）。
+    /// 数据目录：仅在允许覆盖且为有效本地绝对路径时读 <c>IDEVICEGUI_DATA</c>，否则 <c>&lt;可写根目录&gt;\data</c>。
+    /// <b>不回退到任意用户目录</b>（硬约束 #7）。
     /// </summary>
-    public static string DataDirectory => ActiveDataDirectoryOverride ?? Path.Combine(ProgramDirectory, "data");
+    public static string DataDirectory => ActiveDataDirectoryOverride ?? Path.Combine(WritableRootDirectory, "data");
 
     internal static string? ActiveDataDirectoryOverride
     {
@@ -119,18 +126,36 @@ internal static class AppPaths
     }
 
     /// <summary>
-    /// 启动自检：程序目录必须可写，否则提示用户并把程序放到可写目录，**不静默回退**（docs/10 §3.3）。
+    /// 启动自检：应用可写根目录（非打包模式为程序目录，MSIX 下为包专属 LocalState）必须可写，
+    /// 否则提示用户、<b>不静默回退到常规用户目录</b>（docs/10 §3.3）。
     /// 返回 false 时 <paramref name="problem"/> 是给用户看的提示文本。
     /// </summary>
     public static bool EnsureWritable(out string problem)
     {
         problem = "";
+        var writableRoot = WritableRootDirectory;
 
-        if (!TryWriteProbe(ProgramDirectory, out var programError))
+        try
+        {
+            Directory.CreateDirectory(writableRoot);
+        }
+        catch (Exception ex)
         {
             problem =
                 Strings.App_Paths_ProgramDirUnwritableHeader + Environment.NewLine + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_DirectoryFormat), ProgramDirectory) + Environment.NewLine +
+                Strings.Format(nameof(Strings.App_Paths_DirectoryFormat), writableRoot) + Environment.NewLine +
+                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), ex.GetType().Name + ": " + ex.Message) +
+                Environment.NewLine + Environment.NewLine +
+                Strings.App_Paths_CopyRetryHint +
+                Environment.NewLine + Strings.App_Paths_ProgramDirOnlyNote;
+            return false;
+        }
+
+        if (!TryWriteProbe(writableRoot, out var programError))
+        {
+            problem =
+                Strings.App_Paths_ProgramDirUnwritableHeader + Environment.NewLine + Environment.NewLine +
+                Strings.Format(nameof(Strings.App_Paths_DirectoryFormat), writableRoot) + Environment.NewLine +
                 Strings.Format(nameof(Strings.App_Paths_ReasonFormat), programError) +
                 Environment.NewLine + Environment.NewLine +
                 Strings.App_Paths_CopyRetryHint +

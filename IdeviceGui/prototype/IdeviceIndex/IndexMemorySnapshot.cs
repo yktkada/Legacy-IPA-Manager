@@ -1,0 +1,1508 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using Microsoft.Data.Sqlite;
+
+namespace IdeviceIndex;
+
+internal readonly record struct IndexFileStamp(
+    long DbLength,
+    long DbLastWriteTicksUtc,
+    long WalLength,
+    long WalLastWriteTicksUtc);
+
+internal sealed record IndexSnapshotQueryResult(
+    List<IndexRow> Rows,
+    long TotalEntries,
+    long TotalGroups,
+    int SqlGroupCount,
+    int[] BucketCounts,
+    int[] BucketFirstIndices,
+    double FilterAndGroupMs,
+    double SortMs,
+    double BucketMs);
+
+/// <summary>
+/// Read-only in-memory snapshot of all <c>entries</c> rows for <see cref="IndexDatabase"/> full-load mode
+/// (<c>List.DisplayLimit &lt;= 0</c>). Precomputes <c>GroupId</c>, alphabet buckets, unfiltered group
+/// summaries, and lazy per-column sorted index arrays so typing and sorting execute in memory without
+/// re-scanning SQLite.
+/// </summary>
+internal sealed class IndexMemorySnapshot
+{
+    internal readonly struct EntryRecord
+    {
+        public EntryRecord(
+            string id,
+            string bundleId,
+            string bundleLower,
+            string title,
+            string baseTitle,
+            string version,
+            string minOs,
+            int minOsNum,
+            long size,
+            bool sizeExact,
+            int deviceMask,
+            string iconPath,
+            string category,
+            string subgenre,
+            string developer,
+            int groupId,
+            byte bucket)
+        {
+            Id = id;
+            BundleId = bundleId;
+            BundleLower = bundleLower;
+            Title = title;
+            BaseTitle = baseTitle;
+            Version = version;
+            MinOs = minOs;
+            MinOsNum = minOsNum;
+            Size = size;
+            SizeExact = sizeExact;
+            DeviceMask = deviceMask;
+            IconPath = iconPath;
+            Category = category;
+            Subgenre = subgenre;
+            Developer = developer;
+            GroupId = groupId;
+            Bucket = bucket;
+        }
+
+        public string Id { get; }
+        public string BundleId { get; }
+        public string BundleLower { get; }
+        public string Title { get; }
+        public string BaseTitle { get; }
+        public string Version { get; }
+        public string MinOs { get; }
+        public int MinOsNum { get; }
+        public long Size { get; }
+        public bool SizeExact { get; }
+        public int DeviceMask { get; }
+        public string IconPath { get; }
+        public string Category { get; }
+        public string Subgenre { get; }
+        public string Developer { get; }
+        public int GroupId { get; }
+        public byte Bucket { get; }
+
+        public IndexRow ToIndexRow(bool isGroupMember = false, string groupKey = "") => new()
+        {
+            Id = Id,
+            BundleId = BundleId,
+            Title = Title,
+            Version = Version,
+            MinOs = MinOs,
+            Size = Size,
+            SizeExact = SizeExact,
+            DeviceMask = DeviceMask,
+            IconPath = IconPath,
+            Category = Category,
+            Subgenre = Subgenre,
+            Developer = Developer,
+            SourceCount = 0,
+            IsGroupMember = isGroupMember,
+            GroupKey = groupKey,
+        };
+    }
+
+    private readonly struct UnfilteredGroupSummary
+    {
+        public UnfilteredGroupSummary(
+            int repIndex,
+            int count,
+            string? rangeVersion,
+            string? rangeMinOs,
+            string? rangeSize)
+        {
+            RepIndex = repIndex;
+            Count = count;
+            RangeVersion = rangeVersion;
+            RangeMinOs = rangeMinOs;
+            RangeSize = rangeSize;
+        }
+
+        public int RepIndex { get; }
+        public int Count { get; }
+        public string? RangeVersion { get; }
+        public string? RangeMinOs { get; }
+        public string? RangeSize { get; }
+    }
+
+    private readonly EntryRecord[] _entries;
+    private readonly string[] _groupKeys;
+    private readonly int[][] _groupEntryIndices;
+    private readonly UnfilteredGroupSummary[] _unfilteredGroups;
+    private readonly Dictionary<string, int> _groupIdByKey;
+    private readonly object _sortLock = new();
+    private readonly Dictionary<(IndexSort Sort, bool Descending), int[]> _sortOrders = new();
+
+    public IndexFileStamp Stamp { get; }
+    public int EntryCount => _entries.Length;
+
+    private IndexMemorySnapshot(
+        IndexFileStamp stamp,
+        EntryRecord[] entries,
+        string[] groupKeys,
+        int[][] groupEntryIndices,
+        UnfilteredGroupSummary[] unfilteredGroups,
+        Dictionary<string, int> groupIdByKey)
+    {
+        Stamp = stamp;
+        _entries = entries;
+        _groupKeys = groupKeys;
+        _groupEntryIndices = groupEntryIndices;
+        _unfilteredGroups = unfilteredGroups;
+        _groupIdByKey = groupIdByKey;
+    }
+
+    public static IndexMemorySnapshot Load(
+        IndexDatabase db,
+        IndexFileStamp stamp,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var records = new List<EntryRecord>(65536);
+        var groupIdByKey = new Dictionary<string, int>(StringComparer.Ordinal);
+        var groupKeys = new List<string>(32768);
+        var groupBuckets = new List<List<int>>(32768);
+
+        using var connection = db.OpenReadOnlyConnection();
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT e.id, e.bundle_id, e.bundle_lower, e.title, e.version, e.min_os, e.min_os_num,
+                   e.size, e.size_exact, e.device_mask, e.icon, e.category, e.subgenre, e.developer
+            FROM entries e
+            """;
+        using var reg = ct.CanBeCanceled ? ct.Register(static s => ((SqliteCommand)s!).Cancel(), cmd) : default;
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var id = reader.GetString(0);
+            var bundleId = reader.GetString(1);
+            var rawBundleLower = reader.IsDBNull(2) ? "" : reader.GetString(2);
+            if (!groupIdByKey.TryGetValue(rawBundleLower, out var groupId))
+            {
+                groupId = groupKeys.Count;
+                groupIdByKey[rawBundleLower] = groupId;
+                groupKeys.Add(rawBundleLower);
+                groupBuckets.Add(new List<int>(1));
+            }
+
+            var bundleLower = groupKeys[groupId];
+            var title = reader.IsDBNull(3) ? "" : reader.GetString(3);
+            var baseTitle = string.IsNullOrWhiteSpace(title) ? bundleId : title;
+            var version = reader.IsDBNull(4) ? "" : reader.GetString(4);
+            var minOs = reader.IsDBNull(5) ? "" : reader.GetString(5);
+            var minOsNum = reader.IsDBNull(6) ? 0 : Convert.ToInt32(reader.GetValue(6));
+            var size = reader.IsDBNull(7) ? 0L : reader.GetInt64(7);
+            var sizeExact = !reader.IsDBNull(8) && reader.GetInt64(8) != 0;
+            var deviceMask = reader.IsDBNull(9) ? 0 : Convert.ToInt32(reader.GetValue(9));
+            var iconPath = reader.IsDBNull(10) ? "" : reader.GetString(10);
+            var category = reader.IsDBNull(11) ? "" : reader.GetString(11);
+            var subgenre = reader.IsDBNull(12) ? "" : reader.GetString(12);
+            var developer = reader.IsDBNull(13) ? "" : reader.GetString(13);
+            var bucket = (byte)AlphabetBuckets.ClassifyIndex(baseTitle);
+
+            var idx = records.Count;
+            records.Add(new EntryRecord(
+                id,
+                bundleId,
+                bundleLower,
+                title,
+                baseTitle,
+                version,
+                minOs,
+                minOsNum,
+                size,
+                sizeExact,
+                deviceMask,
+                iconPath,
+                category,
+                subgenre,
+                developer,
+                groupId,
+                bucket));
+            groupBuckets[groupId].Add(idx);
+        }
+
+        var entries = records.ToArray();
+        var groupCount = groupKeys.Count;
+        var groupEntryIndices = new int[groupCount][];
+        var unfilteredGroups = new UnfilteredGroupSummary[groupCount];
+
+        for (var gid = 0; gid < groupCount; gid++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var list = groupBuckets[gid];
+            var arr = list.ToArray();
+            groupEntryIndices[gid] = arr;
+            unfilteredGroups[gid] = BuildGroupSummary(entries, arr);
+        }
+
+        return new IndexMemorySnapshot(
+            stamp,
+            entries,
+            groupKeys.ToArray(),
+            groupEntryIndices,
+            unfilteredGroups,
+            groupIdByKey);
+    }
+
+    public IndexSnapshotQueryResult Query(
+        IndexDatabase db,
+        IndexQuery query,
+        IndexBundleDisplayMode bundleMode,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var tStart = Stopwatch.GetTimestamp();
+
+        var sortOrder = GetOrBuildSortOrder(query.Sort, query.Descending, ct);
+        var tAfterSort = Stopwatch.GetTimestamp();
+        var sortMs = Stopwatch.GetElapsedTime(tStart, tAfterSort).TotalMilliseconds;
+
+        var n = _entries.Length;
+        var counts = new int[AlphabetBuckets.BucketCount];
+        var firstIndices = new int[AlphabetBuckets.BucketCount];
+        Array.Fill(firstIndices, -1);
+
+        if (n == 0)
+        {
+            return new IndexSnapshotQueryResult([], 0, 0, 0, counts, firstIndices, 0d, sortMs, 0d);
+        }
+
+        var hasTextFilter = !string.IsNullOrWhiteSpace(query.Text);
+        var hasDeviceFilter = query.DeviceMask != 0;
+        var hasMinOsFilter = query.MaxMinOs > 0;
+        var hasAdvancedFilter = HasAnyActiveAdvancedGroup(query.AdvancedFilter);
+        var isUnfiltered = !hasTextFilter && !hasDeviceFilter && !hasMinOsFilter && !hasAdvancedFilter;
+
+        var tFilterGroupStart = Stopwatch.GetTimestamp();
+
+        List<IndexRow> rows;
+        long totalEntries;
+        long totalGroups;
+        int sqlGroupCount;
+
+        if (isUnfiltered)
+        {
+            (rows, totalEntries, totalGroups, sqlGroupCount) =
+                EmitUnfiltered(sortOrder, query, bundleMode, counts, firstIndices, ct);
+        }
+        else
+        {
+            (rows, totalEntries, totalGroups, sqlGroupCount) =
+                FilterAndEmit(db, sortOrder, query, bundleMode, counts, firstIndices, ct);
+        }
+
+        var filterAndGroupMs = Stopwatch.GetElapsedTime(tFilterGroupStart).TotalMilliseconds;
+        return new IndexSnapshotQueryResult(rows, totalEntries, totalGroups, sqlGroupCount, counts, firstIndices, filterAndGroupMs, sortMs, 0d);
+    }
+
+    public List<IndexRow> GetGroupMembers(
+        IndexDatabase db,
+        IndexQuery query,
+        string bundleLower,
+        CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var normalized = bundleLower.Trim().ToLowerInvariant();
+        if (normalized.Length == 0 || !_groupIdByKey.TryGetValue(normalized, out var gid))
+            return [];
+
+        var candidateIndices = _groupEntryIndices[gid];
+        if (candidateIndices.Length == 0) return [];
+
+        var matcher = PreparedFilter.Prepare(db, query, ct);
+        var matched = new List<int>(candidateIndices.Length);
+        for (var i = 0; i < candidateIndices.Length; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var idx = candidateIndices[i];
+            if (matcher.Matches(in _entries[idx]))
+                matched.Add(idx);
+        }
+
+        if (matched.Count > 1)
+            matched.Sort((a, b) => CompareSqlOrder(in _entries[a], in _entries[b], query.Sort, query.Descending));
+
+        var result = new List<IndexRow>(matched.Count);
+        var groupKey = _groupKeys[gid];
+        for (var i = 0; i < matched.Count; i++)
+            result.Add(_entries[matched[i]].ToIndexRow(isGroupMember: true, groupKey: groupKey));
+        return result;
+    }
+
+    private static void RecordBucket(byte bucket, int rowIndex, int[] counts, int[] firstIndices)
+    {
+        counts[bucket]++;
+        if (firstIndices[bucket] < 0) firstIndices[bucket] = rowIndex;
+    }
+
+    private (List<IndexRow> Rows, long TotalEntries, long TotalGroups, int SqlGroupCount) EmitUnfiltered(
+        int[] sortOrder,
+        IndexQuery query,
+        IndexBundleDisplayMode bundleMode,
+        int[] counts,
+        int[] firstIndices,
+        CancellationToken ct)
+    {
+        var n = _entries.Length;
+        if (bundleMode == IndexBundleDisplayMode.Off)
+        {
+            var rows = new List<IndexRow>(n);
+            for (var i = 0; i < n; i++)
+            {
+                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                ref readonly var entry = ref _entries[sortOrder[i]];
+                RecordBucket(entry.Bucket, rows.Count, counts, firstIndices);
+                rows.Add(entry.ToIndexRow());
+            }
+            return (rows, n, n, n);
+        }
+
+        var groupCount = _groupKeys.Length;
+        var initialCapacity = bundleMode == IndexBundleDisplayMode.Adjacent ? n : groupCount;
+        var result = new List<IndexRow>(initialCapacity);
+
+        // Walk sortOrder and emit each group when its representative appears so group header order
+        // matches SQLite SearchGrouped (ordered by representative row r).
+        if (bundleMode == IndexBundleDisplayMode.Collapsed)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                var idx = sortOrder[i];
+                var gid = _entries[idx].GroupId;
+                ref readonly var summary = ref _unfilteredGroups[gid];
+                if (idx != summary.RepIndex) continue;
+
+                RecordBucket(_entries[idx].Bucket, result.Count, counts, firstIndices);
+                result.Add(CreateRowFromSummary(gid, in summary, isCollapsible: true));
+            }
+            return (result, n, groupCount, groupCount);
+        }
+
+        // Adjacent mode: for Title sort, SQLite headers use Pinyin (sortOrder) while members inside a group
+        // use SQL OrderBy(query, "e") = Title COLLATE NOCASE + Id ASC. For all other sorts, OrderBy(query, "e")
+        // is identical to sortOrder so members can simply be gathered while scanning sortOrder.
+        if (query.Sort != IndexSort.Title)
+        {
+            var membersByGroup = new List<int>?[groupCount];
+            for (var i = 0; i < n; i++)
+            {
+                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                var idx = sortOrder[i];
+                var gid = _entries[idx].GroupId;
+                var cnt = _unfilteredGroups[gid].Count;
+                if (cnt <= 1) continue;
+                var list = membersByGroup[gid];
+                if (list is null)
+                {
+                    list = new List<int>(cnt);
+                    membersByGroup[gid] = list;
+                }
+                list.Add(idx);
+            }
+
+            for (var i = 0; i < n; i++)
+            {
+                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                var idx = sortOrder[i];
+                var gid = _entries[idx].GroupId;
+                if (idx != _unfilteredGroups[gid].RepIndex) continue;
+
+                var members = membersByGroup[gid];
+                if (members is null || members.Count <= 1)
+                {
+                    RecordBucket(_entries[idx].Bucket, result.Count, counts, firstIndices);
+                    result.Add(_entries[idx].ToIndexRow());
+                }
+                else
+                {
+                    var key = _groupKeys[gid];
+                    for (var m = 0; m < members.Count; m++)
+                    {
+                        ref readonly var memberEntry = ref _entries[members[m]];
+                        RecordBucket(memberEntry.Bucket, result.Count, counts, firstIndices);
+                        var row = memberEntry.ToIndexRow(isGroupMember: true, groupKey: key);
+                        row.IsGroupStart = m == 0;
+                        row.IsGroupEnd = m == members.Count - 1;
+                        result.Add(row);
+                    }
+                }
+            }
+            return (result, n, groupCount, groupCount);
+        }
+        else
+        {
+            var memberBuffer = new List<int>(16);
+            for (var i = 0; i < n; i++)
+            {
+                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                var idx = sortOrder[i];
+                var gid = _entries[idx].GroupId;
+                if (idx != _unfilteredGroups[gid].RepIndex) continue;
+
+                var groupEntries = _groupEntryIndices[gid];
+                if (groupEntries.Length <= 1)
+                {
+                    RecordBucket(_entries[idx].Bucket, result.Count, counts, firstIndices);
+                    result.Add(_entries[idx].ToIndexRow());
+                    continue;
+                }
+
+                memberBuffer.Clear();
+                memberBuffer.AddRange(groupEntries);
+                memberBuffer.Sort((a, b) => CompareSqlOrder(in _entries[a], in _entries[b], IndexSort.Title, query.Descending));
+                var key = _groupKeys[gid];
+                for (var m = 0; m < memberBuffer.Count; m++)
+                {
+                    ref readonly var memberEntry = ref _entries[memberBuffer[m]];
+                    RecordBucket(memberEntry.Bucket, result.Count, counts, firstIndices);
+                    var row = memberEntry.ToIndexRow(isGroupMember: true, groupKey: key);
+                    row.IsGroupStart = m == 0;
+                    row.IsGroupEnd = m == memberBuffer.Count - 1;
+                    result.Add(row);
+                }
+            }
+            return (result, n, groupCount, groupCount);
+        }
+    }
+
+    private (List<IndexRow> Rows, long TotalEntries, long TotalGroups, int SqlGroupCount) FilterAndEmit(
+        IndexDatabase db,
+        int[] sortOrder,
+        IndexQuery query,
+        IndexBundleDisplayMode bundleMode,
+        int[] counts,
+        int[] firstIndices,
+        CancellationToken ct)
+    {
+        var n = _entries.Length;
+        var matcher = PreparedFilter.Prepare(db, query, ct);
+        var matchedMask = new bool[n];
+        var matchedCount = 0;
+
+        if (n >= 4096)
+        {
+            var entries = _entries;
+            Parallel.ForEach(
+                Partitioner.Create(0, n, 16384),
+                new ParallelOptions { CancellationToken = ct },
+                () => 0,
+                (range, _, localCount) =>
+                {
+                    for (var i = range.Item1; i < range.Item2; i++)
+                    {
+                        if (matcher.Matches(in entries[i]))
+                        {
+                            matchedMask[i] = true;
+                            localCount++;
+                        }
+                    }
+                    return localCount;
+                },
+                localCount => Interlocked.Add(ref matchedCount, localCount));
+        }
+        else
+        {
+            for (var i = 0; i < n; i++)
+            {
+                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                if (matcher.Matches(in _entries[i]))
+                {
+                    matchedMask[i] = true;
+                    matchedCount++;
+                }
+            }
+        }
+
+        if (matchedCount == 0)
+            return ([], 0, 0, 0);
+
+        if (bundleMode == IndexBundleDisplayMode.Off)
+        {
+            var rows = new List<IndexRow>(matchedCount);
+            for (var i = 0; i < n; i++)
+            {
+                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                var idx = sortOrder[i];
+                if (!matchedMask[idx]) continue;
+
+                ref readonly var entry = ref _entries[idx];
+                RecordBucket(entry.Bucket, rows.Count, counts, firstIndices);
+                rows.Add(entry.ToIndexRow());
+            }
+            return (rows, matchedCount, matchedCount, matchedCount);
+        }
+
+        // Fast sparse path when matches are small (e.g., CJK or selective keyword): avoids allocating
+        // full-table per-group arrays (~120k elements x 4) and scanning all 300k items a third time.
+        if (matchedCount <= 4096)
+        {
+            var sparseOrdered = new List<int>(matchedCount);
+            var sparseGroups = new Dictionary<int, (int RepIdx, int Count, List<int>? Members, int FirstIdx)>(matchedCount);
+            for (var i = 0; i < n; i++)
+            {
+                var idx = sortOrder[i];
+                if (!matchedMask[idx]) continue;
+
+                sparseOrdered.Add(idx);
+                var gid = _entries[idx].GroupId;
+                if (!sparseGroups.TryGetValue(gid, out var state))
+                {
+                    sparseGroups[gid] = (idx, 1, null, idx);
+                }
+                else
+                {
+                    var repIdx = IsBetterRepresentative(in _entries[idx], in _entries[state.RepIdx]) ? idx : state.RepIdx;
+                    List<int>? members = state.Members;
+                    if (bundleMode == IndexBundleDisplayMode.Adjacent)
+                    {
+                        if (members is null)
+                        {
+                            members = new List<int>(Math.Max(2, _groupEntryIndices[gid].Length)) { state.FirstIdx };
+                        }
+                        members.Add(idx);
+                    }
+                    sparseGroups[gid] = (repIdx, state.Count + 1, members, state.FirstIdx);
+                }
+            }
+
+            var sparseCapacity = bundleMode == IndexBundleDisplayMode.Adjacent ? matchedCount : sparseGroups.Count;
+            var sparseResult = new List<IndexRow>(sparseCapacity);
+            for (var i = 0; i < sparseOrdered.Count; i++)
+            {
+                var idx = sparseOrdered[i];
+                var gid = _entries[idx].GroupId;
+                var state = sparseGroups[gid];
+                if (idx != state.RepIdx) continue;
+
+                if (bundleMode == IndexBundleDisplayMode.Collapsed)
+                {
+                    RecordBucket(_entries[idx].Bucket, sparseResult.Count, counts, firstIndices);
+                    if (state.Count == _unfilteredGroups[gid].Count)
+                    {
+                        sparseResult.Add(CreateRowFromSummary(gid, in _unfilteredGroups[gid], isCollapsible: true));
+                    }
+                    else
+                    {
+                        var groupEntries = _groupEntryIndices[gid];
+                        var subset = new List<int>(state.Count);
+                        for (var j = 0; j < groupEntries.Length; j++)
+                        {
+                            var candidateIdx = groupEntries[j];
+                            if (matchedMask[candidateIdx]) subset.Add(candidateIdx);
+                        }
+                        var summary = BuildGroupSummary(_entries, subset);
+                        sparseResult.Add(CreateRowFromSummary(gid, in summary, isCollapsible: true));
+                    }
+                }
+                else if (state.Members is null)
+                {
+                    RecordBucket(_entries[idx].Bucket, sparseResult.Count, counts, firstIndices);
+                    sparseResult.Add(_entries[idx].ToIndexRow());
+                }
+                else
+                {
+                    var members = state.Members;
+                    if (query.Sort == IndexSort.Title)
+                        members.Sort((a, b) => CompareSqlOrder(in _entries[a], in _entries[b], IndexSort.Title, query.Descending));
+
+                    var key = _groupKeys[gid];
+                    for (var m = 0; m < members.Count; m++)
+                    {
+                        ref readonly var memberEntry = ref _entries[members[m]];
+                        RecordBucket(memberEntry.Bucket, sparseResult.Count, counts, firstIndices);
+                        var row = memberEntry.ToIndexRow(isGroupMember: true, groupKey: key);
+                        row.IsGroupStart = m == 0;
+                        row.IsGroupEnd = m == members.Count - 1;
+                        sparseResult.Add(row);
+                    }
+                }
+            }
+            return (sparseResult, matchedCount, sparseGroups.Count, sparseGroups.Count);
+        }
+
+        var groupCount = _groupKeys.Length;
+        var grpMatchedCounts = new int[groupCount];
+        var grpRep = new int[groupCount];
+        var grpFirstIdx = new int[groupCount];
+        Array.Fill(grpRep, -1);
+        var activeGroupCount = 0;
+
+        // Allocate List<int> lazily only when a group actually has >= 2 matched members.
+        List<int>?[]? membersByGroup = bundleMode == IndexBundleDisplayMode.Adjacent
+            ? new List<int>?[groupCount]
+            : null;
+
+        for (var i = 0; i < n; i++)
+        {
+            if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+            var idx = sortOrder[i];
+            if (!matchedMask[idx]) continue;
+
+            var gid = _entries[idx].GroupId;
+            var prevCount = grpMatchedCounts[gid];
+            if (prevCount == 0)
+            {
+                activeGroupCount++;
+                grpRep[gid] = idx;
+                grpFirstIdx[gid] = idx;
+                grpMatchedCounts[gid] = 1;
+            }
+            else
+            {
+                grpMatchedCounts[gid] = prevCount + 1;
+                if (IsBetterRepresentative(in _entries[idx], in _entries[grpRep[gid]]))
+                    grpRep[gid] = idx;
+
+                if (membersByGroup is not null)
+                {
+                    var list = membersByGroup[gid];
+                    if (list is null)
+                    {
+                        list = new List<int>(Math.Max(2, _groupEntryIndices[gid].Length)) { grpFirstIdx[gid] };
+                        membersByGroup[gid] = list;
+                    }
+                    list.Add(idx);
+                }
+            }
+        }
+
+        var resultCapacity = bundleMode == IndexBundleDisplayMode.Adjacent ? matchedCount : activeGroupCount;
+        var result = new List<IndexRow>(resultCapacity);
+
+        if (bundleMode == IndexBundleDisplayMode.Collapsed)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                var idx = sortOrder[i];
+                if (!matchedMask[idx]) continue;
+
+                var gid = _entries[idx].GroupId;
+                if (idx != grpRep[gid]) continue;
+
+                var mCount = grpMatchedCounts[gid];
+                RecordBucket(_entries[idx].Bucket, result.Count, counts, firstIndices);
+                if (mCount == _unfilteredGroups[gid].Count)
+                {
+                    result.Add(CreateRowFromSummary(gid, in _unfilteredGroups[gid], isCollapsible: true));
+                }
+                else
+                {
+                    var groupEntries = _groupEntryIndices[gid];
+                    var subset = new List<int>(mCount);
+                    for (var j = 0; j < groupEntries.Length; j++)
+                    {
+                        var candidateIdx = groupEntries[j];
+                        if (matchedMask[candidateIdx]) subset.Add(candidateIdx);
+                    }
+                    var summary = BuildGroupSummary(_entries, subset);
+                    result.Add(CreateRowFromSummary(gid, in summary, isCollapsible: true));
+                }
+            }
+            return (result, matchedCount, activeGroupCount, activeGroupCount);
+        }
+        else
+        {
+            for (var i = 0; i < n; i++)
+            {
+                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                var idx = sortOrder[i];
+                if (!matchedMask[idx]) continue;
+
+                var gid = _entries[idx].GroupId;
+                if (idx != grpRep[gid]) continue;
+
+                var members = membersByGroup![gid];
+                if (members is null)
+                {
+                    RecordBucket(_entries[idx].Bucket, result.Count, counts, firstIndices);
+                    result.Add(_entries[idx].ToIndexRow());
+                }
+                else
+                {
+                    if (query.Sort == IndexSort.Title)
+                        members.Sort((a, b) => CompareSqlOrder(in _entries[a], in _entries[b], IndexSort.Title, query.Descending));
+
+                    var key = _groupKeys[gid];
+                    for (var m = 0; m < members.Count; m++)
+                    {
+                        ref readonly var memberEntry = ref _entries[members[m]];
+                        RecordBucket(memberEntry.Bucket, result.Count, counts, firstIndices);
+                        var row = memberEntry.ToIndexRow(isGroupMember: true, groupKey: key);
+                        row.IsGroupStart = m == 0;
+                        row.IsGroupEnd = m == members.Count - 1;
+                        result.Add(row);
+                    }
+                }
+            }
+            return (result, matchedCount, activeGroupCount, activeGroupCount);
+        }
+    }
+
+    private IndexRow CreateRowFromSummary(int gid, in UnfilteredGroupSummary summary, bool isCollapsible)
+    {
+        if (summary.Count <= 1)
+            return _entries[summary.RepIndex].ToIndexRow();
+
+        ref readonly var rep = ref _entries[summary.RepIndex];
+        return new IndexRow
+        {
+            Id = rep.Id,
+            BundleId = rep.BundleId,
+            Title = rep.Title,
+            Version = rep.Version,
+            MinOs = rep.MinOs,
+            Size = rep.Size,
+            SizeExact = rep.SizeExact,
+            DeviceMask = rep.DeviceMask,
+            IconPath = rep.IconPath,
+            Category = rep.Category,
+            Subgenre = rep.Subgenre,
+            Developer = rep.Developer,
+            SourceCount = 0,
+            IsGroup = true,
+            IsGroupCollapsible = isCollapsible,
+            IsGroupEnd = true,
+            GroupKey = _groupKeys[gid],
+            GroupCount = summary.Count,
+            RangeVersionText = summary.RangeVersion,
+            RangeMinOsText = summary.RangeMinOs,
+            RangeSizeText = summary.RangeSize,
+        };
+    }
+
+    private int[] GetOrBuildSortOrder(IndexSort sort, bool descending, CancellationToken ct)
+    {
+        lock (_sortLock)
+        {
+            if (_sortOrders.TryGetValue((sort, descending), out var existing))
+                return existing;
+        }
+
+        var n = _entries.Length;
+        int[] order;
+        if (sort == IndexSort.Title)
+        {
+            order = BuildTitlePinyinOrder(descending, ct);
+        }
+        else
+        {
+            order = BuildNonTitleSortOrder(sort, descending, ct);
+        }
+
+        ct.ThrowIfCancellationRequested();
+        lock (_sortLock)
+        {
+            _sortOrders.TryAdd((sort, descending), order);
+            return _sortOrders[(sort, descending)];
+        }
+    }
+
+    private int[] BuildNonTitleSortOrder(IndexSort sort, bool descending, CancellationToken ct)
+    {
+        var n = _entries.Length;
+        var entries = _entries;
+        var order = new int[n];
+
+        switch (sort)
+        {
+            case IndexSort.Size:
+            {
+                var keys = new LongSortKey[n];
+                for (var i = 0; i < n; i++) keys[i] = new LongSortKey(entries[i].Size, i);
+                keys.AsSpan().Sort(new LongSortKeyComparer(entries, descending));
+                for (var i = 0; i < n; i++) order[i] = keys[i].Index;
+                return order;
+            }
+            case IndexSort.MinOs:
+            case IndexSort.DeviceFamily:
+            {
+                var keys = new IntSortKey[n];
+                if (sort == IndexSort.MinOs)
+                    for (var i = 0; i < n; i++) keys[i] = new IntSortKey(entries[i].MinOsNum, i);
+                else
+                    for (var i = 0; i < n; i++) keys[i] = new IntSortKey(entries[i].DeviceMask, i);
+                keys.AsSpan().Sort(new IntSortKeyComparer(entries, descending));
+                for (var i = 0; i < n; i++) order[i] = keys[i].Index;
+                return order;
+            }
+            case IndexSort.BundleId:
+            {
+                for (var i = 0; i < n; i++) order[i] = i;
+                order.AsSpan().Sort(new BundleOrderComparer(entries, descending));
+                return order;
+            }
+            case IndexSort.Version:
+            {
+                var keys = new FoldedStringKey[n];
+                for (var i = 0; i < n; i++)
+                {
+                    if ((i & 0x3FFF) == 0) ct.ThrowIfCancellationRequested();
+                    keys[i] = new FoldedStringKey(FoldAsciiLower(entries[i].Version), i);
+                }
+                keys.AsSpan().Sort(new FoldedStringKeyComparer(entries, descending));
+                for (var i = 0; i < n; i++) order[i] = keys[i].Index;
+                return order;
+            }
+            case IndexSort.Category:
+            {
+                var keys = new CategorySortKey[n];
+                for (var i = 0; i < n; i++)
+                {
+                    if ((i & 0x3FFF) == 0) ct.ThrowIfCancellationRequested();
+                    ref readonly var e = ref entries[i];
+                    keys[i] = new CategorySortKey(
+                        FoldAsciiLower(e.Category),
+                        FoldAsciiLower(e.Subgenre),
+                        FoldAsciiLower(e.Title),
+                        i);
+                }
+                keys.AsSpan().Sort(new CategorySortKeyComparer(entries, descending));
+                for (var i = 0; i < n; i++) order[i] = keys[i].Index;
+                return order;
+            }
+            default:
+                for (var i = 0; i < n; i++) order[i] = i;
+                Array.Sort(order, (a, b) => CompareSqlOrder(in _entries[a], in _entries[b], sort, descending));
+                return order;
+        }
+    }
+
+    private static string FoldAsciiLower(string s)
+    {
+        for (var i = 0; i < s.Length; i++)
+        {
+            if (s[i] is >= 'A' and <= 'Z')
+            {
+                return string.Create(s.Length, s, static (dst, src) =>
+                {
+                    for (var j = 0; j < src.Length; j++)
+                    {
+                        var ch = src[j];
+                        dst[j] = ch is >= 'A' and <= 'Z' ? (char)(ch + 32) : ch;
+                    }
+                });
+            }
+        }
+        return s;
+    }
+
+    private readonly struct LongSortKey(long key, int index)
+    {
+        public readonly long Key = key;
+        public readonly int Index = index;
+    }
+
+    private readonly struct LongSortKeyComparer(EntryRecord[] entries, bool descending) : IComparer<LongSortKey>
+    {
+        public int Compare(LongSortKey x, LongSortKey y)
+        {
+            var cmp = x.Key.CompareTo(y.Key);
+            if (cmp != 0) return descending ? -cmp : cmp;
+            return string.CompareOrdinal(entries[x.Index].Id, entries[y.Index].Id);
+        }
+    }
+
+    private readonly struct IntSortKey(int key, int index)
+    {
+        public readonly int Key = key;
+        public readonly int Index = index;
+    }
+
+    private readonly struct IntSortKeyComparer(EntryRecord[] entries, bool descending) : IComparer<IntSortKey>
+    {
+        public int Compare(IntSortKey x, IntSortKey y)
+        {
+            var cmp = x.Key.CompareTo(y.Key);
+            if (cmp != 0) return descending ? -cmp : cmp;
+            return string.CompareOrdinal(entries[x.Index].Id, entries[y.Index].Id);
+        }
+    }
+
+    private readonly struct BundleOrderComparer(EntryRecord[] entries, bool descending) : IComparer<int>
+    {
+        public int Compare(int x, int y)
+        {
+            var cmp = string.CompareOrdinal(entries[x].BundleLower, entries[y].BundleLower);
+            if (cmp != 0) return descending ? -cmp : cmp;
+            return string.CompareOrdinal(entries[x].Id, entries[y].Id);
+        }
+    }
+
+    private readonly struct FoldedStringKey(string folded, int index)
+    {
+        public readonly string Folded = folded;
+        public readonly int Index = index;
+    }
+
+    private readonly struct FoldedStringKeyComparer(EntryRecord[] entries, bool descending) : IComparer<FoldedStringKey>
+    {
+        public int Compare(FoldedStringKey x, FoldedStringKey y)
+        {
+            var cmp = string.CompareOrdinal(x.Folded, y.Folded);
+            if (cmp != 0) return descending ? -cmp : cmp;
+            return string.CompareOrdinal(entries[x.Index].Id, entries[y.Index].Id);
+        }
+    }
+
+    private readonly struct CategorySortKey(string cat, string sub, string title, int index)
+    {
+        public readonly string Cat = cat;
+        public readonly string Sub = sub;
+        public readonly string Title = title;
+        public readonly int Index = index;
+    }
+
+    private readonly struct CategorySortKeyComparer(EntryRecord[] entries, bool descending) : IComparer<CategorySortKey>
+    {
+        public int Compare(CategorySortKey x, CategorySortKey y)
+        {
+            var cmp = string.CompareOrdinal(x.Cat, y.Cat);
+            if (cmp != 0) return descending ? -cmp : cmp;
+            cmp = string.CompareOrdinal(x.Sub, y.Sub);
+            if (cmp != 0) return descending ? -cmp : cmp;
+            cmp = string.CompareOrdinal(x.Title, y.Title);
+            if (cmp != 0) return cmp;
+            return string.CompareOrdinal(entries[x.Index].Id, entries[y.Index].Id);
+        }
+    }
+
+    private int[] BuildTitlePinyinOrder(bool descending, CancellationToken ct)
+    {
+        var n = _entries.Length;
+        var buckets = new List<int>[AlphabetBuckets.BucketCount];
+        for (var b = 0; b < buckets.Length; b++) buckets[b] = new List<int>();
+
+        for (var i = 0; i < n; i++)
+        {
+            if ((i & 0xFFF) == 0) ct.ThrowIfCancellationRequested();
+            buckets[_entries[i].Bucket].Add(i);
+        }
+
+        var entries = _entries;
+        Parallel.For(0, buckets.Length, new ParallelOptions { CancellationToken = ct }, b =>
+        {
+            var list = buckets[b];
+            if (list.Count <= 1) return;
+            list.Sort((a, c) =>
+            {
+                var cmp = AlphabetBuckets.CompareWithinBucket(entries[a].BaseTitle, entries[c].BaseTitle);
+                if (cmp != 0) return descending ? -cmp : cmp;
+                return string.CompareOrdinal(entries[a].Id, entries[c].Id);
+            });
+        });
+
+        var order = new int[n];
+        var cursor = 0;
+        if (descending)
+        {
+            for (var b = buckets.Length - 1; b >= 0; b--)
+            {
+                var list = buckets[b];
+                list.CopyTo(order, cursor);
+                cursor += list.Count;
+            }
+        }
+        else
+        {
+            for (var b = 0; b < buckets.Length; b++)
+            {
+                var list = buckets[b];
+                list.CopyTo(order, cursor);
+                cursor += list.Count;
+            }
+        }
+        return order;
+    }
+
+    private static UnfilteredGroupSummary BuildGroupSummary(EntryRecord[] entries, IReadOnlyList<int> indices)
+    {
+        var count = indices.Count;
+        if (count == 0) return default;
+        if (count == 1)
+            return new UnfilteredGroupSummary(indices[0], 1, null, null, null);
+
+        var bestRep = indices[0];
+        var minOsMin = 0;
+        var minOsMax = 0;
+        var sizeMin = 0L;
+        var sizeMax = 0L;
+        string? minVer = null;
+        string? maxVer = null;
+
+        for (var i = 0; i < count; i++)
+        {
+            var idx = indices[i];
+            ref readonly var e = ref entries[idx];
+
+            if (i > 0 && IsBetterRepresentative(in e, in entries[bestRep]))
+                bestRep = idx;
+
+            if (e.MinOsNum > 0)
+            {
+                if (minOsMin == 0 || e.MinOsNum < minOsMin) minOsMin = e.MinOsNum;
+                if (e.MinOsNum > minOsMax) minOsMax = e.MinOsNum;
+            }
+
+            if (e.Size > 0)
+            {
+                if (sizeMin == 0 || e.Size < sizeMin) sizeMin = e.Size;
+                if (e.Size > sizeMax) sizeMax = e.Size;
+            }
+
+            if (!string.IsNullOrWhiteSpace(e.Version))
+            {
+                var trimmed = e.Version.Trim();
+                if (trimmed.Length > 0)
+                {
+                    if (minVer is null || IndexDatabase.CompareVersionStrings(trimmed, minVer) < 0)
+                        minVer = trimmed;
+                    if (maxVer is null || IndexDatabase.CompareVersionStrings(trimmed, maxVer) > 0)
+                        maxVer = trimmed;
+                }
+            }
+        }
+
+        ref readonly var rep = ref entries[bestRep];
+        string? rangeMinOs = null;
+        if (minOsMin > 0 && minOsMax > 0)
+        {
+            var sMin = IosVersionCatalog.FormatVersionNum(minOsMin);
+            var sMax = IosVersionCatalog.FormatVersionNum(minOsMax);
+            rangeMinOs = minOsMin == minOsMax ? sMin : $"{sMin} – {sMax}";
+        }
+
+        string? rangeSize = null;
+        if (sizeMax > 0)
+        {
+            rangeSize = sizeMin <= 0 || sizeMin == sizeMax
+                ? IndexRow.FormatSize(sizeMax, rep.SizeExact)
+                : $"{IndexRow.FormatSize(sizeMin, rep.SizeExact)} – {IndexRow.FormatSize(sizeMax, rep.SizeExact)}";
+        }
+
+        string? rangeVer = null;
+        if (maxVer is not null)
+        {
+            rangeVer = minVer is null || string.Equals(minVer, maxVer, StringComparison.OrdinalIgnoreCase)
+                ? maxVer
+                : $"{minVer} – {maxVer}";
+        }
+
+        return new UnfilteredGroupSummary(bestRep, count, rangeVer, rangeMinOs, rangeSize);
+    }
+
+    private static bool IsBetterRepresentative(in EntryRecord candidate, in EntryRecord best)
+    {
+        var cHasTitle = candidate.Title.Length != 0;
+        var bHasTitle = best.Title.Length != 0;
+        if (cHasTitle != bHasTitle) return cHasTitle;
+
+        var cHasIcon = candidate.IconPath.Length != 0;
+        var bHasIcon = best.IconPath.Length != 0;
+        if (cHasIcon != bHasIcon) return cHasIcon;
+
+        if (candidate.Size != best.Size) return candidate.Size > best.Size;
+
+        var verCmp = string.CompareOrdinal(candidate.Version, best.Version);
+        if (verCmp != 0) return verCmp > 0;
+
+        return string.CompareOrdinal(candidate.Id, best.Id) < 0;
+    }
+
+    private static int CompareSqlOrder(in EntryRecord a, in EntryRecord b, IndexSort sort, bool descending)
+    {
+        int primary;
+        switch (sort)
+        {
+            case IndexSort.BundleId:
+                primary = string.CompareOrdinal(a.BundleLower, b.BundleLower);
+                break;
+            case IndexSort.Version:
+                primary = CompareSqliteNoCase(a.Version, b.Version);
+                break;
+            case IndexSort.MinOs:
+                primary = a.MinOsNum.CompareTo(b.MinOsNum);
+                break;
+            case IndexSort.DeviceFamily:
+                primary = a.DeviceMask.CompareTo(b.DeviceMask);
+                break;
+            case IndexSort.Size:
+                primary = a.Size.CompareTo(b.Size);
+                break;
+            case IndexSort.Category:
+                primary = CompareSqliteNoCase(a.Category, b.Category);
+                if (primary != 0) return descending ? -primary : primary;
+                primary = CompareSqliteNoCase(a.Subgenre, b.Subgenre);
+                if (primary != 0) return descending ? -primary : primary;
+                var catTitle = CompareSqliteNoCase(a.Title, b.Title);
+                return catTitle != 0 ? catTitle : string.CompareOrdinal(a.Id, b.Id);
+            default:
+                primary = CompareSqliteNoCase(a.Title, b.Title);
+                break;
+        }
+
+        if (primary != 0) return descending ? -primary : primary;
+        return string.CompareOrdinal(a.Id, b.Id);
+    }
+
+    internal static int CompareSqliteNoCase(string? left, string? right)
+    {
+        var a = left ?? "";
+        var b = right ?? "";
+        var len = Math.Min(a.Length, b.Length);
+        for (var i = 0; i < len; i++)
+        {
+            var ca = a[i];
+            var cb = b[i];
+            if (ca is >= 'A' and <= 'Z') ca = (char)(ca + 32);
+            if (cb is >= 'A' and <= 'Z') cb = (char)(cb + 32);
+            if (ca != cb) return ca < cb ? -1 : 1;
+        }
+        return a.Length.CompareTo(b.Length);
+    }
+
+    private static bool HasAnyActiveAdvancedGroup(IndexAdvancedFilterState? adv)
+    {
+        if (adv is not { Enabled: true }) return false;
+        foreach (var group in adv.Groups)
+        {
+            foreach (var cond in group.Conditions)
+            {
+                if (cond.IsActive) return true;
+            }
+        }
+        return false;
+    }
+
+    private sealed class PreparedFilter
+    {
+        private readonly string _text;
+        private readonly string _textLower;
+        private readonly IndexSearchScope _scope;
+        private readonly IndexSearchMatchMode _mode;
+        private readonly HashSet<string>? _externalTextIds;
+        private readonly int _deviceMask;
+        private readonly int _maxMinOs;
+        private readonly MinOsOperator _minOsOp;
+        private readonly List<PreparedAdvGroup>? _advGroups;
+
+        private PreparedFilter(
+            string text,
+            IndexSearchScope scope,
+            IndexSearchMatchMode mode,
+            HashSet<string>? externalTextIds,
+            int deviceMask,
+            int maxMinOs,
+            MinOsOperator minOsOp,
+            List<PreparedAdvGroup>? advGroups)
+        {
+            _text = text;
+            _textLower = text.ToLowerInvariant();
+            _scope = scope;
+            _mode = mode;
+            _externalTextIds = externalTextIds;
+            _deviceMask = deviceMask;
+            _maxMinOs = maxMinOs;
+            _minOsOp = minOsOp;
+            _advGroups = advGroups;
+        }
+
+        public static PreparedFilter Prepare(IndexDatabase db, IndexQuery query, CancellationToken ct)
+        {
+            var text = query.Text.Trim();
+            var scope = query.SearchScope is { IsEmpty: false } s ? s : new IndexSearchScope();
+            HashSet<string>? externalTextIds = null;
+            if (text.Length > 0 && (scope.IsDescription || scope.IsSource))
+                externalTextIds = db.QueryMatchingEntryIdsForText(text, query.MatchMode, scope.IsDescription, scope.IsSource, ct);
+
+            List<PreparedAdvGroup>? advGroups = null;
+            if (query.AdvancedFilter is { Enabled: true } adv)
+            {
+                foreach (var group in adv.Groups)
+                {
+                    var conds = new List<PreparedAdvCondition>();
+                    foreach (var cond in group.Conditions)
+                    {
+                        if (!cond.IsActive) continue;
+                        conds.Add(PreparedAdvCondition.Prepare(db, cond, ct));
+                    }
+                    if (conds.Count == 0) continue;
+                    advGroups ??= new List<PreparedAdvGroup>();
+                    advGroups.Add(new PreparedAdvGroup(group.Join == IndexFilterJoin.Or, conds));
+                }
+            }
+
+            return new PreparedFilter(
+                text,
+                scope,
+                query.MatchMode,
+                externalTextIds,
+                query.DeviceMask,
+                query.MaxMinOs,
+                query.MinOsOp,
+                advGroups);
+        }
+
+        public bool Matches(in EntryRecord e)
+        {
+            if (_deviceMask != 0 && (e.DeviceMask & _deviceMask) == 0)
+                return false;
+
+            if (_maxMinOs > 0)
+            {
+                if (e.MinOsNum <= 0) return false;
+                var minOsOk = _minOsOp switch
+                {
+                    MinOsOperator.Less => e.MinOsNum < _maxMinOs,
+                    MinOsOperator.Equal => e.MinOsNum == _maxMinOs,
+                    MinOsOperator.GreaterOrEqual => e.MinOsNum >= _maxMinOs,
+                    MinOsOperator.Greater => e.MinOsNum > _maxMinOs,
+                    _ => e.MinOsNum <= _maxMinOs,
+                };
+                if (!minOsOk) return false;
+            }
+
+            if (_text.Length > 0 && !MatchesText(in e))
+                return false;
+
+            if (_advGroups is not null)
+            {
+                for (var g = 0; g < _advGroups.Count; g++)
+                {
+                    if (!_advGroups[g].Matches(in e)) return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool MatchesText(in EntryRecord e)
+        {
+            if (_scope.IsTitle && MatchString(e.Title, _text, _mode)) return true;
+            if (_scope.IsBundleId && MatchLowerString(e.BundleLower, _textLower, _mode)) return true;
+            if (_scope.IsVersion && MatchString(e.Version, _text, _mode)) return true;
+            if (_scope.IsMinOs && MatchString(e.MinOs, _text, _mode)) return true;
+            if (_scope.IsCategory && (MatchString(e.Category, _text, _mode) || MatchString(e.Subgenre, _text, _mode))) return true;
+            if (_scope.IsDeveloper && MatchString(e.Developer, _text, _mode)) return true;
+            if (_externalTextIds is not null && _externalTextIds.Contains(e.Id)) return true;
+            return false;
+        }
+
+        private static bool MatchString(string value, string needle, IndexSearchMatchMode mode) => mode switch
+        {
+            IndexSearchMatchMode.Exact => CompareSqliteNoCase(value, needle) == 0,
+            IndexSearchMatchMode.Prefix => value.StartsWith(needle, StringComparison.OrdinalIgnoreCase),
+            _ => value.Contains(needle, StringComparison.OrdinalIgnoreCase),
+        };
+
+        private static bool MatchLowerString(string lowerValue, string needleLower, IndexSearchMatchMode mode) => mode switch
+        {
+            IndexSearchMatchMode.Exact => string.Equals(lowerValue, needleLower, StringComparison.Ordinal),
+            IndexSearchMatchMode.Prefix => lowerValue.StartsWith(needleLower, StringComparison.Ordinal),
+            _ => lowerValue.Contains(needleLower, StringComparison.Ordinal),
+        };
+    }
+
+    private sealed class PreparedAdvGroup
+    {
+        private readonly bool _isOr;
+        private readonly List<PreparedAdvCondition> _conds;
+
+        public PreparedAdvGroup(bool isOr, List<PreparedAdvCondition> conds)
+        {
+            _isOr = isOr;
+            _conds = conds;
+        }
+
+        public bool Matches(in EntryRecord e)
+        {
+            if (_isOr)
+            {
+                for (var i = 0; i < _conds.Count; i++)
+                {
+                    if (_conds[i].Matches(in e)) return true;
+                }
+                return false;
+            }
+
+            for (var i = 0; i < _conds.Count; i++)
+            {
+                if (!_conds[i].Matches(in e)) return false;
+            }
+            return true;
+        }
+    }
+
+    private sealed class PreparedAdvCondition
+    {
+        private readonly IndexFilterColumn _col;
+        private readonly IndexTextFilterMode _textMode;
+        private readonly string _val;
+        private readonly string _valLower;
+        private readonly string _min;
+        private readonly string _max;
+        private readonly int _exactMinOsNum;
+        private readonly bool _hasExactMinOsNum;
+        private readonly int _minOsMin;
+        private readonly int _minOsMax;
+        private readonly bool _hasMinOsRange;
+        private readonly long _sizeMin;
+        private readonly long _sizeMax;
+        private readonly int _deviceMask;
+        private readonly bool _alwaysFalse;
+        private readonly bool _alwaysTrue;
+        private readonly HashSet<string>? _externalIds;
+
+        private PreparedAdvCondition(
+            IndexFilterColumn col,
+            IndexTextFilterMode textMode,
+            string val,
+            string min,
+            string max,
+            int exactMinOsNum,
+            bool hasExactMinOsNum,
+            int minOsMin,
+            int minOsMax,
+            bool hasMinOsRange,
+            long sizeMin,
+            long sizeMax,
+            int deviceMask,
+            bool alwaysFalse,
+            bool alwaysTrue,
+            HashSet<string>? externalIds)
+        {
+            _col = col;
+            _textMode = textMode;
+            _val = val;
+            _valLower = val.ToLowerInvariant();
+            _min = min;
+            _max = max;
+            _exactMinOsNum = exactMinOsNum;
+            _hasExactMinOsNum = hasExactMinOsNum;
+            _minOsMin = minOsMin;
+            _minOsMax = minOsMax;
+            _hasMinOsRange = hasMinOsRange;
+            _sizeMin = sizeMin;
+            _sizeMax = sizeMax;
+            _deviceMask = deviceMask;
+            _alwaysFalse = alwaysFalse;
+            _alwaysTrue = alwaysTrue;
+            _externalIds = externalIds;
+        }
+
+        public static PreparedAdvCondition Prepare(IndexDatabase db, IndexAdvancedFilterCondition cond, CancellationToken ct)
+        {
+            var val = cond.Text.Trim();
+            var min = cond.Min.Trim();
+            var max = cond.Max.Trim();
+
+            switch (cond.Column)
+            {
+                case IndexFilterColumn.Description:
+                case IndexFilterColumn.Source:
+                {
+                    var ids = db.QueryMatchingEntryIdsForAdvancedCondition(cond, ct);
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, -1, -1, 0, false, false, ids);
+                }
+                case IndexFilterColumn.MinOs:
+                {
+                    var hasRange = !string.IsNullOrWhiteSpace(cond.Min) || !string.IsNullOrWhiteSpace(cond.Max);
+                    if (!hasRange)
+                    {
+                        var hasNum = IosVersionCatalog.TryParseVersionNum(cond.Text, out var exactNum);
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, exactNum, hasNum, 0, 0, false, -1, -1, 0, false, false, null);
+                    }
+                    var minNum = 0;
+                    var maxNum = 0;
+                    if (!string.IsNullOrWhiteSpace(cond.Min) && !IosVersionCatalog.TryParseVersionNum(cond.Min, out minNum))
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, true, -1, -1, 0, true, false, null);
+                    if (!string.IsNullOrWhiteSpace(cond.Max) && !IosVersionCatalog.TryParseVersionNum(cond.Max, out maxNum))
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, true, -1, -1, 0, true, false, null);
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, minNum, maxNum, true, -1, -1, 0, false, false, null);
+                }
+                case IndexFilterColumn.SizeMb:
+                {
+                    var minBytes = -1L;
+                    var maxBytes = -1L;
+                    if (!string.IsNullOrWhiteSpace(cond.Min) && !IndexAdvancedFilterState.TryParseSizeBytes(cond.Min, out minBytes))
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, 0, 0, 0, true, false, null);
+                    if (!string.IsNullOrWhiteSpace(cond.Max) && !IndexAdvancedFilterState.TryParseSizeBytes(cond.Max, out maxBytes))
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, 0, 0, 0, true, false, null);
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, minBytes, maxBytes, 0, false, false, null);
+                }
+                case IndexFilterColumn.DeviceFamily:
+                {
+                    var mask = IndexAdvancedFilterState.ParseDeviceMask(cond.Selected);
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, -1, -1, mask, false, mask == 0, null);
+                }
+                default:
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, -1, -1, 0, false, false, null);
+            }
+        }
+
+        public bool Matches(in EntryRecord e)
+        {
+            if (_alwaysFalse) return false;
+            if (_alwaysTrue) return true;
+
+            switch (_col)
+            {
+                case IndexFilterColumn.Title:
+                    return MatchText(e.Title);
+                case IndexFilterColumn.BundleId:
+                    return _textMode == IndexTextFilterMode.Exact
+                        ? string.Equals(e.BundleLower, _valLower, StringComparison.Ordinal)
+                        : e.BundleLower.Contains(_valLower, StringComparison.Ordinal);
+                case IndexFilterColumn.Category:
+                    return MatchText(e.Category) || MatchText(e.Subgenre);
+                case IndexFilterColumn.Developer:
+                    return MatchText(e.Developer);
+                case IndexFilterColumn.Source:
+                case IndexFilterColumn.Description:
+                    return _externalIds is not null && _externalIds.Contains(e.Id);
+                case IndexFilterColumn.Version:
+                    if (_min.Length == 0 && _max.Length == 0)
+                        return CompareSqliteNoCase(e.Version, _val) == 0;
+                    if (_min.Length > 0 && CompareSqliteNoCase(e.Version, _min) < 0)
+                        return false;
+                    if (_max.Length > 0 && CompareSqliteNoCase(e.Version, _max) > 0)
+                        return false;
+                    return true;
+                case IndexFilterColumn.MinOs:
+                    if (!_hasMinOsRange)
+                    {
+                        return _hasExactMinOsNum
+                            ? e.MinOsNum == _exactMinOsNum
+                            : CompareSqliteNoCase(e.MinOs, _val) == 0;
+                    }
+                    if (e.MinOsNum <= 0) return false;
+                    if (_minOsMin > 0 && e.MinOsNum < _minOsMin) return false;
+                    if (_minOsMax > 0 && e.MinOsNum > _minOsMax) return false;
+                    return true;
+                case IndexFilterColumn.SizeMb:
+                    if (e.Size <= 0) return false;
+                    if (_sizeMin >= 0 && e.Size < _sizeMin) return false;
+                    if (_sizeMax >= 0 && e.Size > _sizeMax) return false;
+                    return true;
+                case IndexFilterColumn.DeviceFamily:
+                    return (e.DeviceMask & _deviceMask) == _deviceMask;
+                default:
+                    return true;
+            }
+        }
+
+        private bool MatchText(string field) => _textMode == IndexTextFilterMode.Exact
+            ? CompareSqliteNoCase(field, _val) == 0
+            : field.Contains(_val, StringComparison.OrdinalIgnoreCase);
+    }
+}

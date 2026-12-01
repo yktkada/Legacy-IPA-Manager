@@ -283,6 +283,12 @@
   <data name="ContextMenu_CollapseGroup" xml:space="preserve">
     <value>收起组</value>
   </data>
+  <data name="ContextMenu_EnterMultiSelect" xml:space="preserve">
+    <value>进入多选模式</value>
+  </data>
+  <data name="ContextMenu_ExitMultiSelect" xml:space="preserve">
+    <value>退出多选模式</value>
+  </data>
   <data name="RightSection_Queue" xml:space="preserve">
     <value>下载队列</value>
   </data>
@@ -1065,6 +1071,9 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
   <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
     <value>未找到：{0}</value>
   </data>
+  <data name="License_Dialog_OpenFileFailedFormat" xml:space="preserve">
+    <value>无法启动记事本（{1}），请使用默认文本编辑器打开 {0}。</value>
+  </data>
   <data name="Settings_About_UpdatesSection" xml:space="preserve">
     <value>版本更新</value>
   </data>
@@ -1106,5 +1115,8 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
 当前版本：{1}
 
 是否立即打开发布页面查看更新？</value>
+  </data>
+  <data name="Settings_About_StoreManagedUpdates" xml:space="preserve">
+    <value>此 Microsoft Store 版本的应用更新由 Microsoft Store 自动管理。</value>
   </data>
 </root>

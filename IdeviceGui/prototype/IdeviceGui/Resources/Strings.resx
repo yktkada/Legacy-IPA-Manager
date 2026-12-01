@@ -342,8 +342,11 @@
   <data name="Main_DeviceApps_MenuUninstallSelectedFormat" xml:space="preserve">
     <value>Uninstall Selected ({0})</value>
   </data>
-  <data name="Main_DeviceApps_MenuEnterMultiSelect" xml:space="preserve">
+  <data name="Main_Menu_EnterMultiSelect" xml:space="preserve">
     <value>Enter Multi-Select Mode</value>
+  </data>
+  <data name="Main_Menu_ExitMultiSelect" xml:space="preserve">
+    <value>Exit Multi-Select Mode</value>
   </data>
   <data name="Main_Settings_OpenFailedFormat" xml:space="preserve">
     <value>Failed to open Settings window: {0}</value>
@@ -799,17 +802,17 @@ This will remove {1} package(s) under this root from the library and run an incr
   <data name="Queue_Status_Pending" xml:space="preserve">
     <value>Waiting</value>
   </data>
-  <data name="Queue_Status_VerifyDevice" xml:space="preserve">
-    <value>Verifying Device</value>
-  </data>
   <data name="Queue_Status_Precheck" xml:space="preserve">
     <value>Pre-checking</value>
   </data>
   <data name="Queue_Status_Cleaning" xml:space="preserve">
     <value>Cleaning</value>
   </data>
-  <data name="Queue_Status_SpaceCheck" xml:space="preserve">
-    <value>Checking Space</value>
+  <data name="Queue_Status_Transferring" xml:space="preserve">
+    <value>Transferring</value>
+  </data>
+  <data name="Queue_Status_Extracting" xml:space="preserve">
+    <value>Extracting</value>
   </data>
   <data name="Queue_Status_Installing" xml:space="preserve">
     <value>Installing</value>
@@ -864,9 +867,6 @@ This will remove {1} package(s) under this root from the library and run an incr
   </data>
   <data name="Queue_InstalledApps_CountFormat" xml:space="preserve">
     <value>Installed: {0} app(s)</value>
-  </data>
-  <data name="Queue_Header_CurrentJobPercentFormat" xml:space="preserve">
-    <value> · Current {0}%</value>
   </data>
   <data name="Queue_StateNote_DeviceOffline" xml:space="preserve">
     <value>Device Offline</value>
@@ -1573,5 +1573,8 @@ Artwork:
   </data>
   <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
     <value>Not found: {0}</value>
+  </data>
+  <data name="License_Dialog_OpenFileFailedFormat" xml:space="preserve">
+    <value>Could not launch Notepad ({1}). Open {0} with a text editor.</value>
   </data>
 </root>

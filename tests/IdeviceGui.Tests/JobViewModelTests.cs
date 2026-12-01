@@ -28,8 +28,16 @@ public sealed class JobViewModelTests
 
         job.Status = QueueStatus.Installing;
         job.Percent = 42;
+        Assert.Contains(Strings.Queue_Status_Transferring, job.Display);
+        Assert.DoesNotContain("%", job.Display);
+
+        job.NoteInstallStarted();
+        job.InstallPercent = 15;
+        Assert.Contains(Strings.Queue_Status_Extracting, job.Display);
+
+        job.InstallPercent = 20;
         Assert.Contains(Strings.Queue_Status_Installing, job.Display);
-        Assert.Contains("42%", job.Display);
+        Assert.DoesNotContain("%", job.Display);
     }
 
     [Fact]

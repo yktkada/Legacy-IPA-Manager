@@ -37,7 +37,7 @@ public enum LibraryBundleDisplayMode
 /// **组默认展开**（能看到每个文件），可收起；合并开关可关（关掉 = 一行一个文件）。
 /// </para>
 /// </summary>
-internal sealed class LibraryView
+internal sealed partial class LibraryView
 {
     private readonly List<LibraryRow> _rows = new();        // 库行（Packages）
     private readonly List<LibraryRow> _transient = new();   // 「添加 IPA…」的临时行（未入库，见进度 §5.1 1.1）
@@ -94,6 +94,10 @@ internal sealed class LibraryView
     private string _sigGroup = "";
     private long _dataVersion;
     private long _stage1Version;
+    private long _filterVersion;
+    private long _lastGroupFilterVersion = -1;
+    private long _lastGroupDataVersion = -1;
+    private LibraryBundleDisplayMode _lastGroupBundleMode = (LibraryBundleDisplayMode)(-1);
     private long _groupRowsVersion = -1;
 
     /// <summary>组的派生内容快照：成员引用没变、数据版本没变时直接复用，避免每轮重算版本范围/架构并集。</summary>
@@ -222,27 +226,7 @@ internal sealed class LibraryView
     /// </summary>
     internal static Dictionary<(LibrarySortField Field, bool Descending), int[]> BuildPrefetchIndexes(
         IReadOnlyList<PrefetchRow> rows, CancellationToken ct)
-    {
-        var result = new Dictionary<(LibrarySortField Field, bool Descending), int[]>(PrefetchFields.Length * 2);
-        var count = rows.Count;
-        if (count == 0) return result;
-
-        foreach (var field in PrefetchFields)
-        {
-            foreach (var descending in new[] { false, true })
-            {
-                ct.ThrowIfCancellationRequested();
-                var index = new int[count];
-                for (var i = 0; i < count; i++) index[i] = i;
-                var f = field;
-                var d = descending;
-                Array.Sort(index, (a, b) => ComparePrefetchRows(rows[a], rows[b], f, d));
-                result[(field, descending)] = index;
-            }
-        }
-
-        return result;
-    }
+        => BuildPrefetchIndexesFast(rows, ct);
 
     /// <summary>后台构建完成后在 UI 线程挂上索引；数据版本已变则丢弃。</summary>
     /// <summary>设置切换 Retina/R 文案：重算所有行 + 清组快照（组行文案下一轮 Build 重建）。</summary>
@@ -428,6 +412,10 @@ internal sealed class LibraryView
         }
     }
 
+    internal double LastFilterSortMs { get; private set; }
+    internal double LastRegroupMs { get; private set; }
+    internal double LastAssembleMs { get; private set; }
+
     /// <summary>产出要显示的行序列：组行 + （展开时的）文件行（B1 三段缓存，2026-11-04）。</summary>
     public List<LibraryRow> Build()
     {
@@ -440,10 +428,18 @@ internal sealed class LibraryView
             _collapsed.Clear();
         }
 
+        var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         FilterAndSort();
+        var t1 = System.Diagnostics.Stopwatch.GetTimestamp();
         Regroup();
+        var t2 = System.Diagnostics.Stopwatch.GetTimestamp();
         // 返回已拼装集合；需要追加隐藏行时由调用方显式复制，避免每次过滤都克隆整份 50k 列表。
-        return Assemble();
+        var result = Assemble();
+        var t3 = System.Diagnostics.Stopwatch.GetTimestamp();
+        LastFilterSortMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds;
+        LastRegroupMs = System.Diagnostics.Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds;
+        LastAssembleMs = System.Diagnostics.Stopwatch.GetElapsedTime(t2, t3).TotalMilliseconds;
+        return result;
     }
 
     /// <summary>
@@ -496,6 +492,7 @@ internal sealed class LibraryView
             }
 
             _sigFilter = filterSig;
+            _filterVersion++;
             _stage1Version++;
         }
 
@@ -507,11 +504,10 @@ internal sealed class LibraryView
         }
     }
 
-    /// <summary>B1 第②段：成组 + 组内容快照缓存（成员引用列表没变就复用快照）。</summary>
+    /// <summary>B1 第②段：成组 + 组内容快照缓存（相邻模式跳过组行构建，纯切排序复用快照）。</summary>
     private void Regroup()
     {
-        var mergeActive = _bundleMode != LibraryBundleDisplayMode.Off;
-        var sig = string.Join("|", _stage1Version, _dataVersion, mergeActive);
+        var sig = string.Join("|", _stage1Version, _dataVersion, (int)_bundleMode);
         if (string.Equals(sig, _sigGroup, StringComparison.Ordinal)) return;
         _sigGroup = sig;
 
@@ -519,43 +515,65 @@ internal sealed class LibraryView
         _groupRowsVersion = _dataVersion;
         if (dataChanged) _groupSnapshots.Clear();
 
-        var groups = new Dictionary<string, List<LibraryRow>>(StringComparer.OrdinalIgnoreCase);
-        if (mergeActive)
+        if (_bundleMode == LibraryBundleDisplayMode.Off)
         {
-            foreach (var file in _filteredSorted)
-            {
-                if (file.IsMissing || string.IsNullOrEmpty(file.BundleId)) continue;
-                if (!groups.TryGetValue(file.BundleId, out var list))
-                {
-                    list = new List<LibraryRow>();
-                    groups[file.BundleId] = list;
-                }
+            _groupRows.Clear();
+            _groupMembers.Clear();
+            _lastGroupBundleMode = _bundleMode;
+            _lastGroupFilterVersion = _filterVersion;
+            _lastGroupDataVersion = _dataVersion;
+            return;
+        }
 
-                list.Add(file);
+        var firstByBundle = new Dictionary<string, LibraryRow>(StringComparer.OrdinalIgnoreCase);
+        _groupMembers.Clear();
+        foreach (var file in _filteredSorted)
+        {
+            if (file.IsMissing || string.IsNullOrEmpty(file.BundleId)) continue;
+            if (_groupMembers.TryGetValue(file.BundleId, out var membersList))
+            {
+                membersList.Add(file);
+            }
+            else if (firstByBundle.TryGetValue(file.BundleId, out var firstRow))
+            {
+                var createdList = new List<LibraryRow>(2) { firstRow, file };
+                _groupMembers[file.BundleId] = createdList;
+            }
+            else
+            {
+                firstByBundle[file.BundleId] = file;
             }
         }
 
         _groupRows.Clear();
-        foreach (var (bundleId, members) in groups)
+        if (_bundleMode == LibraryBundleDisplayMode.Collapsed)
         {
-            if (members.Count <= 1) continue;
+            var canReuseGroupStats =
+                _lastGroupBundleMode == LibraryBundleDisplayMode.Collapsed &&
+                _lastGroupFilterVersion == _filterVersion &&
+                _lastGroupDataVersion == _dataVersion;
 
-            if (!_groupSnapshots.TryGetValue(bundleId, out var snapshot) || !MembersEqual(snapshot.Members, members))
+            foreach (var (bundleId, members) in _groupMembers)
             {
-                snapshot = BuildGroupSnapshot(bundleId, members);
-                _groupSnapshots[bundleId] = snapshot;
+                if (!canReuseGroupStats || !_groupSnapshots.TryGetValue(bundleId, out var snapshot))
+                {
+                    snapshot = BuildGroupSnapshot(bundleId, members);
+                    _groupSnapshots[bundleId] = snapshot;
+                }
+                else
+                {
+                    snapshot.Name = members[0].Name;
+                    snapshot.Members = members;
+                }
+
+                _groupRows[bundleId] = CreateGroupRow(bundleId, snapshot, _collapsed.Contains(bundleId));
+                if (_knownGroups.Add(bundleId)) _collapsed.Add(bundleId);
             }
-
-            snapshot.Members = members;
-            _groupRows[bundleId] = CreateGroupRow(bundleId, snapshot, _collapsed.Contains(bundleId));
-            if (_knownGroups.Add(bundleId)) _collapsed.Add(bundleId);
         }
 
-        _groupMembers.Clear();
-        foreach (var pair in groups)
-        {
-            if (pair.Value.Count > 1) _groupMembers[pair.Key] = pair.Value;
-        }
+        _lastGroupBundleMode = _bundleMode;
+        _lastGroupFilterVersion = _filterVersion;
+        _lastGroupDataVersion = _dataVersion;
     }
 
     private static bool MembersEqual(List<LibraryRow> left, List<LibraryRow> right)
@@ -593,13 +611,11 @@ internal sealed class LibraryView
             if (emittedGroups is not null &&
                 !string.IsNullOrEmpty(file.BundleId) &&
                 _groupMembers.TryGetValue(file.BundleId, out var members) &&
-                members.Count > 1 &&
-                _groupRows.TryGetValue(file.BundleId, out var groupRow))
+                members.Count > 1)
             {
-                if (!emittedGroups.Add(file.BundleId)) continue;
-
                 if (_bundleMode == LibraryBundleDisplayMode.Adjacent)
                 {
+                    if (!emittedGroups.Add(file.BundleId)) continue;
                     // 相邻模式不输出组头行，仅保留紧邻排布的成员行与左侧蓝线
                     for (var i = 0; i < members.Count; i++)
                     {
@@ -612,32 +628,37 @@ internal sealed class LibraryView
                     continue;
                 }
 
-                ApplyGroupState(groupRow, members);   // 组行状态 = 成员聚合，必须每轮重算
-                var collapsed = collapsible && _collapsed.Contains(file.BundleId);
-                groupRow.IsCollapsible = collapsible;
-                groupRow.IsCollapsed = collapsed;
-                groupRow.IsGroupMember = false;
-                groupRow.IsGroupStart = false;
-                groupRow.IsGroupEnd = false;
-                _groupIndex[file.BundleId] = result.Count;
-                result.Add(groupRow);
-
-                if (collapsed)
+                if (_groupRows.TryGetValue(file.BundleId, out var groupRow))
                 {
-                    groupRow.IsGroupEnd = true;
+                    if (!emittedGroups.Add(file.BundleId)) continue;
+
+                    ApplyGroupState(groupRow, members);   // 组行状态 = 成员聚合，必须每轮重算
+                    var collapsed = collapsible && _collapsed.Contains(file.BundleId);
+                    groupRow.IsCollapsible = collapsible;
+                    groupRow.IsCollapsed = collapsed;
+                    groupRow.IsGroupMember = false;
+                    groupRow.IsGroupStart = false;
+                    groupRow.IsGroupEnd = false;
+                    _groupIndex[file.BundleId] = result.Count;
+                    result.Add(groupRow);
+
+                    if (collapsed)
+                    {
+                        groupRow.IsGroupEnd = true;
+                        continue;
+                    }
+
+                    for (var i = 0; i < members.Count; i++)
+                    {
+                        var member = members[i];
+                        member.IsGroupMember = true;
+                        member.IsGroupStart = false;
+                        member.IsGroupEnd = i == members.Count - 1;
+                        result.Add(member);
+                    }
+
                     continue;
                 }
-
-                for (var i = 0; i < members.Count; i++)
-                {
-                    var member = members[i];
-                    member.IsGroupMember = true;
-                    member.IsGroupStart = false;
-                    member.IsGroupEnd = i == members.Count - 1;
-                    result.Add(member);
-                }
-
-                continue;
             }
 
             file.IsGroupMember = false;
@@ -935,7 +956,7 @@ internal sealed class LibraryView
     };
 
     private void SortFiles(List<LibraryRow> files)
-        => files.Sort((left, right) => CompareRows(left, right, Sort.Field, Sort.Descending));
+        => SortRowListFast(files, Sort, GetPrefetchNameAscIfValid(), CancellationToken.None);
 
     /// <summary>
     /// 快照比较器（后台预热用）：与 <see cref="CompareRows"/> **必须逐条保持一致**（同一 switch/同值 fallback），

@@ -654,7 +654,8 @@ internal partial class SettingsWindow : Window
             Strings.License_PrimaryDialog_Fallback,
             Strings.License_PrimaryDialog_OpenFile,
             Strings.License_Dialog_Close,
-            Strings.License_Dialog_MissingPathFormat);
+            Strings.License_Dialog_MissingPathFormat,
+            Strings.License_Dialog_OpenFileFailedFormat);
 
     private void OnOpenLicensesLinkClick(object sender, RoutedEventArgs e)
         => IdeviceShared.LicenseDialogWindow.ShowThirdPartyNotices(

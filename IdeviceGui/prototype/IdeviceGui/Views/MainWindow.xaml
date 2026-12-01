@@ -383,17 +383,18 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="20" Height="20" Margin="0,0,6,0"
-                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                            <Border Grid.Column="0" Width="11" Margin="0,2,7,2"
+                                    HorizontalAlignment="Center" VerticalAlignment="Stretch"
                                     CornerRadius="4"
-                                    BorderBrush="{DynamicResource Theme_SurfaceCardBrush}"
-                                    BorderThickness="1"
-                                    Visibility="{Binding CurrentStatusVisible, Converter={StaticResource BoolToVisibility}}"
                                     ToolTip="{x:Static res:Strings.Main_Device_CurrentJobStatusToolTip}">
                                 <Border.Style>
                                     <Style TargetType="Border">
-                                        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Setter Property="Background" Value="Transparent" />
                                         <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CurrentStatusVisible}" Value="False">
+                                                <Setter Property="Visibility" Value="Hidden" />
+                                            </DataTrigger>
                                             <DataTrigger Binding="{Binding CurrentVisual}" Value="Failed">
                                                 <Setter Property="Background" Value="{DynamicResource Theme_FailedRowBrush}" />
                                             </DataTrigger>
@@ -821,6 +822,8 @@
                                 <Separator />
                                 <MenuItem Header="{Binding MissingFilterMenuText}" Tag="H" Click="OnToggleMissingClick" />
                                 <MenuItem Header="{x:Static res:Strings.Main_Menu_DeleteMissingRecords}" Tag="D" Click="OnDeleteMissingRecordsClick" />
+                                <Separator />
+                                <MenuItem x:Name="SingleEnterMultiSelectMenu" Header="{x:Static res:Strings.Main_Menu_EnterMultiSelect}" Tag="L" Click="OnToggleMultiSelectClick" />
                             </ContextMenu>
                         </DataGrid.ContextMenu>
                     </DataGrid>

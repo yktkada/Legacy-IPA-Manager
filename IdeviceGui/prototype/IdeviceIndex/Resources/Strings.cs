@@ -131,6 +131,8 @@ public static class Strings
     public static string ContextMenu_ClearSelection => Get(nameof(ContextMenu_ClearSelection));
     public static string ContextMenu_ExpandGroup => Get(nameof(ContextMenu_ExpandGroup));
     public static string ContextMenu_CollapseGroup => Get(nameof(ContextMenu_CollapseGroup));
+    public static string ContextMenu_EnterMultiSelect => Get(nameof(ContextMenu_EnterMultiSelect));
+    public static string ContextMenu_ExitMultiSelect => Get(nameof(ContextMenu_ExitMultiSelect));
     public static string RightSection_Queue => Get(nameof(RightSection_Queue));
     public static string RightSection_Details => Get(nameof(RightSection_Details));
     public static string Queue_Suspend => Get(nameof(Queue_Suspend));
@@ -388,6 +390,7 @@ public static class Strings
     public static string Settings_About_Unofficial => Get(nameof(Settings_About_Unofficial));
     public static string Settings_About_LicensePrefix => Get(nameof(Settings_About_LicensePrefix));
     public static string Settings_About_OpenThirdPartyLink => Get(nameof(Settings_About_OpenThirdPartyLink));
+    public static string Settings_About_StoreManagedUpdates => Get(nameof(Settings_About_StoreManagedUpdates));
     public static string License_PrimaryDialog_Title => Get(nameof(License_PrimaryDialog_Title));
     public static string License_PrimaryDialog_Header => Get(nameof(License_PrimaryDialog_Header));
     public static string License_PrimaryDialog_Fallback => Get(nameof(License_PrimaryDialog_Fallback));
@@ -398,6 +401,7 @@ public static class Strings
     public static string License_ThirdPartyDialog_OpenFolder => Get(nameof(License_ThirdPartyDialog_OpenFolder));
     public static string License_Dialog_Close => Get(nameof(License_Dialog_Close));
     public static string License_Dialog_MissingPathFormat => Get(nameof(License_Dialog_MissingPathFormat));
+    public static string License_Dialog_OpenFileFailedFormat => Get(nameof(License_Dialog_OpenFileFailedFormat));
     public static string Update_Dialog_Title => Get(nameof(Update_Dialog_Title));
     public static string Update_Dialog_MessageFormat => Get(nameof(Update_Dialog_MessageFormat));
 }

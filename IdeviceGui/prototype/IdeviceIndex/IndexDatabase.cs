@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO;
 using System.Text;
 using Microsoft.Data.Sqlite;
 
@@ -38,6 +39,8 @@ public sealed class IndexDatabase
 {
     private readonly string _connectionString;
     private int _sourcesHasSha256 = -1;
+    private readonly object _snapshotLock = new();
+    private IndexMemorySnapshot? _snapshot;
 
     public string Path { get; }
 
@@ -61,6 +64,65 @@ public sealed class IndexDatabase
         pragmaCmd.CommandText = "PRAGMA temp_store=MEMORY;";
         pragmaCmd.ExecuteNonQuery();
         return connection;
+    }
+
+    internal SqliteConnection OpenReadOnlyConnection() => Open();
+
+    internal IndexSnapshotQueryResult QueryFullSnapshotWithCancellation(
+        IndexQuery query,
+        IndexBundleDisplayMode bundleMode,
+        CancellationToken ct)
+    {
+        var snapshot = GetOrBuildSnapshot(ct);
+        return snapshot.Query(this, query, bundleMode, ct);
+    }
+
+    private IndexMemorySnapshot? TryGetValidSnapshot()
+    {
+        var stamp = ReadFileStamp();
+        lock (_snapshotLock)
+        {
+            if (_snapshot is not null && _snapshot.Stamp == stamp)
+            {
+                return _snapshot;
+            }
+            return null;
+        }
+    }
+
+    private IndexMemorySnapshot GetOrBuildSnapshot(CancellationToken ct)
+    {
+        var existing = TryGetValidSnapshot();
+        if (existing is not null) return existing;
+
+        var stamp = ReadFileStamp();
+        var built = IndexMemorySnapshot.Load(this, stamp, ct);
+        lock (_snapshotLock)
+        {
+            if (_snapshot is not null && _snapshot.Stamp == stamp)
+            {
+                return _snapshot;
+            }
+            _snapshot = built;
+            return built;
+        }
+    }
+
+    private IndexFileStamp ReadFileStamp()
+    {
+        try
+        {
+            var info = new FileInfo(Path);
+            if (!info.Exists) return new IndexFileStamp(-1, -1, 0, 0);
+            var walInfo = new FileInfo(Path + "-wal");
+            return walInfo.Exists
+                ? new IndexFileStamp(info.Length, info.LastWriteTimeUtc.Ticks, walInfo.Length, walInfo.LastWriteTimeUtc.Ticks)
+                : new IndexFileStamp(info.Length, info.LastWriteTimeUtc.Ticks, 0, 0);
+        }
+        catch
+        {
+            return new IndexFileStamp(-1, -1, 0, 0);
+        }
     }
 
     public string? GetMeta(string key)
@@ -209,6 +271,10 @@ public sealed class IndexDatabase
     {
         if (string.IsNullOrWhiteSpace(bundleLower)) return [];
 
+        var snapshot = TryGetValidSnapshot();
+        if (snapshot is not null)
+            return snapshot.GetGroupMembers(this, query, bundleLower, CancellationToken.None);
+
         using var connection = Open();
         using var cmd = connection.CreateCommand();
         var where = BuildWhere(cmd, query);
@@ -249,23 +315,26 @@ public sealed class IndexDatabase
 
         var membersByKey = new Dictionary<string, List<IndexRow>>(multiKeys.Count, StringComparer.OrdinalIgnoreCase);
         using var connection = Open();
+        var sortOrder = OrderBy(query, "e");
+        var strippedSort = sortOrder.StartsWith("ORDER BY ", StringComparison.OrdinalIgnoreCase)
+            ? sortOrder["ORDER BY ".Length..]
+            : sortOrder;
 
-        if (multiKeys.Count <= 400)
+        const int chunkSize = 400;
+        var allKeys = multiKeys.ToArray();
+        for (var offset = 0; offset < allKeys.Length; offset += chunkSize)
         {
+            ct.ThrowIfCancellationRequested();
+            var count = Math.Min(chunkSize, allKeys.Length - offset);
             using var cmd = connection.CreateCommand();
             var where = BuildWhere(cmd, query);
-            var keyParams = new List<string>(multiKeys.Count);
-            var idx = 0;
-            foreach (var key in multiKeys)
+            var keyParams = new string[count];
+            for (var i = 0; i < count; i++)
             {
-                var pName = $"$g{idx++}";
-                cmd.Parameters.AddWithValue(pName, key);
-                keyParams.Add(pName);
+                var pName = $"$g{i.ToString(CultureInfo.InvariantCulture)}";
+                cmd.Parameters.AddWithValue(pName, allKeys[offset + i]);
+                keyParams[i] = pName;
             }
-            var sortOrder = OrderBy(query, "e");
-            var strippedSort = sortOrder.StartsWith("ORDER BY ", StringComparison.OrdinalIgnoreCase)
-                ? sortOrder["ORDER BY ".Length..]
-                : sortOrder;
             cmd.CommandText = $"""
                 SELECT e.id, e.bundle_id, e.title, e.version, e.min_os, e.size, e.size_exact,
                        e.device_mask, e.icon, e.category, e.subgenre, e.developer,
@@ -281,39 +350,6 @@ public sealed class IndexDatabase
             {
                 ct.ThrowIfCancellationRequested();
                 var key = reader.IsDBNull(13) ? "" : reader.GetString(13);
-                var member = ReadRow(reader, isGroupMember: true, groupKey: key);
-                if (!membersByKey.TryGetValue(key, out var list))
-                {
-                    list = new List<IndexRow>();
-                    membersByKey[key] = list;
-                }
-                list.Add(member);
-            }
-        }
-        else
-        {
-            using var cmd = connection.CreateCommand();
-            var where = BuildWhere(cmd, query);
-            var sortOrder = OrderBy(query, "e");
-            var strippedSort = sortOrder.StartsWith("ORDER BY ", StringComparison.OrdinalIgnoreCase)
-                ? sortOrder["ORDER BY ".Length..]
-                : sortOrder;
-            cmd.CommandText = $"""
-                SELECT e.id, e.bundle_id, e.title, e.version, e.min_os, e.size, e.size_exact,
-                       e.device_mask, e.icon, e.category, e.subgenre, e.developer,
-                       (SELECT count(*) FROM sources s WHERE s.entry_id = e.id) AS source_count,
-                       e.bundle_lower
-                FROM entries e
-                {where}
-                ORDER BY e.bundle_lower ASC, {strippedSort}
-                """;
-            using var reg = ct.CanBeCanceled ? ct.Register(static s => ((SqliteCommand)s!).Cancel(), cmd) : default;
-            using var reader = cmd.ExecuteReader();
-            while (reader.Read())
-            {
-                ct.ThrowIfCancellationRequested();
-                var key = reader.IsDBNull(13) ? "" : reader.GetString(13);
-                if (!multiKeys.Contains(key)) continue;
                 var member = ReadRow(reader, isGroupMember: true, groupKey: key);
                 if (!membersByKey.TryGetValue(key, out var list))
                 {
@@ -861,6 +897,91 @@ public sealed class IndexDatabase
             default:
                 return "";
         }
+    }
+
+    internal HashSet<string> QueryMatchingEntryIdsForText(
+        string text,
+        IndexSearchMatchMode mode,
+        bool checkDescription,
+        bool checkSource,
+        CancellationToken ct)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        if (string.IsNullOrEmpty(text) || (!checkDescription && !checkSource))
+            return ids;
+
+        using var connection = Open();
+        using var cmd = connection.CreateCommand();
+        var paramVal = mode switch
+        {
+            IndexSearchMatchMode.Exact => text,
+            IndexSearchMatchMode.Prefix => EscapeLike(text) + "%",
+            _ => "%" + EscapeLike(text) + "%",
+        };
+        cmd.Parameters.AddWithValue("$q", paramVal);
+
+        var parts = new List<string>(2);
+        if (checkDescription)
+        {
+            var op = mode == IndexSearchMatchMode.Exact ? "d.text = $q COLLATE NOCASE" : "d.text LIKE $q ESCAPE '\\'";
+            parts.Add($"SELECT d.entry_id FROM descriptions d WHERE {op}");
+        }
+        if (checkSource)
+        {
+            var op = mode == IndexSearchMatchMode.Exact
+                ? "(s.source_id = $q COLLATE NOCASE OR s.url = $q COLLATE NOCASE)"
+                : "(s.source_id LIKE $q ESCAPE '\\' OR s.url LIKE $q ESCAPE '\\')";
+            parts.Add($"SELECT s.entry_id FROM sources s WHERE {op}");
+        }
+
+        cmd.CommandText = string.Join(" UNION ", parts);
+        using var reg = ct.CanBeCanceled ? ct.Register(static s => ((SqliteCommand)s!).Cancel(), cmd) : default;
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+            ids.Add(reader.GetString(0));
+        }
+        return ids;
+    }
+
+    internal HashSet<string> QueryMatchingEntryIdsForAdvancedCondition(
+        IndexAdvancedFilterCondition cond,
+        CancellationToken ct)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var val = cond.Text.Trim();
+        if (val.Length == 0) return ids;
+
+        using var connection = Open();
+        using var cmd = connection.CreateCommand();
+        var isExact = cond.TextMode == IndexTextFilterMode.Exact;
+        cmd.Parameters.AddWithValue("$q", isExact ? val : "%" + EscapeLike(val) + "%");
+        if (cond.Column == IndexFilterColumn.Description)
+        {
+            var op = isExact ? "d.text = $q COLLATE NOCASE" : "d.text LIKE $q ESCAPE '\\'";
+            cmd.CommandText = $"SELECT DISTINCT d.entry_id FROM descriptions d WHERE {op}";
+        }
+        else if (cond.Column == IndexFilterColumn.Source)
+        {
+            var op = isExact
+                ? "(s.source_id = $q COLLATE NOCASE OR s.url = $q COLLATE NOCASE)"
+                : "(s.source_id LIKE $q ESCAPE '\\' OR s.url LIKE $q ESCAPE '\\')";
+            cmd.CommandText = $"SELECT DISTINCT s.entry_id FROM sources s WHERE {op}";
+        }
+        else
+        {
+            return ids;
+        }
+
+        using var reg = ct.CanBeCanceled ? ct.Register(static s => ((SqliteCommand)s!).Cancel(), cmd) : default;
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            ct.ThrowIfCancellationRequested();
+            ids.Add(reader.GetString(0));
+        }
+        return ids;
     }
 
     private static string EscapeLike(string text) =>

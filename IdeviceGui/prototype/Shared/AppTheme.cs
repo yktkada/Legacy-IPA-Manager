@@ -996,6 +996,7 @@ namespace IdeviceGui.Views
         public const string BadgeBorderBrushKey = "Theme_BadgeBorderBrush";
         public const string ToolbarControlBgBrushKey = "Theme_ToolbarControlBgBrush";
         public const string ToolbarControlHoverBrushKey = "Theme_ToolbarControlHoverBrush";
+        public const string MenuItemHoverBrushKey = "Theme_MenuItemHoverBrush";
         public const string GridRowHoverBrushKey = "Theme_GridRowHoverBrush";
 
         public const string WarningBgBrushKey = "Theme_WarningBgBrush";
@@ -1261,6 +1262,7 @@ namespace IdeviceGui.Views
                 Set(resources, BadgeBorderBrushKey, isDark ? "#FF484C58" : "#FFD2D7E2");
                 Set(resources, ToolbarControlBgBrushKey, isDark ? "#FF363941" : "#FFFBFBFD");
                 Set(resources, ToolbarControlHoverBrushKey, isDark ? "#FF41454F" : "#FFEEF1F6");
+                Set(resources, MenuItemHoverBrushKey, isDark ? "#FF495262" : "#FFDFE6F0");
                 Set(resources, GridRowHoverBrushKey, isDark ? "#0DFFFFFF" : "#09000000");
 
                 // Normal selection = Win11 slate; 400ms armed / multi-select = muted steel-blue + primary text.
@@ -1288,6 +1290,7 @@ namespace IdeviceGui.Views
                 Set(resources, BadgeBorderBrushKey, "#00FFFFFF");
                 Set(resources, ToolbarControlBgBrushKey, "#FFFFFFFF");
                 Set(resources, ToolbarControlHoverBrushKey, "#FFF0F0F0");
+                Set(resources, MenuItemHoverBrushKey, "#FFE6E6E6");
                 Set(resources, GridRowHoverBrushKey, "#08000000");
 
                 Set(resources, SelectedRowBrushKey, "#FFE6E6E6");
@@ -1515,6 +1518,8 @@ namespace IdeviceGui.Views
                 TextPrimaryBrushKey => isDark ? "#FFD2D5DC" : (isFluent ? "#FF1E2229" : "#FF1A1A1A"),
                 TextMutedBrushKey => isDark ? "#FF7A808C" : (isFluent ? "#FF828894" : "#FF888888"),
                 SurfaceCardBrushKey => isFluent ? (isDark ? "#FF30333A" : "#FFF8F9FB") : "#FFFFFFFF",
+                ToolbarControlHoverBrushKey => isFluent ? (isDark ? "#FF41454F" : "#FFEEF1F6") : "#FFF0F0F0",
+                MenuItemHoverBrushKey => isFluent ? (isDark ? "#FF495262" : "#FFDFE6F0") : "#FFE6E6E6",
                 BorderBrushKey => isFluent ? (isDark ? "#FF454954" : "#FFD0D5DF") : "#FFC8C8C8",
                 MissingRowBrushKey => isDark ? "#FF2B2D33" : (isFluent ? "#FFE6E9EF" : "#FFECECEC"),
                 ArmedRowBrushKey => isFluent ? (isDark ? "#FF314B66" : "#FFD6E6F7") : "#FF2F6FD0",

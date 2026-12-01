@@ -39,7 +39,7 @@ jobs:
           path: tests/IdeviceGui.Tests/bin/Release/net10.0-windows/TestResults/
           if-no-files-found: ignore
 
-      - name: Build and package (.tar.zst, zstd -9)
+      - name: Build and package (.tar.zst, zstd -22)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -67,7 +67,7 @@ jobs:
               "$hash  $rel"
             } | Sort-Object | Set-Content (Join-Path $stage 'SHA256SUMS.txt') -Encoding ASCII
             $outFile = Join-Path $dist $ArchiveName
-            tar -C $dist -cf - "Legacy IPA Manager" | zstd -9 -T0 -f -o $outFile
+            tar -C $dist -cf - "Legacy IPA Manager" | zstd --ultra -22 -T0 -f -o $outFile
             if ($LASTEXITCODE -ne 0) { throw "Failed creating $ArchiveName" }
           }
 

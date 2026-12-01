@@ -152,7 +152,8 @@ public static class Strings
     public static string Main_Dialog_NewGroupTitle => Get(nameof(Main_Dialog_NewGroupTitle));
     public static string Main_DeviceApps_MenuUninstallThis => Get(nameof(Main_DeviceApps_MenuUninstallThis));
     public static string Main_DeviceApps_MenuUninstallSelectedFormat => Get(nameof(Main_DeviceApps_MenuUninstallSelectedFormat));
-    public static string Main_DeviceApps_MenuEnterMultiSelect => Get(nameof(Main_DeviceApps_MenuEnterMultiSelect));
+    public static string Main_Menu_EnterMultiSelect => Get(nameof(Main_Menu_EnterMultiSelect));
+    public static string Main_Menu_ExitMultiSelect => Get(nameof(Main_Menu_ExitMultiSelect));
     public static string Main_Settings_OpenFailedFormat => Get(nameof(Main_Settings_OpenFailedFormat));
 
     public static string App_SingleInstance_AlreadyRunning => Get(nameof(App_SingleInstance_AlreadyRunning));
@@ -311,10 +312,10 @@ public static class Strings
     public static string Library_State_CompatUnknownTooltip => Get(nameof(Library_State_CompatUnknownTooltip));
 
     public static string Queue_Status_Pending => Get(nameof(Queue_Status_Pending));
-    public static string Queue_Status_VerifyDevice => Get(nameof(Queue_Status_VerifyDevice));
     public static string Queue_Status_Precheck => Get(nameof(Queue_Status_Precheck));
     public static string Queue_Status_Cleaning => Get(nameof(Queue_Status_Cleaning));
-    public static string Queue_Status_SpaceCheck => Get(nameof(Queue_Status_SpaceCheck));
+    public static string Queue_Status_Transferring => Get(nameof(Queue_Status_Transferring));
+    public static string Queue_Status_Extracting => Get(nameof(Queue_Status_Extracting));
     public static string Queue_Status_Installing => Get(nameof(Queue_Status_Installing));
     public static string Queue_Status_Uninstalling => Get(nameof(Queue_Status_Uninstalling));
     public static string Queue_Status_Readback => Get(nameof(Queue_Status_Readback));
@@ -333,7 +334,6 @@ public static class Strings
     public static string Queue_Action_Suspend => Get(nameof(Queue_Action_Suspend));
     public static string Queue_InstalledApps_NotRead => Get(nameof(Queue_InstalledApps_NotRead));
     public static string Queue_InstalledApps_CountFormat => Get(nameof(Queue_InstalledApps_CountFormat));
-    public static string Queue_Header_CurrentJobPercentFormat => Get(nameof(Queue_Header_CurrentJobPercentFormat));
     public static string Queue_StateNote_DeviceOffline => Get(nameof(Queue_StateNote_DeviceOffline));
     public static string Queue_Note_Suspended => Get(nameof(Queue_Note_Suspended));
     public static string Queue_Note_SuspendedByDisconnect => Get(nameof(Queue_Note_SuspendedByDisconnect));
@@ -555,6 +555,7 @@ public static class Strings
     public static string License_ThirdPartyDialog_OpenFolder => Get(nameof(License_ThirdPartyDialog_OpenFolder));
     public static string License_Dialog_Close => Get(nameof(License_Dialog_Close));
     public static string License_Dialog_MissingPathFormat => Get(nameof(License_Dialog_MissingPathFormat));
+    public static string License_Dialog_OpenFileFailedFormat => Get(nameof(License_Dialog_OpenFileFailedFormat));
     public static string Main_Status_DbIntegrityFailedFormat => Get(nameof(Main_Status_DbIntegrityFailedFormat));
     public static string Main_Library_OperatingOverlay => Get(nameof(Main_Library_OperatingOverlay));
     public static string Main_Library_EmptyTitle => Get(nameof(Main_Library_EmptyTitle));

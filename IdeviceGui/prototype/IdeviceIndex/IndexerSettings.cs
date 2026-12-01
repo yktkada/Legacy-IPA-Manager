@@ -44,6 +44,9 @@ internal static class IndexerSettings
     internal static bool AllowDataDirectoryOverride { get; set; }
 #endif
 
+    public static string GetWritableRoot(string? programDir = null)
+        => MsixRuntime.ResolveWritableRoot(programDir);
+
     public static string GetDataDirectory(string? programDir = null)
     {
         var baseDir = Path.GetFullPath(string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir);
@@ -55,7 +58,7 @@ internal static class IndexerSettings
                 return overridden;
         }
 
-        return Path.Combine(baseDir, "data");
+        return Path.Combine(Path.GetFullPath(GetWritableRoot(programDir)), "data");
     }
 
     internal static string? ActiveDataDirectoryOverride

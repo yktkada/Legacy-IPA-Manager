@@ -283,6 +283,12 @@
   <data name="ContextMenu_CollapseGroup" xml:space="preserve">
     <value>Collapse Group</value>
   </data>
+  <data name="ContextMenu_EnterMultiSelect" xml:space="preserve">
+    <value>Enter Multi-Select Mode</value>
+  </data>
+  <data name="ContextMenu_ExitMultiSelect" xml:space="preserve">
+    <value>Exit Multi-Select Mode</value>
+  </data>
   <data name="RightSection_Queue" xml:space="preserve">
     <value>Download Queue</value>
   </data>
@@ -1065,6 +1071,9 @@ Artwork:
   <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
     <value>Not found: {0}</value>
   </data>
+  <data name="License_Dialog_OpenFileFailedFormat" xml:space="preserve">
+    <value>Could not launch Notepad ({1}). Open {0} with a text editor.</value>
+  </data>
   <data name="Settings_About_UpdatesSection" xml:space="preserve">
     <value>Updates</value>
   </data>
@@ -1106,5 +1115,8 @@ Artwork:
 Current version: {1}
 
 Open the release page now?</value>
+  </data>
+  <data name="Settings_About_StoreManagedUpdates" xml:space="preserve">
+    <value>Updates for this Microsoft Store edition are managed automatically by Microsoft Store.</value>
   </data>
 </root>

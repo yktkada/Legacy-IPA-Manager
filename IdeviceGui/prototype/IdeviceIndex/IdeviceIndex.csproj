@@ -39,6 +39,7 @@
       <DependentUpon>LicenseDialogWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="..\Shared\MenuShortcutIcons.cs" Link="MenuShortcutIcons.cs" />
+    <Compile Include="..\Shared\MsixRuntime.cs" Link="MsixRuntime.cs" />
     <Compile Include="..\Shared\QueueProgressHelper.cs" Link="QueueProgressHelper.cs" />
     <Compile Include="..\Shared\ResponsiveToolbarWrapPanel.cs" Link="ResponsiveToolbarWrapPanel.cs" />
     <Compile Include="..\Shared\ShellFolderOpener.cs" Link="ShellFolderOpener.cs" />

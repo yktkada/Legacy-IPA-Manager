@@ -11,12 +11,14 @@ internal sealed record LicenseDialogOptions(
     string ActionButtonText,
     string ActionPath,
     string CloseButtonText,
-    string MissingPathFormat);
+    string MissingPathFormat,
+    string? OpenFileFailedFormat = null);
 
 public partial class LicenseDialogWindow : Window
 {
     private readonly string _actionPath;
     private readonly string _missingPathFormat;
+    private readonly string? _openFileFailedFormat;
 
     internal LicenseDialogWindow(LicenseDialogOptions options)
     {
@@ -32,6 +34,7 @@ public partial class LicenseDialogWindow : Window
         BodyTextBox.Text = options.BodyText;
         _actionPath = options.ActionPath;
         _missingPathFormat = options.MissingPathFormat;
+        _openFileFailedFormat = options.OpenFileFailedFormat;
 
         if (string.IsNullOrWhiteSpace(options.ActionButtonText) || string.IsNullOrWhiteSpace(options.ActionPath))
         {
@@ -52,7 +55,8 @@ public partial class LicenseDialogWindow : Window
         string fallbackBodyText,
         string actionButtonText,
         string closeButtonText,
-        string missingPathFormat)
+        string missingPathFormat,
+        string? openFileFailedFormat = null)
     {
         var licensePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "LICENSE"));
         var body = File.Exists(licensePath)
@@ -66,7 +70,8 @@ public partial class LicenseDialogWindow : Window
             ActionButtonText: actionButtonText,
             ActionPath: licensePath,
             CloseButtonText: closeButtonText,
-            MissingPathFormat: missingPathFormat))
+            MissingPathFormat: missingPathFormat,
+            OpenFileFailedFormat: openFileFailedFormat))
         {
             Owner = owner,
         };
@@ -133,11 +138,8 @@ public partial class LicenseDialogWindow : Window
             }
             else if (string.IsNullOrEmpty(Path.GetExtension(_actionPath)))
             {
-                Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_actionPath}\"")
-                {
-                    UseShellExecute = true,
-                    WorkingDirectory = Environment.SystemDirectory,
-                });
+                if (!TryOpenExtensionlessWithNotepad(_actionPath, out var openError))
+                    StatusTextBlock.Text = FormatOpenFileFailure(_openFileFailedFormat, _actionPath, openError);
             }
             else
             {
@@ -152,6 +154,44 @@ public partial class LicenseDialogWindow : Window
         {
             StatusTextBlock.Text = ex.Message;
         }
+    }
+
+    internal static string ResolveNotepadExecutable(Func<string, bool>? fileExists = null)
+    {
+        var systemNotepad = Path.Combine(Environment.SystemDirectory, "notepad.exe");
+        return (fileExists ?? File.Exists)(systemNotepad) ? systemNotepad : "notepad.exe";
+    }
+
+    internal static bool TryOpenExtensionlessWithNotepad(
+        string filePath,
+        out string? errorMessage,
+        Func<ProcessStartInfo, Process?>? processStarter = null,
+        Func<string, bool>? fileExists = null)
+    {
+        try
+        {
+            var startInfo = new ProcessStartInfo(ResolveNotepadExecutable(fileExists), $"\"{filePath}\"")
+            {
+                UseShellExecute = true,
+                WorkingDirectory = Environment.SystemDirectory,
+            };
+            _ = (processStarter ?? Process.Start)(startInfo);
+            errorMessage = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            return false;
+        }
+    }
+
+    internal static string FormatOpenFileFailure(string? format, string filePath, string? errorMessage)
+    {
+        var fileName = Path.GetFileName(filePath);
+        if (!string.IsNullOrWhiteSpace(format))
+            return string.Format(format, fileName, errorMessage ?? "");
+        return string.IsNullOrWhiteSpace(errorMessage) ? fileName : $"{fileName}: {errorMessage}";
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();

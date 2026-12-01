@@ -123,6 +123,19 @@ internal sealed class DownloadQueueStore
     public DownloadRowVisual GetVisual(string id)
         => _byId.TryGetValue(id, out var job) ? job.Visual : DownloadRowVisual.None;
 
+    public Dictionary<string, DownloadRowVisual>? SnapshotVisuals()
+    {
+        if (_byId.Count == 0) return null;
+        var map = new Dictionary<string, DownloadRowVisual>(_byId.Count, StringComparer.Ordinal);
+        foreach (var pair in _byId)
+        {
+            var visual = pair.Value.Visual;
+            if (visual != DownloadRowVisual.None)
+                map[pair.Key] = visual;
+        }
+        return map.Count == 0 ? null : map;
+    }
+
     public void SyncRowVisuals(IEnumerable<IndexRow> rows)
     {
         foreach (var row in rows)

@@ -66,9 +66,19 @@ jobs:
               $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
               "$hash  $rel"
             } | Sort-Object | Set-Content (Join-Path $stage 'SHA256SUMS.txt') -Encoding ASCII
+            $tarFile = Join-Path $dist "$ArchiveName.tar"
             $outFile = Join-Path $dist $ArchiveName
-            tar -C $dist -cf - "Legacy IPA Manager" | zstd --ultra -22 -T0 -f -o $outFile
+            $verifyTar = Join-Path $dist "$ArchiveName.verify.tar"
+            tar -C $dist -cf $tarFile "Legacy IPA Manager"
+            if ($LASTEXITCODE -ne 0) { throw "Failed creating tar for $ArchiveName" }
+            zstd --ultra -22 -T0 -f $tarFile -o $outFile
             if ($LASTEXITCODE -ne 0) { throw "Failed creating $ArchiveName" }
+            Remove-Item $tarFile -Force
+            zstd -d -f $outFile -o $verifyTar
+            if ($LASTEXITCODE -ne 0) { throw "Failed zstd verify for $ArchiveName" }
+            tar -tf $verifyTar | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "Failed tar verify for $ArchiveName" }
+            Remove-Item $verifyTar -Force
           }
 
           # 1. Recommended (framework-dependent)

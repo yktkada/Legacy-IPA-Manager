@@ -14,7 +14,7 @@
 .\IdeviceIndex.exe --db D:\Path\To\index.db
 ```
 
-## 核心能力（设计规格见 [docs/12](../../docs/12-索引工具与私有索引.md)）
+## 核心能力
 
 - **高规模全虚拟列表（200,000+ 行验收）**：
   - 默认以 `List.DisplayLimit = 0` 加载全量索引并依靠 WPF DataGrid 虚拟化流畅浏览，支持在设置中切回 `OFFSET` 分页（`500` 条/页）以控制单次查询上限；

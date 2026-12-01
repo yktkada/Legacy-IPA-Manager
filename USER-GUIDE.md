@@ -4,7 +4,7 @@
 
 > IPA library manager, offline compatibility analyzer, and independent multi-device installation queue for legacy iOS devices on Windows (bundled with `IdeviceIndex.exe` for offline index browsing & downloading).
 
-**Quick Jump**: [Quick Start](#quick-start) · [UI Tour](#ui-tour) · [Top 3 FAQs (Blue Bar / Checkmark / Shift+Wheel)](#faq-ui) · [Mouse & Shortcuts](#shortcuts) · [Workflow & Rules](#rules) · [Warnings](#warnings) · [Settings Reference](#settings) · [IdeviceIndex](#ideviceindex) · [Data & Limits](#data-and-limits)
+**Quick Jump**: [Quick Start](#quick-start) · [UI Tour](#ui-tour) · [Top 3 FAQs (Blue Bar / Checkmark / Shift+Wheel)](#faq-ui) · [Mouse & Shortcuts](#shortcuts) · [Workflow & Rules](#rules) · [Warnings](#warnings) · [Settings Reference](#settings) · [IdeviceIndex](#ideviceindex) · [Data & Limits](#data-and-limits) · [Under the Hood](#under-the-hood)
 
 ---
 
@@ -206,3 +206,52 @@ Launch from **`IPA Index...`** or `IdeviceIndex.exe` to search large offline IPA
 - **Portable Storage** (`<program dir>`): `data\library.db` (auto-backs up damaged DBs as `*.corrupt.<timestamp>` and rebuilds cleanly), `data\groups.json`, `data\icons\`, `data\deviceicons\`, `data\tmp\`, `data\indexer.json`, `index\`, `logs\app.log`, `logs\crash.log`.
 - **Known Limits**: The main app makes **zero network calls**; iOS 9 / 10 are unverified; `This Device` lists user-installed apps only (system apps omitted); architecture mismatches are not blocked; overwrite installs do not preserve app data.
 - **License & Assets**: Application code (`1.1.0+`) is licensed under **PolyForm Noncommercial License 1.0.0** ([LICENSE](LICENSE)); bundled tools (`aria2c.exe` 1.37.0 GPL-2.0, `ideviceinstaller`, `libimobiledevice`, etc.) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `LICENSES\`. Custom app icons were created with Gemini and ChatGPT.
+
+---
+
+<a id="under-the-hood"></a>
+## 10. Architecture & Under-the-Hood Details
+
+This section explains the underlying engineering logic for power users, testers, and contributors.
+
+### 10.1 Custom-Patched `ideviceinstaller` (Beyond 260-Char & ASCII-Only Limits)
+
+Upstream `ideviceinstaller` on Windows suffers from legacy ANSI codepage and `MAX_PATH` (260-character) limitations—failing on non-ASCII/Chinese paths, deeply nested folders, `\\?\` long paths, UNC shares, or `.ipa` files larger than 2 GB (with the upstream issue still open).
+
+The bundled `ideviceinstaller.exe` (a custom local fork based on `1.2.0`, source snapshot in `third_party/ideviceinstaller/`) resolves these issues:
+
+- **Windows UTF-8 & Wide-Character Path Handling**: Converts and handles Windows paths cleanly in UTF-8/wide-character form instead of assuming ASCII-only paths.
+- **Long-Path Support (`> 260` Chars) & Manifest**: Embeds a `longPathAware` Windows application manifest and full long-path support so deeply nested `.ipa` files install without moving them to a drive root.
+- **UNC & `> 2 GB` Transfer Fixes**: Fixes network share (`\\server\share\...`) handling, large-file transfers over 2 GB, and structured transfer progress output used to drive the GUI's two-stage progress bar.
+
+### 10.2 End-to-End Install/Uninstall Pipeline & False-Success Prevention
+
+Every queued operation passes through **pre-flight checks → two-stage execution → readback verification**:
+
+1. **Pre-Flight Device Verification**: Right before dequeuing a task, the pump re-verifies that the target device is still present in `idevice_id -l` with matching `ProductType` and `ProductVersion`. Any mismatch pauses only that device's queue.
+2. **AFC Pre-Flight Cleanup & Space Check**: An isolated `AfcHelper.exe` child process purges leftover files in `/PublicStaging` and measures real free device storage before upload begins, suspending the queue safely on low space.
+3. **Two-Stage Execution & Safe Cancellation**:
+   - **Upload stage**: Cancelling kills the `ideviceinstaller` process tree immediately without leaving partial app state.
+   - **Install stage**: Once `installation_proxy` begins installing, cancelling waits for completion and automatically runs a clean uninstall so no broken container remains.
+   - **Silence Timeout**: External CLI calls are guarded by an output-inactivity timeout that terminates stalled process trees cleanly.
+4. **Strict 3-Part Verification**: On iOS 6 / 7, uninstalling a missing app can still exit with code `0`. The manager combines **exit code + `stderr` scan + up to 3 `ideviceinstaller list --xml` readbacks** so installs/uninstalls are marked successful only when confirmed on-device.
+
+### 10.3 Per-Device Queues, Smart Scheduling & Reconnect Recovery
+
+- **Independent Per-Device Pumps**: Each connected device runs its own serial async pump with zero global lock—verified installing on 4 devices concurrently without blocking.
+- **Automatic Queue Ordering**: Enqueued tasks sort by **Uninstalls first → `PeakBytes` (`compressed + uncompressed`) descending → FIFO**, freeing space first and installing largest packages while storage is least fragmented.
+- **USB Disconnect Auto-Pause & Stability Window**: Disconnecting a cable suspends that device's queue cleanly; on reconnect, it waits for the configurable stability window (`3s` default) before resuming so flaky cables do not trigger immediate retries.
+
+### 10.4 Offline Library Reconciliation, Deep Parsing & Screen-Tier Logic
+
+The main application makes **zero network calls**; all indexing and compatibility checks run locally:
+
+- **SQLite (`WAL`) + NTFS `FileId` Reconciliation**: Tracks path, size, mtime, and NTFS `FileId` so moved/renamed files on the same volume are recognized without re-parsing. Enabling **Skip incremental scan on startup** loads the cached DB instantaneously.
+- **Deep IPA Inspection**: Extracts `Info.plist`, per-entry ZIP uncompressed sizes, **Mach-O magic numbers & FAT headers** (`armv6`–`arm64`), and package origin (`SC_Info` Original / `embedded.mobileprovision` Re-signed / Decrypted).
+- **CgBI PNG Icon Restoration**: Decodes Apple's proprietary `CgBI` PNG format (chunk at offset 12, raw deflate, BGRA→RGBA swap, and alpha un-premultiplication) into standard cached PNGs.
+- **Screen-Tier & Compatibility Deduction**: Infers the highest supported screen tier (`OG 3.5"`, `3.5"`, `4"`, `4.7"`, `iPad Retina`) from launch images, storyboards, and icon dimensions, then evaluates **Installable** and **Adapted for Device** against `HardwareModel` (primary) and `ProductType` (fallback).
+
+### 10.5 Process Isolation & `IdeviceIndex` Pipe Integration
+
+- **Native Crash Isolation**: Native C libraries (`libimobiledevice` / AFC) run out-of-process in short-lived helpers (`AfcHelper.exe` and `IdeviceIconHelper.exe`), keeping the WPF UI thread strictly non-blocking and resilient to native faults.
+- **Named-Pipe Auto-Import**: `IdeviceIndex.exe` validates `aria2c.exe` via SHA-256 (disabling DHT/LPD/PEX) before downloading; once a `.ipa` lands inside a main scan root, it notifies the main app over the `IdeviceGui.Import.v1` named pipe for immediate incremental import.

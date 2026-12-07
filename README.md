@@ -9,11 +9,15 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**Documentation:** [User Guide](USER-GUIDE.md) · [使用指南](使用指南.md) · [IdeviceIndex Component README](IdeviceGui/prototype/IdeviceIndex/README.md) · [Release Notes](RELEASE_NOTES.md)
+**Documentation:** [User Guide](USER-GUIDE.md) · [使用指南](使用指南.md) · [IdeviceIndex Component README](IdeviceGui/prototype/IdeviceIndex/README.md) · [Changelog](CHANGELOG.md) · [Release Notes](RELEASE_NOTES.md)
 
 > A C# / WPF (.NET 10) Windows desktop tool built for managing large local `.ipa` collections and installing apps onto jailbroken legacy iOS devices (with AppSync Unified) over USB.
 >
 > Unofficial third-party tool. Not affiliated with Apple Inc.
+
+| Fluent Dark | Fluent Light |
+|---|---|
+| ![Legacy IPA Manager Fluent Dark](assets/screenshots/main-en-dark.png) | ![Legacy IPA Manager Fluent Light](assets/screenshots/main-en-light.png) |
 
 ---
 
@@ -38,13 +42,22 @@
 ### 4. Keyboard-First Desktop UX & Portable Isolation
 - **Single-Key Menu & Global Shortcuts**: Left-gutter shortcut badges in context menus (`<Letter>` while open, or `Ctrl + Alt + <Letter>` directly on the grid: `C` copy submenu, `E` reveal in Explorer, `I` force install, `G/W/M/X` groups, `H/D` missing files, `Ctrl + L` toggle log).
 - **Bilingual UI (`Strings.resx`) & Dual Themes**: Seamless English and Simplified Chinese interface switching (`Settings -> Appearance`), Fluent (default, with Win11 Mica) & Classic Legacy visual styles, 3-state same-`BundleId` display (`Collapsed` / `Adjacent` / `Off`), plus live shutdown step progress in the window title bar.
-- **Zero User-Directory Footprint**: Stores databases, icons, and logs strictly inside `<program dir>\data` and `<program dir>\logs` without touching `%APPDATA%` or `%TEMP%`.
+- **Zero User-Directory Footprint**: Stores databases, icons, and logs strictly inside `<program dir>\data` and `<program dir>\logs` without touching `%APPDATA%` or `%TEMP%` (Microsoft Store packaged builds use isolated Store `LocalState`).
 
-> **Companion Suite**: Ships alongside four standalone helper apps in the program folder:
-> - `IdeviceIndex.exe` — offline IPA index browser & SHA-256-verified `aria2c` downloader (HTTPS + `.db.sha256` updates by default; feeds downloaded IPAs into the main library over a local named pipe; see [IdeviceIndex README](IdeviceGui/prototype/IdeviceIndex/README.md)).
-> - `CyDownloadRefresh.exe` — offline Cydia APT repository browser, Debian dependency resolver, content-addressed `.deb` archive pool, and `AutoInstall` exporter.
-> - `SHSHChecker.exe` — standalone SHSH blob lookup companion with headless `--pipe` JSON mode and prefilled GUI queries.
-> - `IdeviceWeb.exe` — LAN companion serving read-only library/OTA installs (with explicit HTTP plaintext notice & optional PIN read gate), local Cydia APT `/repo`, and PIN/CSRF-protected `/remote` index download triggers.
+---
+
+## Companion Suite
+
+All four standalone companion apps share the same Fluent/Classic live themes, bilingual resources (`en` / `zh-CN`), and portable isolation, and can be launched straight from the `IdeviceGui` toolbar:
+
+- **`IdeviceIndex.exe` (Offline IPA Index & Downloader)**: Browse 200,000+ indexed entries with BundleId grouping, 93-version iOS comparison filters, and instant search; enforces HTTPS + `.db.sha256` verification by default for remote index updates, isolates `aria2c` RPC secrets into a config file, verifies `aria2c.exe` by SHA-256 on startup, and imports completed downloads into `IdeviceGui` over a local named pipe ([IdeviceIndex README](IdeviceGui/prototype/IdeviceIndex/README.md)).
+- **`CyDownloadRefresh.exe` (Offline Cydia Repo & `.deb` Manager)**: Browse Cydia APT sources, resolve Debian dependency closures, download `.deb` packages into a content-addressed pool, archive entire repos in batch, organize user groups, and export `AutoInstall` directories in topological order.
+- **`SHSHChecker.exe` (SHSH Blob Lookup Companion)**: Queries saved SHSH blobs using Cydia TSS and i4 APIs (auto-prefilled from the selected connected device's model, architecture, and ECID), and also exposes a headless `--pipe` single-line JSON mode.
+- **`IdeviceWeb.exe` (LAN Web & OTA Companion)**: Serves read-only library browsing and `itms-services://` OTA installs (`/library`, `/ota/request` with explicit HTTP plaintext banner and optional read PIN), a local Cydia APT `/repo` mirror, and a PIN + CSRF-protected `/remote` download trigger wired to `IdeviceIndex`, with opt-in per-directory LAN firewall rules and window-close cleanup.
+
+| IdeviceIndex Fluent Dark | IdeviceIndex Fluent Light |
+|---|---|
+| ![IdeviceIndex Fluent Dark](assets/screenshots/index-en-dark.png) | ![IdeviceIndex Fluent Light](assets/screenshots/index-en-light.png) |
 
 ---
 

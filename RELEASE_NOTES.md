@@ -2,6 +2,40 @@
 
 IPA library manager, compatibility analyzer, and multi-device installer for legacy iOS devices on Windows.
 
+## v1.3.0
+
+### English
+
+This release expands Legacy IPA Manager into a full 5-app desktop suite with offline Cydia `.deb` management, SHSH blob lookup, and a local LAN Web/OTA server, alongside broad security and reliability hardening.
+
+#### Highlights
+- **New Companion Suite**: Added **`CyDownloadRefresh.exe`** (offline Cydia APT browser, Debian dependency resolver & `.deb` downloader), **`SHSHChecker.exe`** (prefilled SHSH blob lookup + `--pipe` JSON mode), and **`IdeviceWeb.exe`** (LAN read-only library/OTA server, local `/repo`, and `/remote` trigger), all launchable from the main toolbar.
+- **Safer Remote Updates & LAN Controls**: Enforced HTTPS + `.db.sha256` index verification by default in `IdeviceIndex`, isolated `aria2c` RPC secrets into config files, and added plaintext HTTP notices, optional read-only PIN gating, CSRF protection on `/remote`, and isolated LAN firewall rules in `IdeviceWeb`.
+- **Stability & Portability**: Capped Mach-O fat header counts during IPA parsing, disabled HTTP auto-redirects on SHSH clients, unified Fluent/Classic live theme switching and portable storage across all five tools, and eliminated background settings-save double error reports.
+- **Updated `.tar.zst` Downloads**:
+  - `Legacy-IPA-Manager-1.3.0.tar.zst` — **Recommended** (requires .NET 10 Desktop Runtime)
+  - `Legacy-IPA-Manager-1.3.0--self-contained.tar.zst` — Self-contained (includes .NET 10 runtime)
+
+- **Full Changelog**: [CHANGELOG.md](CHANGELOG.md)
+- **User Guide**: [USER-GUIDE.md](USER-GUIDE.md)
+
+### 简体中文
+
+此版本将 Legacy IPA Manager 扩展为包含 5 个桌面组件的工具套件——新增离线 Cydia `.deb` 管理、SHSH 备份查询与局域网 Web/OTA 服务，并对全套件做了全面的安全加固与稳定性优化。
+
+#### 更新亮点
+- **三大全新伴生工具**：新增 **`CyDownloadRefresh.exe`**（离线 Cydia 源浏览、Debian 依赖解析与 `.deb` 下载）、**`SHSHChecker.exe`**（带入当前设备自动查 SHSH 与 `--pipe` JSON 模式）及 **`IdeviceWeb.exe`**（局域网只读资料库/OTA 安装、本地 `/repo` 与远程下载 `/remote`），均可从主界面工具栏直接启动。
+- **远程索引与局域网安全加固**：`IdeviceIndex` 远程更新默认强制 HTTPS 与 `.db.sha256` 校验并隔离 `aria2c` RPC 密钥；`IdeviceWeb` 新增明文 HTTP 风险提示、只读 PIN 可选开关、`/remote` CSRF 防护以及按目录隔离的防火墙放行。
+- **解析与稳定性提升**：限制离线 IPA 解析 Mach-O Fat 头数量，禁用 SHSH HTTP 客户端自动重定向，统一全套件 Fluent/经典实时主题切换与便携隔离，并消除后台保存设置异常重复上报。
+- **双版本 `.tar.zst` 下载**：
+  - `Legacy-IPA-Manager-1.3.0.tar.zst` — 框架依赖版（**推荐**，需安装 .NET 10 Desktop Runtime）
+  - `Legacy-IPA-Manager-1.3.0--self-contained.tar.zst` — 独立包含依赖版（内置 .NET 10 运行时，解压即用）
+
+- **完整更新日志**：[CHANGELOG.md](CHANGELOG.md)
+- **使用指南**：[使用指南.md](使用指南.md)
+
+---
+
 ## v1.2.1
 
 ### English

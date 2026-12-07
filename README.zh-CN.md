@@ -9,11 +9,15 @@
 
 [English](README.md) | 简体中文
 
-**文档：** [使用指南](使用指南.md) · [User Guide](USER-GUIDE.md) · [IdeviceIndex 组件说明](IdeviceGui/prototype/IdeviceIndex/README.md) · [更新日志](RELEASE_NOTES.md)
+**文档：** [使用指南](使用指南.md) · [User Guide](USER-GUIDE.md) · [IdeviceIndex 组件说明](IdeviceGui/prototype/IdeviceIndex/README.md) · [更新日志](CHANGELOG.md) · [发布说明](RELEASE_NOTES.md)
 
 > 使用 C# / WPF (.NET 10) 开发的 Windows 桌面工具，用于管理大规模本地 `.ipa` 资料库，并通过 USB 向已越狱的旧版 iOS 设备（需安装 AppSync Unified）安装应用。
 >
 > 非官方第三方工具，与 Apple Inc. 无关联。
+
+| Fluent 深色 | Fluent 浅色 |
+|---|---|
+| ![Legacy IPA Manager Fluent 深色主界面](assets/screenshots/main-zh-dark.png) | ![Legacy IPA Manager Fluent 浅色主界面](assets/screenshots/main-zh-light.png) |
 
 ---
 
@@ -37,12 +41,22 @@
 
 ### 4. 双语资源与便携零污染
 - **统一双语界面（`Strings.resx`）与双套主题**：内置英文与简体中文切换（设置 -> 外观），支持 Fluent（默认，含 Win11 Mica 云母）与经典 Legacy 主题、同 `BundleId` 三态显示（折叠 / 相邻 / 关），以及关窗步骤进度显示。
-- **零用户目录写入**：数据库、图标缓存与日志严格写入 `<程序目录>\data` 与 `<程序目录>\logs`，不污染 `%APPDATA%` 或 `%TEMP%`。
-- **配套组件套件（随主程序目录分发）**：
-  - `IdeviceIndex.exe`：独立离线 IPA 索引浏览与 `aria2c` 下载器（默认强制 HTTPS 与 `.db.sha256` 校验更新，下载完成后通过本地命名管道直接导入主程序资料库，详见 [IdeviceIndex 说明](IdeviceGui/prototype/IdeviceIndex/README.md)）。
-  - `CyDownloadRefresh.exe`：离线 Cydia APT 软件源浏览器、Debian 依赖闭包求解器、内容寻址 `.deb` 下载池与 `AutoInstall` 拓扑导出工具。
-  - `SHSHChecker.exe`：独立 SHSH 备份查询伴侣，支持无头 `--pipe` 单行 JSON 模式与选中设备自动预填查询。
-  - `IdeviceWeb.exe`：局域网 Web 伴侣，提供只读资料库与 OTA 安装（带明文 HTTP 风险提示与可选只读 PIN 开关）、局域网 Cydia APT 源 `/repo` 及 PIN/CSRF 保护的 `/remote` 远程索引触发下载。
+- **零用户目录写入**：数据库、图标缓存与日志严格写入 `<程序目录>\data` 与 `<程序目录>\logs`，不污染 `%APPDATA%` 或 `%TEMP%`（Microsoft Store 打包版使用商店隔离目录 `LocalState`）。
+
+---
+
+## 配套组件套件
+
+程序目录随附以下 4 个独立伴生桌面程序，共享同一套 Fluent/经典实时换肤、中英双语界面与便携目录隔离机制，均可在主界面工具栏一键启动：
+
+- **`IdeviceIndex.exe`（离线 IPA 索引与下载器）**：支持 20 万行以上索引极速检索、同 ID 分组与 93 个历史 iOS 版本比较筛选；远程索引更新默认强制 HTTPS 与 `.db.sha256` 校验，`aria2c` RPC 密钥改由独立配置文件隔离，下载完成后通过本地命名管道直接导入主程序资料库，详见 [IdeviceIndex 说明](IdeviceGui/prototype/IdeviceIndex/README.md)。
+- **`CyDownloadRefresh.exe`（离线 Cydia 源与 `.deb` 管理器）**：支持离线浏览 Cydia APT 软件源、Debian 依赖闭包求解、内容寻址 `.deb` 下载池、整源批量归档下载、自定义分组与 `AutoInstall` 拓扑导出。
+- **`SHSHChecker.exe`（SHSH 备份查询伴侣）**：支持带入当前选中设备的机型、架构与 ECID 自动查询 Cydia TSS 与爱思接口的 SHSH 记录，并提供无头 `--pipe` 单行 JSON 模式。
+- **`IdeviceWeb.exe`（局域网 Web 与 OTA 伴侣）**：在局域网提供只读资料库浏览与 `itms-services://` OTA 无线安装（带明文 HTTP 风险提示与可选只读 PIN 开关）、本地 Cydia APT 源 `/repo` 以及受 PIN + CSRF 保护的 `/remote` 远程索引下载触发，支持按目录隔离的局域网防火墙放行与关窗清理。
+
+| IdeviceIndex Fluent 深色 | IdeviceIndex Fluent 浅色 |
+|---|---|
+| ![IdeviceIndex Fluent 深色界面](assets/screenshots/index-zh-dark.png) | ![IdeviceIndex Fluent 浅色界面](assets/screenshots/index-zh-light.png) |
 
 ---
 

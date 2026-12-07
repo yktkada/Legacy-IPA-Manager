@@ -1,0 +1,80 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>CyDownloadRefresh</AssemblyName>
+    <RootNamespace>CyDownloadRefresh</RootNamespace>
+    <AssemblyTitle>CyDownload Refresh</AssemblyTitle>
+    <Product>Legacy IPA Manager</Product>
+    <Description>Legacy IPA Manager - Cydia APT Source &amp; Deb Offline Manager</Description>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <DefineConstants>$(DefineConstants);CYDOWNLOADREFRESH</DefineConstants>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES\*"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES')"
+          Link="LICENSES\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\toolkit\LICENSES\*"
+          Condition="!Exists('$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES') and Exists('$(MSBuildThisFileDirectory)..\..\..\toolkit\LICENSES')"
+          Link="LICENSES\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\LICENSE"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\LICENSE')"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\THIRD_PARTY_NOTICES.md"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\THIRD_PARTY_NOTICES.md')"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\AlphabetBuckets.cs" Link="ViewModels\AlphabetBuckets.cs" />
+    <Compile Include="..\Shared\AlphabetJumpBar.cs" Link="Views\AlphabetJumpBar.cs" />
+    <Compile Include="..\Shared\AppDialog.cs" Link="Views\AppDialog.cs" />
+    <Compile Include="..\Shared\AppTheme.cs" Link="Views\AppTheme.cs" />
+    <Compile Include="..\Shared\FluentScrollTrack.cs" Link="Views\FluentScrollTrack.cs" />
+    <Compile Include="..\Shared\LicenseDialogWindow.xaml.cs" Link="Views\LicenseDialogWindow.xaml.cs">
+      <DependentUpon>LicenseDialogWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="..\Shared\MenuShortcutIcons.cs" Link="Views\MenuShortcutIcons.cs" />
+    <Compile Include="..\Shared\MsixRuntime.cs" Link="Infrastructure\MsixRuntime.cs" />
+    <Compile Include="..\Shared\QueueProgressHelper.cs" Link="ViewModels\QueueProgressHelper.cs" />
+    <Compile Include="..\Shared\ResponsiveToolbarWrapPanel.cs" Link="Views\ResponsiveToolbarWrapPanel.cs" />
+    <Compile Include="..\Shared\ShellFolderOpener.cs" Link="Infrastructure\ShellFolderOpener.cs" />
+    <Page Include="..\Shared\LicenseDialogWindow.xaml" Link="Views\LicenseDialogWindow.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="..\Shared\Themes\Theme.Legacy.xaml" Link="Themes\Theme.Legacy.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="..\Shared\Themes\Theme.Fluent.xaml" Link="Themes\Theme.Fluent.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <PackageReference Include="SharpCompress" Version="0.50.8" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdeviceGui.Tests" />
+  </ItemGroup>
+
+  <!-- SQLite 原生库随配套工具一起分发；单独双击运行时也能找到 e_sqlite3.dll。 -->
+  <Target Name="CopySqliteNativeToOutput" AfterTargets="Build">
+    <ItemGroup>
+      <SqliteNativeFiles Include="$(OutDir)runtimes\win-x64\native\e_sqlite3.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SqliteNativeFiles)" DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true" Condition="Exists('%(SqliteNativeFiles.FullPath)')" />
+    <Warning Condition="!Exists('$(OutDir)e_sqlite3.dll')"
+             Text="找不到 e_sqlite3.dll（$(OutDir)e_sqlite3.dll）：存档库将无法打开。" />
+  </Target>
+</Project>

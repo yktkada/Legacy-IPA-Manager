@@ -995,7 +995,7 @@
                                     <Storyboard RepeatBehavior="Forever">
                                         <DoubleAnimation Storyboard.TargetName="IndeterminateTranslate"
                                                          Storyboard.TargetProperty="X"
-                                                         From="-96" To="560" Duration="0:0:1.25">
+                                                         From="-96" To="560" Duration="0:0:2.2">
                                             <DoubleAnimation.EasingFunction>
                                                 <CubicEase EasingMode="EaseInOut" />
                                             </DoubleAnimation.EasingFunction>
@@ -1563,8 +1563,8 @@
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                                           Focusable="False"
-                                          HorizontalScrollBarVisibility="Hidden"
-                                          VerticalScrollBarVisibility="Hidden"
+                                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
                                           Background="Transparent" />
                         </Border>
                         <Border x:Name="FocusBar"
@@ -1576,13 +1576,24 @@
                                 Background="{DynamicResource Theme_FocusAccentLineBrush}" />
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="OuterBorder" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
+                        <Trigger Property="AcceptsReturn" Value="True">
+                            <Setter TargetName="PART_ContentHost" Property="VerticalAlignment" Value="Stretch" />
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsReadOnly" Value="False" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="OuterBorder" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
+                        </MultiTrigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsKeyboardFocused" Value="True" />
+                                <Condition Property="IsReadOnly" Value="False" />
+                            </MultiTrigger.Conditions>
                             <Setter TargetName="OuterBorder" Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
                             <Setter TargetName="FocusBar" Property="Visibility" Value="Visible" />
-                        </Trigger>
+                        </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
                             <Setter TargetName="OuterBorder" Property="Opacity" Value="0.60" />
@@ -1591,6 +1602,16 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="AcceptsReturn" Value="True">
+                <Setter Property="VerticalContentAlignment" Value="Top" />
+            </Trigger>
+            <Trigger Property="IsReadOnly" Value="True">
+                <Setter Property="CaretBrush" Value="Transparent" />
+                <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource Theme_CardBorderBrush}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="Theme_SearchBoxBorderStyle" TargetType="ContentControl">
@@ -2366,7 +2387,7 @@
                         <Storyboard RepeatBehavior="Forever">
                             <DoubleAnimation Storyboard.TargetName="PulseFill"
                                              Storyboard.TargetProperty="(UIElement.OpacityMask).(Brush.RelativeTransform).(TranslateTransform.X)"
-                                             From="-0.45" To="1.05" Duration="0:0:1.25">
+                                             From="-0.45" To="1.05" Duration="0:0:1.2">
                                 <DoubleAnimation.EasingFunction>
                                     <CubicEase EasingMode="EaseInOut" />
                                 </DoubleAnimation.EasingFunction>

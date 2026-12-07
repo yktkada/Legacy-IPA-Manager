@@ -16,5 +16,6 @@ internal static class TestDataOverrideInitializer
 
         AppPaths.AllowDataDirectoryOverride = true;
         IndexerSettings.AllowDataDirectoryOverride = true;
+        CyDownloadRefresh.Infrastructure.AppPaths.AllowDataDirectoryOverride = true;
     }
 }

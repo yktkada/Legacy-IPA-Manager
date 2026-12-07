@@ -3,6 +3,8 @@ using System.Threading;
 
 #if IDEVICEINDEX
 namespace IdeviceIndex;
+#elif CYDOWNLOADREFRESH
+namespace CyDownloadRefresh.ViewModels;
 #else
 namespace IdeviceGui.ViewModels.Library;
 #endif

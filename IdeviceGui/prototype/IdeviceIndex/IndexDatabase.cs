@@ -60,6 +60,8 @@ public sealed class IndexDatabase
     {
         var connection = new SqliteConnection(_connectionString);
         connection.Open();
+        connection.CreateFunction("parse_app_ver", static (string? v) =>
+            IosVersionCatalog.TryParseAppVersionNum(v, out var n) ? (object)n : DBNull.Value);
         using var pragmaCmd = connection.CreateCommand();
         pragmaCmd.CommandText = "PRAGMA temp_store=MEMORY;";
         pragmaCmd.ExecuteNonQuery();
@@ -829,16 +831,18 @@ public sealed class IndexDatabase
                     var p = addParam(cond.Text.Trim());
                     return $"e.version = {p} COLLATE NOCASE";
                 }
-                var parts = new List<string>(2);
+                var parts = new List<string>(3) { "parse_app_ver(e.version) IS NOT NULL" };
                 if (!string.IsNullOrWhiteSpace(cond.Min))
                 {
-                    var minP = addParam(cond.Min.Trim());
-                    parts.Add($"e.version >= {minP} COLLATE NOCASE");
+                    if (!IosVersionCatalog.TryParseAppVersionNum(cond.Min, out var minVer))
+                        return "1=0";
+                    parts.Add($"parse_app_ver(e.version) >= {addParam(minVer)}");
                 }
                 if (!string.IsNullOrWhiteSpace(cond.Max))
                 {
-                    var maxP = addParam(cond.Max.Trim());
-                    parts.Add($"e.version <= {maxP} COLLATE NOCASE");
+                    if (!IosVersionCatalog.TryParseAppVersionNum(cond.Max, out var maxVer))
+                        return "1=0";
+                    parts.Add($"parse_app_ver(e.version) <= {addParam(maxVer)}");
                 }
                 return "(" + string.Join(" AND ", parts) + ")";
             }

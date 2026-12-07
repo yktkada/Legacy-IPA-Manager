@@ -369,7 +369,7 @@ public sealed class QueueServiceTests : IDisposable
             h.Cli.ReleaseInstall();               // 放行可能已经挂在闸门上的第二次安装
 
             await WaitUntilAsync(
-                () => item.Status is QueueStatus.Done or QueueStatus.Failed or QueueStatus.Paused,
+                () => item.Status is QueueStatus.Done or QueueStatus.Failed,
                 () => $"第 {round} 轮卡住没收敛：{h.Describe(item)}");
 
             Assert.True(item.Status == QueueStatus.Done,
@@ -414,7 +414,7 @@ public sealed class QueueServiceTests : IDisposable
         h.Cli.ReleaseInstall();
 
         await WaitUntilAsync(
-            () => item.Status is QueueStatus.Done or QueueStatus.Failed or QueueStatus.Paused,
+            () => item.Status is QueueStatus.Done or QueueStatus.Failed,
             () => $"连续 Pause/Resume 后卡住：{h.Describe(item)}",
             timeoutMs: 5000);
 
@@ -1259,5 +1259,202 @@ public sealed class QueueServiceTests : IDisposable
         Assert.Equal(1, h.Service.RemoveFinished(Harness.Udid));
         var b = h.EnqueueInstall(NewIpaFile(), bundleId: "com.test.p13.b");
         Assert.Equal(QueueStatus.Pending, b.Status);
+    }
+
+    // ── M2-1：装前回读异常导致 HadInstalledBefore=null 时，安装段取消不触发自动卸载 ──
+    [Fact]
+    public async Task 安装前回读未知_安装段取消_不自动卸载原App()
+    {
+        await using var h = new Harness();
+        var readbackCalls = 0;
+        h.Readback.ListFactory = (_, _) =>
+        {
+            var n = Interlocked.Increment(ref readbackCalls);
+            if (n == 1)
+                throw new IOException("安装前回读超时（测试）");
+            return Task.FromResult<IReadOnlyList<InstalledApp>>(
+                new[] { new InstalledApp(BundleId, "1.0", VersionKnown: true) });
+        };
+
+        var ipa = NewIpaFile();
+        var item = h.EnqueueInstall(ipa);
+        h.Cli.BlockInstall = true;
+        h.Cli.ResetInstallGate();
+
+        h.Service.StartPump(Harness.Udid);
+        await h.Cli.InstallStarted.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        item.Uploading = false; // 模拟已收到 Installing '…' 进入设备端安装段
+        var outcome = h.Service.Cancel(Harness.Udid, item.Id);
+        Assert.Equal(QueueService.CancelOutcome.ScheduledAfterInstall, outcome);
+        Assert.Null(item.HadInstalledBefore);
+
+        h.Cli.ReleaseInstall();
+        await WaitUntilAsync(() => item.Status == QueueStatus.Cancelled, () => "应以 Cancelled 收敛：" + h.Describe(item));
+
+        Assert.Equal(0, h.Cli.UninstallCalls);
+        Assert.Contains("未自动卸载", item.Note ?? "", StringComparison.Ordinal);
+    }
+
+    // ── M2-3 / M4-1：预检/清理阶段取消不显示「上传中断」 ─────────────────────
+    [Fact]
+    public async Task 预检阶段取消_WasUploading为False且Note不含上传字样()
+    {
+        await using var h = new Harness();
+        var precheckBlocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePrecheck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Cli.ProbeFactory = udid =>
+        {
+            precheckBlocked.TrySetResult();
+            releasePrecheck.Task.Wait(TimeSpan.FromSeconds(5));
+            return h.Cli.DefaultProbe;
+        };
+
+        var item = h.EnqueueInstall(NewIpaFile());
+        h.Service.StartPump(Harness.Udid);
+        await precheckBlocked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        item.Status = QueueStatus.Precheck;
+        var outcome = h.Service.Cancel(Harness.Udid, item.Id, out var wasUploading);
+        Assert.Equal(QueueService.CancelOutcome.CancelledRunning, outcome);
+        Assert.False(wasUploading);
+
+        releasePrecheck.TrySetResult();
+        await WaitUntilAsync(() => item.Status == QueueStatus.Cancelled, () => "应以 Cancelled 收敛：" + h.Describe(item));
+
+        Assert.DoesNotContain("上传", item.Note ?? "", StringComparison.Ordinal);
+        Assert.Contains("未开始执行", item.Note ?? "", StringComparison.Ordinal);
+    }
+
+    // ── M2-4：ShutdownAsync 超时后延迟释放 CTS，pump 最终退出时不抛 ObjectDisposed ──
+    [Fact]
+    public async Task ShutdownAsync_TimeoutBeforePumpExits_DoesNotThrowObjectDisposed()
+    {
+        var cli = new FakeCliRunner { Udids = new[] { Harness.Udid } };
+        var afc = new FakeAfcHelper();
+        var readback = new FakeReadbackService();
+        var events = new RecordingProgress<QueueEvent>();
+        var log = new RecordingProgress<LogLine>();
+        var service = new QueueService(cli, afc, readback, events, log) { ReadbackRetryDelay = TimeSpan.Zero };
+
+        var probeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cli.ProbeFactory = _ =>
+        {
+            probeEntered.TrySetResult();
+            releaseProbe.Task.Wait(TimeSpan.FromSeconds(5));
+            return cli.DefaultProbe;
+        };
+
+        var ipa = NewIpaFile();
+        service.Enqueue(Harness.Udid, JobKind.Install, BundleId, ipa, "pkg", "1.0");
+        service.StartPump(Harness.Udid);
+        await probeEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await service.ShutdownAsync(TimeSpan.FromMilliseconds(30));
+        releaseProbe.TrySetResult();
+        await Task.Delay(80, TestContext.Current.CancellationToken);
+        await service.ShutdownAsync(TimeSpan.FromSeconds(2));
+    }
+
+    // ── M2-1：安装段取消 + 设备中断 + 继续恢复后仍自动卸载 ──
+    [Fact]
+    public async Task 安装段取消后中断再继续_恢复回读已装时仍执行自动卸载()
+    {
+        await using var h = new Harness();
+        var installedOnDevice = false;
+        var calls = 0;
+        h.Readback.ListFactory = (_, _) => Task.FromResult<IReadOnlyList<InstalledApp>>(
+            installedOnDevice
+                ? new[] { new InstalledApp(BundleId, "1.0", VersionKnown: true) }
+                : Array.Empty<InstalledApp>());
+
+        var ipa = NewIpaFile();
+        var item = h.EnqueueInstall(ipa);
+        h.Cli.BlockInstall = true;
+        h.Cli.ResetInstallGate();
+        h.Cli.InstallResultFactory = (_, _) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                installedOnDevice = true;
+                return new InstallOutcome(1, true, "connection reset", false);
+            }
+            return new InstallOutcome(0, false, null, false);
+        };
+
+        // 安装结束后设备暂时离线 → 触发 PauseDevice(Paused + WasInterrupted)
+        var probeCount = 0;
+        h.Cli.ProbeFactory = _ =>
+        {
+            var n = Interlocked.Increment(ref probeCount);
+            return n == 2 ? new DeviceProbe { Present = false } : h.Cli.DefaultProbe;
+        };
+
+        h.Service.StartPump(Harness.Udid);
+        await h.Cli.InstallStarted.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        item.Uploading = false;
+        Assert.Equal(QueueService.CancelOutcome.ScheduledAfterInstall, h.Service.Cancel(Harness.Udid, item.Id));
+
+        h.Cli.ReleaseInstall();
+        await WaitUntilAsync(() => item.Status == QueueStatus.Paused, () => "应暂停等待恢复：" + h.Describe(item));
+        Assert.True(item.CancelAfterInstall);
+
+        h.Service.Resume(Harness.Udid);
+        await WaitUntilAsync(() => h.Cli.UninstallCalls == 1 && item.Status == QueueStatus.Cancelled,
+            () => "恢复后应自动卸载并收尾 Cancelled：" + h.Describe(item));
+    }
+
+    // ── M2-2：读回阶段取消 + 版本不一致导致 Failed 时仍执行自动卸载 ──
+    [Fact]
+    public async Task 安装段取消且回读版本不一致判失败时_仍执行自动卸载()
+    {
+        await using var h = new Harness();
+        var afterInstall = false;
+        h.Readback.ListFactory = (_, _) => Task.FromResult<IReadOnlyList<InstalledApp>>(
+            afterInstall
+                ? new[] { new InstalledApp(BundleId, "9.9.9", VersionKnown: true) }
+                : Array.Empty<InstalledApp>());
+
+        var ipa = NewIpaFile();
+        var item = h.EnqueueInstall(ipa);
+        h.Cli.BlockInstall = true;
+        h.Cli.ResetInstallGate();
+
+        h.Service.StartPump(Harness.Udid);
+        await h.Cli.InstallStarted.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        afterInstall = true;
+        item.Uploading = false;
+        Assert.Equal(QueueService.CancelOutcome.ScheduledAfterInstall, h.Service.Cancel(Harness.Udid, item.Id));
+
+        h.Cli.ReleaseInstall();
+        await WaitUntilAsync(() => h.Cli.UninstallCalls == 1 && item.Status == QueueStatus.Cancelled,
+            () => "版本不符判失败后仍应按 CancelAfterInstall 自动卸载：" + h.Describe(item));
+    }
+
+    // ── M2-3：未接入回读时 CLI 失败不再记 NullReferenceException / 回读重试未成功 ──
+    [Fact]
+    public async Task 未接入回读时_CLI报错不再触发NullReferenceException日志()
+    {
+        var cli = new FakeCliRunner
+        {
+            Udids = new[] { Harness.Udid },
+            InstallResultFactory = (_, _) => new InstallOutcome(1, true, "ERROR: mock fail", false),
+        };
+        var afc = new FakeAfcHelper();
+        var events = new RecordingProgress<QueueEvent>();
+        var logs = new RecordingProgress<LogLine>();
+        var service = new QueueService(cli, afc, readback: null, events, logs) { AutoRetryAttempts = 0 };
+
+        using var ws = new TestWorkspace("queue-noreadback");
+        var ipa = ws.Full("demo.ipa");
+        File.WriteAllBytes(ipa, new byte[64]);
+        var item = service.Enqueue(Harness.Udid, JobKind.Install, "com.example.nr", ipa, "NR", "1.0").Item;
+        service.StartPump(Harness.Udid);
+
+        await WaitUntilAsync(() => item.Status == QueueStatus.Failed, () => "应失败结束");
+        Assert.DoesNotContain(logs.Snapshot(), l => l.Text.Contains("回读重试未成功", StringComparison.Ordinal));
+        Assert.DoesNotContain(logs.Snapshot(), l => l.Text.Contains("Object reference", StringComparison.OrdinalIgnoreCase));
+        await service.ShutdownAsync(TimeSpan.FromSeconds(2));
     }
 }

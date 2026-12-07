@@ -52,6 +52,8 @@ public static class Strings
     public static string Main_Toolbar_AddRootToolTip => Get(nameof(Main_Toolbar_AddRootToolTip));
     public static string Main_Toolbar_OpenIndex => Get(nameof(Main_Toolbar_OpenIndex));
     public static string Main_Toolbar_OpenIndexToolTip => Get(nameof(Main_Toolbar_OpenIndexToolTip));
+    public static string Main_Toolbar_OpenCyDownload => Get(nameof(Main_Toolbar_OpenCyDownload));
+    public static string Main_Toolbar_OpenCyDownloadToolTip => Get(nameof(Main_Toolbar_OpenCyDownloadToolTip));
     public static string Main_Toolbar_InstallTo => Get(nameof(Main_Toolbar_InstallTo));
     public static string Main_Toolbar_Settings => Get(nameof(Main_Toolbar_Settings));
     public static string Main_Toolbar_SettingsToolTip => Get(nameof(Main_Toolbar_SettingsToolTip));
@@ -147,6 +149,9 @@ public static class Strings
     public static string Main_Index_DialogTitle => Get(nameof(Main_Index_DialogTitle));
     public static string Main_Index_MissingExe => Get(nameof(Main_Index_MissingExe));
     public static string Main_Index_LaunchFailedFormat => Get(nameof(Main_Index_LaunchFailedFormat));
+    public static string Main_CyDownload_DialogTitle => Get(nameof(Main_CyDownload_DialogTitle));
+    public static string Main_CyDownload_MissingExe => Get(nameof(Main_CyDownload_MissingExe));
+    public static string Main_CyDownload_LaunchFailedFormat => Get(nameof(Main_CyDownload_LaunchFailedFormat));
     public static string Main_Dialog_AddScanRootTitle => Get(nameof(Main_Dialog_AddScanRootTitle));
     public static string Main_Status_AddScanRootFailedFormat => Get(nameof(Main_Status_AddScanRootFailedFormat));
     public static string Main_Dialog_NewGroupTitle => Get(nameof(Main_Dialog_NewGroupTitle));
@@ -158,6 +163,7 @@ public static class Strings
 
     public static string App_SingleInstance_AlreadyRunning => Get(nameof(App_SingleInstance_AlreadyRunning));
     public static string App_SingleInstance_Title => Get(nameof(App_SingleInstance_Title));
+    public static string App_SingleInstance_UnknownContinue => Get(nameof(App_SingleInstance_UnknownContinue));
     public static string App_Error_CannotWriteProgramDirTitle => Get(nameof(App_Error_CannotWriteProgramDirTitle));
     public static string App_Error_CannotWriteTempDirTitle => Get(nameof(App_Error_CannotWriteTempDirTitle));
     public static string App_Error_CannotStartTitle => Get(nameof(App_Error_CannotStartTitle));
@@ -216,6 +222,7 @@ public static class Strings
     public static string Filter_Compat_Adapted => Get(nameof(Filter_Compat_Adapted));
 
     public static string Settings_Title => Get(nameof(Settings_Title));
+    public static string Settings_Title_Applying => Get(nameof(Settings_Title_Applying));
     public static string Settings_Button_Ok => Get(nameof(Settings_Button_Ok));
     public static string Settings_Button_Apply => Get(nameof(Settings_Button_Apply));
     public static string Settings_Button_Cancel => Get(nameof(Settings_Button_Cancel));
@@ -403,6 +410,8 @@ public static class Strings
     public static string App_Paths_ProgramDirOnlyNote => Get(nameof(App_Paths_ProgramDirOnlyNote));
     public static string App_Paths_CreateLogsDirFailedFormat => Get(nameof(App_Paths_CreateLogsDirFailedFormat));
     public static string App_Paths_WriteLogsDirFailedFormat => Get(nameof(App_Paths_WriteLogsDirFailedFormat));
+    public static string App_Paths_CreateDataDirFailedFormat => Get(nameof(App_Paths_CreateDataDirFailedFormat));
+    public static string App_Paths_WriteDataDirFailedFormat => Get(nameof(App_Paths_WriteDataDirFailedFormat));
     public static string App_Paths_ReasonFormat => Get(nameof(App_Paths_ReasonFormat));
     public static string App_Paths_CopyRetryHint => Get(nameof(App_Paths_CopyRetryHint));
     public static string Device_Product_China => Get(nameof(Device_Product_China));
@@ -423,6 +432,7 @@ public static class Strings
     public static string Settings_Security_ConfirmEnable => Get(nameof(Settings_Security_ConfirmEnable));
     public static string Main_Closing_TitleFormat => Get(nameof(Main_Closing_TitleFormat));
     public static string Main_Closing_Step_SavingLayout => Get(nameof(Main_Closing_Step_SavingLayout));
+    public static string Main_Closing_Step_SaveLayoutTimedOut => Get(nameof(Main_Closing_Step_SaveLayoutTimedOut));
     public static string Main_Closing_Step_ClosingImportPipe => Get(nameof(Main_Closing_Step_ClosingImportPipe));
     public static string Main_Closing_Step_WaitingScan => Get(nameof(Main_Closing_Step_WaitingScan));
     public static string Main_Closing_Step_StoppingQueues => Get(nameof(Main_Closing_Step_StoppingQueues));
@@ -465,6 +475,7 @@ public static class Strings
     public static string Main_Status_ReadInstalledFailedFormat => Get(nameof(Main_Status_ReadInstalledFailedFormat));
     public static string Main_Status_CancelledPendingFormat => Get(nameof(Main_Status_CancelledPendingFormat));
     public static string Main_Status_CancelledUploadFormat => Get(nameof(Main_Status_CancelledUploadFormat));
+    public static string Main_Status_CancelledBeforeUploadFormat => Get(nameof(Main_Status_CancelledBeforeUploadFormat));
     public static string Main_Status_CancelAfterInstallFormat => Get(nameof(Main_Status_CancelAfterInstallFormat));
     public static string Main_Status_UninstallConflictFormat => Get(nameof(Main_Status_UninstallConflictFormat));
     public static string Main_Status_UninstallQueuedFormat => Get(nameof(Main_Status_UninstallQueuedFormat));
@@ -530,6 +541,7 @@ public static class Strings
     public static string Main_Scan_StopAndSaveToolTip => Get(nameof(Main_Scan_StopAndSaveToolTip));
     public static string Main_Scan_StoppingAndSaving => Get(nameof(Main_Scan_StoppingAndSaving));
     public static string Main_Status_ScanStoppedSaved => Get(nameof(Main_Status_ScanStoppedSaved));
+    public static string Main_Status_ScanBusyWait => Get(nameof(Main_Status_ScanBusyWait));
     public static string Main_Status_ScanSkippedAllIncrementalRoots => Get(nameof(Main_Status_ScanSkippedAllIncrementalRoots));
     public static string Main_Menu_InstallOptions => Get(nameof(Main_Menu_InstallOptions));
     public static string Dialog_OK => Get(nameof(Dialog_OK));
@@ -554,6 +566,8 @@ public static class Strings
     public static string License_ThirdPartyDialog_Body => Get(nameof(License_ThirdPartyDialog_Body));
     public static string License_ThirdPartyDialog_OpenFolder => Get(nameof(License_ThirdPartyDialog_OpenFolder));
     public static string License_Dialog_Close => Get(nameof(License_Dialog_Close));
+    public static string License_Dialog_Copied => Get(nameof(License_Dialog_Copied));
+    public static string License_Dialog_CopyAll => Get(nameof(License_Dialog_CopyAll));
     public static string License_Dialog_MissingPathFormat => Get(nameof(License_Dialog_MissingPathFormat));
     public static string License_Dialog_OpenFileFailedFormat => Get(nameof(License_Dialog_OpenFileFailedFormat));
     public static string Main_Status_DbIntegrityFailedFormat => Get(nameof(Main_Status_DbIntegrityFailedFormat));
@@ -565,4 +579,16 @@ public static class Strings
     public static string Main_Scan_ProgressEnumeratingDoneFormat => Get(nameof(Main_Scan_ProgressEnumeratingDoneFormat));
     public static string Main_Scan_ProgressRootPhaseFormat => Get(nameof(Main_Scan_ProgressRootPhaseFormat));
     public static string Main_Scan_ProgressRootPhaseDoneFormat => Get(nameof(Main_Scan_ProgressRootPhaseDoneFormat));
+    public static string Main_Toolbar_OpenShshChecker => Get(nameof(Main_Toolbar_OpenShshChecker));
+    public static string Main_Toolbar_OpenShshCheckerToolTip => Get(nameof(Main_Toolbar_OpenShshCheckerToolTip));
+    public static string Main_Shsh_DialogTitle => Get(nameof(Main_Shsh_DialogTitle));
+    public static string Main_Shsh_MissingExe => Get(nameof(Main_Shsh_MissingExe));
+    public static string Main_Shsh_LaunchFailedFormat => Get(nameof(Main_Shsh_LaunchFailedFormat));
+    public static string App_SingleInstance_SessionFallbackLog => Get(nameof(App_SingleInstance_SessionFallbackLog));
+    public static string Settings_Security_SingleInstanceFallbackWarning => Get(nameof(Settings_Security_SingleInstanceFallbackWarning));
+    public static string Main_Toolbar_OpenIdeviceWeb => Get(nameof(Main_Toolbar_OpenIdeviceWeb));
+    public static string Main_Toolbar_OpenIdeviceWebToolTip => Get(nameof(Main_Toolbar_OpenIdeviceWebToolTip));
+    public static string Main_IdeviceWeb_DialogTitle => Get(nameof(Main_IdeviceWeb_DialogTitle));
+    public static string Main_IdeviceWeb_MissingExe => Get(nameof(Main_IdeviceWeb_MissingExe));
+    public static string Main_IdeviceWeb_LaunchFailedFormat => Get(nameof(Main_IdeviceWeb_LaunchFailedFormat));
 }

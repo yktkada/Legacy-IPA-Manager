@@ -275,6 +275,18 @@
                     theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.IndexBrowse}"
                     Height="{DynamicResource Theme_ToolbarControlHeight}" Padding="12,0" Margin="8,0,0,0"
                     ToolTip="{x:Static res:Strings.Main_Toolbar_OpenIndexToolTip}" />
+            <Button x:Name="OpenCyDownloadButton" Content="{x:Static res:Strings.Main_Toolbar_OpenCyDownload}" Click="OnOpenCyDownloadClick"
+                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Network}"
+                    Height="{DynamicResource Theme_ToolbarControlHeight}" Padding="12,0" Margin="8,0,0,0"
+                    ToolTip="{x:Static res:Strings.Main_Toolbar_OpenCyDownloadToolTip}" />
+            <Button x:Name="OpenShshCheckerButton" Content="{x:Static res:Strings.Main_Toolbar_OpenShshChecker}" Click="OnOpenShshCheckerClick"
+                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Tickets}"
+                    Height="{DynamicResource Theme_ToolbarControlHeight}" Padding="12,0" Margin="8,0,0,0"
+                    ToolTip="{x:Static res:Strings.Main_Toolbar_OpenShshCheckerToolTip}" />
+            <Button x:Name="OpenIdeviceWebButton" Content="{x:Static res:Strings.Main_Toolbar_OpenIdeviceWeb}" Click="OnOpenIdeviceWebClick"
+                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Network}"
+                    Height="{DynamicResource Theme_ToolbarControlHeight}" Padding="12,0" Margin="8,0,0,0"
+                    ToolTip="{x:Static res:Strings.Main_Toolbar_OpenIdeviceWebToolTip}" />
             <!-- 设置入口（2026-11-02 用户定：工具条最右，独立窗口） -->
             <Button x:Name="SettingsButton" Content="{x:Static res:Strings.Main_Toolbar_Settings}" Click="OnOpenSettingsClick"
                     theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Settings}"

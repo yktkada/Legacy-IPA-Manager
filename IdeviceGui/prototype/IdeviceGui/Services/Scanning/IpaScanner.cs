@@ -181,7 +181,31 @@ internal sealed class IpaScanner
         var rows = PackageStore.LoadByRoot(_db, scanRootId);
         var otherRootFileIdRows = PackageStore.LoadOtherRootsFileId(_db, scanRootId);
         var changes = Reconcile(scanRootId, files, rows, otherRootFileIdRows, UtcText.Now(), result);
-        PackageStore.Save(_db, changes);
+        _saveRetryDeadline = Environment.TickCount64 + SaveRetryBudgetMs;
+        var listSave = SaveWithRetry(
+            () => PackageStore.Save(_db, changes),
+            $"列表对账 {changes.Count} 行",
+            _log,
+            ct,
+            _saveRetryDeadline,
+            SaveRetryAttempts,
+            SaveRetryDelayMs);
+        if (listSave.Status == SaveAttemptStatus.Cancelled)
+        {
+            result.StoppedAndSaved = true;
+            result.ListPhaseMs = sw.ElapsedMilliseconds;
+            result.TotalMs = sw.ElapsedMilliseconds;
+            return result;
+        }
+        if (listSave.Status != SaveAttemptStatus.Saved)
+        {
+            var errMsg = $"列表对账写库失败（已尝试 {listSave.Attempts} 次）：{listSave.Error?.GetType().Name}: {listSave.Error?.Message}";
+            _log?.Invoke(errMsg);
+            result.Error = errMsg;
+            result.ListPhaseMs = sw.ElapsedMilliseconds;
+            result.TotalMs = sw.ElapsedMilliseconds;
+            return result;
+        }
         // P2-10：对账期间被替换/身份翻转/下线的旧行通知上屏（非扫描状态或有观察者时保持一致）
         var deactivated = changes.Where(r => !r.ExistsFlag).ToList();
         if (deactivated.Count > 0)
@@ -1092,7 +1116,7 @@ internal sealed class IpaScanner
             // 取消 / 异常也必须收尾提交者，否则 BlockingCollection 与消费者并发 Dispose
             // 会留下未观察 ObjectDisposedException 和滞留线程（审核报告 P1-1 实测 1–4 条异常、线程 +3/+7）。
             try { queue.CompleteAdding(); }
-            catch (ObjectDisposedException) { }
+            catch (ObjectDisposedException) { /* best-effort: blocking collection already completed/disposed */ }
 
             try { committer.GetAwaiter().GetResult(); }
             catch (Exception ex)
@@ -1358,8 +1382,8 @@ internal sealed class IpaScanner
             {
                 if (!File.Exists(filePath)) return null;
                 Interlocked.Increment(ref _iconCacheHits);
-                try { File.SetLastWriteTimeUtc(filePath, DateTime.UtcNow); } catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                try { File.SetLastWriteTimeUtc(filePath, DateTime.UtcNow); } catch (IOException) { /* best-effort: touch icon mtime for LRU without failing scan */ }
+                catch (UnauthorizedAccessException) { /* best-effort: icon file access restricted for mtime update */ }
             }
             else
             {
@@ -1370,13 +1394,12 @@ internal sealed class IpaScanner
                 try
                 {
                     File.Move(temp, filePath);          // 目标已存在会抛 IOException → 别人写好了，删临时文件
+                    Interlocked.Increment(ref _iconNewFiles);
                 }
                 catch (IOException)
                 {
                     File.Delete(temp);
                 }
-
-                Interlocked.Increment(ref _iconNewFiles);
             }
 
             return key;

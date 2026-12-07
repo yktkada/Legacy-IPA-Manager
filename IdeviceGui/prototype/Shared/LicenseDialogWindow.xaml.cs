@@ -12,18 +12,23 @@ internal sealed record LicenseDialogOptions(
     string ActionPath,
     string CloseButtonText,
     string MissingPathFormat,
-    string? OpenFileFailedFormat = null);
+    string? OpenFileFailedFormat = null,
+    string? CopyButtonText = null,
+    string? CopiedStatusText = null);
 
 public partial class LicenseDialogWindow : Window
 {
     private readonly string _actionPath;
     private readonly string _missingPathFormat;
     private readonly string? _openFileFailedFormat;
+    private readonly string? _copiedStatusText;
 
     internal LicenseDialogWindow(LicenseDialogOptions options)
     {
 #if IDEVICEINDEX
         IdeviceIndex.AppTheme.EnsureForWindow(this);
+#elif CYDOWNLOADREFRESH
+        CyDownloadRefresh.Views.AppTheme.EnsureForWindow(this);
 #else
         IdeviceGui.Views.AppTheme.EnsureForWindow(this);
 #endif
@@ -35,6 +40,7 @@ public partial class LicenseDialogWindow : Window
         _actionPath = options.ActionPath;
         _missingPathFormat = options.MissingPathFormat;
         _openFileFailedFormat = options.OpenFileFailedFormat;
+        _copiedStatusText = options.CopiedStatusText;
 
         if (string.IsNullOrWhiteSpace(options.ActionButtonText) || string.IsNullOrWhiteSpace(options.ActionPath))
         {
@@ -43,6 +49,12 @@ public partial class LicenseDialogWindow : Window
         else
         {
             ActionButton.Content = options.ActionButtonText;
+        }
+
+        if (!string.IsNullOrWhiteSpace(options.CopyButtonText))
+        {
+            CopyButton.Content = options.CopyButtonText;
+            CopyButton.Visibility = Visibility.Visible;
         }
 
         CloseButton.Content = options.CloseButtonText;
@@ -56,7 +68,9 @@ public partial class LicenseDialogWindow : Window
         string actionButtonText,
         string closeButtonText,
         string missingPathFormat,
-        string? openFileFailedFormat = null)
+        string? openFileFailedFormat = null,
+        string? copyButtonText = null,
+        string? copiedStatusText = null)
     {
         var licensePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "LICENSE"));
         var body = File.Exists(licensePath)
@@ -71,7 +85,9 @@ public partial class LicenseDialogWindow : Window
             ActionPath: licensePath,
             CloseButtonText: closeButtonText,
             MissingPathFormat: missingPathFormat,
-            OpenFileFailedFormat: openFileFailedFormat))
+            OpenFileFailedFormat: openFileFailedFormat,
+            CopyButtonText: copyButtonText,
+            CopiedStatusText: copiedStatusText))
         {
             Owner = owner,
         };
@@ -85,7 +101,9 @@ public partial class LicenseDialogWindow : Window
         string bodyText,
         string actionButtonText,
         string closeButtonText,
-        string missingPathFormat)
+        string missingPathFormat,
+        string? copyButtonText = null,
+        string? copiedStatusText = null)
     {
         var licensesDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "LICENSES"));
         var dialog = new LicenseDialogWindow(new LicenseDialogOptions(
@@ -95,7 +113,9 @@ public partial class LicenseDialogWindow : Window
             ActionButtonText: actionButtonText,
             ActionPath: licensesDir,
             CloseButtonText: closeButtonText,
-            MissingPathFormat: missingPathFormat))
+            MissingPathFormat: missingPathFormat,
+            CopyButtonText: copyButtonText,
+            CopiedStatusText: copiedStatusText))
         {
             Owner = owner,
         };
@@ -127,7 +147,7 @@ public partial class LicenseDialogWindow : Window
         {
             if (Directory.Exists(_actionPath))
             {
-#if IDEVICEINDEX
+#if IDEVICEINDEX || CYDOWNLOADREFRESH
                 const string elevatedSwitch = "--open-folder";
 #else
                 const string elevatedSwitch = "--reveal-path";
@@ -192,6 +212,37 @@ public partial class LicenseDialogWindow : Window
         if (!string.IsNullOrWhiteSpace(format))
             return string.Format(format, fileName, errorMessage ?? "");
         return string.IsNullOrWhiteSpace(errorMessage) ? fileName : $"{fileName}: {errorMessage}";
+    }
+
+    internal static bool TryCopyText(
+        string? text,
+        out string? errorMessage,
+        Action<string>? copyAction = null)
+    {
+        try
+        {
+            (copyAction ?? Clipboard.SetText)(text ?? "");
+            errorMessage = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            return false;
+        }
+    }
+
+    private void OnCopyClick(object sender, RoutedEventArgs e)
+    {
+        if (TryCopyText(BodyTextBox.Text, out var errorMessage))
+        {
+            if (!string.IsNullOrWhiteSpace(_copiedStatusText))
+                StatusTextBlock.Text = _copiedStatusText;
+        }
+        else if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            StatusTextBlock.Text = errorMessage;
+        }
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e) => Close();

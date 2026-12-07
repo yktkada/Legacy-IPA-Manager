@@ -1,0 +1,62 @@
+<Window x:Class="CyDownloadRefresh.Views.GroupManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="clr-namespace:CyDownloadRefresh.Resources"
+        Title="{x:Static res:Strings.GroupMgr_Title}"
+        Width="740" Height="520"
+        MinWidth="580" MinHeight="420"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <DockPanel Margin="{DynamicResource Theme_DialogMargin}" UseLayoutRounding="True">
+        <DockPanel DockPanel.Dock="Bottom" Margin="{DynamicResource Theme_DialogButtonBarMargin}">
+            <TextBlock x:Name="ErrorText" VerticalAlignment="Center" Foreground="{DynamicResource Theme_ErrorTextBrush}"
+                       TextTrimming="CharacterEllipsis" Margin="0,0,12,0" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="{x:Static res:Strings.Dialog_OK}" Style="{DynamicResource Theme_AccentButtonStyle}"
+                        Width="82" IsDefault="True" Click="OnOkClick" />
+                <Button Content="{x:Static res:Strings.Dialog_Cancel}" Width="82" Margin="8,0,0,0"
+                        IsCancel="True" Click="OnCancelClick" />
+            </StackPanel>
+        </DockPanel>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <DockPanel Grid.Column="0">
+                <TextBlock DockPanel.Dock="Top" Text="{x:Static res:Strings.GroupMgr_Groups}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <TextBox x:Name="GroupNameBox" Margin="0,0,0,6" ToolTip="{x:Static res:Strings.GroupMgr_NewGroupHint}" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="{x:Static res:Strings.GroupMgr_AddGroup}" Padding="8,0" Margin="0,0,6,0" Click="OnAddGroupClick" />
+                        <Button x:Name="RenameGroupBtn" Content="{x:Static res:Strings.GroupMgr_RenameGroup}" Padding="8,0" Margin="0,0,6,0" Click="OnRenameGroupClick" />
+                        <Button x:Name="DeleteGroupBtn" Content="{x:Static res:Strings.GroupMgr_DeleteGroup}" Padding="8,0" Click="OnDeleteGroupClick" />
+                    </StackPanel>
+                </StackPanel>
+                <ListBox x:Name="GroupsList" Style="{DynamicResource Theme_CardListBoxStyle}"
+                         SelectionChanged="OnGroupSelectionChanged" DisplayMemberPath="DisplayLabel" />
+            </DockPanel>
+
+            <DockPanel Grid.Column="2">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="AddSelectedBtn"
+                                Style="{DynamicResource Theme_AccentButtonStyle}"
+                                Padding="10,0" Margin="0,0,6,0" Click="OnAddSelectedPackagesClick" Visibility="Collapsed" />
+                        <Button x:Name="RemoveMemberBtn" Content="{x:Static res:Strings.GroupMgr_RemoveMember}"
+                                Padding="8,0" Click="OnRemoveMemberClick" />
+                    </StackPanel>
+                    <TextBlock Text="{x:Static res:Strings.GroupMgr_Members}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </DockPanel>
+                <ListBox x:Name="MembersList" Style="{DynamicResource Theme_CardListBoxStyle}"
+                         SelectionMode="Extended"
+                         SelectionChanged="OnMemberSelectionChanged"
+                         KeyDown="OnMembersKeyDown"
+                         DisplayMemberPath="DisplayText" />
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</Window>

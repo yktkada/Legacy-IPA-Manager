@@ -98,25 +98,24 @@ public sealed class ConcurrencyTests
             insert.ExecuteNonQuery();
         }
 
-        var holdMs = 800;
+        using var scanStarted = new ManualResetEventSlim(false);
         var scanTask = Task.Run(() =>
         {
-            Thread.Sleep(100);   // 让扫描先读到"没有变化"，再撞上写锁
-            var watch = System.Diagnostics.Stopwatch.StartNew();
-            var result = harness.Scanner.ScanAsync(harness.Root.Id, harness.Root.Path).GetAwaiter().GetResult();
-            watch.Stop();
-            return (Result: result, Ms: watch.ElapsedMilliseconds);
+            scanStarted.Set();
+            return harness.Scanner.ScanAsync(harness.Root.Id, harness.Root.Path).GetAwaiter().GetResult();
         });
 
-        Thread.Sleep(holdMs);
+        var ct = TestContext.Current.CancellationToken;
+        Assert.True(scanStarted.Wait(5000, ct));
+        await Task.Delay(200, ct);
+        Assert.False(scanTask.IsCompleted);
+
         tx.Commit();
 
-        var (result, elapsedMs) = await scanTask;
+        var result = await scanTask;
 
         Assert.Equal(1, result.Added);
         Assert.Single(harness.Rows());
-        // 等了锁：耗时应明显长于无锁情况（只记录趋势，不设硬阈值）
-        Assert.True(elapsedMs >= holdMs - 200, $"应当等锁，实际 {elapsedMs} ms");
     }
 
     // ── P2-3：短超时写（写探测 / 设备快照）要真的"很快就放弃" ───────────────

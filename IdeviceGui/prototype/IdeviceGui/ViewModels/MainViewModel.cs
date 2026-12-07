@@ -104,6 +104,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private DispatcherTimer? _progressHideTimer;
     private FileLog? _fileLog;
     private string? _dbError;
+    internal string? DatabaseError => _dbError;
 
     /// <summary>文件日志是否开启（设置键 Log.ToFile；2026-11-02 起可在设置窗口改）。</summary>
     private bool _logToFile;
@@ -209,6 +210,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private int _multiSelectedCount;
     private IReadOnlyList<LibraryRow> _visibleFilteredRows = Array.Empty<LibraryRow>();
     private Dictionary<LibraryRow, int> _visibleRowIndexByRow = new();
+    private IReadOnlyList<LibraryRow> _dragScopeRows = Array.Empty<LibraryRow>();
+    private Dictionary<LibraryRow, int> _dragScopeIndexByRow = new();
     private HashSet<LibraryRow> _dragBaseSelection = new();
     private int _dragAnchorIndex = -1;
     private int _dragPrevFirst = -1;
@@ -302,6 +305,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private bool _statusIsError;
     private DateTime _errorStickyUntilUtc;
     private readonly ConcurrentDictionary<string, DateTime> _timedOutRoots = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, Task> _inFlightRootProbes = new(StringComparer.OrdinalIgnoreCase);
+    internal Func<string, bool>? FileExistsProbeForTest { get; set; }
+    internal TimeSpan? SingleFileProbeTimeoutForTest { get; set; }
+    internal int ActiveInFlightProbeCountForTest => _inFlightRootProbes.Count;
 
     /// <summary>底部重要提示历史（最新一条在最下方，仅保留最近 50 条）。</summary>
     public ObservableCollection<StatusNotice> StatusHistory { get; } = new();
@@ -358,7 +365,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         OnPropertyChanged(nameof(CanStopAndSaveScan));
         ScanProgressText = Strings.Main_Scan_StoppingAndSaving;
         try { _scanStopAndSaveCts?.Cancel(); }
-        catch (ObjectDisposedException) { }
+        catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
     }
 
     /// <summary>资料库视图当前是否可交互（扫描中或筛选操作中为 false）。</summary>
@@ -467,12 +474,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
 
         RescanCommand = new AsyncRelayCommand(ManualScanAsync,
-            () => !_shuttingDown && _activeScanTask is not { IsCompleted: false });   // 手动快速刷新（扫描中禁用，P2-6）
+            () => !_shuttingDown && _activeScanTask is not { IsCompleted: false } && Volatile.Read(ref _manualScanRunning) == 0);   // 手动快速刷新（扫描/调根中禁用，P2-6 / M4-2）
         RescanCommand.Failed += ReportError;
 
         // 全量重扫（2026-10-31 用户要）：连已成功的行也重新解析，补旧版本入库后为空的深字段
         RescanAllCommand = new AsyncRelayCommand(ManualRescanAllAsync,
-            () => !_shuttingDown && _activeScanTask is not { IsCompleted: false });
+            () => !_shuttingDown && _activeScanTask is not { IsCompleted: false } && Volatile.Read(ref _manualScanRunning) == 0);
         RescanAllCommand.Failed += ReportError;
 
         // 全局未处理异常（App 级）也进状态栏 + 日志。事件可能来自任意线程（AppDomain / 线程池），
@@ -578,7 +585,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             if (value) _ = SafeFireAndForget.Run(RefreshDeviceAppsAsync, "刷新设备应用");
             else
             {
-                try { _deviceAppsCts?.Cancel(); } catch (ObjectDisposedException) { }
+                try { _deviceAppsCts?.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
                 ExitDeviceAppsMultiSelect();
             }
             JumpBucketsChanged?.Invoke();
@@ -957,7 +964,29 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     public bool BeginDragSelection(LibraryRow anchor)
     {
         if (!IsMultiSelectMode || anchor.IsGroup || anchor.IsAppendedSeparator) return false;
-        if (!_visibleRowIndexByRow.TryGetValue(anchor, out var anchorIndex)) return false;
+
+        if (_visibleRowIndexByRow.TryGetValue(anchor, out var anchorIndex) &&
+            LibraryRows.Count == _visibleFilteredRows.Count)
+        {
+            _dragScopeRows = _visibleFilteredRows;
+            _dragScopeIndexByRow = _visibleRowIndexByRow;
+        }
+        else
+        {
+            var scope = new List<LibraryRow>(LibraryRows.Count);
+            var scopeIndex = new Dictionary<LibraryRow, int>(LibraryRows.Count);
+            for (var i = 0; i < LibraryRows.Count; i++)
+            {
+                var item = LibraryRows[i];
+                if (item.IsGroup || item.IsAppendedSeparator) continue;
+                scopeIndex[item] = scope.Count;
+                scope.Add(item);
+            }
+            if (!scopeIndex.TryGetValue(anchor, out anchorIndex)) return false;
+            _dragScopeRows = scope;
+            _dragScopeIndexByRow = scopeIndex;
+        }
+
         _dragBaseSelection = _libraryView.AllFiles
             .Where(r => !r.IsGroup && r.IsMultiSelected)
             .ToHashSet();
@@ -971,14 +1000,16 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     public void SelectDragRange(LibraryRow anchor, LibraryRow current)
     {
         if (!IsMultiSelectMode) return;
+        var scopeRows = _dragScopeRows.Count > 0 ? _dragScopeRows : _visibleFilteredRows;
+        var scopeIndex = _dragScopeRows.Count > 0 ? _dragScopeIndexByRow : _visibleRowIndexByRow;
         if (_dragAnchorIndex >= 0 &&
-            _dragAnchorIndex < _visibleFilteredRows.Count &&
-            ReferenceEquals(_visibleFilteredRows[_dragAnchorIndex], anchor) &&
-            _visibleRowIndexByRow.TryGetValue(current, out var currentIndex))
+            _dragAnchorIndex < scopeRows.Count &&
+            ReferenceEquals(scopeRows[_dragAnchorIndex], anchor) &&
+            scopeIndex.TryGetValue(current, out var currentIndex))
         {
             var beforeCount = _multiSelectedCount;
             MultiSelectRange.ApplyIncremental(
-                _visibleFilteredRows,
+                scopeRows,
                 _dragAnchorIndex,
                 currentIndex,
                 ref _dragPrevFirst,
@@ -992,7 +1023,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
 
         if (!MultiSelectRange.Apply(
-                _visibleFilteredRows,
+                scopeRows,
                 anchor,
                 current,
                 _dragBaseSelection,
@@ -1383,6 +1414,11 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     internal void SaveGridColumns(IReadOnlyList<GridColumnState> states) =>
         LibraryColumns.Save(_db, states, line => _fileLog?.Write(line));
 
+    internal void MarkSettingsWriteIncompleteForClosing()
+    {
+        _settingsWriteIncomplete = true;
+    }
+
     /// <summary>关窗：取消所有泵与子进程，确保不留孤儿进程（B1 判据）；最后关库与文件日志。</summary>
     public async Task ShutdownAsync(Action<string>? reportStep = null)
     {
@@ -1404,8 +1440,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         var deviceAppsCts = Interlocked.Exchange(ref _deviceAppsCts, null);
         if (deviceAppsCts is not null)
         {
-            try { deviceAppsCts.Cancel(); } catch (ObjectDisposedException) { }
-            try { deviceAppsCts.Dispose(); } catch (ObjectDisposedException) { }
+            try { deviceAppsCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
+            try { deviceAppsCts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
         }
 
         foreach (var udid in _reconnectTimers.Keys.ToList())
@@ -1428,7 +1464,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 _importPipeServer = null;
             }
 
-            try { _lifetimeCts.Cancel(); } catch (ObjectDisposedException) { }
+            try { _lifetimeCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
 
             var pendingScan = _activeScanTask;
             if (pendingScan is { IsCompleted: false })
@@ -1579,20 +1615,22 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
 
         // 全局异常可能从 AppDomain / 线程池线程进来：ObservableCollection 跨线程必抛，
-        // 原来被 try{}catch{} 吞掉 → 日志只剩 crash.log。这里统一切回 UI 线程（审核 P1-2）。
+        // 原来被 try{}catch { /* best-effort: status/log dispatch or cancel teardown */ } 吞掉 → 日志只剩 crash.log。这里统一切回 UI 线程（审核 P1-2）。
         if (!RunOnUi(() =>
             {
                 _errorStickyUntilUtc = DateTime.UtcNow + ErrorStickyDuration;
                 RecordStatusHistory(message, isError: true);
                 StatusMessage = message;
                 StatusIsError = true;
-                try { AppendLog(logText, LogKind.Error); } catch { }
+                try { AppendLog(logText, LogKind.Error); } catch { /* best-effort: status/log dispatch or cancel teardown */ }
             }))
         {
             // Dispatcher 已异常关闭（没走到上面的 _shuttingDown 分支）：至少把原因留在文件日志里
-            try { _fileLog?.Write(logText); } catch { }
+            try { _fileLog?.Write(logText); } catch { /* best-effort: status/log dispatch or cancel teardown */ }
         }
     }
+
+    internal static Func<Action, bool>? RunOnUiOverrideForTest { get; set; }
 
     /// <summary>
     /// 在 UI 线程上执行 <paramref name="action"/>（已在 UI 线程则直接执行，后台线程则投递）。
@@ -1600,6 +1638,9 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// </summary>
     private static bool RunOnUi(Action action)
     {
+        if (RunOnUiOverrideForTest is { } testDispatch)
+            return testDispatch(action);
+
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
         if (dispatcher is null || dispatcher.CheckAccess())
         {
@@ -1607,10 +1648,13 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             return true;
         }
 
+        if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+            return false;
+
         try
         {
-            dispatcher.BeginInvoke(action);
-            return true;
+            var op = dispatcher.BeginInvoke(action);
+            return op.Status != System.Windows.Threading.DispatcherOperationStatus.Aborted;
         }
         catch (Exception)
         {
@@ -1832,12 +1876,13 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
     private async Task OpenDatabaseAsync()
     {
+        var diagLines = new List<string>();
         try
         {
             var databasePath = Path.Combine(AppPaths.DataDirectory, "library.db");
             var init = await Task.Run(() =>
             {
-                var db = AppDatabase.Open(databasePath);
+                var db = AppDatabase.Open(databasePath, diagLines.Add);
                 var logToFile = SettingsStore.GetBool(db, SettingsStore.LogToFile, fallback: false);
                 var modeRaw = SettingsStore.GetString(db, SettingsStore.LogPanelMode);
                 var langRaw = SettingsStore.GetString(db, UiLanguage.SettingKey);
@@ -1996,6 +2041,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
             AppendLog($"数据库就绪：{databasePath}（user_version={db.UserVersion}，journal_mode={db.JournalMode}，" +
                       $"busy_timeout={db.BusyTimeout} ms，文件日志={(logToFile ? "开" : "关")}）", LogKind.Detail);
+            if (App.UsedSessionSingleInstanceFallback)
+                AppendLog(Strings.App_SingleInstance_SessionFallbackLog, LogKind.Error);
+            if (App.SingleInstanceUnknown)
+                AppendLog(Strings.App_SingleInstance_UnknownContinue, LogKind.Error);
             if (AppPaths.ActiveDataDirectoryOverride is { } dataOverride)
                 AppendLog($"数据目录已被测试参数覆盖：{dataOverride}", LogKind.Detail);
             if (!string.IsNullOrWhiteSpace(db.RecoveredFromCorruptionBackupPath))
@@ -2015,10 +2064,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         catch (Exception ex)
         {
             _dbError = "数据库不可用（" + ex.GetType().Name + "）：" + ex.Message;
-            // 数据目录可能不可写，但 logs 目录是启动自检保证过的：至少把原因留在文件里
+            // 数据目录可能不可写，但 logs 目录是启动自检保证过的：至少把原因与诊断信息留在文件里
             _fileLog ??= new FileLog(AppPaths.LogsDirectory, enabled: true);
+            foreach (var diag in diagLines)
+                _fileLog.Write("[DB-Diag] " + diag);
             _fileLog.Write(_dbError);
-            // 用户 2026-10-31：开库失败必须**红字可见**（否则界面空白、以为"没数据"）
+            // 用户 2026-10-31 / M8-1：开库失败必须明确报错并暴露，绝不静默为空
             ReportError(
                 Strings.Format(nameof(Strings.Main_Status_DbUnavailableFormat), _dbError, AppPaths.DataDirectory),
                 logMessage: _dbError + " —— 资料库扫描与持久化不可用（数据目录：" + AppPaths.DataDirectory + "）");
@@ -2840,7 +2891,21 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }).ConfigureAwait(false);
 
         if (writeError is not null)
+        {
+            // M4-4：写库失败时把本批键值重并回待写队列（同键以队列里后写入的新值为准），下一次保存/Flush 仍可重试落库
+            lock (_settingsWriteGate)
+            {
+                var merged = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var kv in batch)
+                    merged[kv.Key] = kv.Value;
+                foreach (var kv in _pendingSettingsWrites)
+                    merged[kv.Key] = kv.Value;
+                _pendingSettingsWrites.Clear();
+                foreach (var kv in merged)
+                    _pendingSettingsWrites.Add(kv);
+            }
             ExceptionDispatchInfo.Capture(writeError).Throw();
+        }
     }
 
     /// <summary>点列头：切换排序、持久化到 <c>Grid.Sort</c> 并重排（2026-11-01 用户定：记忆偏好）。</summary>
@@ -2860,7 +2925,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         var cts = _libraryBuildCts;
         _libraryBuildCts = null;
         if (cts is null) return;
-        try { cts.Cancel(); } catch { }
+        try { cts.Cancel(); } catch { /* best-effort: status/log dispatch or cancel teardown */ }
         cts.Dispose();
     }
 
@@ -3420,7 +3485,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private async Task RunManualScanAsync(bool forceReparse, string label)
     {
         if (_shuttingDown || _lifetimeCts.IsCancellationRequested) return;
-        if (Interlocked.CompareExchange(ref _manualScanRunning, 1, 0) == 1) return;
+        if (Interlocked.CompareExchange(ref _manualScanRunning, 1, 0) == 1)
+        {
+            ReportStatus(Strings.Main_Status_ScanBusyWait, recordHistory: false);
+            return;
+        }
+        RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
 
         try
         {
@@ -3445,6 +3515,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             // 用完立刻复位：下一次自动/快速扫描必须回到"只解析 Pending/Failed"
             _forceReparseForNextScan = false;
             Volatile.Write(ref _manualScanRunning, 0);
+            RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
         }
     }
 
@@ -3590,7 +3661,11 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             DiskUsage usage;
             try
             {
-                usage = await _cli.QueryDiskUsageAsync(udid, CancellationToken.None).ConfigureAwait(true);
+                usage = await _cli.QueryDiskUsageAsync(udid, _lifetimeCts.Token).ConfigureAwait(true);
+            }
+            catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
+            {
+                return;
             }
             catch (Exception ex)
             {
@@ -4118,7 +4193,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         if (_logToFile != enabled)
         {
             _logToFile = enabled;
-            try { _fileLog?.Dispose(); } catch (ObjectDisposedException) { }
+            try { _fileLog?.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
             _fileLog = new FileLog(AppPaths.LogsDirectory, enabled);
             AppendLog(enabled ? "已打开文件日志：logs\\app.log" : "已关闭文件日志（crash.log 仍写）", LogKind.Detail);
         }
@@ -4166,9 +4241,13 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         if (_isScanningLibrary) RequestStopAndSaveScan();
         if (await WaitForActiveScanToFinishAsync().ConfigureAwait(true) &&
             !_shuttingDown && !_lifetimeCts.IsCancellationRequested)
+        {
+            RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
             return true;
+        }
 
         Volatile.Write(ref _manualScanRunning, 0);
+        RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
         return false;
     }
 
@@ -4409,12 +4488,14 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
         try
         {
-            var udids = await _cli.ListUdidsAsync(CancellationToken.None);
+            var ct = _lifetimeCts.Token;
+            var udids = await _cli.ListUdidsAsync(ct);
             var seen = new HashSet<string>(udids, StringComparer.Ordinal);
             var refreshedUdids = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var udid in udids)
             {
+                ct.ThrowIfCancellationRequested();
                 var existing = Devices.FirstOrDefault(d =>
                     string.Equals(d.Device.Udid, udid, StringComparison.Ordinal));
 
@@ -4428,7 +4509,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                     continue;
                 }
 
-                var probe = await _cli.ProbeAsync(udid, CancellationToken.None);
+                var probe = await _cli.ProbeAsync(udid, ct);
                 if (!probe.Present)
                 {
                     _deviceProbeFailStreak++;   // 在列表里但探测失败 → 计一次（审查 A5 退避用）
@@ -4502,6 +4583,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             {
                 _ = SafeFireAndForget.Run(() => PrefetchInstalledAsync(device.Device.Udid), "回读已安装集合");
             }
+        }
+        catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
+        {
+            // 关窗取消：不记红字错误
         }
         catch (Exception ex)
         {
@@ -4592,7 +4677,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         try
         {
-            var udids = await _cli.ListUdidsAsync(CancellationToken.None);
+            var udids = await _cli.ListUdidsAsync(_lifetimeCts.Token);
             _pollErrorLogged = false;
             var seen = new HashSet<string>(udids, StringComparer.Ordinal);
             var online = Devices.Where(d => d.Device.Online)
@@ -4610,6 +4695,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 _deviceProbeFailStreak = 0;
                 UpdatePollTimerInterval();
             }
+        }
+        catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
+        {
+            // 关窗取消：直接退出轮询
         }
         catch (Exception ex)
         {
@@ -4680,7 +4769,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             {
                 if (_reconnectTimers.TryRemove(new KeyValuePair<string, CancellationTokenSource>(udid, cts)))
                 {
-                    try { cts.Dispose(); } catch (ObjectDisposedException) { }
+                    try { cts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
                 }
             }
         }, "联机恢复");
@@ -4690,8 +4779,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     {
         if (_reconnectTimers.TryRemove(udid, out var cts))
         {
-            try { cts.Cancel(); } catch (ObjectDisposedException) { }
-            try { cts.Dispose(); } catch (ObjectDisposedException) { }
+            try { cts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
+            try { cts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
         }
     }
 
@@ -4723,10 +4812,11 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         try
         {
-            var space = await _cli.QueryDiskUsageAsync(udid, CancellationToken.None);
-            var usage = await _cli.ReadBatteryUsageAsync(udid, CancellationToken.None);
-            var health = await _cli.ReadBatteryHealthAsync(udid, CancellationToken.None);
-            var spec = await _cli.ReadBatterySpecAsync(udid, CancellationToken.None);
+            var ct = _lifetimeCts.Token;
+            var space = await _cli.QueryDiskUsageAsync(udid, ct);
+            var usage = await _cli.ReadBatteryUsageAsync(udid, ct);
+            var health = await _cli.ReadBatteryHealthAsync(udid, ct);
+            var spec = await _cli.ReadBatterySpecAsync(udid, ct);
 
             if (!device.Online) return;   // 中途断电：丢弃这次结果，下次刷新再补
 
@@ -4737,6 +4827,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 $"电量 {(usage.HasValue ? usage.Display : "未知")}、" +
                 $"健康 {(health.HasValue ? device.BatteryHealthText : "未知")}",
                 LogKind.Detail);
+        }
+        catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
+        {
+            // 关窗取消：不记红字错误
         }
         catch (Exception ex)
         {
@@ -4760,10 +4854,14 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         try
         {
             _readback.Invalidate(udid);
-            var apps = await _readback.ListInstalledAsync(udid, CancellationToken.None);
+            var apps = await _readback.ListInstalledAsync(udid, _lifetimeCts.Token);
             sw.Stop();
             _queueEvents.Report(new InstalledAppsEvent(udid, apps));
             AppendLog($"[{udid[..Math.Min(8, udid.Length)]}] 已回读安装列表：{apps.Count} 个 App，{sw.ElapsedMilliseconds} ms", LogKind.Detail);
+        }
+        catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
+        {
+            // 关窗取消：不记红字错误
         }
         catch (Exception ex)
         {
@@ -4789,6 +4887,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
     }
 
+    private bool CheckFileExistsForProbe(string path) => (FileExistsProbeForTest ?? File.Exists)(path);
+
     internal async Task<FileReachability> ProbeFileReachableAsync(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return FileReachability.Missing;
@@ -4801,8 +4901,32 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             _timedOutRoots.TryRemove(rootKey, out _);
         }
 
-        var probeTask = Task.Run(() => File.Exists(path));
-        var completed = await Task.WhenAny(probeTask, Task.Delay(SingleFileProbeTimeout)).ConfigureAwait(true);
+        if (_inFlightRootProbes.TryGetValue(rootKey, out var activeProbe) && !activeProbe.IsCompleted)
+        {
+            _timedOutRoots[rootKey] = DateTime.UtcNow + DriveCircuitBreakDuration;
+            return FileReachability.TimedOut;
+        }
+
+        var probeTask = Task.Run(() => CheckFileExistsForProbe(path));
+        if (!_inFlightRootProbes.TryAdd(rootKey, probeTask))
+        {
+            _ = probeTask.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            _timedOutRoots[rootKey] = DateTime.UtcNow + DriveCircuitBreakDuration;
+            return FileReachability.TimedOut;
+        }
+
+        _ = probeTask.ContinueWith(
+            t =>
+            {
+                _ = t.Exception;
+                _inFlightRootProbes.TryRemove(new KeyValuePair<string, Task>(rootKey, t));
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        var timeout = SingleFileProbeTimeoutForTest ?? SingleFileProbeTimeout;
+        var completed = await Task.WhenAny(probeTask, Task.Delay(timeout)).ConfigureAwait(true);
         if (!ReferenceEquals(completed, probeTask))
         {
             _timedOutRoots[rootKey] = DateTime.UtcNow + DriveCircuitBreakDuration;
@@ -4819,17 +4943,45 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     {
         if (rows.Count == 0) return (rows, false);
 
-        var blockedRoot = rows
-            .Select(r => ResolveRootCircuitKey(r.FilePath))
-            .FirstOrDefault(k => _timedOutRoots.TryGetValue(k, out var until) && DateTime.UtcNow < until);
+        var distinctRoots = rows.Select(r => ResolveRootCircuitKey(r.FilePath)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var blockedRoot = distinctRoots
+            .FirstOrDefault(k =>
+                (_timedOutRoots.TryGetValue(k, out var until) && DateTime.UtcNow < until)
+                || (_inFlightRootProbes.TryGetValue(k, out var active) && !active.IsCompleted));
         if (blockedRoot is not null)
             return (new List<LibraryRow>(), true);
 
-        var probeTask = Task.Run(() => rows.Where(r => File.Exists(r.FilePath)).ToList());
+        var probeTask = Task.Run(() => rows.Where(r => CheckFileExistsForProbe(r.FilePath)).ToList());
+        var registeredRoots = new List<string>(distinctRoots.Count);
+        foreach (var rootKey in distinctRoots)
+        {
+            if (_inFlightRootProbes.TryAdd(rootKey, probeTask))
+                registeredRoots.Add(rootKey);
+        }
+
+        if (registeredRoots.Count != distinctRoots.Count)
+        {
+            foreach (var rootKey in registeredRoots)
+                _inFlightRootProbes.TryRemove(new KeyValuePair<string, Task>(rootKey, probeTask));
+            _ = probeTask.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return (new List<LibraryRow>(), true);
+        }
+
+        _ = probeTask.ContinueWith(
+            t =>
+            {
+                _ = t.Exception;
+                foreach (var rootKey in registeredRoots)
+                    _inFlightRootProbes.TryRemove(new KeyValuePair<string, Task>(rootKey, t));
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
         var completed = await Task.WhenAny(probeTask, Task.Delay(BatchFileProbeTimeout)).ConfigureAwait(true);
         if (!ReferenceEquals(completed, probeTask))
         {
-            foreach (var rootKey in rows.Select(r => ResolveRootCircuitKey(r.FilePath)).Distinct(StringComparer.OrdinalIgnoreCase))
+            foreach (var rootKey in distinctRoots)
                 _timedOutRoots[rootKey] = DateTime.UtcNow + DriveCircuitBreakDuration;
             return (new List<LibraryRow>(), true);
         }
@@ -4900,7 +5052,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// </summary>
     internal void CancelQueuedItem(DeviceQueueViewModel queue, Guid jobId, string displayName)
     {
-        var outcome = _queue.Cancel(queue.Device.Udid, jobId);
+        var outcome = _queue.Cancel(queue.Device.Udid, jobId, out var wasUploading);
         switch (outcome)
         {
             case QueueService.CancelOutcome.CancelledPending:
@@ -4909,8 +5061,16 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 break;
 
             case QueueService.CancelOutcome.CancelledRunning:
-                AppendLog($"已取消（上传中断）：{displayName}", LogKind.End, queue.Device);
-                ReportStatus(Strings.Format(nameof(Strings.Main_Status_CancelledUploadFormat), queue.Device.ShortName, displayName));
+                if (wasUploading)
+                {
+                    AppendLog($"已取消（上传中断）：{displayName}", LogKind.End, queue.Device);
+                    ReportStatus(Strings.Format(nameof(Strings.Main_Status_CancelledUploadFormat), queue.Device.ShortName, displayName));
+                }
+                else
+                {
+                    AppendLog($"已取消（未开始执行）：{displayName}", LogKind.End, queue.Device);
+                    ReportStatus(Strings.Format(nameof(Strings.Main_Status_CancelledBeforeUploadFormat), queue.Device.ShortName, displayName));
+                }
                 break;
 
             case QueueService.CancelOutcome.ScheduledAfterInstall:
@@ -5135,8 +5295,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         var oldCts = Interlocked.Exchange(ref _deviceAppsCts, cts);
         if (oldCts is not null)
         {
-            try { oldCts.Cancel(); } catch (ObjectDisposedException) { }
-            try { oldCts.Dispose(); } catch (ObjectDisposedException) { }
+            try { oldCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
+            try { oldCts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
         }
         var token = cts.Token;
 
@@ -5241,7 +5401,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         {
             if (ReferenceEquals(Interlocked.CompareExchange(ref _deviceAppsCts, null, cts), cts))
             {
-                try { cts.Dispose(); } catch (ObjectDisposedException) { }
+                try { cts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
             }
         }
     }

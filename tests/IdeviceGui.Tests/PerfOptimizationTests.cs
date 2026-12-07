@@ -441,7 +441,30 @@ public sealed class PerfOptimizationTests
             var rendered = Assert.IsType<string>(formatMethod.Invoke(null, [format, @"D:\App\LICENSE", err]));
             Assert.Contains("LICENSE", rendered);
             Assert.Contains("notepad missing", rendered);
+
+            var tryCopyMethod = dialogType.GetMethod("TryCopyText", flags)!;
+            string? copiedPayload = null;
+            object?[] copyOkArgs = ["sample text", null, (Action<string>)(t => copiedPayload = t)];
+            Assert.True(Assert.IsType<bool>(tryCopyMethod.Invoke(null, copyOkArgs)));
+            Assert.Null(copyOkArgs[1]);
+            Assert.Equal("sample text", copiedPayload);
+
+            object?[] copyFailArgs =
+            [
+                "sample text",
+                null,
+                (Action<string>)(_ => throw new InvalidOperationException("clipboard locked")),
+            ];
+            Assert.False(Assert.IsType<bool>(tryCopyMethod.Invoke(null, copyFailArgs)));
+            Assert.Contains("clipboard locked", Assert.IsType<string>(copyFailArgs[1]));
         }
+
+        Assert.False(string.IsNullOrWhiteSpace(IdeviceGui.Resources.Strings.License_Dialog_CopyAll));
+        Assert.False(string.IsNullOrWhiteSpace(IdeviceGui.Resources.Strings.License_Dialog_Copied));
+        Assert.False(string.IsNullOrWhiteSpace(IdeviceIndex.Resources.Strings.License_Dialog_CopyAll));
+        Assert.False(string.IsNullOrWhiteSpace(IdeviceIndex.Resources.Strings.License_Dialog_Copied));
+        Assert.False(string.IsNullOrWhiteSpace(CyDownloadRefresh.Resources.Strings.License_Dialog_CopyAll));
+        Assert.False(string.IsNullOrWhiteSpace(CyDownloadRefresh.Resources.Strings.License_Dialog_Copied));
     }
 }
 

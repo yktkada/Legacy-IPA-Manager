@@ -472,6 +472,10 @@
                                    TextWrapping="Wrap" Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="20,6,0,0" LineHeight="18" />
                         <TextBlock Text="{x:Static res:Strings.Settings_Security_RiskNote}"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Theme_WarningFgBrush}" Margin="20,8,0,0" LineHeight="18" />
+                        <TextBlock x:Name="SingleInstanceFallbackWarning"
+                                   Text="{x:Static res:Strings.Settings_Security_SingleInstanceFallbackWarning}"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Theme_WarningFgBrush}" Margin="0,14,0,0" LineHeight="18"
+                                   Visibility="Collapsed" />
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

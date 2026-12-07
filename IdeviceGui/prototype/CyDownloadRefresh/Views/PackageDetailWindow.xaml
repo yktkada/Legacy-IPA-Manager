@@ -1,0 +1,35 @@
+<Window x:Class="CyDownloadRefresh.Views.PackageDetailWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="clr-namespace:CyDownloadRefresh.Resources"
+        Title="{x:Static res:Strings.Detail_Title}"
+        Width="620" Height="500"
+        MinWidth="460" MinHeight="380"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <DockPanel Margin="{DynamicResource Theme_DialogMargin}" UseLayoutRounding="True">
+        <Grid DockPanel.Dock="Bottom" Margin="{DynamicResource Theme_DialogButtonBarMargin}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock x:Name="StatusTextBlock" Grid.Column="0" Margin="0,0,10,0"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource Theme_TextSecondaryBrush}"
+                       TextTrimming="CharacterEllipsis" />
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="{x:Static res:Strings.Detail_CopyAll}" Padding="12,0" Click="OnCopyClick" />
+                <Button Content="{x:Static res:Strings.Dialog_Close}" Style="{DynamicResource Theme_AccentButtonStyle}"
+                        Width="82" Margin="8,0,0,0" IsDefault="True" IsCancel="True" Click="OnCloseClick" />
+            </StackPanel>
+        </Grid>
+
+        <TextBox x:Name="DetailTextBox" IsReadOnly="True" TextWrapping="Wrap"
+                 VerticalContentAlignment="Top"
+                 VerticalScrollBarVisibility="Auto" AcceptsReturn="True"
+                 FontFamily="{DynamicResource Theme_ToolbarFontFamily}" FontSize="12"
+                 Padding="10" />
+    </DockPanel>
+</Window>

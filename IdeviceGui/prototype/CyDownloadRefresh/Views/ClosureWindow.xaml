@@ -1,0 +1,84 @@
+<Window x:Class="CyDownloadRefresh.Views.ClosureWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="clr-namespace:CyDownloadRefresh.Resources"
+        xmlns:theme="clr-namespace:IdeviceShared"
+        Title="{x:Static res:Strings.Closure_Title}"
+        Width="860" Height="640"
+        MinWidth="680" MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <DockPanel Margin="{DynamicResource Theme_DialogMargin}" UseLayoutRounding="True">
+        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+            <TextBlock x:Name="TargetText" FontSize="12" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+            <TextBlock x:Name="SummaryText" FontSize="13" FontWeight="SemiBold" Margin="0,4,0,0" />
+            <TextBlock x:Name="CyclesText" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Theme_WarningFgBrush}" Visibility="Collapsed" />
+            <TextBlock x:Name="FailureText" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Theme_ErrorTextBrush}" Visibility="Collapsed" />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
+                    Margin="{DynamicResource Theme_DialogButtonBarMargin}">
+            <Button x:Name="EnqueueButton" Content="{x:Static res:Strings.Closure_Button_Enqueue}"
+                    Style="{DynamicResource Theme_AccentButtonStyle}"
+                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.InstallTo}"
+                    Padding="12,0" Click="OnEnqueueClick" />
+            <Button x:Name="DownloadAndExportButton" Content="{x:Static res:Strings.Closure_Button_DownloadAndExport}"
+                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Export}"
+                    Padding="12,0" Margin="8,0,0,0" Click="OnDownloadAndExportClick" />
+            <Button Content="{x:Static res:Strings.Dialog_Close}"
+                    Padding="12,0" Margin="8,0,0,0" IsCancel="True" Click="OnCloseClick" />
+        </StackPanel>
+
+        <TabControl>
+            <TabItem Header="{x:Static res:Strings.Closure_Tab_ToDownload}">
+                <DataGrid x:Name="DownloadGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" CanUserDeleteRows="False"
+                          VirtualizingPanel.ScrollUnit="Item" EnableColumnVirtualization="True"
+                          HeadersVisibility="Column" GridLinesVisibility="All"
+                          HorizontalScrollBarVisibility="Hidden"
+                          theme:ThemeEffects.SmartWheelScrolling="True">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn x:Name="CdPackageId" Binding="{Binding PackageId}" Width="240" />
+                        <DataGridTextColumn x:Name="CdVersion" Binding="{Binding Version}" Width="120" />
+                        <DataGridTextColumn x:Name="CdSize" Binding="{Binding SizeText}" Width="90" />
+                        <DataGridTextColumn x:Name="CdRepo" Binding="{Binding Repo}" Width="140" />
+                        <DataGridTextColumn x:Name="CdRole" Binding="{Binding RoleText}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+
+            <TabItem Header="{x:Static res:Strings.Closure_Tab_Satisfied}">
+                <DataGrid x:Name="SatisfiedGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" CanUserDeleteRows="False"
+                          VirtualizingPanel.ScrollUnit="Item" EnableColumnVirtualization="True"
+                          HeadersVisibility="Column" GridLinesVisibility="All"
+                          HorizontalScrollBarVisibility="Hidden"
+                          theme:ThemeEffects.SmartWheelScrolling="True">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn x:Name="CsName" Binding="{Binding Name}" Width="240" />
+                        <DataGridTextColumn x:Name="CsVersion" Binding="{Binding Version}" Width="120" />
+                        <DataGridTextColumn x:Name="CsSource" Binding="{Binding Source}" Width="140" />
+                        <DataGridTextColumn x:Name="CsParent" Binding="{Binding Parent}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+
+            <TabItem Header="{x:Static res:Strings.Closure_Tab_Unresolved}">
+                <DataGrid x:Name="UnresolvedGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" CanUserDeleteRows="False"
+                          VirtualizingPanel.ScrollUnit="Item" EnableColumnVirtualization="True"
+                          HeadersVisibility="Column" GridLinesVisibility="All"
+                          HorizontalScrollBarVisibility="Hidden"
+                          theme:ThemeEffects.SmartWheelScrolling="True">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn x:Name="CuText" Binding="{Binding Text}" Width="220" />
+                        <DataGridTextColumn x:Name="CuReason" Binding="{Binding Reason}" Width="*" />
+                        <DataGridTextColumn x:Name="CuParent" Binding="{Binding Parent}" Width="200" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+        </TabControl>
+    </DockPanel>
+</Window>

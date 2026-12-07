@@ -140,6 +140,15 @@ internal static class DownloadPathPolicy
         string? version,
         string bundleId,
         ISet<string>? reservedPaths = null)
+        => AllocateUniqueTargetPath(targetDir, title, version, bundleId, reservedPaths, isDiskPathTaken: null);
+
+    internal static string AllocateUniqueTargetPath(
+        string targetDir,
+        string? title,
+        string? version,
+        string bundleId,
+        ISet<string>? reservedPaths,
+        Func<string, bool>? isDiskPathTaken)
     {
         var fullDir = Path.GetFullPath(targetDir);
         var baseName = BuildSafeFileName(title, version, bundleId);
@@ -147,7 +156,7 @@ internal static class DownloadPathPolicy
         var baseStem = baseName[..^4];
 
         var candidate = Path.Combine(fullDir, baseName);
-        if (!IsPathTaken(candidate, reservedPaths))
+        if (!IsPathTaken(candidate, reservedPaths, isDiskPathTaken))
             return candidate;
 
         for (var i = 2; ; i++)
@@ -155,7 +164,7 @@ internal static class DownloadPathPolicy
             var suffix = $" ({i})";
             var fileName = ClampIpaFileName(baseStem, suffix);
             candidate = Path.Combine(fullDir, fileName);
-            if (!IsPathTaken(candidate, reservedPaths))
+            if (!IsPathTaken(candidate, reservedPaths, isDiskPathTaken))
                 return candidate;
         }
     }
@@ -382,10 +391,13 @@ internal static class DownloadPathPolicy
         return $"{bytes / (1024.0 * 1024.0 * 1024.0):0.00} GB";
     }
 
-    private static bool IsPathTaken(string candidateIpaPath, ISet<string>? reservedPaths)
+    internal static bool IsDiskPathTaken(string candidateIpaPath)
+        => File.Exists(candidateIpaPath) || File.Exists(candidateIpaPath + ".part");
+
+    private static bool IsPathTaken(string candidateIpaPath, ISet<string>? reservedPaths, Func<string, bool>? isDiskPathTaken)
     {
         if (reservedPaths is not null && reservedPaths.Contains(candidateIpaPath)) return true;
-        return File.Exists(candidateIpaPath) || File.Exists(candidateIpaPath + ".part");
+        return (isDiskPathTaken ?? IsDiskPathTaken)(candidateIpaPath);
     }
 
     internal static string ClampIpaFileName(string stem, string suffix)

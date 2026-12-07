@@ -288,11 +288,12 @@ internal static class ProcessRunner
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 
-            // ── 看门狗：等进程退出，同时每 PollInterval 检查一次"无输出时长 / 总时长 / 硬上限 / 取消" ──
+            // ── 看门狗：等进程退出，同时每 PollInterval 检查一次"无输出时长 / 总时长 / 硬上限 / 取消"（M2-5 复用 PeriodicTimer） ──
             var hardDeadline = options.HardTimeout is { } hardLimit ? clock.Elapsed + hardLimit : (TimeSpan?)null;
+            using var pollTimer = new PeriodicTimer(options.PollInterval);
             while (true)
             {
-                var tick = Task.Delay(options.PollInterval, CancellationToken.None);
+                var tick = pollTimer.WaitForNextTickAsync(CancellationToken.None).AsTask();
                 var completed = await Task.WhenAny(exitTcs.Task, tick).ConfigureAwait(false);
                 if (completed == exitTcs.Task)
                 {

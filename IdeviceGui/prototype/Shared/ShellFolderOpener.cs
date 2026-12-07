@@ -23,6 +23,7 @@ internal static class ShellFolderOpener
     private const uint SeeMaskFlagNoUi = 0x00000400;
     private const int SwShowNormal = 1;
     private const int ErrorCancelled = 1223;
+    private static int _revealInFlight;
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHParseDisplayName(
@@ -76,6 +77,13 @@ internal static class ShellFolderOpener
             return tcs.Task;
         }
 
+        // M7-6：防止用户连点触发并发 STA 线程堆叠
+        if (Interlocked.CompareExchange(ref _revealInFlight, 1, 0) != 0)
+        {
+            tcs.SetResult(default);
+            return tcs.Task;
+        }
+
         var thread = new Thread(() =>
         {
             try
@@ -88,6 +96,10 @@ internal static class ShellFolderOpener
 
 #if IDEVICEINDEX
                 if (!global::IdeviceIndex.MsixRuntime.IsPackaged && !IsElevated() && TryRevealElevated(path, elevatedSwitch))
+#elif CYDOWNLOADREFRESH
+                if (!global::CyDownloadRefresh.Infrastructure.MsixRuntime.IsPackaged && !IsElevated() && TryRevealElevated(path, elevatedSwitch))
+#elif IDEVICEWEB
+                if (!global::IdeviceWeb.Infrastructure.MsixRuntime.IsPackaged && !IsElevated() && TryRevealElevated(path, elevatedSwitch))
 #else
                 if (!global::IdeviceGui.Services.MsixRuntime.IsPackaged && !IsElevated() && TryRevealElevated(path, elevatedSwitch))
 #endif
@@ -101,6 +113,10 @@ internal static class ShellFolderOpener
             catch (Exception ex)
             {
                 tcs.TrySetException(ex);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _revealInFlight, 0);
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
@@ -220,7 +236,14 @@ internal static class ShellFolderOpener
             if (proc is null) return false;
             if (!proc.WaitForExit(5000))
             {
-                try { proc.Kill(entireProcessTree: true); } catch { }
+                try
+                {
+                    proc.Kill(entireProcessTree: true);
+                }
+                catch (Exception killEx)
+                {
+                    LogHelperKillFailure(killEx);
+                }
                 return false;
             }
             return proc.ExitCode == 0;
@@ -233,6 +256,17 @@ internal static class ShellFolderOpener
         {
             return false;
         }
+    }
+
+    private static void LogHelperKillFailure(Exception ex)
+    {
+#if CYDOWNLOADREFRESH
+        global::CyDownloadRefresh.Infrastructure.CrashReporter.Write("ShellFolderOpener.KillElevated", ex);
+#elif IDEVICEINDEX || IDEVICEWEB
+        Trace.WriteLine($"[ShellFolderOpener] Failed to kill timed-out elevated helper: {ex.GetType().Name}: {ex.Message}");
+#else
+        global::IdeviceGui.Services.CrashReporter.Write("ShellFolderOpener.KillElevated", ex);
+#endif
     }
 
     internal static bool IsElevated()

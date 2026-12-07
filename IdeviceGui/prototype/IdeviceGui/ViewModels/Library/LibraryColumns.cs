@@ -241,7 +241,7 @@ internal static class LibraryColumns
         }
         catch (Exception ex)
         {
-            try { log?.Invoke($"未能保存列配置：{ex.GetType().Name}: {ex.Message}"); } catch { }
+            try { log?.Invoke($"未能保存列配置：{ex.GetType().Name}: {ex.Message}"); } catch { /* best-effort: ignore secondary log failure during column save */ }
         }
     }
 

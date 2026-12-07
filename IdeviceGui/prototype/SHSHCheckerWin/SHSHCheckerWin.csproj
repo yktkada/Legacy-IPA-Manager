@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SHSHChecker</AssemblyName>
+    <RootNamespace>SHSHCheckerWin</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationDefaultFont>Microsoft YaHei UI, 9pt</ApplicationDefaultFont>
+    <ApplicationVisualStyles>true</ApplicationVisualStyles>
+    <ApplicationUseCompatibleTextRendering>false</ApplicationUseCompatibleTextRendering>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Product>SHSHChecker - Legacy IPA Manager</Product>
+    <AssemblyTitle>SHSHChecker - Legacy IPA Manager</AssemblyTitle>
+    <Company>Legacy IPA Manager</Company>
+    <Copyright>Copyright (C) 2026 yktkada (PolyForm Noncommercial 1.0.0)</Copyright>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- WinForms Designer/Control property compatibility with net10-windows -->
+    <NoWarn>$(NoWarn);WFO1000</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdeviceGui.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="app.ico">
+      <LogicalName>SHSHCheckerWin.app.ico</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+</Project>

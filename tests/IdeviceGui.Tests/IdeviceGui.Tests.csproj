@@ -28,5 +28,12 @@
     <!-- 直接引用真实程序集（主程序已用 InternalsVisibleTo 开放给本测试工程），不复制源码 -->
     <ProjectReference Include="..\..\IdeviceGui\prototype\IdeviceGui\IdeviceGui.csproj" />
     <ProjectReference Include="..\..\IdeviceGui\prototype\IdeviceIndex\IdeviceIndex.csproj" />
+    <ProjectReference Include="..\..\IdeviceGui\prototype\CyDownloadRefresh\CyDownloadRefresh.csproj" />
+    <ProjectReference Include="..\..\IdeviceGui\prototype\SHSHCheckerWin\SHSHCheckerWin.csproj" />
+    <ProjectReference Include="..\..\IdeviceGui\prototype\IdeviceWeb\IdeviceWeb.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="CyDownload\Fixtures\**" Link="CyDownloadFixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

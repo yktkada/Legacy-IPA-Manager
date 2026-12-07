@@ -92,6 +92,9 @@ internal partial class SettingsWindow : Window
         LoadDraftToControls();
         ReloadRoots();
         TroubleshootFullRescanButton.IsEnabled = _vm.IsLibraryInteractive;
+        SingleInstanceFallbackWarning.Visibility = (App.UsedSessionSingleInstanceFallback || App.SingleInstanceUnknown)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         _vm.PropertyChanged += OnVmPropertyChanged;
         _loading = false;
 
@@ -655,7 +658,9 @@ internal partial class SettingsWindow : Window
             Strings.License_PrimaryDialog_OpenFile,
             Strings.License_Dialog_Close,
             Strings.License_Dialog_MissingPathFormat,
-            Strings.License_Dialog_OpenFileFailedFormat);
+            Strings.License_Dialog_OpenFileFailedFormat,
+            Strings.License_Dialog_CopyAll,
+            Strings.License_Dialog_Copied);
 
     private void OnOpenLicensesLinkClick(object sender, RoutedEventArgs e)
         => IdeviceShared.LicenseDialogWindow.ShowThirdPartyNotices(
@@ -665,7 +670,9 @@ internal partial class SettingsWindow : Window
             Strings.License_ThirdPartyDialog_Body,
             Strings.License_ThirdPartyDialog_OpenFolder,
             Strings.License_Dialog_Close,
-            Strings.License_Dialog_MissingPathFormat);
+            Strings.License_Dialog_MissingPathFormat,
+            Strings.License_Dialog_CopyAll,
+            Strings.License_Dialog_Copied);
 
     private void OnOpenIndexFromAboutLinkClick(object sender, RoutedEventArgs e)
         => _owner.OpenIdeviceIndex();
@@ -820,7 +827,7 @@ internal partial class SettingsWindow : Window
                 await ApplyAllAsync(persist: true);
                 _applying = false;
                 _applied = true;
-                _closed = true;
+                Title = Strings.Settings_Title;
                 if (IsVisible) Close();
             }
             catch (Exception ex)
@@ -835,7 +842,11 @@ internal partial class SettingsWindow : Window
             finally
             {
                 _applying = false;
-                if (!_closed) SetActionButtonsEnabled(true);
+                if (!_closed)
+                {
+                    Title = Strings.Settings_Title;
+                    SetActionButtonsEnabled(true);
+                }
             }
         }, "确定设置");
 
@@ -861,7 +872,11 @@ internal partial class SettingsWindow : Window
             finally
             {
                 _applying = false;
-                if (!_closed) SetActionButtonsEnabled(true);
+                if (!_closed)
+                {
+                    Title = Strings.Settings_Title;
+                    SetActionButtonsEnabled(true);
+                }
             }
         }, "应用设置");
 
@@ -901,6 +916,7 @@ internal partial class SettingsWindow : Window
         if (_applying)
         {
             e.Cancel = true;
+            Title = Strings.Settings_Title_Applying;
             return;
         }
         base.OnClosing(e);

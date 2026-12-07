@@ -17,6 +17,7 @@ namespace IdeviceGui.Services.Parsing;
 /// </summary>
 internal static class PngCodec
 {
+    internal const long MaxPixelCount = 16_000_000;
     private static readonly byte[] Signature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
 
     internal sealed record DecodedPng(int Width, int Height, byte[] Rgba);
@@ -81,6 +82,7 @@ internal static class PngCodec
         if (interlace != 0) throw new NotSupportedException("不支持隔行 PNG");
 
         var channels = colorType == 6 ? 4 : 3;
+        long pixelCount;
         long strideLong;
         long expectedRawLong;
         long expectedOutputLong;
@@ -89,10 +91,11 @@ internal static class PngCodec
         {
             checked
             {
+                pixelCount = (long)width * height;
                 strideLong = (long)width * channels;
                 expectedRawLong = (long)height * (strideLong + 1);
                 expectedOutputLong = (long)height * strideLong;
-                expectedRgbaLong = (long)width * height * 4;
+                expectedRgbaLong = pixelCount * 4;
             }
         }
         catch (OverflowException ex)
@@ -100,13 +103,16 @@ internal static class PngCodec
             throw new InvalidDataException($"PNG 尺寸溢出：{width}x{height}", ex);
         }
 
-        if (strideLong > int.MaxValue || expectedRawLong > int.MaxValue ||
-            expectedOutputLong > int.MaxValue || expectedRgbaLong > int.MaxValue)
+        if (pixelCount > MaxPixelCount
+            || strideLong > int.MaxValue
+            || expectedRawLong > int.MaxValue
+            || expectedOutputLong > int.MaxValue
+            || expectedRgbaLong > int.MaxValue)
         {
-            throw new InvalidDataException($"PNG 尺寸过大导致缓冲区溢出：{width}x{height}");
+            throw new InvalidDataException($"PNG 像素或缓冲区超出上限：{width}x{height}");
         }
 
-        var raw = Inflate(idat.ToArray(), cgbi);
+        var raw = Inflate(idat.ToArray(), cgbi, expectedRawLong);
         if (raw.Length < expectedRawLong)
             throw new InvalidDataException($"PNG 数据长度不符：{raw.Length} < {expectedRawLong}");
 
@@ -115,23 +121,44 @@ internal static class PngCodec
         return new DecodedPng(width, height, rgba);
     }
 
-    private static byte[] Inflate(byte[] compressed, bool cgbi)
+    private static byte[] Inflate(byte[] compressed, bool cgbi, long expectedRawLong)
     {
+        var maxAllowed = Math.Min((long)int.MaxValue, expectedRawLong + 4096L);
         // 标准 PNG：zlib 头（0x78...）；CgBI：裸 deflate
         if (!cgbi && compressed.Length >= 2 && compressed[0] == 0x78)
         {
             using var input = new MemoryStream(compressed);
             using var zlib = new ZLibStream(input, CompressionMode.Decompress);
-            using var output = new MemoryStream();
-            zlib.CopyTo(output);
-            return output.ToArray();
+            return ReadDecompressedBounded(zlib, expectedRawLong, maxAllowed);
         }
 
         using var rawInput = new MemoryStream(compressed);
         using var deflate = new DeflateStream(rawInput, CompressionMode.Decompress);
-        using var rawOutput = new MemoryStream();
-        deflate.CopyTo(rawOutput);
-        return rawOutput.ToArray();
+        return ReadDecompressedBounded(deflate, expectedRawLong, maxAllowed);
+    }
+
+    private static byte[] ReadDecompressedBounded(Stream stream, long expectedRawLong, long maxAllowed)
+    {
+        using var output = new MemoryStream((int)Math.Min(expectedRawLong, 256 * 1024));
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(16 * 1024);
+        try
+        {
+            long total = 0;
+            while (true)
+            {
+                var read = stream.Read(buffer, 0, buffer.Length);
+                if (read == 0) break;
+                total += read;
+                if (total > maxAllowed)
+                    throw new InvalidDataException($"PNG 解压数据超出期望上限：{total} > {expectedRawLong}");
+                output.Write(buffer, 0, read);
+            }
+            return output.ToArray();
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     /// <summary>按 PNG 规范反过滤（filter type 0–4）。</summary>

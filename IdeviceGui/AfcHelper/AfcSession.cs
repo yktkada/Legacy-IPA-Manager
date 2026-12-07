@@ -29,6 +29,9 @@ internal sealed class AfcSession : IDisposable
     /// <summary>native 返回的字符串数组/字典的条目上限，防脏指针读飞。</summary>
     private const int MaxArrayEntries = 8192;
 
+    /// <summary>每处理 N 项向 stdout 输出一次 progress=，防止大残留清理期间触发无输出超时。</summary>
+    private const int ProgressReportInterval = 50;
+
     private IntPtr _device;
     private IntPtr _afc;
     private bool _disposed;
@@ -93,35 +96,73 @@ internal sealed class AfcSession : IDisposable
 
     /// <summary>
     /// 清空 /PublicStaging（07 §3.2）：目录不存在（错误码 8）算正常；
-    /// 删除单项失败只记 warning，不中断；AFC 完全连不上由 <see cref="TryOpen"/> 报 unreachable。
+    /// 超过 8192 项截断时分页重读直到清空或无进展（M7-1）；删除单项失败只记 warning，不中断。
     /// </summary>
-    public CleanSummary CleanStaging()
-    {
-        var warnings = new List<string>();
-        var infoRc = ReadDirectory(StagingPath, out var info);
-        if (infoRc != 0)
-        {
-            if (infoRc != AfcObjectNotFound)
-                warnings.Add($"{StagingPath} 不可读（AFC 错误码 {infoRc}）");
-            return new CleanSummary(0, warnings);
-        }
-
-        var entries = ReadStrings(info);
-        Native.afc_dictionary_free(info);
-
-        var removed = 0;
-        foreach (var name in entries)
-        {
-            if (name is "." or "..") continue;
-            if (!IsSafeEntryName(name))
+    public CleanSummary CleanStaging(Action<int>? onProgress = null)
+        => CleanStagingCore(
+            readRoot: () =>
             {
-                warnings.Add($"跳过可疑条目名：{name}");
-                continue;
+                var infoRc = ReadDirectory(StagingPath, out var info);
+                if (infoRc != 0)
+                    return (infoRc, new List<string>(), false);
+                var (entries, truncated) = ReadStringsWithTruncation(info);
+                Native.afc_dictionary_free(info);
+                return (0, entries, truncated);
+            },
+            deleteItem: (path, warnings, ref processed) => DeleteEntry(path, 0, warnings, ref processed, onProgress));
+
+    internal delegate bool CleanDeleteItemDelegate(string path, List<string> warnings, ref int processed);
+
+    internal static CleanSummary CleanStagingCore(
+        Func<(int Rc, List<string> Entries, bool Truncated)> readRoot,
+        CleanDeleteItemDelegate deleteItem)
+    {
+        const int MaxCleanRounds = 32;
+        var warnings = new List<string>();
+        var removed = 0;
+        var processed = 0;
+        var reportedTruncation = false;
+
+        for (var round = 0; round < MaxCleanRounds; round++)
+        {
+            var (infoRc, entries, truncated) = readRoot();
+            if (infoRc != 0)
+            {
+                if (infoRc != AfcObjectNotFound)
+                    warnings.Add($"{StagingPath} 不可读（AFC 错误码 {infoRc}）");
+                break;
             }
 
-            var path = StagingPrefix + name;
-            if (DeleteEntry(path, 0, warnings)) removed++;
-            else warnings.Add($"删除失败：{path}");
+            if (truncated && !reportedTruncation)
+            {
+                warnings.Add($"truncated={MaxArrayEntries}");
+                reportedTruncation = true;
+            }
+
+            var roundRemoved = 0;
+            foreach (var name in entries)
+            {
+                if (name is "." or "..") continue;
+                if (!IsSafeEntryName(name))
+                {
+                    warnings.Add($"跳过可疑条目名：{name}");
+                    continue;
+                }
+
+                var path = StagingPrefix + name;
+                if (deleteItem(path, warnings, ref processed))
+                {
+                    removed++;
+                    roundRemoved++;
+                }
+                else
+                {
+                    warnings.Add($"删除失败：{path}");
+                }
+            }
+
+            if (!truncated || roundRemoved == 0)
+                break;
         }
 
         return new CleanSummary(removed, warnings);
@@ -179,7 +220,12 @@ internal sealed class AfcSession : IDisposable
     /// 删除一项：符号链接只删链接本身（绝不进去删目标）；目录先递归清子项再删自己；
     /// 目录读取失败说明可能是普通文件，直接删。
     /// </summary>
-    private bool DeleteEntry(string path, int depth, List<string> warnings)
+    private bool DeleteEntry(
+        string path,
+        int depth,
+        List<string> warnings,
+        ref int processed,
+        Action<int>? onProgress)
     {
         if (!IsInsideStaging(path))
         {
@@ -196,7 +242,9 @@ internal sealed class AfcSession : IDisposable
         if (IsSymbolicLink(path))
         {
             // 链接本身可以删，但绝不能跟随它删目标（目标可能在 /PublicStaging 之外）。
-            return RemovePath(path) == 0;
+            var linkOk = RemovePath(path) == 0;
+            if (++processed % ProgressReportInterval == 0) onProgress?.Invoke(processed);
+            return linkOk;
         }
 
         var dirRc = ReadDirectory(path, out var dirInfo);
@@ -214,12 +262,14 @@ internal sealed class AfcSession : IDisposable
                 }
 
                 var childPath = path + "/" + child;
-                if (!DeleteEntry(childPath, depth + 1, warnings))
+                if (!DeleteEntry(childPath, depth + 1, warnings, ref processed, onProgress))
                     warnings.Add($"删除失败：{childPath}");
             }
         }
 
-        return RemovePath(path) == 0;
+        var removedOk = RemovePath(path) == 0;
+        if (++processed % ProgressReportInterval == 0) onProgress?.Invoke(processed);
+        return removedOk;
     }
 
     private bool IsSymbolicLink(string path)
@@ -299,19 +349,23 @@ internal sealed class AfcSession : IDisposable
     }
 
     /// <summary>NULL 结尾的 char** → 字符串列表（目录项、扁平化字典都长这样）。</summary>
-    private static List<string> ReadStrings(IntPtr array)
+    private static List<string> ReadStrings(IntPtr array) => ReadStringsWithTruncation(array).Items;
+
+    internal static (List<string> Items, bool Truncated) ReadStringsWithTruncation(IntPtr array)
     {
         var list = new List<string>();
-        if (array == IntPtr.Zero) return list;
+        if (array == IntPtr.Zero) return (list, false);
 
         for (var i = 0; i < MaxArrayEntries; i++)
         {
             var item = Marshal.ReadIntPtr(array, i * IntPtr.Size);
-            if (item == IntPtr.Zero) break;
+            if (item == IntPtr.Zero) return (list, false);
             list.Add(Marshal.PtrToStringUTF8(item) ?? "");
         }
 
-        return list;
+        // 若第 MaxArrayEntries 项仍非 NULL，则目录项被上限截断（M7-4）
+        var hasMore = Marshal.ReadIntPtr(array, MaxArrayEntries * IntPtr.Size) != IntPtr.Zero;
+        return (list, hasMore);
     }
 
     /// <summary>NULL 结尾的 char** 是交替的 key/value，转成字典。</summary>

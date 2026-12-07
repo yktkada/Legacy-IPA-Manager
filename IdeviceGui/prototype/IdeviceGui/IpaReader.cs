@@ -60,13 +60,7 @@ internal static class IpaReader
                 return new IpaInfo { Path = path, Size = SafeSize(path), Error = "未找到 Payload/*.app/Info.plist" };
             }
 
-            byte[] bytes;
-            using (var stream = entry.Open())
-            using (var ms = new MemoryStream())
-            {
-                stream.CopyTo(ms);
-                bytes = ms.ToArray();
-            }
+            var bytes = Services.Parsing.IpaDeepReader.ReadEntry(entry, Services.Parsing.IpaDeepReader.MaxPlistBytes);
 
             return ParseInfoPlist(path, bytes, EntryName(entry).Split('/')[1]);
         }

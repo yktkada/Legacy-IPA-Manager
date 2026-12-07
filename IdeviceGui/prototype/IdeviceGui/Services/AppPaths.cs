@@ -64,12 +64,46 @@ internal static class AppPaths
             if (!Path.IsPathFullyQualified(trimmed)) return null;
             var full = Path.GetFullPath(trimmed);
             if (full.StartsWith(@"\\", StringComparison.Ordinal)) return null;
+            if (IsDisallowedOverridePath(full)) return null;
             return full;
         }
         catch
         {
             return null;
         }
+    }
+
+    private static bool IsDisallowedOverridePath(string fullPath)
+    {
+        var normalized = Path.TrimEndingDirectorySeparator(fullPath);
+        foreach (var special in new[]
+        {
+            Environment.SpecialFolder.Windows,
+            Environment.SpecialFolder.System,
+            Environment.SpecialFolder.SystemX86,
+            Environment.SpecialFolder.ProgramFiles,
+            Environment.SpecialFolder.ProgramFilesX86,
+        })
+        {
+            var folder = Environment.GetFolderPath(special);
+            if (string.IsNullOrWhiteSpace(folder)) continue;
+            var specialRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            if (normalized.Equals(specialRoot, StringComparison.OrdinalIgnoreCase)
+                || normalized.StartsWith(specialRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+        {
+            var userRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(userProfile));
+            if (normalized.Equals(userRoot, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -187,22 +221,53 @@ internal static class AppPaths
             return false;
         }
 
+        // 数据目录（含 --allow-test-data-dir 覆盖目标）也必须可建可写（M8-1 / 硬约束 #7）。
+        var dataDir = DataDirectory;
+        try
+        {
+            Directory.CreateDirectory(dataDir);
+        }
+        catch (Exception ex)
+        {
+            problem =
+                Strings.Format(nameof(Strings.App_Paths_CreateDataDirFailedFormat), dataDir) + Environment.NewLine +
+                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), ex.GetType().Name + ": " + ex.Message) +
+                Environment.NewLine + Environment.NewLine +
+                Strings.App_Paths_CopyRetryHint;
+            return false;
+        }
+
+        if (!TryWriteProbe(dataDir, out var dataError))
+        {
+            problem =
+                Strings.Format(nameof(Strings.App_Paths_WriteDataDirFailedFormat), dataDir) + Environment.NewLine +
+                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), dataError) +
+                Environment.NewLine + Environment.NewLine +
+                Strings.App_Paths_CopyRetryHint;
+            return false;
+        }
+
         return true;
     }
 
-    /// <summary>在目标目录里创建再删除一个探针文件，用真实 IO 判断可写（比读 ACL 可靠）。</summary>
-    private static bool TryWriteProbe(string directory, out string error)
+    /// <summary>在目标目录里以创建即删除语义写入 1 字节探针，用真实 IO 判断可写（比读 ACL 可靠，避免删除被静默吞掉导致假阴性）。</summary>
+    internal static bool TryWriteProbe(string directory, out string error)
     {
         error = "";
         var probe = Path.Combine(directory, ".write-probe-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
-            using (var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var stream = new FileStream(
+                probe,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 1,
+                FileOptions.DeleteOnClose))
             {
                 stream.WriteByte(0x42);
             }
 
-            File.Delete(probe);
             return true;
         }
         catch (Exception ex)
@@ -214,7 +279,7 @@ internal static class AppPaths
             }
             catch
             {
-                // 探针清理失败不重要
+                // 探针清理失败不影响主流程判断
             }
 
             return false;

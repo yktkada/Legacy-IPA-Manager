@@ -5,10 +5,11 @@
 The following custom application icons were created by the project owner using
 Gemini and ChatGPT image generation:
 
-- `IdeviceGui/prototype/IdeviceGui/app.ico` (S-tier icon for desktop, taskbar, and Alt+Tab)
-- `IdeviceGui/prototype/IdeviceIndex/app.ico` (S-tier icon for `IdeviceIndex`)
-- `IdeviceGui/prototype/IdeviceGui/icon_large.png` (L-tier icon embedded for Settings -> About)
-- `IdeviceGui/prototype/IdeviceIndex/icon_large.png` (L-tier icon embedded for `IdeviceIndex` Settings)
+- `IdeviceGui/prototype/IdeviceGui/app.ico` (multi-resolution desktop, taskbar, About & Alt+Tab icon)
+- `IdeviceGui/prototype/IdeviceIndex/app.ico` (multi-resolution icon for `IdeviceIndex`)
+- `IdeviceGui/prototype/CyDownloadRefresh/app.ico` (icon for `CyDownloadRefresh`)
+- `IdeviceGui/prototype/SHSHCheckerWin/app.ico` (icon for `SHSHChecker`)
+- `IdeviceGui/prototype/IdeviceWeb/app.ico` (icon for `IdeviceWeb`)
 - `assets/manager-icon.png` (L-tier icon displayed in GitHub README and User Guides)
 - `assets/index-icon.png` (L-tier icon displayed in `IdeviceIndex` documentation and User Guides)
 

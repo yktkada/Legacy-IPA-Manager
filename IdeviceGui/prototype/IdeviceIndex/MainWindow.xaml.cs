@@ -15,7 +15,7 @@ using Microsoft.Win32;
 
 namespace IdeviceIndex;
 
-public partial class MainWindow : Window
+public partial class MainWindow : Window, IWebDownloadPipeHandler
 {
     private IndexDatabase? _db;
     private BulkObservableCollection<IndexRow> _rows = new();
@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly DownloadQueueStore _queue = new();
     private readonly DownloadEngine _downloadEngine;
     private readonly MainAppPipeClient _pipeClient = new();
+    private readonly WebDownloadPipeServer _webDownloadPipeServer;
     private readonly DispatcherTimer _debounce;
     private readonly SemaphoreSlim _iconGate = new(4, 4);
     private readonly HashSet<IndexRow> _iconPending = new(ReferenceEqualityComparer.Instance);
@@ -199,6 +200,9 @@ public partial class MainWindow : Window
         _queue.OnSuspendChanged = suspended => _ = SetEngineSuspendedSafeAsync(suspended);
         RefreshQueueSummary();
 
+        _webDownloadPipeServer = new WebDownloadPipeServer(this);
+        _webDownloadPipeServer.Start();
+
         _layout = IndexerSettings.LoadLayout();
         _rowHeight = IndexerSettings.LoadGridRowHeight();
         _displayLimit = IndexerSettings.LoadDisplayLimit();
@@ -293,10 +297,10 @@ public partial class MainWindow : Window
             _iconDebounceTimer.Stop();
             _pendingViewportIcons.Clear();
             ClearArmedRow();
-            try { _reloadCts?.Cancel(); } catch (ObjectDisposedException) { }
+            try { _reloadCts?.Cancel(); } catch (ObjectDisposedException) { /* best-effort: reload/window CTS or icon gate already disposed */ }
             _reloadCts?.Dispose();
             _reloadCts = null;
-            try { _windowCts.Cancel(); } catch (ObjectDisposedException) { }
+            try { _windowCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: reload/window CTS or icon gate already disposed */ }
             _windowCts.Dispose();
             _iconGate.Dispose();
         };
@@ -410,7 +414,7 @@ public partial class MainWindow : Window
                         var launch = ExternalLinkOpener.TryBuildStartInfo(targetUrl, openProg);
                         if (launch.Ok && launch.StartInfo is not null)
                         {
-                            try { Process.Start(launch.StartInfo); } catch { }
+                            try { Process.Start(launch.StartInfo); } catch { /* best-effort: background UI preference save or link launch */ }
                         }
                     }
                 });
@@ -514,6 +518,7 @@ public partial class MainWindow : Window
             SetClosingStep(Strings.Window_Closing_Step_StoppingDownloads);
             await _downloadEngine.ShutdownAsync(keepParts);
             SetClosingStep(Strings.Window_Closing_Step_DisposingEngine);
+            await _webDownloadPipeServer.DisposeAsync();
             await _downloadEngine.DisposeAsync();
         }
         catch
@@ -821,7 +826,7 @@ public partial class MainWindow : Window
         var prevReloadCts = _reloadCts;
         if (prevReloadCts is not null)
         {
-            try { prevReloadCts.Cancel(); } catch (ObjectDisposedException) { }
+            try { prevReloadCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: reload/window CTS or icon gate already disposed */ }
             prevReloadCts.Dispose();
         }
         CancellationToken reloadToken;
@@ -1271,7 +1276,7 @@ public partial class MainWindow : Window
         var snapshot = _searchScope.Clone();
         _ = Task.Run(() =>
         {
-            try { IndexerSettings.SaveSearchScope(snapshot); } catch { }
+            try { IndexerSettings.SaveSearchScope(snapshot); } catch { /* best-effort: background UI preference save or link launch */ }
         });
         if (_ready) _ = ReloadAsync();
     }
@@ -1286,7 +1291,7 @@ public partial class MainWindow : Window
         SyncSearchModeMenuChecks();
         _ = Task.Run(() =>
         {
-            try { IndexerSettings.SaveSearchMatchMode(mode); } catch { }
+            try { IndexerSettings.SaveSearchMatchMode(mode); } catch { /* best-effort: background UI preference save or link launch */ }
         });
         if (_ready) _ = ReloadAsync();
     }
@@ -1306,7 +1311,7 @@ public partial class MainWindow : Window
         var snapshot = _advancedFilter.Clone();
         _ = Task.Run(() =>
         {
-            try { IndexerSettings.SaveAdvancedFilter(snapshot); } catch { }
+            try { IndexerSettings.SaveAdvancedFilter(snapshot); } catch { /* best-effort: background UI preference save or link launch */ }
         });
         if (_ready) _ = ReloadAsync();
     }
@@ -1331,7 +1336,7 @@ public partial class MainWindow : Window
             var snapshot = _advancedFilter.Clone();
             _ = Task.Run(() =>
             {
-                try { IndexerSettings.SaveAdvancedFilter(snapshot); } catch { }
+                try { IndexerSettings.SaveAdvancedFilter(snapshot); } catch { /* best-effort: background UI preference save or link launch */ }
             });
             if (_ready) _ = ReloadAsync();
         }, this);
@@ -1461,7 +1466,7 @@ public partial class MainWindow : Window
         var modeSnapshot = _bundleDisplayMode;
         _ = Task.Run(() =>
         {
-            try { IndexerSettings.SaveBundleDisplayMode(modeSnapshot); } catch { }
+            try { IndexerSettings.SaveBundleDisplayMode(modeSnapshot); } catch { /* best-effort: background UI preference save or link launch */ }
         });
         _ = ReloadAsync();
     }
@@ -2214,6 +2219,37 @@ public partial class MainWindow : Window
             : Strings.Format(nameof(Strings.Status_AlreadyQueuedFormat), row.BaseTitle);
     }
 
+    bool IWebDownloadPipeHandler.IsAria2Ready => _aria2Ready;
+
+    async Task<WebPipeEnqueueResult> IWebDownloadPipeHandler.EnqueueByIdAsync(string entryId, CancellationToken ct)
+    {
+        var db = Volatile.Read(ref _db);
+        if (db is null)
+            return new WebPipeEnqueueResult(false, false, "index_db_not_loaded");
+
+        var rows = await Task.Run(() => db.GetByIds([entryId]), ct).ConfigureAwait(false);
+        var target = rows.FirstOrDefault(r => !r.IsGroup);
+        if (target is null)
+            return new WebPipeEnqueueResult(false, false, "entry_not_found");
+
+        return await Dispatcher.InvokeAsync(() =>
+        {
+            if (_isShuttingDown || _shutdownCompleted)
+                return new WebPipeEnqueueResult(false, false, "index_shutting_down");
+
+            if (!EnsureAria2ReadyForEnqueue())
+                return new WebPipeEnqueueResult(false, false, "aria2_not_ready");
+
+            var (_, enqueued) = _queue.Enqueue(target, sourceSummary: target.SourceCount > 0 ? $"{target.SourceCount}" : null);
+            SyncSingleEntryVisual(target.Id);
+            RefreshQueueSummary();
+            StatusText.Text = enqueued
+                ? Strings.Format(nameof(Strings.Status_EnqueuedFormat), target.BaseTitle)
+                : Strings.Format(nameof(Strings.Status_AlreadyQueuedFormat), target.BaseTitle);
+            return new WebPipeEnqueueResult(true, enqueued, null, target.BaseTitle, target.Version);
+        }, System.Windows.Threading.DispatcherPriority.Normal, ct).Task.ConfigureAwait(false);
+    }
+
     internal async Task<List<IndexRow>> ResolveSelectedRowsForEnqueueAsync(
         IndexDatabase db,
         IReadOnlyList<string> idsSnapshot)
@@ -2880,7 +2916,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            try { _iconGate.Release(); } catch (ObjectDisposedException) { }
+            try { _iconGate.Release(); } catch (ObjectDisposedException) { /* best-effort: reload/window CTS or icon gate already disposed */ }
         }
     }
 
@@ -3089,7 +3125,7 @@ public partial class MainWindow : Window
         {
             _ = Task.Run(() =>
             {
-                try { IndexerSettings.RecordLastDownloadDir(normalized); } catch { }
+                try { IndexerSettings.RecordLastDownloadDir(normalized); } catch { /* best-effort: background UI preference save or link launch */ }
             });
         }
     }
@@ -3435,7 +3471,7 @@ public partial class MainWindow : Window
                 _openLinkProgram = normalizedChosen;
                 _ = Task.Run(() =>
                 {
-                    try { IndexerSettings.SaveOpenLinkProgram(normalizedChosen); } catch { }
+                    try { IndexerSettings.SaveOpenLinkProgram(normalizedChosen); } catch { /* best-effort: background UI preference save or link launch */ }
                 });
             }
         }

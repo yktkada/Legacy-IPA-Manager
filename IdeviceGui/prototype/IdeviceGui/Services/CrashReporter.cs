@@ -34,7 +34,7 @@ internal static class CrashReporter
             }
             catch
             {
-                try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best-effort: temp crash log cleanup before rethrow */ }
                 throw;
             }
         }

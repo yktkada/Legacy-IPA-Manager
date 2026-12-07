@@ -293,14 +293,18 @@ internal static class IndexImporter
         IProgress<IndexImportProgress>? progress = null,
         CancellationToken ct = default,
         HttpMessageHandler? httpHandler = null,
-        bool verifyBaseRevision = true)
+        bool verifyBaseRevision = true,
+        bool allowInsecureHttp = false,
+        bool allowUnverifiedDb = false)
     {
         if (!ExternalLinkOpener.TryCreateSafeHttpUri(updateUrl, out var rootUri) || rootUri is null)
             throw new InvalidDataException(Strings.Import_Error_UpdateUrlInvalid);
 
+        if (!allowInsecureHttp && !string.Equals(rootUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException(Strings.Import_Error_InsecureHttpRejected);
+
         var baseDir = string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : Path.GetFullPath(programDir);
-        var tempDir = Path.Combine(baseDir, "data", "tmp", $"index-update-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
+        var tempDir = CreateWritableUpdateTempDir(baseDir);
 
         var ownsHandler = httpHandler is null;
         var handler = httpHandler ?? new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.None };
@@ -324,7 +328,18 @@ internal static class IndexImporter
             if (urlFileName.EndsWith(".db", StringComparison.OrdinalIgnoreCase))
             {
                 var downloadedDb = Path.Combine(tempDir, "downloaded.db");
-                await DownloadFileAsync(http, rootUri, downloadedDb, ct).ConfigureAwait(false);
+                await DownloadFileAsync(http, rootUri, downloadedDb, allowInsecureHttp, ct).ConfigureAwait(false);
+
+                var expectedSha = await TryDownloadSha256SidecarAsync(http, rootUri, allowInsecureHttp, ct).ConfigureAwait(false);
+                if (expectedSha is not null)
+                {
+                    VerifyFileBytesAndSha256(downloadedDb, expectedBytes: null, expectedSha, ct);
+                }
+                else if (!allowUnverifiedDb)
+                {
+                    throw new InvalidDataException(Strings.Import_Error_UnverifiedDbRejected);
+                }
+
                 var validation = await ImportDatabaseFileAsync(downloadedDb, baseDir, copyToProgramDir: true, settingsPath, ct).ConfigureAwait(false);
                 return new IndexImportResult(
                     targetDbPath,
@@ -338,8 +353,8 @@ internal static class IndexImporter
             if (string.Equals(urlFileName, "manifest.json", StringComparison.OrdinalIgnoreCase))
             {
                 var localManifest = Path.Combine(tempDir, "manifest.json");
-                await DownloadFileAsync(http, rootUri, localManifest, ct).ConfigureAwait(false);
-                await DownloadManifestArtifactsAsync(http, rootUri, localManifest, tempDir, ct).ConfigureAwait(false);
+                await DownloadFileAsync(http, rootUri, localManifest, allowInsecureHttp, ct).ConfigureAwait(false);
+                await DownloadManifestArtifactsAsync(http, rootUri, localManifest, tempDir, allowInsecureHttp, ct).ConfigureAwait(false);
                 var manifestRes = await ImportJsonAsync(
                     localManifest,
                     targetDbPath,
@@ -357,7 +372,7 @@ internal static class IndexImporter
                     ? "patch.jsonl"
                     : "patch.json";
             var localPatch = Path.Combine(tempDir, safeLocalName);
-            await DownloadFileAsync(http, rootUri, localPatch, ct).ConfigureAwait(false);
+            await DownloadFileAsync(http, rootUri, localPatch, allowInsecureHttp, ct).ConfigureAwait(false);
 
             var result = await ImportJsonAsync(
                 localPatch,
@@ -380,6 +395,7 @@ internal static class IndexImporter
         Uri manifestUri,
         string localManifestPath,
         string tempDir,
+        bool allowInsecureHttp,
         CancellationToken ct)
     {
         var relPaths = new List<string>();
@@ -431,21 +447,157 @@ internal static class IndexImporter
             {
                 throw new InvalidDataException(Strings.Import_Error_UnsafePath);
             }
+            if (!allowInsecureHttp && !string.Equals(childUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException(Strings.Import_Error_InsecureHttpRejected);
+            }
 
             var childDir = Path.GetDirectoryName(localChild);
             if (!string.IsNullOrWhiteSpace(childDir))
                 Directory.CreateDirectory(childDir);
-            await DownloadFileAsync(http, childUri, localChild, ct).ConfigureAwait(false);
+            await DownloadFileAsync(http, childUri, localChild, allowInsecureHttp, ct).ConfigureAwait(false);
         }
     }
 
-    private static async Task DownloadFileAsync(HttpClient http, Uri uri, string destinationPath, CancellationToken ct)
+    internal const long MaxUpdateDownloadBytes = 512L * 1024L * 1024L;
+
+    internal static string CreateWritableUpdateTempDir(string baseDir)
+    {
+        var preferredRoot = Path.Combine(IndexerSettings.GetDataDirectory(baseDir), "tmp");
+        if (TryPrepareUpdateTempDir(preferredRoot, out var created))
+            return created;
+
+        throw new InvalidDataException(Strings.Format(nameof(Strings.Import_Error_TempDirUnwritableFormat), preferredRoot));
+    }
+
+    private static bool TryPrepareUpdateTempDir(string root, out string sessionDir)
+    {
+        sessionDir = Path.Combine(root, $"index-update-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(sessionDir);
+            var probe = Path.Combine(sessionDir, ".probe");
+            File.WriteAllBytes(probe, []);
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            TryDeleteDirectory(sessionDir);
+            return false;
+        }
+    }
+
+    private static async Task<string?> TryDownloadSha256SidecarAsync(
+        HttpClient http,
+        Uri dbUri,
+        bool allowInsecureHttp,
+        CancellationToken ct)
+    {
+        var sidecarUri = new UriBuilder(dbUri) { Path = dbUri.AbsolutePath + ".sha256" }.Uri;
+        try
+        {
+            using var response = await http.GetAsync(sidecarUri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+                return null;
+
+            if (!allowInsecureHttp &&
+                response.RequestMessage?.RequestUri is { } finalUri &&
+                !string.Equals(finalUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException(Strings.Import_Error_InsecureHttpRejected);
+            }
+
+            const int maxSidecarBytes = 4096;
+            if (response.Content.Headers.ContentLength is { } cl && cl > maxSidecarBytes)
+                throw new InvalidDataException(Strings.Import_Error_UnverifiedDbRejected);
+
+            await using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var ms = new MemoryStream();
+            var buf = new byte[1024];
+            int n;
+            while ((n = await stream.ReadAsync(buf.AsMemory(0, buf.Length), ct).ConfigureAwait(false)) > 0)
+            {
+                if (ms.Length + n > maxSidecarBytes)
+                    throw new InvalidDataException(Strings.Import_Error_UnverifiedDbRejected);
+                ms.Write(buf, 0, n);
+            }
+
+            var text = Encoding.UTF8.GetString(ms.ToArray());
+            return TryExtractSha256Hex(text) ?? throw new InvalidDataException(Strings.Import_Error_UnverifiedDbRejected);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (InvalidDataException)
+        {
+            throw;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+    }
+
+    internal static string? TryExtractSha256Hex(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        foreach (var rawLine in text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = rawLine.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith('#')) continue;
+            var token = trimmed.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            if (token is null || token.Length != 64) continue;
+            var allHex = true;
+            foreach (var ch in token)
+            {
+                if (!Uri.IsHexDigit(ch))
+                {
+                    allHex = false;
+                    break;
+                }
+            }
+            if (allHex)
+                return token.ToLowerInvariant();
+        }
+        return null;
+    }
+
+    private static async Task DownloadFileAsync(HttpClient http, Uri uri, string destinationPath, bool allowInsecureHttp, CancellationToken ct)
     {
         using var response = await http.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
+        if (!allowInsecureHttp &&
+            response.RequestMessage?.RequestUri is { } finalUri &&
+            !string.Equals(finalUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(Strings.Import_Error_InsecureHttpRejected);
+        }
+        const int maxMb = (int)(MaxUpdateDownloadBytes / (1024L * 1024L));
+        if (response.Content.Headers.ContentLength is { } contentLength && contentLength > MaxUpdateDownloadBytes)
+            throw new InvalidDataException(Strings.Format(nameof(Strings.Import_Error_DownloadTooLargeFormat), maxMb));
+
         await using var src = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         await using var dst = File.Create(destinationPath);
-        await src.CopyToAsync(dst, 65536, ct).ConfigureAwait(false);
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(65536);
+        try
+        {
+            long totalRead = 0;
+            while (true)
+            {
+                var read = await src.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
+                if (read == 0) break;
+                totalRead += read;
+                if (totalRead > MaxUpdateDownloadBytes)
+                    throw new InvalidDataException(Strings.Format(nameof(Strings.Import_Error_DownloadTooLargeFormat), maxMb));
+                await dst.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     private static void TryDeleteDirectory(string path)

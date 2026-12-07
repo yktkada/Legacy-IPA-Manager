@@ -471,7 +471,9 @@ public partial class SettingsWindow : Window
             Strings.License_PrimaryDialog_OpenFile,
             Strings.License_Dialog_Close,
             Strings.License_Dialog_MissingPathFormat,
-            Strings.License_Dialog_OpenFileFailedFormat);
+            Strings.License_Dialog_OpenFileFailedFormat,
+            Strings.License_Dialog_CopyAll,
+            Strings.License_Dialog_Copied);
 
     private void OnOpenThirdPartyLicensesLinkClick(object sender, RoutedEventArgs e)
         => IdeviceShared.LicenseDialogWindow.ShowThirdPartyNotices(
@@ -481,7 +483,9 @@ public partial class SettingsWindow : Window
             Strings.License_ThirdPartyDialog_Body,
             Strings.License_ThirdPartyDialog_OpenFolder,
             Strings.License_Dialog_Close,
-            Strings.License_Dialog_MissingPathFormat);
+            Strings.License_Dialog_MissingPathFormat,
+            Strings.License_Dialog_CopyAll,
+            Strings.License_Dialog_Copied);
 
     private void OnListCheckBoxClick(object sender, RoutedEventArgs e)
     {

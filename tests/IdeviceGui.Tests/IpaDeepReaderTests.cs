@@ -447,4 +447,54 @@ public sealed class IpaDeepReaderTests
         Assert.Equal("com.example.deep", result.BundleId);
         Assert.Single(result.IconCandidates);
     }
+
+    [Fact]
+    public void OversizedOrBombInfoPlist_FailsFast_WithoutOom()
+    {
+        using var ws = new TestWorkspace("deep-oversized-plist");
+        var path = ws.Full("HugePlist.ipa");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            var e = zip.CreateEntry("Payload/Huge.app/Info.plist", CompressionLevel.SmallestSize);
+            using var s = e.Open();
+            var chunk = new byte[64 * 1024];
+            Array.Fill(chunk, (byte)' ');
+            for (var i = 0; i < 80; i++) // 5 MB > MaxPlistBytes (4 MB)
+                s.Write(chunk);
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var result = IpaDeepReader.Read(path);
+        sw.Stop();
+
+        Assert.False(string.IsNullOrWhiteSpace(result.Error));
+        Assert.Contains("条目超出上限", result.Error, StringComparison.Ordinal);
+        Assert.True(sw.ElapsedMilliseconds < 1000, $"耗时过长：{sw.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void TruncatedThinMachO_8Bytes_KeepsPackageOk_WithEmptyArchAndWarning()
+    {
+        using var ws = new TestWorkspace("deep-short-macho");
+        var path = ws.Full("ShortMachO.ipa");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            var plistEntry = zip.CreateEntry("Payload/Short.app/Info.plist", CompressionLevel.NoCompression);
+            using (var s = plistEntry.Open())
+                s.Write(Encoding.UTF8.GetBytes(InfoPlistXml));
+
+            var exeEntry = zip.CreateEntry("Payload/Short.app/Deep", CompressionLevel.NoCompression);
+            using var es = exeEntry.Open();
+            var thin8 = new byte[8];
+            BinaryPrimitives.WriteUInt32BigEndian(thin8.AsSpan(0, 4), 0xFEEDFACEu);
+            BinaryPrimitives.WriteUInt32BigEndian(thin8.AsSpan(4, 4), 12u);
+            es.Write(thin8);
+        }
+
+        var result = IpaDeepReader.Read(path);
+        Assert.Null(result.Error);
+        Assert.Equal("com.example.deep", result.BundleId);
+        Assert.Equal("", result.Arch);
+        Assert.Contains("无法识别可执行文件", result.Warning ?? "", StringComparison.Ordinal);
+    }
 }

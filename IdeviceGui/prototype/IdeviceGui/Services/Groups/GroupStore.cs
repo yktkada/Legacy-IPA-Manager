@@ -79,7 +79,7 @@ internal static class GroupStore
             var backupName = "groups.bad-" + DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + ".json";
             warning = "分组文件损坏，已备份为 " + backupName + "：" + ex.GetType().Name + ": " + ex.Message;
             try { File.Copy(path, Path.Combine(dataDirectory, backupName), overwrite: false); }
-            catch (Exception) { }
+            catch (Exception) { /* best-effort: backup corrupt groups file without blocking fallback */ }
             return new GroupFile();
         }
     }
@@ -198,13 +198,38 @@ internal static class GroupStore
             .Select(index.Find)
             .Where(r => r is not null)
             .ToHashSet();
+        var existingSnapshotKeys = group.Members
+            .Where(m => !string.IsNullOrWhiteSpace(m.BundleId))
+            .Select(m => (m.BundleId!, m.Version ?? "", m.Build ?? "", m.FileSize))
+            .ToHashSet(SnapshotKeyComparer.Instance);
         foreach (var row in snapshot)
         {
             if (matchedRows.Contains(row)) continue;
+            var key = (row.BundleId, row.Version, row.Build, row.FileSize);
+            if (!string.IsNullOrWhiteSpace(row.BundleId) && !existingSnapshotKeys.Add(key)) continue;
             group.Members.Add(FromRow(row));
             added++;
         }
         return added;
+    }
+
+    private sealed class SnapshotKeyComparer : IEqualityComparer<(string BundleId, string Version, string Build, long FileSize)>
+    {
+        public static readonly SnapshotKeyComparer Instance = new();
+
+        public bool Equals((string BundleId, string Version, string Build, long FileSize) x,
+            (string BundleId, string Version, string Build, long FileSize) y)
+            => string.Equals(x.BundleId, y.BundleId, StringComparison.OrdinalIgnoreCase)
+               && string.Equals(x.Version, y.Version, StringComparison.Ordinal)
+               && string.Equals(x.Build, y.Build, StringComparison.Ordinal)
+               && x.FileSize == y.FileSize;
+
+        public int GetHashCode((string BundleId, string Version, string Build, long FileSize) obj)
+            => HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.BundleId),
+                obj.Version,
+                obj.Build,
+                obj.FileSize);
     }
 
     public static int RemoveMembers(UserGroup group, IEnumerable<LibraryRow> rows)

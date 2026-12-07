@@ -59,7 +59,7 @@ internal static class ScanRootNumbers
         var changed = false;
 
         // 去掉已不存在的根（删除根的入口会主动 Remove，这里再兜一次）
-        var alive = new HashSet<string>(roots.Select(r => Normalize(r.Path)), StringComparer.OrdinalIgnoreCase);
+        var alive = new HashSet<string>(roots.Select(EffectiveKey), StringComparer.OrdinalIgnoreCase);
         foreach (var key in map.Keys.Where(k => !alive.Contains(k)).ToList())
         {
             map.Remove(key);
@@ -68,7 +68,7 @@ internal static class ScanRootNumbers
 
         foreach (var root in roots)
         {
-            var key = Normalize(root.Path);
+            var key = EffectiveKey(root);
             if (key.Length == 0 || map.ContainsKey(key)) continue;
             map[key] = NextFree(map.Values);
             changed = true;
@@ -76,6 +76,13 @@ internal static class ScanRootNumbers
 
         if (changed) SettingsStore.SetString(db, SettingsKey, Format(map));
         return map;
+    }
+
+    private static string EffectiveKey(ScanRootRow root)
+    {
+        var normalized = Normalize(root.Path);
+        if (normalized.Length > 0) return normalized;
+        return root.Id > 0 ? $"root#{root.Id}" : "";
     }
 
     /// <summary>删掉某个根的编号（删根时调；编号从此空出，下次新增补回）。</summary>

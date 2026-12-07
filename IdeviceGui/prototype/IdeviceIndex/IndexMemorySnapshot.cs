@@ -38,6 +38,7 @@ internal sealed class IndexMemorySnapshot
             string title,
             string baseTitle,
             string version,
+            long versionNum,
             string minOs,
             int minOsNum,
             long size,
@@ -56,6 +57,7 @@ internal sealed class IndexMemorySnapshot
             Title = title;
             BaseTitle = baseTitle;
             Version = version;
+            VersionNum = versionNum;
             MinOs = minOs;
             MinOsNum = minOsNum;
             Size = size;
@@ -75,6 +77,7 @@ internal sealed class IndexMemorySnapshot
         public string Title { get; }
         public string BaseTitle { get; }
         public string Version { get; }
+        public long VersionNum { get; }
         public string MinOs { get; }
         public int MinOsNum { get; }
         public long Size { get; }
@@ -197,6 +200,7 @@ internal sealed class IndexMemorySnapshot
             var title = reader.IsDBNull(3) ? "" : reader.GetString(3);
             var baseTitle = string.IsNullOrWhiteSpace(title) ? bundleId : title;
             var version = reader.IsDBNull(4) ? "" : reader.GetString(4);
+            var versionNum = IosVersionCatalog.TryParseAppVersionNum(version, out var parsedVer) ? parsedVer : -1L;
             var minOs = reader.IsDBNull(5) ? "" : reader.GetString(5);
             var minOsNum = reader.IsDBNull(6) ? 0 : Convert.ToInt32(reader.GetValue(6));
             var size = reader.IsDBNull(7) ? 0L : reader.GetInt64(7);
@@ -216,6 +220,7 @@ internal sealed class IndexMemorySnapshot
                 title,
                 baseTitle,
                 version,
+                versionNum,
                 minOs,
                 minOsNum,
                 size,
@@ -1351,6 +1356,11 @@ internal sealed class IndexMemorySnapshot
         private readonly string _valLower;
         private readonly string _min;
         private readonly string _max;
+        private readonly long _verMin;
+        private readonly long _verMax;
+        private readonly bool _hasVerMin;
+        private readonly bool _hasVerMax;
+        private readonly bool _hasVerRange;
         private readonly int _exactMinOsNum;
         private readonly bool _hasExactMinOsNum;
         private readonly int _minOsMin;
@@ -1369,6 +1379,11 @@ internal sealed class IndexMemorySnapshot
             string val,
             string min,
             string max,
+            long verMin,
+            long verMax,
+            bool hasVerMin,
+            bool hasVerMax,
+            bool hasVerRange,
             int exactMinOsNum,
             bool hasExactMinOsNum,
             int minOsMin,
@@ -1387,6 +1402,11 @@ internal sealed class IndexMemorySnapshot
             _valLower = val.ToLowerInvariant();
             _min = min;
             _max = max;
+            _verMin = verMin;
+            _verMax = verMax;
+            _hasVerMin = hasVerMin;
+            _hasVerMax = hasVerMax;
+            _hasVerRange = hasVerRange;
             _exactMinOsNum = exactMinOsNum;
             _hasExactMinOsNum = hasExactMinOsNum;
             _minOsMin = minOsMin;
@@ -1412,7 +1432,24 @@ internal sealed class IndexMemorySnapshot
                 case IndexFilterColumn.Source:
                 {
                     var ids = db.QueryMatchingEntryIdsForAdvancedCondition(cond, ct);
-                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, -1, -1, 0, false, false, ids);
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, 0, false, 0, 0, false, -1, -1, 0, false, false, ids);
+                }
+                case IndexFilterColumn.Version:
+                {
+                    var hasRange = !string.IsNullOrWhiteSpace(cond.Min) || !string.IsNullOrWhiteSpace(cond.Max);
+                    if (!hasRange)
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, 0, false, 0, 0, false, -1, -1, 0, false, false, null);
+
+                    var hasMin = !string.IsNullOrWhiteSpace(cond.Min);
+                    var hasMax = !string.IsNullOrWhiteSpace(cond.Max);
+                    long verMin = -1;
+                    long verMax = -1;
+                    if (hasMin && !IosVersionCatalog.TryParseAppVersionNum(cond.Min, out verMin))
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, true, 0, false, 0, 0, false, -1, -1, 0, true, false, null);
+                    if (hasMax && !IosVersionCatalog.TryParseAppVersionNum(cond.Max, out verMax))
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, true, 0, false, 0, 0, false, -1, -1, 0, true, false, null);
+
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, verMin, verMax, hasMin, hasMax, true, 0, false, 0, 0, false, -1, -1, 0, false, false, null);
                 }
                 case IndexFilterColumn.MinOs:
                 {
@@ -1420,33 +1457,33 @@ internal sealed class IndexMemorySnapshot
                     if (!hasRange)
                     {
                         var hasNum = IosVersionCatalog.TryParseVersionNum(cond.Text, out var exactNum);
-                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, exactNum, hasNum, 0, 0, false, -1, -1, 0, false, false, null);
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, exactNum, hasNum, 0, 0, false, -1, -1, 0, false, false, null);
                     }
                     var minNum = 0;
                     var maxNum = 0;
                     if (!string.IsNullOrWhiteSpace(cond.Min) && !IosVersionCatalog.TryParseVersionNum(cond.Min, out minNum))
-                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, true, -1, -1, 0, true, false, null);
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, 0, false, 0, 0, true, -1, -1, 0, true, false, null);
                     if (!string.IsNullOrWhiteSpace(cond.Max) && !IosVersionCatalog.TryParseVersionNum(cond.Max, out maxNum))
-                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, true, -1, -1, 0, true, false, null);
-                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, minNum, maxNum, true, -1, -1, 0, false, false, null);
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, 0, false, 0, 0, true, -1, -1, 0, true, false, null);
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, 0, false, minNum, maxNum, true, -1, -1, 0, false, false, null);
                 }
                 case IndexFilterColumn.SizeMb:
                 {
                     var minBytes = -1L;
                     var maxBytes = -1L;
                     if (!string.IsNullOrWhiteSpace(cond.Min) && !IndexAdvancedFilterState.TryParseSizeBytes(cond.Min, out minBytes))
-                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, 0, 0, 0, true, false, null);
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, 0, false, 0, 0, false, 0, 0, 0, true, false, null);
                     if (!string.IsNullOrWhiteSpace(cond.Max) && !IndexAdvancedFilterState.TryParseSizeBytes(cond.Max, out maxBytes))
-                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, 0, 0, 0, true, false, null);
-                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, minBytes, maxBytes, 0, false, false, null);
+                        return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, 0, false, 0, 0, false, 0, 0, 0, true, false, null);
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, 0, false, 0, 0, false, minBytes, maxBytes, 0, false, false, null);
                 }
                 case IndexFilterColumn.DeviceFamily:
                 {
                     var mask = IndexAdvancedFilterState.ParseDeviceMask(cond.Selected);
-                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, -1, -1, mask, false, mask == 0, null);
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, 0, false, 0, 0, false, -1, -1, mask, false, mask == 0, null);
                 }
                 default:
-                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, 0, false, 0, 0, false, -1, -1, 0, false, false, null);
+                    return new PreparedAdvCondition(cond.Column, cond.TextMode, val, min, max, -1, -1, false, false, false, 0, false, 0, 0, false, -1, -1, 0, false, false, null);
             }
         }
 
@@ -1471,12 +1508,11 @@ internal sealed class IndexMemorySnapshot
                 case IndexFilterColumn.Description:
                     return _externalIds is not null && _externalIds.Contains(e.Id);
                 case IndexFilterColumn.Version:
-                    if (_min.Length == 0 && _max.Length == 0)
+                    if (!_hasVerRange)
                         return CompareSqliteNoCase(e.Version, _val) == 0;
-                    if (_min.Length > 0 && CompareSqliteNoCase(e.Version, _min) < 0)
-                        return false;
-                    if (_max.Length > 0 && CompareSqliteNoCase(e.Version, _max) > 0)
-                        return false;
+                    if (e.VersionNum < 0) return false;
+                    if (_hasVerMin && e.VersionNum < _verMin) return false;
+                    if (_hasVerMax && e.VersionNum > _verMax) return false;
                     return true;
                 case IndexFilterColumn.MinOs:
                     if (!_hasMinOsRange)

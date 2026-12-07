@@ -21,6 +21,10 @@
           Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES')"
           Link="LICENSES\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\toolkit\LICENSES\*"
+          Condition="!Exists('$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES') and Exists('$(MSBuildThisFileDirectory)..\..\..\toolkit\LICENSES')"
+          Link="LICENSES\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(MSBuildThisFileDirectory)..\..\..\LICENSE"
           Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\LICENSE')"
           CopyToOutputDirectory="PreserveNewest" />

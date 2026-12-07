@@ -1,4 +1,7 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Windows.Media.Imaging;
 
 namespace IdeviceGui.Services.Imaging;
@@ -31,34 +34,45 @@ internal static class DeviceIconService
 
     /// <summary>
     /// 确保指定 BundleId 的图标已落盘，返回 BundleId → PNG 路径。
-    /// helper 不存在/超时/失败时返回已有缓存（没有则空），不抛、不影响列表。
+    /// 磁盘探测与进程调度全部脱离 UI 线程；helper 不存在/超时/失败时保留已有缓存并写明细日志，不抛、不影响列表。
     /// </summary>
     public static async Task<IReadOnlyDictionary<string, string>> EnsureAsync(
         string udid, IReadOnlyList<string> bundleIds, CancellationToken ct, Action<string>? log = null)
     {
         var dir = CacheDirectory(udid);
-        Directory.CreateDirectory(dir);
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var helper = Path.Combine(AppPaths.ProgramDirectory, "IdeviceIconHelper.exe");
 
-        var missing = new List<string>();
-        foreach (var bundleId in bundleIds)
+        var prep = await Task.Run(() =>
         {
-            var path = Path.Combine(dir, SafeName(bundleId) + ".png");
-            if (File.Exists(path)) result[bundleId] = path;
-            else missing.Add(bundleId);
-        }
+            Directory.CreateDirectory(dir);
+            var existing = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var need = new List<string>();
+            foreach (var bundleId in bundleIds)
+            {
+                var path = Path.Combine(dir, SafeName(bundleId) + ".png");
+                if (File.Exists(path)) existing[bundleId] = path;
+                else need.Add(bundleId);
+            }
 
+            return (Existing: existing, Missing: need, HasHelper: File.Exists(helper));
+        }, ct).ConfigureAwait(false);
+
+        var result = prep.Existing;
+        var missing = prep.Missing;
         if (missing.Count == 0) return result;
 
-        var helper = Path.Combine(AppPaths.ProgramDirectory, "IdeviceIconHelper.exe");
-        if (!File.Exists(helper)) return result;
+        if (!prep.HasHelper)
+        {
+            log?.Invoke($"未能找到图标提取工具：{helper}");
+            return result;
+        }
 
         var token = Guid.NewGuid().ToString("N");
         var listPath = Path.Combine(AppPaths.TempDirectory, $"deviceicons-{ShortId(udid)}-{token}.txt");
         var jsonPath = Path.Combine(AppPaths.TempDirectory, $"deviceicons-{ShortId(udid)}-{token}.json");
         try
         {
-            Directory.CreateDirectory(AppPaths.TempDirectory);
+            await Task.Run(() => Directory.CreateDirectory(AppPaths.TempDirectory), ct).ConfigureAwait(false);
             await File.WriteAllLinesAsync(listPath, missing, ct).ConfigureAwait(false);
 
             var run = await ProcessRunner.RunAsync(new ProcessRunOptions
@@ -78,7 +92,8 @@ internal static class DeviceIconService
             }, ct).ConfigureAwait(false);
 
             if (run.Canceled) throw new OperationCanceledException(ct);
-            // helper 失败时保留已有缓存；这里不把 stderr 当异常，避免图标失败阻塞设备应用列表。
+
+            ReportHelperDiagnostics(udid, run, jsonPath, log);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
@@ -92,13 +107,96 @@ internal static class DeviceIconService
             TryDelete(jsonPath);
         }
 
-        foreach (var bundleId in bundleIds)
+        return await Task.Run(() =>
         {
-            var path = Path.Combine(dir, SafeName(bundleId) + ".png");
-            if (File.Exists(path)) result[bundleId] = path;
+            foreach (var bundleId in bundleIds)
+            {
+                if (result.ContainsKey(bundleId)) continue;
+                var path = Path.Combine(dir, SafeName(bundleId) + ".png");
+                if (File.Exists(path)) result[bundleId] = path;
+            }
+            return result;
+        }, ct).ConfigureAwait(false);
+    }
+
+    internal static void ReportHelperDiagnostics(string udid, ProcessRunResult run, string? jsonPath, Action<string>? log)
+    {
+        if (log is null) return;
+
+        var firstStderr = FirstNonEmptyLine(run.StdErrLines);
+        if (!run.Started)
+        {
+            var reason = string.IsNullOrWhiteSpace(run.StartError) ? "未知原因" : run.StartError;
+            log($"图标 helper 启动失败（{udid}）：{reason}");
+            return;
         }
 
-        return result;
+        if (run.TimedOut)
+        {
+            var tail = firstStderr is null ? "" : $"；{firstStderr}";
+            log($"图标 helper 超时（{udid}）：已结束进程{tail}");
+        }
+        else if (run.ExitCode != 0)
+        {
+            var tail = firstStderr is null ? "" : $"：{firstStderr}";
+            log($"图标 helper 退出异常（{udid}，退出码 {run.ExitCode}）{tail}");
+        }
+        else if (firstStderr is not null)
+        {
+            log($"图标 helper（{udid}）：{firstStderr}");
+        }
+
+        var failureSummary = FormatHelperFailureSummary(jsonPath);
+        if (failureSummary is not null)
+            log($"图标提取失败明细（{udid}）：{failureSummary}");
+    }
+
+    internal static string? FormatHelperFailureSummary(string? jsonPath)
+    {
+        if (string.IsNullOrWhiteSpace(jsonPath) || !File.Exists(jsonPath)) return null;
+
+        try
+        {
+            using var stream = File.OpenRead(jsonPath);
+            using var doc = JsonDocument.Parse(stream);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
+
+            var total = 0;
+            var failed = 0;
+            var samples = new List<string>(3);
+            foreach (var item in doc.RootElement.EnumerateArray())
+            {
+                total++;
+                var rc = item.TryGetProperty("rc", out var rcProp) && rcProp.TryGetInt32(out var rcVal) ? rcVal : 0;
+                if (rc == 0) continue;
+
+                failed++;
+                if (samples.Count < 3)
+                {
+                    var bundle = item.TryGetProperty("bundleId", out var bProp) ? bProp.GetString() ?? "?" : "?";
+                    var attempts = item.TryGetProperty("attempts", out var aProp) && aProp.TryGetInt32(out var aVal) ? aVal : 1;
+                    samples.Add($"{bundle}(rc={rc},尝试={attempts})");
+                }
+            }
+
+            if (failed == 0) return null;
+            var suffix = failed > samples.Count ? $" 等 {failed}/{total} 项" : $"（共 {failed}/{total} 项）";
+            return string.Join("、", samples) + suffix;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? FirstNonEmptyLine(IReadOnlyList<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            var trimmed = line?.Trim();
+            if (!string.IsNullOrEmpty(trimmed)) return trimmed;
+        }
+        return null;
     }
 
     /// <summary>解码并 Freeze；在后台线程调用，结果可跨线程绑定。相同文件+时间直接返回缓存。</summary>
@@ -154,8 +252,29 @@ internal static class DeviceIconService
         }
     }
 
-    private static string SafeName(string bundleId)
-        => bundleId.Replace('/', '_').Replace('\\', '_').Replace(':', '_');
+    internal static string SafeName(string bundleId)
+    {
+        var raw = bundleId ?? string.Empty;
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..8];
+        const int maxTotalLength = 120;
+        const int maxPrefixLength = maxTotalLength - 1 - 8;
+        var cleaned = "icon";
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            Span<char> buf = stackalloc char[Math.Min(raw.Length, maxPrefixLength)];
+            var len = 0;
+            foreach (var ch in raw)
+            {
+                if (len >= maxPrefixLength) break;
+                buf[len++] = (ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_' or '-')
+                    ? ch
+                    : '_';
+            }
+            var trimmed = new string(buf[..len]).Trim('.');
+            if (trimmed.Length > 0) cleaned = trimmed;
+        }
+        return $"{cleaned}-{hash}";
+    }
 
     private static string ShortId(string udid)
         => udid.Length <= 12 ? udid : udid[..12];

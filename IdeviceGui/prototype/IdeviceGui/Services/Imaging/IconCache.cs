@@ -71,9 +71,7 @@ internal static class IconCachePaths
             {
                 // 正被占用：跳过这个，继续删下一个
             }
-            catch (UnauthorizedAccessException)
-            {
-            }
+            catch (UnauthorizedAccessException) { /* best-effort: ignore read-only icon cache dir */ }
         }
 
         return (removed, freed);
@@ -119,9 +117,7 @@ internal static class IconCachePaths
             {
                 // 正被占用：跳过
             }
-            catch (UnauthorizedAccessException)
-            {
-            }
+            catch (UnauthorizedAccessException) { /* best-effort: ignore read-only icon cache dir */ }
         }
 
         return (removed, freed);

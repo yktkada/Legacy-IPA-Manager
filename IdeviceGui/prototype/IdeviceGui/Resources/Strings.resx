@@ -42,6 +42,12 @@
   <data name="Main_Toolbar_OpenIndexToolTip" xml:space="preserve">
     <value>Open the IPA index browser/downloader</value>
   </data>
+  <data name="Main_Toolbar_OpenCyDownload" xml:space="preserve">
+    <value>Cydia Deb…</value>
+  </data>
+  <data name="Main_Toolbar_OpenCyDownloadToolTip" xml:space="preserve">
+    <value>Open CyDownload Refresh (Cydia APT source &amp; deb manager)</value>
+  </data>
   <data name="Main_Toolbar_InstallTo" xml:space="preserve">
     <value>Install To…</value>
   </data>
@@ -327,6 +333,15 @@
   <data name="Main_Index_LaunchFailedFormat" xml:space="preserve">
     <value>Failed to launch IPA Index: {0}</value>
   </data>
+  <data name="Main_CyDownload_DialogTitle" xml:space="preserve">
+    <value>CyDownload Refresh</value>
+  </data>
+  <data name="Main_CyDownload_MissingExe" xml:space="preserve">
+    <value>CyDownloadRefresh.exe is missing and the installation is incomplete. Reinstall or place CyDownloadRefresh.exe back in the application folder.</value>
+  </data>
+  <data name="Main_CyDownload_LaunchFailedFormat" xml:space="preserve">
+    <value>Failed to launch CyDownload Refresh: {0}</value>
+  </data>
   <data name="Main_Dialog_AddScanRootTitle" xml:space="preserve">
     <value>Select Folder to Add as Scan Root</value>
   </data>
@@ -356,6 +371,12 @@
   </data>
   <data name="App_SingleInstance_Title" xml:space="preserve">
     <value>Only one instance of Legacy IPA Manager is allowed.</value>
+  </data>
+  <data name="App_SingleInstance_UnknownContinue" xml:space="preserve">
+    <value>Could not verify single-instance lock status (details written to crash.log). Startup will continue, but avoid running two instances against the same devices or library.</value>
+  </data>
+  <data name="App_SingleInstance_SessionFallbackLog" xml:space="preserve">
+    <value>Global single-instance mutex denied; fell back to session-scoped lock. Mixed-privilege or cross-session launch may run two instances against the same library.</value>
   </data>
   <data name="App_Error_CannotWriteProgramDirTitle" xml:space="preserve">
     <value>Cannot Write to Program Directory</value>
@@ -518,6 +539,9 @@
   </data>
   <data name="Settings_Title" xml:space="preserve">
     <value>Settings</value>
+  </data>
+  <data name="Settings_Title_Applying" xml:space="preserve">
+    <value>Settings (Applying...)</value>
   </data>
   <data name="Settings_Button_Ok" xml:space="preserve">
     <value>OK</value>
@@ -1069,6 +1093,12 @@ This will remove {1} package(s) under this root from the library and run an incr
   <data name="App_Paths_WriteLogsDirFailedFormat" xml:space="preserve">
     <value>Logs directory is not writable: {0}</value>
   </data>
+  <data name="App_Paths_CreateDataDirFailedFormat" xml:space="preserve">
+    <value>Could not create data directory: {0}</value>
+  </data>
+  <data name="App_Paths_WriteDataDirFailedFormat" xml:space="preserve">
+    <value>Data directory is not writable: {0}</value>
+  </data>
   <data name="App_Paths_ReasonFormat" xml:space="preserve">
     <value>Reason: {0}</value>
   </data>
@@ -1111,6 +1141,9 @@ This will remove {1} package(s) under this root from the library and run an incr
   <data name="Settings_Security_RiskNote" xml:space="preserve">
     <value>Risk notice: If enabled, program defects may accidentally modify or delete data outside the program directory. You assume this risk.</value>
   </data>
+  <data name="Settings_Security_SingleInstanceFallbackWarning" xml:space="preserve">
+    <value>Notice: Potential dual-instance risk detected — Global single-instance lock was denied and fell back to the current session. Avoid running another elevated or cross-session instance against the same library.db.</value>
+  </data>
   <data name="Settings_Security_ConfirmTitle" xml:space="preserve">
     <value>Allow Writing Outside Program Directory</value>
   </data>
@@ -1130,6 +1163,9 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
   </data>
   <data name="Main_Closing_Step_SavingLayout" xml:space="preserve">
     <value>Saving layout</value>
+  </data>
+  <data name="Main_Closing_Step_SaveLayoutTimedOut" xml:space="preserve">
+    <value>Saving layout timed out, skipped</value>
   </data>
   <data name="Main_Closing_Step_ClosingImportPipe" xml:space="preserve">
     <value>Closing import pipe</value>
@@ -1259,6 +1295,9 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
   </data>
   <data name="Main_Status_CancelledUploadFormat" xml:space="preserve">
     <value>[{0}] Cancelled (transfer aborted): {1}</value>
+  </data>
+  <data name="Main_Status_CancelledBeforeUploadFormat" xml:space="preserve">
+    <value>[{0}] Cancelled (not started): {1}</value>
   </data>
   <data name="Main_Status_CancelAfterInstallFormat" xml:space="preserve">
     <value>[{0}] Will uninstall after install completes: {1}</value>
@@ -1479,6 +1518,9 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
   <data name="Main_Status_ScanStoppedSaved" xml:space="preserve">
     <value>Scan stopped; saved changes parsed so far</value>
   </data>
+  <data name="Main_Status_ScanBusyWait" xml:space="preserve">
+    <value>Adjusting scan roots or scan already in progress; please wait…</value>
+  </data>
   <data name="Main_Status_ScanSkippedAllIncrementalRoots" xml:space="preserve">
     <value>All scan roots are excluded from incremental scan; loaded existing library</value>
   </data>
@@ -1571,10 +1613,46 @@ Artwork:
   <data name="License_Dialog_Close" xml:space="preserve">
     <value>Close</value>
   </data>
+  <data name="License_Dialog_Copied" xml:space="preserve">
+    <value>Copied to clipboard</value>
+  </data>
+  <data name="License_Dialog_CopyAll" xml:space="preserve">
+    <value>Copy All</value>
+  </data>
   <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
     <value>Not found: {0}</value>
   </data>
   <data name="License_Dialog_OpenFileFailedFormat" xml:space="preserve">
     <value>Could not launch Notepad ({1}). Open {0} with a text editor.</value>
+  </data>
+  <data name="Main_Toolbar_OpenShshChecker" xml:space="preserve">
+    <value>SHSH Checker…</value>
+  </data>
+  <data name="Main_Toolbar_OpenShshCheckerToolTip" xml:space="preserve">
+    <value>Open SHSHChecker (auto-fills selected device &amp; ECID and queries SHSH blobs)</value>
+  </data>
+  <data name="Main_Shsh_DialogTitle" xml:space="preserve">
+    <value>SHSHChecker</value>
+  </data>
+  <data name="Main_Shsh_MissingExe" xml:space="preserve">
+    <value>SHSHChecker.exe is missing and the installation is incomplete. Reinstall or place SHSHChecker.exe back in the application folder.</value>
+  </data>
+  <data name="Main_Shsh_LaunchFailedFormat" xml:space="preserve">
+    <value>Failed to launch SHSHChecker: {0}</value>
+  </data>
+  <data name="Main_Toolbar_OpenIdeviceWeb" xml:space="preserve">
+    <value>LAN Web…</value>
+  </data>
+  <data name="Main_Toolbar_OpenIdeviceWebToolTip" xml:space="preserve">
+    <value>Open Legacy IPA Manager LAN Web (library browse, OTA, Cydia repo, and Remote download)</value>
+  </data>
+  <data name="Main_IdeviceWeb_DialogTitle" xml:space="preserve">
+    <value>LAN Web</value>
+  </data>
+  <data name="Main_IdeviceWeb_MissingExe" xml:space="preserve">
+    <value>IdeviceWeb.exe is missing and the installation is incomplete. Reinstall or place IdeviceWeb.exe back in the application folder.</value>
+  </data>
+  <data name="Main_IdeviceWeb_LaunchFailedFormat" xml:space="preserve">
+    <value>Failed to launch IdeviceWeb: {0}</value>
   </data>
 </root>

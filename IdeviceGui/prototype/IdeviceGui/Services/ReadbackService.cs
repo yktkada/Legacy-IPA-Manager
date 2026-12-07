@@ -22,13 +22,16 @@ internal sealed class ReadbackService : IReadbackService
     private readonly ICliRunner _cli;
     private readonly ConcurrentDictionary<string, CacheEntry> _cache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, object> _cacheStateLocks = new(StringComparer.Ordinal);
 
-    /// <summary>失效代号：Invalidate 时递增；在飞 fetch 只有代号没变才允许写回缓存（体检报告 P0-3）。</summary>
+    /// <summary>失效代号：Invalidate 时递增；在飞 fetch 只有代号没变才允许写回缓存（体检报告 P0-3 / M2-2 原子校验）。</summary>
     private readonly ConcurrentDictionary<string, int> _generation = new(StringComparer.Ordinal);
 
     private sealed record CacheEntry(DateTime FetchedUtc, IReadOnlyList<InstalledApp> Apps);
 
     public ReadbackService(ICliRunner cli) => _cli = cli;
+
+    private object CacheStateLockFor(string udid) => _cacheStateLocks.GetOrAdd(udid, static _ => new object());
 
     public async Task<IReadOnlyList<InstalledApp>> ListInstalledAsync(string udid, CancellationToken ct)
     {
@@ -41,21 +44,28 @@ internal sealed class ReadbackService : IReadbackService
             // 双检：等锁期间别人可能已经刷过
             if (TryGetFresh(udid, out cached)) return cached;
 
-            // 在飞 fetch 可能被并发的 Invalidate 作废：代号变了就重取一次，且绝不把旧快照写回缓存。
+            // 在飞 fetch 可能被并发的 Invalidate 作废：代号变了就重取一次，且与 Invalidate 共锁做原子写回。
             for (var attempt = 0; ; attempt++)
             {
-                var generation = _generation.GetOrAdd(udid, 0);
+                int generation;
+                lock (CacheStateLockFor(udid))
+                    generation = _generation.GetOrAdd(udid, 0);
 
                 var xml = await _cli.ListInstalledXmlAsync(udid, ct).ConfigureAwait(false);
                 if (xml is null)
                     throw new InvalidOperationException("回读命令未完成或超时（结果未知）");
 
                 var apps = Parse(xml);
-                if (_generation.GetOrAdd(udid, 0) == generation)
+                var committed = false;
+                lock (CacheStateLockFor(udid))
                 {
-                    _cache[udid] = new CacheEntry(DateTime.UtcNow, apps);
-                    return apps;
+                    if (_generation.GetOrAdd(udid, 0) == generation)
+                    {
+                        _cache[udid] = new CacheEntry(DateTime.UtcNow, apps);
+                        committed = true;
+                    }
                 }
+                if (committed) return apps;
 
                 if (attempt >= 1) return apps;   // 连续两次被作废：结果不写缓存，交给下一次调用
             }
@@ -68,8 +78,11 @@ internal sealed class ReadbackService : IReadbackService
 
     public void Invalidate(string udid)
     {
-        _generation.AddOrUpdate(udid, 1, static (_, g) => g + 1);
-        _cache.TryRemove(udid, out _);
+        lock (CacheStateLockFor(udid))
+        {
+            _generation.AddOrUpdate(udid, 1, static (_, g) => g + 1);
+            _cache.TryRemove(udid, out _);
+        }
     }
 
     private bool TryGetFresh(string udid, out IReadOnlyList<InstalledApp> apps)

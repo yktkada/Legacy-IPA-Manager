@@ -76,7 +76,7 @@ internal static class LayoutStore
         catch (Exception ex)
         {
             // 布局存不下来不影响使用（下次按默认比例开）；写不了文件日志就算了
-            try { log?.Invoke($"未能保存界面布局：{ex.GetType().Name}: {ex.Message}"); } catch { }
+            try { log?.Invoke($"未能保存界面布局：{ex.GetType().Name}: {ex.Message}"); } catch { /* best-effort: ignore secondary log failure during layout save */ }
         }
     }
 

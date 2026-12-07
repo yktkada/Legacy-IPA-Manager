@@ -52,7 +52,7 @@ internal partial class IndexImportWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
-            try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
+            try { _cts?.Cancel(); } catch (ObjectDisposedException) { /* best-effort: import CTS already disposed */ }
             _cts?.Dispose();
             _cts = null;
         };
@@ -76,6 +76,7 @@ internal partial class IndexImportWindow : Window
 
         if (string.IsNullOrWhiteSpace(UpdateUrlBox.Text) && !string.IsNullOrWhiteSpace(savedUrlTask.Result))
             UpdateUrlBox.Text = savedUrlTask.Result;
+        UpdateInsecureUrlWarning();
 
         if (!_userTouchedJsonMode && !_running)
         {
@@ -88,13 +89,31 @@ internal partial class IndexImportWindow : Window
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
         if (!_running) return;
-        try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
+        try { _cts?.Cancel(); } catch (ObjectDisposedException) { /* best-effort: import CTS already disposed */ }
         e.Cancel = true;
     }
 
     private void OnFilePathChanged(object sender, TextChangedEventArgs e) => UpdateModePanels();
 
-    private void OnUpdateUrlChanged(object sender, TextChangedEventArgs e) => UpdateRemoteButtonState();
+    private void OnUpdateUrlChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateRemoteButtonState();
+        UpdateInsecureUrlWarning();
+    }
+
+    private void OnAllowInsecureUpdateChanged(object sender, RoutedEventArgs e) => UpdateInsecureUrlWarning();
+
+    private void UpdateInsecureUrlWarning()
+    {
+        if (InsecureUrlWarningText is null || AllowInsecureUpdateCheck is null) return;
+        var url = (UpdateUrlBox.Text ?? "").Trim();
+        var isHttp = url.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+        var isRawDb = ExternalLinkOpener.TryCreateSafeHttpUri(url, out var uri) && uri is not null &&
+                      Path.GetFileName(uri.AbsolutePath).EndsWith(".db", StringComparison.OrdinalIgnoreCase);
+        InsecureUrlWarningText.Visibility = isHttp || isRawDb || AllowInsecureUpdateCheck.IsChecked == true
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
 
     private void UpdateModePanels()
     {
@@ -219,16 +238,30 @@ internal partial class IndexImportWindow : Window
         var url = (UpdateUrlBox.Text ?? "").Trim();
         if (url.Length == 0) return;
 
+        var allowInsecure = AllowInsecureUpdateCheck.IsChecked == true;
+        var isPlainHttp = url.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+        if (isPlainHttp && !allowInsecure)
+        {
+            ImportStatusText.Text = Strings.Import_Error_InsecureHttpRejected;
+            UpdateInsecureUrlWarning();
+            return;
+        }
+
         var mode = JsonIncrementalRadio.IsChecked == true
             ? IndexImportMode.Incremental
             : IndexImportMode.FullReplace;
         var mergeSources = MergeSourcesCheck.IsChecked == true;
         var verifyBaseRevision = VerifyBaseRevisionCheck.IsChecked == true;
 
-        await Task.Run(() =>
+        // SEC-11: Do not persist plain http:// update URLs unless the user explicitly opted in.
+        if (!isPlainHttp || allowInsecure)
         {
-            try { IndexerSettings.SaveUpdateUrl(url, _settingsPath); } catch { }
-        });
+            await Task.Run(() =>
+            {
+                try { IndexerSettings.SaveUpdateUrl(url, _settingsPath); }
+                catch { /* best-effort: persisting convenience update URL must not block update execution */ }
+            });
+        }
 
         await RunImportTaskAsync(async (progress, ct) =>
         {
@@ -241,7 +274,9 @@ internal partial class IndexImportWindow : Window
                 _settingsPath,
                 progress,
                 ct,
-                verifyBaseRevision: verifyBaseRevision);
+                verifyBaseRevision: verifyBaseRevision,
+                allowInsecureHttp: allowInsecure,
+                allowUnverifiedDb: allowInsecure);
 
             return (
                 result.TargetDbPath,
@@ -297,7 +332,7 @@ internal partial class IndexImportWindow : Window
             _onImported?.Invoke(resultingDbPath);
             if (IsVisible)
             {
-                try { DialogResult = true; } catch (InvalidOperationException) { }
+                try { DialogResult = true; } catch (InvalidOperationException) { /* best-effort: window already closing when setting DialogResult */ }
                 Close();
             }
         }
@@ -325,7 +360,7 @@ internal partial class IndexImportWindow : Window
     {
         if (_running)
         {
-            try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
+            try { _cts?.Cancel(); } catch (ObjectDisposedException) { /* best-effort: import CTS already disposed */ }
             CancelCloseButton.IsEnabled = false;
             return;
         }

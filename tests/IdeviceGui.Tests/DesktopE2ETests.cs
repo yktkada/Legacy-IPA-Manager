@@ -37,7 +37,10 @@ public sealed class DesktopE2ETests
 
         var repoRoot = ResolveRepoRoot();
         var binDir = ResolveAppOutputDir(repoRoot, "IdeviceGui");
-        var verifyDir = Directory.CreateDirectory(Path.Combine(repoRoot, "probe", "verify")).FullName;
+        var verifyDir = Directory.CreateDirectory(
+            Directory.Exists(Path.Combine(repoRoot, "probe"))
+                ? Path.Combine(repoRoot, "probe", "e2e")
+                : Path.Combine(repoRoot, "artifacts", "e2e")).FullName;
 
         // 1. Validate --reveal-path cold helper path for nonexistent target (exits fast with code 1, zero UAC, zero Explorer window).
         var revealMissingExit = await RunQuickCliCheckAsync(
@@ -141,7 +144,10 @@ public sealed class DesktopE2ETests
 
         var repoRoot = ResolveRepoRoot();
         var binDir = ResolveAppOutputDir(repoRoot, "IdeviceIndex");
-        var verifyDir = Directory.CreateDirectory(Path.Combine(repoRoot, "probe", "verify")).FullName;
+        var verifyDir = Directory.CreateDirectory(
+            Directory.Exists(Path.Combine(repoRoot, "probe"))
+                ? Path.Combine(repoRoot, "probe", "e2e")
+                : Path.Combine(repoRoot, "artifacts", "e2e")).FullName;
 
         // 1. Validate --open-folder cold helper path for nonexistent path (exits fast with code 1, zero UAC, zero Explorer window).
         var openMissingExit = await RunQuickCliCheckAsync(
@@ -210,6 +216,59 @@ public sealed class DesktopE2ETests
         finally
         {
             host.EnsureTerminated();
+        }
+    }
+
+    [Fact]
+    public async Task IdeviceGui_OutOfProcessReadOnlyDataDir_ShowsErrorAndExitsNonZero()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ws = new TestWorkspace("e2e-gui-ro");
+        var blockerDataFile = Path.Combine(ws.Root, "readonly-data-blocker");
+        File.WriteAllText(blockerDataFile, "occupied");
+        File.SetAttributes(blockerDataFile, FileAttributes.ReadOnly);
+
+        var repoRoot = ResolveRepoRoot();
+        var binDir = ResolveAppOutputDir(repoRoot, "IdeviceGui");
+        var env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["IDEVICEGUI_DATA"] = blockerDataFile,
+        };
+
+        var (proc, _) = OutOfProcessAppHost.StartProcessWithSandboxFallback(
+            binDir,
+            "IdeviceGui",
+            [IdeviceGui.Services.AppPaths.AllowTestDataDirArg],
+            env);
+        try
+        {
+            var dialogInfo = WaitUntil(() =>
+            {
+                if (proc.HasExited) return null;
+                return OutOfProcessAppHost.TryInspectVisibleDialogForPid(proc.Id);
+            }, TimeSpan.FromSeconds(15), "Expected startup error MessageBox when data directory is not writable.");
+
+            Assert.Contains(blockerDataFile, dialogInfo.BodyText, StringComparison.OrdinalIgnoreCase);
+            OutOfProcessAppHost.CloseWindow(dialogInfo.Hwnd);
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+            await proc.WaitForExitAsync(timeoutCts.Token);
+            Assert.Equal(1, proc.ExitCode);
+        }
+        finally
+        {
+            try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+            proc.Dispose();
+            try
+            {
+                if (File.Exists(blockerDataFile))
+                {
+                    File.SetAttributes(blockerDataFile, FileAttributes.Normal);
+                    File.Delete(blockerDataFile);
+                }
+            }
+            catch { }
         }
     }
 
@@ -343,7 +402,7 @@ public sealed class DesktopE2ETests
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "AGENTS.md")) &&
+            if (File.Exists(Path.Combine(dir.FullName, "Directory.Build.props")) &&
                 Directory.Exists(Path.Combine(dir.FullName, "IdeviceGui", "prototype")))
             {
                 return dir.FullName;
@@ -785,6 +844,53 @@ public sealed class DesktopE2ETests
             EnsureTerminated();
             _process.Dispose();
         }
+
+        public sealed record VisibleDialogInfo(IntPtr Hwnd, string Title, string BodyText);
+
+        public static VisibleDialogInfo? TryInspectVisibleDialogForPid(int targetPid)
+        {
+            VisibleDialogInfo? found = null;
+            EnumWindows((h, _) =>
+            {
+                if (!IsWindowVisible(h)) return true;
+                GetWindowThreadProcessId(h, out var pid);
+                if (pid == (uint)targetPid)
+                {
+                    var title = ReadWindowTitle(h);
+                    if (string.IsNullOrWhiteSpace(title)) return true;
+                    try
+                    {
+                        var ae = AutomationElement.FromHandle(h);
+                        if (ae.Current.ControlType != ControlType.Window) return true;
+                        var texts = ae.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text));
+                        var sb = new StringBuilder();
+                        foreach (AutomationElement t in texts)
+                        {
+                            var name = t.Current.Name;
+                            if (!string.IsNullOrWhiteSpace(name)) sb.AppendLine(name);
+                        }
+                        if (sb.Length > 0)
+                        {
+                            found = new VisibleDialogInfo(h, title, sb.ToString());
+                            return false;
+                        }
+                    }
+                    catch
+                    {
+                    }
+                }
+                return true;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        public static void CloseWindow(IntPtr hwnd)
+        {
+            _ = PostMessage(hwnd, 0x0010 /*WM_CLOSE*/, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
         private static IntPtr FindTopLevelWindowForPid(int targetPid, string titleNeedle)
         {

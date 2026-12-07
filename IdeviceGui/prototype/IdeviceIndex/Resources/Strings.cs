@@ -198,6 +198,8 @@ public static class Strings
     public static string Download_Error_FailedFormat => Get(nameof(Download_Error_FailedFormat));
     public static string Download_Error_DaemonFailedFormat => Get(nameof(Download_Error_DaemonFailedFormat));
     public static string Download_Note_SavedToFormat => Get(nameof(Download_Note_SavedToFormat));
+    public static string Download_Note_SavedNotImportedCancelledFormat => Get(nameof(Download_Note_SavedNotImportedCancelledFormat));
+    public static string Download_Note_ImportFailedFormat => Get(nameof(Download_Note_ImportFailedFormat));
     public static string Window_ConfirmExitActiveDownloadsFormat => Get(nameof(Window_ConfirmExitActiveDownloadsFormat));
     public static string Window_ConfirmExitCaption => Get(nameof(Window_ConfirmExitCaption));
     public static string Status_Aria2ReadyFormat => Get(nameof(Status_Aria2ReadyFormat));
@@ -347,6 +349,8 @@ public static class Strings
     public static string Import_UpdateUrlLabel => Get(nameof(Import_UpdateUrlLabel));
     public static string Import_DownloadApplyButton => Get(nameof(Import_DownloadApplyButton));
     public static string Import_Error_UpdateUrlInvalid => Get(nameof(Import_Error_UpdateUrlInvalid));
+    public static string Import_Error_TempDirUnwritableFormat => Get(nameof(Import_Error_TempDirUnwritableFormat));
+    public static string Import_Error_DownloadTooLargeFormat => Get(nameof(Import_Error_DownloadTooLargeFormat));
     public static string Import_Stage_Downloading => Get(nameof(Import_Stage_Downloading));
     public static string Window_Closing_TitleFormat => Get(nameof(Window_Closing_TitleFormat));
     public static string Window_Closing_Step_SavingLayout => Get(nameof(Window_Closing_Step_SavingLayout));
@@ -400,8 +404,14 @@ public static class Strings
     public static string License_ThirdPartyDialog_Body => Get(nameof(License_ThirdPartyDialog_Body));
     public static string License_ThirdPartyDialog_OpenFolder => Get(nameof(License_ThirdPartyDialog_OpenFolder));
     public static string License_Dialog_Close => Get(nameof(License_Dialog_Close));
+    public static string License_Dialog_Copied => Get(nameof(License_Dialog_Copied));
+    public static string License_Dialog_CopyAll => Get(nameof(License_Dialog_CopyAll));
     public static string License_Dialog_MissingPathFormat => Get(nameof(License_Dialog_MissingPathFormat));
     public static string License_Dialog_OpenFileFailedFormat => Get(nameof(License_Dialog_OpenFileFailedFormat));
+    public static string Import_AllowInsecureUpdateCheck => Get(nameof(Import_AllowInsecureUpdateCheck));
+    public static string Import_Error_InsecureHttpRejected => Get(nameof(Import_Error_InsecureHttpRejected));
+    public static string Import_Error_UnverifiedDbRejected => Get(nameof(Import_Error_UnverifiedDbRejected));
+    public static string Import_InsecureUrlWarning => Get(nameof(Import_InsecureUrlWarning));
     public static string Update_Dialog_Title => Get(nameof(Update_Dialog_Title));
     public static string Update_Dialog_MessageFormat => Get(nameof(Update_Dialog_MessageFormat));
 }

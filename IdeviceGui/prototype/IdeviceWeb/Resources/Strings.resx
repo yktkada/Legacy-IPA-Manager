@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve"><value>Legacy IPA Manager LAN Web is already running.</value></data>
+  <data name="App_SingleInstance_CreateFailedFormat" xml:space="preserve"><value>Failed to initialize single-instance lock: {0}</value></data>
+  <data name="App_Title" xml:space="preserve"><value>Legacy IPA Manager - LAN Web</value></data>
+  <data name="App_WritableRootFailedFormat" xml:space="preserve"><value>Cannot write to application directory: {0}</value></data>
+  <data name="Dialog_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Dialog_No" xml:space="preserve"><value>No</value></data>
+  <data name="Dialog_OK" xml:space="preserve"><value>OK</value></data>
+  <data name="Dialog_Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="Main_Action_AllowFirewall" xml:space="preserve"><value>Allow in Firewall</value></data>
+  <data name="Main_Action_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Main_Action_Exit" xml:space="preserve"><value>Exit</value></data>
+  <data name="Main_Action_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Main_Action_RefreshInterfaces" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Main_Action_RefreshPin" xml:space="preserve"><value>New PIN</value></data>
+  <data name="Main_Action_Start" xml:space="preserve"><value>Start Server</value></data>
+  <data name="Main_Action_Stop" xml:space="preserve"><value>Stop Server</value></data>
+  <data name="Main_CopiedFeedback" xml:space="preserve"><value>Copied to clipboard</value></data>
+  <data name="Main_Feature_Library" xml:space="preserve"><value>Local IPA Library (Read-Only)</value></data>
+  <data name="Main_Feature_Ota" xml:space="preserve"><value>Enable HTTPS OTA Install (iOS 7.1+ Root CA, requires Local IPA Library)</value></data>
+  <data name="Main_Feature_Remote" xml:space="preserve"><value>Remote Index Download (PIN Protected)</value></data>
+  <data name="Main_Feature_Repo" xml:space="preserve"><value>LAN Cydia APT Source (/repo)</value></data>
+  <data name="Main_Firewall_AllowedFeedback" xml:space="preserve"><value>Windows Firewall inbound rule added.</value></data>
+  <data name="Main_Firewall_CancelledFeedback" xml:space="preserve"><value>Firewall elevation cancelled.</value></data>
+  <data name="Main_Firewall_CheckFailed" xml:space="preserve"><value>Unable to verify Windows Firewall status automatically. Click below to add an inbound rule or confirm port access manually.</value></data>
+  <data name="Main_Firewall_FailedFormat" xml:space="preserve"><value>Failed to add firewall rule: {0}</value></data>
+  <data name="Main_Firewall_MissingRule" xml:space="preserve"><value>No Windows Firewall inbound rule detected. Other LAN devices may be blocked.</value></data>
+  <data name="Main_HttpPortLabel" xml:space="preserve"><value>HTTP Port:</value></data>
+  <data name="Main_HttpsPortLabel" xml:space="preserve"><value>HTTPS Port:</value></data>
+  <data name="Main_InterfaceLabel" xml:space="preserve"><value>LAN Interface:</value></data>
+  <data name="Main_InterfaceStaleWarning" xml:space="preserve"><value>The active server IP is no longer present. Stop and restart the service to bind the new interface.</value></data>
+  <data name="Main_LanOnlyHint" xml:space="preserve"><value>Trusted LAN only · Public port forwarding is not supported.</value></data>
+  <data name="Main_LogHeader" xml:space="preserve"><value>Access &amp; Security Log</value></data>
+  <data name="Main_NavUrlLabel" xml:space="preserve"><value>LAN Navigation URL:</value></data>
+  <data name="Main_PinLabel" xml:space="preserve"><value>Write PIN:</value></data>
+  <data name="Main_PortConflictAutoFormat" xml:space="preserve"><value>Port {0} was busy, automatically switched to {1}.</value></data>
+  <data name="Main_PortInvalid" xml:space="preserve"><value>Ports must be integers between 1024 and 65535 and cannot be equal.</value></data>
+  <data name="Main_ServerStartFailedFormat" xml:space="preserve"><value>Failed to start server: {0}</value></data>
+  <data name="Main_SettingsSaveFailedFormat" xml:space="preserve"><value>Failed to save settings: {0}</value></data>
+  <data name="Main_Status_RunningFormat" xml:space="preserve"><value>Running ({0})</value></data>
+  <data name="Main_Status_Stopped" xml:space="preserve"><value>Stopped</value></data>
+  <data name="Web_Lib_Arch" xml:space="preserve"><value>Arch</value></data>
+  <data name="Web_Lib_BackToList" xml:space="preserve"><value>Back to Library</value></data>
+  <data name="Web_Lib_BundleId" xml:space="preserve"><value>Bundle ID</value></data>
+  <data name="Web_Lib_Clear" xml:space="preserve"><value>Clear</value></data>
+  <data name="Web_Lib_DbMissing" xml:space="preserve"><value>Library database not found. Please open Legacy IPA Manager on PC to scan IPAs first.</value></data>
+  <data name="Web_Lib_Details" xml:space="preserve"><value>Details</value></data>
+  <data name="Web_Lib_DownloadIpa" xml:space="preserve"><value>Download .ipa</value></data>
+  <data name="Web_Lib_Empty" xml:space="preserve"><value>No matching IPA packages.</value></data>
+  <data name="Web_Lib_File" xml:space="preserve"><value>File</value></data>
+  <data name="Web_Lib_Home" xml:space="preserve"><value>Home</value></data>
+  <data name="Web_Lib_ItmsHttpNote" xml:space="preserve"><value>HTTPS OTA is disabled on PC. Enable OTA and install the root CA profile to use online install, or download the IPA directly.</value></data>
+  <data name="Web_Lib_ItmsInstall" xml:space="preserve"><value>Install (OTA)</value></data>
+  <data name="Web_Lib_MinOs" xml:space="preserve"><value>Min iOS</value></data>
+  <data name="Web_Lib_Next" xml:space="preserve"><value>Next</value></data>
+  <data name="Web_Lib_Origin" xml:space="preserve"><value>Origin</value></data>
+  <data name="Web_Lib_OtaGenerateBtn" xml:space="preserve"><value>Prepare OTA Install</value></data>
+  <data name="Web_Lib_OtaHint" xml:space="preserve"><value>Make sure the LAN Root CA profile is installed and trusted on this device. Ticket expires in 10 minutes.</value></data>
+  <data name="Web_Lib_OtaInstallNow" xml:space="preserve"><value>Install App via OTA</value></data>
+  <data name="Web_Lib_OtaLoginBtn" xml:space="preserve"><value>Unlock OTA</value></data>
+  <data name="Web_Lib_OtaPinPrompt" xml:space="preserve"><value>Enter PC Write PIN to generate an OTA install link:</value></data>
+  <data name="Web_Lib_OtaReadyTitle" xml:space="preserve"><value>OTA Install Ready</value></data>
+  <data name="Web_Lib_OtaSection" xml:space="preserve"><value>OTA Install (iOS 7.1+)</value></data>
+  <data name="Web_Lib_OtaSignHint" xml:space="preserve"><value>OTA requires Enterprise/Ad-Hoc (device UDID) signing, or a jailbroken device with AppSync.</value></data>
+  <data name="Web_Lib_Prev" xml:space="preserve"><value>Prev</value></data>
+  <data name="Web_Lib_Search" xml:space="preserve"><value>Search</value></data>
+  <data name="Web_Lib_SearchPlaceholder" xml:space="preserve"><value>Name / Bundle ID / Version</value></data>
+  <data name="Web_Lib_Size" xml:space="preserve"><value>Size</value></data>
+  <data name="Web_Lib_SortBy" xml:space="preserve"><value>Sort:</value></data>
+  <data name="Web_Lib_SortMtime" xml:space="preserve"><value>Date</value></data>
+  <data name="Web_Lib_SortName" xml:space="preserve"><value>Name</value></data>
+  <data name="Web_Lib_SummaryFormat" xml:space="preserve"><value>{0} packages · Page {1}/{2}</value></data>
+  <data name="Web_Lib_Title" xml:space="preserve"><value>IPA Library</value></data>
+  <data name="Web_Lib_Version" xml:space="preserve"><value>Version</value></data>
+  <data name="Web_Nav_ComingSoon" xml:space="preserve"><value>Coming Soon</value></data>
+  <data name="Web_Nav_Disabled" xml:space="preserve"><value>Disabled</value></data>
+  <data name="Web_Nav_InstallProfile" xml:space="preserve"><value>Install Profile</value></data>
+  <data name="Web_Nav_LibraryTitle" xml:space="preserve"><value>1. IPA Library (Read-Only)</value></data>
+  <data name="Web_Nav_Open" xml:space="preserve"><value>Open</value></data>
+  <data name="Web_Nav_OtaCertTrustHint" xml:space="preserve"><value>iOS 10.3+: After installing the profile, also enable full trust in Settings → General → About → Certificate Trust Settings.</value></data>
+  <data name="Web_Nav_OtaTitle" xml:space="preserve"><value>HTTPS OTA Certificate (iOS 7.1+)</value></data>
+  <data name="Web_Nav_RemoteTitle" xml:space="preserve"><value>3. Remote Index (Search / Download)</value></data>
+  <data name="Web_Nav_RepoTitle" xml:space="preserve"><value>2. Cydia APT Repo (/repo)</value></data>
+  <data name="Web_Nav_SubtitleFormat" xml:space="preserve"><value>LAN: {0}</value></data>
+  <data name="Web_Nav_Title" xml:space="preserve"><value>Legacy IPA Manager</value></data>
+  <data name="Web_Remote_AlreadyQueuedFormat" xml:space="preserve"><value>{0} is already in the PC download queue.</value></data>
+  <data name="Web_Remote_BackToList" xml:space="preserve"><value>Back to Remote Index</value></data>
+  <data name="Web_Remote_Category" xml:space="preserve"><value>Category</value></data>
+  <data name="Web_Remote_DbMissing" xml:space="preserve"><value>index.db not found. Please open IdeviceIndex on PC first.</value></data>
+  <data name="Web_Remote_DownloadSection" xml:space="preserve"><value>Download on PC (IdeviceIndex)</value></data>
+  <data name="Web_Remote_Empty" xml:space="preserve"><value>No matching Remote index entries.</value></data>
+  <data name="Web_Remote_EnqueuedFormat" xml:space="preserve"><value>Queued on PC: {0}</value></data>
+  <data name="Web_Remote_ErrAria2NotReady" xml:space="preserve"><value>aria2 download engine is not ready in IdeviceIndex.</value></data>
+  <data name="Web_Remote_ErrIndexNotRunning" xml:space="preserve"><value>IdeviceIndex is not running on PC. Please open it first.</value></data>
+  <data name="Web_Remote_ErrPipeFailedFormat" xml:space="preserve"><value>Failed to trigger download on PC ({0}).</value></data>
+  <data name="Web_Remote_PinPrompt" xml:space="preserve"><value>Enter PC Write PIN to send this item to IdeviceIndex download queue:</value></data>
+  <data name="Web_Remote_SendToPcBtn" xml:space="preserve"><value>Download on PC</value></data>
+  <data name="Web_Remote_Sources" xml:space="preserve"><value>Sources</value></data>
+  <data name="Web_Remote_SourcesCountFormat" xml:space="preserve"><value>{0} sources</value></data>
+  <data name="Web_Remote_Title" xml:space="preserve"><value>Remote Index</value></data>
+  <data name="Web_Remote_UnlockBtn" xml:space="preserve"><value>Unlock Download</value></data>
+  <data name="Web_Repo_AddToCydia" xml:space="preserve"><value>Add to Cydia</value></data>
+  <data name="Web_Repo_DbMissing" xml:space="preserve"><value>Cydia archive database not found. Please cache packages with CyDownloadRefresh first.</value></data>
+  <data name="Web_Repo_DownloadDeb" xml:space="preserve"><value>Download .deb</value></data>
+  <data name="Web_Repo_Empty" xml:space="preserve"><value>No cached .deb packages in pool.</value></data>
+  <data name="Web_Repo_SearchPlaceholder" xml:space="preserve"><value>Package ID / Name / Version</value></data>
+  <data name="Web_Repo_SourceHint" xml:space="preserve"><value>Add this URL as a repository source in Cydia / Zebra / Sileo:</value></data>
+  <data name="Web_Repo_SummaryFormat" xml:space="preserve"><value>{0} deb packages · Page {1}/{2}</value></data>
+  <data name="About_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="About_Description" xml:space="preserve"><value>Companion LAN service for Legacy IPA Manager: browse IPA Library, Cydia APT Repo, Remote Index, and iOS 7.1+ HTTPS OTA.</value></data>
+  <data name="About_LanOnlyWarning" xml:space="preserve"><value>LAN only: Public internet port forwarding, reverse proxy tunneling, and WAN exposure are NOT supported.</value></data>
+  <data name="About_LicenseNote" xml:space="preserve"><value>License and third-party notices are included in the application directory (LICENSE, THIRD_PARTY_NOTICES.md, LICENSES).</value></data>
+  <data name="About_OpenFolder" xml:space="preserve"><value>Open App Folder</value></data>
+  <data name="About_Title" xml:space="preserve"><value>About</value></data>
+  <data name="About_VersionFormat" xml:space="preserve"><value>Version {0}</value></data>
+  <data name="Main_Action_About" xml:space="preserve"><value>About</value></data>
+  <data name="Web_Repo_Title" xml:space="preserve"><value>LAN Cydia APT Repo</value></data>
+  <data name="Main_Feature_RequirePinForRead" xml:space="preserve"><value>Require PIN for read-only browsing (shared LAN protection)</value></data>
+  <data name="Main_HttpSniffingHint" xml:space="preserve"><value>HTTP note: When OTA (HTTPS) is off, PIN and write session cookies use plain HTTP; use only on trusted LANs.</value></data>
+  <data name="Web_Nav_HttpWarning" xml:space="preserve"><value>Note: Plain HTTP on LAN; PIN/cookies are not encrypted unless HTTPS OTA is used.</value></data>
+  <data name="Web_Nav_PinSectionTitle" xml:space="preserve"><value>Unlock Access (PIN)</value></data>
+  <data name="Web_Nav_ReadProtectedHint" xml:space="preserve"><value>Read-only browsing requires the PC PIN.</value></data>
+</root>

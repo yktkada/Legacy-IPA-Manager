@@ -9,10 +9,24 @@ namespace IdeviceGui;
 
 public partial class App : Application
 {
-    /// <summary>单实例互斥体名。用会话内名字（不加 Global\），避免需要额外权限。</summary>
-    private const string SingleInstanceMutexName = "IdeviceGui.SingleInstance.v1";
+    /// <summary>单实例互斥体名：优先全局命名空间防跨会话/RDP 双开，权限不足时回退会话级（M1-1）。</summary>
+    private const string GlobalSingleInstanceMutexName = @"Global\IdeviceGui.SingleInstance.v1";
+    private const string LocalSingleInstanceMutexName = "IdeviceGui.SingleInstance.v1";
+
+    private enum SingleInstanceAcquireState
+    {
+        Acquired,
+        AcquiredSessionFallback,
+        AlreadyRunning,
+        Unknown,
+    }
+
+    internal static bool UsedSessionSingleInstanceFallback { get; private set; }
+    internal static bool SingleInstanceUnknown { get; private set; }
 
     private Mutex? _singleInstance;
+    private FileStream? _instanceLockStream;
+    private string? _instanceLockPath;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -36,7 +50,10 @@ public partial class App : Application
         // ① 单实例：两个进程同时写库 / 抢 USB 设备都会出事（docs/09 §4、10 §5）。
         //    Mutex 必须先于任何磁盘动作，否则第二个实例会先去建目录、写日志。
         //    2026-11-29 起默认免 UAC 普通权限启动（不再在启动时 runas 自重启，见 docs/10 §4）。
-        if (!TryAcquireSingleInstance())
+        UsedSessionSingleInstanceFallback = false;
+        SingleInstanceUnknown = false;
+        var singleInstanceState = TryAcquireSingleInstance();
+        if (singleInstanceState == SingleInstanceAcquireState.AlreadyRunning)
         {
             MessageBox.Show(
                 Strings.App_SingleInstance_AlreadyRunning + Environment.NewLine + Environment.NewLine +
@@ -45,11 +62,30 @@ public partial class App : Application
             Shutdown(1);
             return;
         }
+        if (singleInstanceState == SingleInstanceAcquireState.Unknown)
+        {
+            SingleInstanceUnknown = true;
+            MessageBox.Show(
+                Strings.App_SingleInstance_UnknownContinue,
+                Strings.App_SingleInstance_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
 
         // ② 程序目录必须可写（硬约束 #7：只写程序目录，严禁用户目录；不可写就提示、不回退）
         if (!AppPaths.EnsureWritable(out var problem))
         {
             MessageBox.Show(problem, Strings.App_Error_CannotWriteProgramDirTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(1);
+            return;
+        }
+
+        // M1-1：若 Global 互斥体权限受限回退会话级（或 Unknown），再以数据目录独占文件锁拦截跨会话双开
+        if (singleInstanceState is SingleInstanceAcquireState.AcquiredSessionFallback or SingleInstanceAcquireState.Unknown
+            && !TryAcquireDataDirectoryInstanceLock(AppPaths.DataDirectory, out _instanceLockStream, out _instanceLockPath))
+        {
+            MessageBox.Show(
+                Strings.App_SingleInstance_AlreadyRunning + Environment.NewLine + Environment.NewLine +
+                Strings.App_SingleInstance_Title,
+                Strings.App_SingleInstance_Title, MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown(1);
             return;
         }
@@ -80,6 +116,7 @@ public partial class App : Application
         try
         {
             cli = new CliRunner();
+            CliRunner.EnsureBundledHelpers(AppPaths.ProgramDirectory);
             afc = new AfcHelperRunner();
         }
         catch (Exception ex)
@@ -117,27 +154,78 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private bool TryAcquireSingleInstance()
+    private SingleInstanceAcquireState TryAcquireSingleInstance()
     {
         try
         {
-            _singleInstance = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out var createdNew);
-            if (createdNew) return true;
-
-            _singleInstance.Dispose();
-            _singleInstance = null;
-            return false;
+            try
+            {
+                _singleInstance = new Mutex(initiallyOwned: true, GlobalSingleInstanceMutexName, out var createdGlobal);
+                if (createdGlobal) return SingleInstanceAcquireState.Acquired;
+                _singleInstance.Dispose();
+                _singleInstance = null;
+                return SingleInstanceAcquireState.AlreadyRunning;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // 会话策略不允许创建 Global\ 命名对象：回退会话级互斥体并标记提示（M1-1 / P3-4）
+                _singleInstance = new Mutex(initiallyOwned: true, LocalSingleInstanceMutexName, out var createdLocal);
+                if (createdLocal)
+                {
+                    UsedSessionSingleInstanceFallback = true;
+                    return SingleInstanceAcquireState.AcquiredSessionFallback;
+                }
+                _singleInstance.Dispose();
+                _singleInstance = null;
+                return SingleInstanceAcquireState.AlreadyRunning;
+            }
         }
         catch (Exception ex)
         {
-            // 拿不到 Mutex 不该挡住程序使用；记进崩溃日志并继续（宁可可能双开，也不要打不开）
+            // 拿不到 Mutex 不该挡住程序使用；记崩溃日志并返回 Unknown 让启动向用户显式提示（M1-2）
             CrashReporter.Write("App.Startup.SingleInstance", ex);
+            return SingleInstanceAcquireState.Unknown;
+        }
+    }
+
+    internal static bool TryAcquireDataDirectoryInstanceLock(
+        string dataDirectory,
+        out FileStream? lockStream,
+        out string? lockPath)
+    {
+        lockStream = null;
+        lockPath = null;
+        try
+        {
+            Directory.CreateDirectory(dataDirectory);
+            var candidate = Path.Combine(dataDirectory, ".instance.lock");
+            lockStream = new FileStream(candidate, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            lockPath = candidate;
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch
+        {
+            // 非锁定争用（如极端权限限制）不误杀启动，交给后续路径自检或 Mutex 状态兜底
             return true;
         }
     }
 
     private void ReleaseSingleInstance()
     {
+        var lockStream = _instanceLockStream;
+        var lockPath = _instanceLockPath;
+        _instanceLockStream = null;
+        _instanceLockPath = null;
+        if (lockStream is not null)
+        {
+            try { lockStream.Dispose(); } catch { /* best-effort: single-instance lock file cleanup on shutdown */ }
+            try { if (!string.IsNullOrEmpty(lockPath) && File.Exists(lockPath)) File.Delete(lockPath); } catch { /* best-effort: single-instance lock file cleanup on shutdown */ }
+        }
+
         var mutex = _singleInstance;
         _singleInstance = null;
         if (mutex is null) return;
@@ -187,13 +275,20 @@ public partial class App : Application
 
     internal static void ReportUnhandled(Exception ex)
     {
-        try
+        var handlers = UnhandledErrorReported;
+        if (handlers is null) return;
+
+        var payload = ex.GetType().Name + ": " + ex.Message;
+        foreach (var handler in handlers.GetInvocationList())
         {
-            UnhandledErrorReported?.Invoke(ex.GetType().Name + ": " + ex.Message);
-        }
-        catch
-        {
-            // 状态栏上报失败不能再抛（否则递归）
+            try
+            {
+                ((Action<string>)handler)(payload);
+            }
+            catch
+            {
+                // 单个订阅方异常（如跨线程集合保护/已销毁视图）不能阻断其他订阅方，也不能再抛（否则递归）
+            }
         }
     }
 }

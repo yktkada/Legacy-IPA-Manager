@@ -38,7 +38,11 @@
 ### 4. 双语资源与便携零污染
 - **统一双语界面（`Strings.resx`）与双套主题**：内置英文与简体中文切换（设置 -> 外观），支持 Fluent（默认，含 Win11 Mica 云母）与经典 Legacy 主题、同 `BundleId` 三态显示（折叠 / 相邻 / 关），以及关窗步骤进度显示。
 - **零用户目录写入**：数据库、图标缓存与日志严格写入 `<程序目录>\data` 与 `<程序目录>\logs`，不污染 `%APPDATA%` 或 `%TEMP%`。
-- **配套索引工具 `IdeviceIndex.exe`**：独立离线 IPA 索引浏览与 `aria2c` 下载器，下载完成后可通过本地命名管道直接导入主程序资料库（详见 [IdeviceIndex 说明](IdeviceGui/prototype/IdeviceIndex/README.md)）。
+- **配套组件套件（随主程序目录分发）**：
+  - `IdeviceIndex.exe`：独立离线 IPA 索引浏览与 `aria2c` 下载器（默认强制 HTTPS 与 `.db.sha256` 校验更新，下载完成后通过本地命名管道直接导入主程序资料库，详见 [IdeviceIndex 说明](IdeviceGui/prototype/IdeviceIndex/README.md)）。
+  - `CyDownloadRefresh.exe`：离线 Cydia APT 软件源浏览器、Debian 依赖闭包求解器、内容寻址 `.deb` 下载池与 `AutoInstall` 拓扑导出工具。
+  - `SHSHChecker.exe`：独立 SHSH 备份查询伴侣，支持无头 `--pipe` 单行 JSON 模式与选中设备自动预填查询。
+  - `IdeviceWeb.exe`：局域网 Web 伴侣，提供只读资料库与 OTA 安装（带明文 HTTP 风险提示与可选只读 PIN 开关）、局域网 Cydia APT 源 `/repo` 及 PIN/CSRF 保护的 `/remote` 远程索引触发下载。
 
 ---
 
@@ -52,14 +56,14 @@
 | **系统支持口径** | **iOS 4 / 6 / 7 / 8 + iPad** 真机验证；**iOS 9 / 10 目标支持但尚未实测** |
 
 ```powershell
-# Release 构建（自动打包 AfcHelper、IdeviceIconHelper、IdeviceIndex 与 toolkit/ 工具链）
+# Release 构建（自动打包 AfcHelper、IdeviceIconHelper、IdeviceIndex、CyDownloadRefresh、SHSHChecker、IdeviceWeb 与 toolkit/ 工具链）
 dotnet build .\IdeviceGui\prototype\IdeviceGui\IdeviceGui.csproj -c Release
 
 # 运行快速单元测试（排除依赖真实子进程/管道的集成用例）
 dotnet test .\tests\IdeviceGui.Tests\IdeviceGui.Tests.csproj -c Release -- --filter-not-trait Category=Integration
 ```
 
-构建系统会通过 `Directory.Build.props` 自动使用仓库内 `toolkit/`，无需额外配置 MSYS2；工具链源码快照见 `third_party/`。
+构建系统会自动回落使用仓库内 `toolkit/`（亦可通过 `-p:ToolkitDir=...` 覆盖），无需额外配置 MSYS2；工具链源码快照见 `third_party/`。
 
 ---
 

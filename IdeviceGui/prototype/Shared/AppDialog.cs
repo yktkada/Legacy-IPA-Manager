@@ -5,6 +5,10 @@ using System.Windows.Shapes;
 
 #if IDEVICEINDEX
 namespace IdeviceIndex;
+#elif CYDOWNLOADREFRESH
+namespace CyDownloadRefresh.Views;
+#elif IDEVICEWEB
+namespace IdeviceWeb.Views;
 #else
 namespace IdeviceGui.Views;
 #endif

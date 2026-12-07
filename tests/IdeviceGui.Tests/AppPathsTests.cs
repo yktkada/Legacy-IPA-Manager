@@ -113,6 +113,76 @@ public sealed class AppPathsTests
             }
         }
     }
+
+    [Fact]
+    public void EnsureWritable_数据目录不可写时返回false且给出明确提示()
+    {
+        var beforeData = Environment.GetEnvironmentVariable(AppPaths.DataDirectoryEnvVar);
+        var beforeAllow = AppPaths.AllowDataDirectoryOverride;
+        var blockerPath = Path.Combine(AppPaths.ProgramDirectory, "_test-tmp", "data-blocker-" + Guid.NewGuid().ToString("N")[..8]);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(blockerPath)!);
+            File.WriteAllText(blockerPath, "not-a-directory");
+            AppPaths.AllowDataDirectoryOverride = true;
+            Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, blockerPath);
+
+            var ok = AppPaths.EnsureWritable(out var problem);
+
+            Assert.False(ok);
+            Assert.False(string.IsNullOrWhiteSpace(problem));
+            Assert.Contains(blockerPath, problem, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            AppPaths.AllowDataDirectoryOverride = beforeAllow;
+            Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, beforeData);
+            try { if (File.Exists(blockerPath)) File.Delete(blockerPath); } catch { }
+        }
+    }
+
+    [Fact]
+    public void TryWriteProbe_可写目录返回true且不留残余探针文件()
+    {
+        using var ws = new TestWorkspace("apppaths-probe");
+        var ok = AppPaths.TryWriteProbe(ws.Root, out var error);
+        Assert.True(ok, error);
+        Assert.Equal("", error);
+        Assert.Empty(Directory.GetFiles(ws.Root, ".write-probe-*"));
+    }
+
+    [Fact]
+    public void TryNormalizeOverridePath_拒绝系统目录与用户目录根()
+    {
+        var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (!string.IsNullOrWhiteSpace(winDir))
+        {
+            Assert.Null(AppPaths.TryNormalizeOverridePath(winDir));
+            Assert.Null(AppPaths.TryNormalizeOverridePath(Path.Combine(winDir, "sub")));
+        }
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrWhiteSpace(userProfile))
+            Assert.Null(AppPaths.TryNormalizeOverridePath(userProfile));
+    }
+
+    [Fact]
+    public void TryAcquireDataDirectoryInstanceLock_同目录独占拦截第二个实例()
+    {
+        using var ws = new TestWorkspace("app-inst-lock");
+        Assert.True(App.TryAcquireDataDirectoryInstanceLock(ws.Root, out var firstStream, out var firstPath));
+        try
+        {
+            Assert.False(App.TryAcquireDataDirectoryInstanceLock(ws.Root, out var secondStream, out _));
+            Assert.Null(secondStream);
+        }
+        finally
+        {
+            firstStream?.Dispose();
+            if (!string.IsNullOrEmpty(firstPath) && File.Exists(firstPath))
+                File.Delete(firstPath);
+        }
+    }
 }
 
 /// <summary>

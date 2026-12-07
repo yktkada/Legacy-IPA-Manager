@@ -57,6 +57,7 @@ subprocesses.
 |---|---|
 | .NET / WPF | MIT |
 | Microsoft.Data.Sqlite | MIT |
+| SharpCompress | MIT |
 | xUnit v3 (tests) | Apache-2.0 |
 
 See the package metadata for the exact license text of each NuGet package.

@@ -1,0 +1,61 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>IdeviceWeb</AssemblyName>
+    <RootNamespace>IdeviceWeb</RootNamespace>
+    <AssemblyTitle>Legacy IPA Manager - LAN Web</AssemblyTitle>
+    <Product>Legacy IPA Manager</Product>
+    <Description>Legacy IPA Manager - LAN Web Browser, Cydia APT Repo &amp; Remote Index</Description>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <DefineConstants>$(DefineConstants);IDEVICEWEB</DefineConstants>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES\*"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES')"
+          Link="LICENSES\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\toolkit\LICENSES\*"
+          Condition="!Exists('$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES') and Exists('$(MSBuildThisFileDirectory)..\..\..\toolkit\LICENSES')"
+          Link="LICENSES\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\LICENSE"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\LICENSE')"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\THIRD_PARTY_NOTICES.md"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\THIRD_PARTY_NOTICES.md')"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\AppDialog.cs" Link="Views\AppDialog.cs" />
+    <Compile Include="..\Shared\AppTheme.cs" Link="Views\AppTheme.cs" />
+    <Compile Include="..\Shared\FluentScrollTrack.cs" Link="Views\FluentScrollTrack.cs" />
+    <Compile Include="..\Shared\MsixRuntime.cs" Link="Infrastructure\MsixRuntime.cs" />
+    <Compile Include="..\Shared\ShellFolderOpener.cs" Link="Infrastructure\ShellFolderOpener.cs" />
+    <Page Include="..\Shared\Themes\Theme.Legacy.xaml" Link="Themes\Theme.Legacy.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="..\Shared\Themes\Theme.Fluent.xaml" Link="Themes\Theme.Fluent.xaml">
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdeviceGui.Tests" />
+  </ItemGroup>
+</Project>

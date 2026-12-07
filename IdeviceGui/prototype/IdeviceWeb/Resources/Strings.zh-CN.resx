@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve"><value>Legacy IPA Manager 局域网网页服务已在运行中。</value></data>
+  <data name="App_SingleInstance_CreateFailedFormat" xml:space="preserve"><value>单实例互斥体创建失败：{0}</value></data>
+  <data name="App_Title" xml:space="preserve"><value>Legacy IPA Manager - 局域网网页服务</value></data>
+  <data name="App_WritableRootFailedFormat" xml:space="preserve"><value>无法写入程序目录：{0}</value></data>
+  <data name="Dialog_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Dialog_No" xml:space="preserve"><value>否</value></data>
+  <data name="Dialog_OK" xml:space="preserve"><value>确定</value></data>
+  <data name="Dialog_Yes" xml:space="preserve"><value>是</value></data>
+  <data name="Main_Action_AllowFirewall" xml:space="preserve"><value>允许防火墙访问</value></data>
+  <data name="Main_Action_Copy" xml:space="preserve"><value>复制</value></data>
+  <data name="Main_Action_Exit" xml:space="preserve"><value>退出</value></data>
+  <data name="Main_Action_Open" xml:space="preserve"><value>打开</value></data>
+  <data name="Main_Action_RefreshInterfaces" xml:space="preserve"><value>刷新</value></data>
+  <data name="Main_Action_RefreshPin" xml:space="preserve"><value>刷新 PIN</value></data>
+  <data name="Main_Action_Start" xml:space="preserve"><value>启动服务</value></data>
+  <data name="Main_Action_Stop" xml:space="preserve"><value>停止服务</value></data>
+  <data name="Main_CopiedFeedback" xml:space="preserve"><value>已复制到剪贴板</value></data>
+  <data name="Main_Feature_Library" xml:space="preserve"><value>本机 IPA 资料库（局域网只读开放）</value></data>
+  <data name="Main_Feature_Ota" xml:space="preserve"><value>启用 HTTPS OTA 安装（iOS 7.1+ 自签根证书，依赖本机资料库）</value></data>
+  <data name="Main_Feature_Remote" xml:space="preserve"><value>Remote 索引下载到电脑（需 PIN 鉴权）</value></data>
+  <data name="Main_Feature_Repo" xml:space="preserve"><value>局域网 Cydia 软件源（/repo 只读开放）</value></data>
+  <data name="Main_Firewall_AllowedFeedback" xml:space="preserve"><value>已添加 Windows 防火墙入站放行规则。</value></data>
+  <data name="Main_Firewall_CheckFailed" xml:space="preserve"><value>无法自动检查 Windows 防火墙状态，请点击右侧按钮尝试放行或手动确认入站规则。</value></data>
+  <data name="Main_Firewall_CancelledFeedback" xml:space="preserve"><value>已取消防火墙提权授权。</value></data>
+  <data name="Main_Firewall_FailedFormat" xml:space="preserve"><value>添加防火墙规则失败：{0}</value></data>
+  <data name="Main_Firewall_MissingRule" xml:space="preserve"><value>未检测到 Windows 防火墙入站放行规则，局域网设备可能无法访问。</value></data>
+  <data name="Main_HttpPortLabel" xml:space="preserve"><value>HTTP 端口：</value></data>
+  <data name="Main_HttpsPortLabel" xml:space="preserve"><value>HTTPS 端口：</value></data>
+  <data name="Main_InterfaceLabel" xml:space="preserve"><value>局域网网卡：</value></data>
+  <data name="Main_InterfaceStaleWarning" xml:space="preserve"><value>当前监听网卡 IP 已失效，请停止并重启服务以切换到新网卡。</value></data>
+  <data name="Main_LanOnlyHint" xml:space="preserve"><value>仅限可信局域网使用 · 不支持公网映射</value></data>
+  <data name="Main_LogHeader" xml:space="preserve"><value>访问与安全日志</value></data>
+  <data name="Main_NavUrlLabel" xml:space="preserve"><value>局域网导航地址：</value></data>
+  <data name="Main_PinLabel" xml:space="preserve"><value>写操作 PIN：</value></data>
+  <data name="Main_PortConflictAutoFormat" xml:space="preserve"><value>端口 {0} 已被占用，已自动切换至 {1}。</value></data>
+  <data name="Main_PortInvalid" xml:space="preserve"><value>端口必须为 1024–65535 之间的整数，且 HTTP 与 HTTPS 端口不能相同。</value></data>
+  <data name="Main_ServerStartFailedFormat" xml:space="preserve"><value>启动服务失败：{0}</value></data>
+  <data name="Main_SettingsSaveFailedFormat" xml:space="preserve"><value>设置保存失败：{0}</value></data>
+  <data name="Main_Status_RunningFormat" xml:space="preserve"><value>运行中（{0}）</value></data>
+  <data name="Main_Status_Stopped" xml:space="preserve"><value>已停止</value></data>
+  <data name="Web_Lib_Arch" xml:space="preserve"><value>架构</value></data>
+  <data name="Web_Lib_BackToList" xml:space="preserve"><value>返回资料库</value></data>
+  <data name="Web_Lib_BundleId" xml:space="preserve"><value>Bundle ID</value></data>
+  <data name="Web_Lib_Clear" xml:space="preserve"><value>清空</value></data>
+  <data name="Web_Lib_DbMissing" xml:space="preserve"><value>未找到资料库数据库，请先在电脑端打开 Legacy IPA Manager 扫描 IPA。</value></data>
+  <data name="Web_Lib_Details" xml:space="preserve"><value>详情</value></data>
+  <data name="Web_Lib_DownloadIpa" xml:space="preserve"><value>下载 .ipa</value></data>
+  <data name="Web_Lib_Empty" xml:space="preserve"><value>没有匹配的 IPA 安装包。</value></data>
+  <data name="Web_Lib_File" xml:space="preserve"><value>文件名</value></data>
+  <data name="Web_Lib_Home" xml:space="preserve"><value>首页</value></data>
+  <data name="Web_Lib_ItmsHttpNote" xml:space="preserve"><value>电脑端未开启 HTTPS OTA，请开启 OTA 并安装根证书描述文件后再使用在线安装（也可直接下载 IPA）。</value></data>
+  <data name="Web_Lib_ItmsInstall" xml:space="preserve"><value>OTA 安装</value></data>
+  <data name="Web_Lib_MinOs" xml:space="preserve"><value>最低 iOS</value></data>
+  <data name="Web_Lib_Next" xml:space="preserve"><value>下一页</value></data>
+  <data name="Web_Lib_Origin" xml:space="preserve"><value>来源</value></data>
+  <data name="Web_Lib_OtaGenerateBtn" xml:space="preserve"><value>生成 OTA 安装链接</value></data>
+  <data name="Web_Lib_OtaHint" xml:space="preserve"><value>请确保当前设备已安装并信任局域网根证书描述文件；安装票据 10 分钟内有效。</value></data>
+  <data name="Web_Lib_OtaInstallNow" xml:space="preserve"><value>立即 OTA 安装</value></data>
+  <data name="Web_Lib_OtaLoginBtn" xml:space="preserve"><value>验证 PIN</value></data>
+  <data name="Web_Lib_OtaPinPrompt" xml:space="preserve"><value>请输入电脑端写操作 PIN 以生成 OTA 安装链接：</value></data>
+  <data name="Web_Lib_OtaReadyTitle" xml:space="preserve"><value>OTA 安装就绪</value></data>
+  <data name="Web_Lib_OtaSection" xml:space="preserve"><value>OTA 无线安装（iOS 7.1+）</value></data>
+  <data name="Web_Lib_OtaSignHint" xml:space="preserve"><value>OTA 安装需企业/Ad-Hoc（含本机 UDID）签名，或已越狱并安装 AppSync。</value></data>
+  <data name="Web_Lib_Prev" xml:space="preserve"><value>上一页</value></data>
+  <data name="Web_Lib_Search" xml:space="preserve"><value>搜索</value></data>
+  <data name="Web_Lib_SearchPlaceholder" xml:space="preserve"><value>名称 / Bundle ID / 版本</value></data>
+  <data name="Web_Lib_Size" xml:space="preserve"><value>大小</value></data>
+  <data name="Web_Lib_SortBy" xml:space="preserve"><value>排序：</value></data>
+  <data name="Web_Lib_SortMtime" xml:space="preserve"><value>修改时间</value></data>
+  <data name="Web_Lib_SortName" xml:space="preserve"><value>名称</value></data>
+  <data name="Web_Lib_SummaryFormat" xml:space="preserve"><value>共 {0} 个包 · 第 {1}/{2} 页</value></data>
+  <data name="Web_Lib_Title" xml:space="preserve"><value>本机 IPA 资料库</value></data>
+  <data name="Web_Lib_Version" xml:space="preserve"><value>版本</value></data>
+  <data name="Web_Nav_ComingSoon" xml:space="preserve"><value>即将推出</value></data>
+  <data name="Web_Nav_Disabled" xml:space="preserve"><value>已停用</value></data>
+  <data name="Web_Nav_InstallProfile" xml:space="preserve"><value>安装描述文件</value></data>
+  <data name="Web_Nav_LibraryTitle" xml:space="preserve"><value>1. 本机 IPA 资料库（只读）</value></data>
+  <data name="Web_Nav_Open" xml:space="preserve"><value>打开</value></data>
+  <data name="Web_Nav_OtaCertTrustHint" xml:space="preserve"><value>iOS 10.3+：安装描述文件后，还需前往「设置 → 通用 → 关于本机 → 证书信任设置」开启完全信任。</value></data>
+  <data name="Web_Nav_OtaTitle" xml:space="preserve"><value>HTTPS OTA 描述文件（iOS 7.1+）</value></data>
+  <data name="Web_Nav_RemoteTitle" xml:space="preserve"><value>3. Remote 索引（检索 / 下载）</value></data>
+  <data name="Web_Nav_RepoTitle" xml:space="preserve"><value>2. 局域网 Cydia 软件源（/repo）</value></data>
+  <data name="Web_Nav_SubtitleFormat" xml:space="preserve"><value>局域网：{0}</value></data>
+  <data name="Web_Nav_Title" xml:space="preserve"><value>Legacy IPA Manager</value></data>
+  <data name="Web_Remote_AlreadyQueuedFormat" xml:space="preserve"><value>{0} 已在电脑端下载队列中。</value></data>
+  <data name="Web_Remote_BackToList" xml:space="preserve"><value>返回 Remote 索引</value></data>
+  <data name="Web_Remote_Category" xml:space="preserve"><value>分类</value></data>
+  <data name="Web_Remote_DbMissing" xml:space="preserve"><value>未找到 index.db，请先在电脑端打开 IdeviceIndex。</value></data>
+  <data name="Web_Remote_DownloadSection" xml:space="preserve"><value>发送到电脑端下载（IdeviceIndex）</value></data>
+  <data name="Web_Remote_Empty" xml:space="preserve"><value>没有匹配的 Remote 索引条目。</value></data>
+  <data name="Web_Remote_EnqueuedFormat" xml:space="preserve"><value>已加入电脑端下载队列：{0}</value></data>
+  <data name="Web_Remote_ErrAria2NotReady" xml:space="preserve"><value>电脑端 IdeviceIndex 的 aria2 下载引擎未就绪。</value></data>
+  <data name="Web_Remote_ErrIndexNotRunning" xml:space="preserve"><value>电脑端未运行 IdeviceIndex，请先打开索引工具。</value></data>
+  <data name="Web_Remote_ErrPipeFailedFormat" xml:space="preserve"><value>发送下载任务失败（{0}）。</value></data>
+  <data name="Web_Remote_PinPrompt" xml:space="preserve"><value>请输入电脑端写操作 PIN 以将此条目加入 IdeviceIndex 下载队列：</value></data>
+  <data name="Web_Remote_SendToPcBtn" xml:space="preserve"><value>下载到电脑</value></data>
+  <data name="Web_Remote_Sources" xml:space="preserve"><value>可用源数</value></data>
+  <data name="Web_Remote_SourcesCountFormat" xml:space="preserve"><value>{0} 个源</value></data>
+  <data name="Web_Remote_Title" xml:space="preserve"><value>Remote 索引</value></data>
+  <data name="Web_Remote_UnlockBtn" xml:space="preserve"><value>验证 PIN</value></data>
+  <data name="Web_Repo_AddToCydia" xml:space="preserve"><value>添加到 Cydia</value></data>
+  <data name="Web_Repo_DbMissing" xml:space="preserve"><value>未找到 Cydia 存档库，请先使用 CyDownloadRefresh 缓存软件源包。</value></data>
+  <data name="Web_Repo_DownloadDeb" xml:space="preserve"><value>下载 .deb</value></data>
+  <data name="Web_Repo_Empty" xml:space="preserve"><value>本地缓存池暂无可用 .deb 包。</value></data>
+  <data name="Web_Repo_SearchPlaceholder" xml:space="preserve"><value>包名 / 显示名 / 版本</value></data>
+  <data name="Web_Repo_SourceHint" xml:space="preserve"><value>在 Cydia / Zebra / Sileo 中添加以下软件源地址：</value></data>
+  <data name="Web_Repo_SummaryFormat" xml:space="preserve"><value>共 {0} 个 deb 包 · 第 {1}/{2} 页</value></data>
+  <data name="About_Close" xml:space="preserve"><value>关闭</value></data>
+  <data name="About_Description" xml:space="preserve"><value>Legacy IPA Manager 局域网配套服务：提供本机 IPA 资料库浏览、Cydia APT 软件源、Remote 索引以及 iOS 7.1+ HTTPS OTA 安装。</value></data>
+  <data name="About_LanOnlyWarning" xml:space="preserve"><value>仅限可信局域网使用：不支持公网端口映射与反向代理穿透，请勿暴露至公网。</value></data>
+  <data name="About_LicenseNote" xml:space="preserve"><value>开源协议与第三方许可文件（LICENSE、THIRD_PARTY_NOTICES.md、LICENSES）已随程序目录附带。</value></data>
+  <data name="About_OpenFolder" xml:space="preserve"><value>打开程序目录</value></data>
+  <data name="About_Title" xml:space="preserve"><value>关于</value></data>
+  <data name="About_VersionFormat" xml:space="preserve"><value>版本 {0}</value></data>
+  <data name="Main_Action_About" xml:space="preserve"><value>关于</value></data>
+  <data name="Web_Repo_Title" xml:space="preserve"><value>局域网 Cydia 软件源</value></data>
+  <data name="Main_Feature_RequirePinForRead" xml:space="preserve"><value>只读浏览也要求验证 PIN（共享局域网推荐开启）</value></data>
+  <data name="Main_HttpSniffingHint" xml:space="preserve"><value>明文提示：未开启 OTA HTTPS 时，PIN 登录与会话 Cookie 走明文 HTTP；仅建议在可信局域网使用。</value></data>
+  <data name="Web_Nav_HttpWarning" xml:space="preserve"><value>安全提示：当前为局域网明文 HTTP，PIN 与会话令牌存在同网段嗅探风险。</value></data>
+  <data name="Web_Nav_PinSectionTitle" xml:space="preserve"><value>验证访问（PIN）</value></data>
+  <data name="Web_Nav_ReadProtectedHint" xml:space="preserve"><value>已启用只读访问保护，请输入电脑端 PIN 后查看。</value></data>
+</root>

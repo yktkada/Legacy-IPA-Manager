@@ -37,6 +37,11 @@ public sealed class IdeviceIndexDownloadTests
 
     private static Aria2VerifyResult VerifyToolkitAria2()
     {
+        var realExe = Path.Combine(ToolkitDir, "aria2c.exe");
+        var realManifest = Path.Combine(ToolkitDir, "aria2.manifest.json");
+        if (!File.Exists(realExe) || !File.Exists(realManifest))
+            Assert.Skip("toolkit/aria2c.exe 或 aria2.manifest.json 未部署，跳过依赖真实工具链的集成用例。");
+
         var result = Aria2Verifier.Verify(ToolkitDir);
         Assert.True(result.Ok, $"Toolkit aria2 verification failed: {result.FailedStage} - {result.Message}");
         return result;
@@ -83,6 +88,9 @@ public sealed class IdeviceIndexDownloadTests
     {
         var realExe = Path.Combine(ToolkitDir, "aria2c.exe");
         var realManifest = Path.Combine(ToolkitDir, "aria2.manifest.json");
+        if (!File.Exists(realExe) || !File.Exists(realManifest))
+            Assert.Skip("toolkit/aria2c.exe 或 aria2.manifest.json 未部署，跳过依赖真实工具链的集成用例。");
+
         var realSha = ToolkitManifestSha256();
 
         // Full 4-step pass against real aria2c.exe + aria2.manifest.json
@@ -1584,6 +1592,130 @@ public sealed class IdeviceIndexDownloadTests
         // 若目标 .part 或 .part.aria2 已被建为目录，写前校验必须拦截
         Directory.CreateDirectory(normalPart + ".aria2");
         Assert.False(DownloadPathPolicy.EnsurePartPathSafeForWrite(normalPart).Ok);
+    }
+
+    [Fact]
+    public async Task DownloadEngine_SlowPathProbe_DoesNotBlockUiStateLockMethods()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var ws = new TestWorkspace("slow-probe-lock");
+        var settingsPath = PrepareTestSettings(ws.Root, keepPartFiles: false);
+        var fakeVerified = new Aria2VerifyResult(true, Aria2VerifyStage.None, ws.Full("aria2c.exe"), "1.37.0", "ok");
+
+        using var probeEntered = new ManualResetEventSlim(false);
+        using var releaseProbe = new ManualResetEventSlim(false);
+
+        await using var engine = new DownloadEngine(
+            _ => [new SourceRow("m1", "http://127.0.0.1:9/app.ipa", "", 1024, null)],
+            progress: null,
+            programDir: ws.Root,
+            settingsPath: settingsPath,
+            preVerifiedAria2: fakeVerified)
+        {
+            PathExistsProbe = path =>
+            {
+                probeEntered.Set();
+                releaseProbe.Wait(TimeSpan.FromSeconds(5), ct);
+                return false;
+            },
+        };
+
+        var row1 = SampleIndexRow("slow-1", "Slow App 1", "com.slow.one");
+        var job1 = new DownloadJobRow(row1, DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default));
+        engine.EnqueueJob(job1);
+
+        Assert.True(probeEntered.Wait(TimeSpan.FromSeconds(3), ct), "Download worker should enter PathExistsProbe outside lock.");
+
+        var row2 = SampleIndexRow("slow-2", "Slow App 2", "com.slow.two");
+        var job2 = new DownloadJobRow(row2, DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default));
+
+        var sw = Stopwatch.StartNew();
+        var active = engine.HasActiveDownloads;
+        engine.EnqueueJob(job2);
+        sw.Stop();
+
+        Assert.True(active);
+        Assert.True(sw.ElapsedMilliseconds < 100, $"EnqueueJob/HasActiveDownloads blocked by slow disk probe ({sw.ElapsedMilliseconds} ms).");
+
+        releaseProbe.Set();
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task DownloadEngine_RealAria2_ImportCancelAndImportFailure_KeepDiskAndStatusConsistent()
+    {
+        var verified = VerifyToolkitAria2();
+        var payload = CreateMinimalZipPayload(16 * 1024);
+        var sha = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
+        var ct = TestContext.Current.CancellationToken;
+
+        using var ws = new TestWorkspace("aria2-m56");
+        var settingsPath = PrepareTestSettings(ws.Root, keepPartFiles: false);
+        await using var server = new LocalHttpServer(async ctx =>
+        {
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentLength64 = payload.Length;
+            await ctx.Response.OutputStream.WriteAsync(payload, ct);
+            ctx.Response.Close();
+        });
+
+        // 1) Import throws -> Failed (not Succeeded) & preserves saved file
+        var failedTcs = new TaskCompletionSource<DownloadProgressSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (var engineFail = new DownloadEngine(
+            _ => [new SourceRow("local", server.Url("/fail-import.ipa"), "", payload.Length, sha)],
+            new InlineProgress(snap =>
+            {
+                if (snap.Status is DownloadJobStatus.Succeeded or DownloadJobStatus.Failed or DownloadJobStatus.Cancelled)
+                    failedTcs.TrySetResult(snap);
+            }),
+            programDir: ws.Root,
+            settingsPath: settingsPath,
+            preVerifiedAria2: verified)
+        {
+            OnDownloadCompletedAsync = (_, _) => throw new InvalidOperationException("pipe timeout"),
+        })
+        {
+            engineFail.EnqueueJob(new DownloadJobRow(SampleIndexRow("m56-fail", "Fail Import", "com.m56.fail"), DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
+            var snap = await failedTcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+            Assert.Equal(DownloadJobStatus.Failed, snap.Status);
+            Assert.False(string.IsNullOrWhiteSpace(snap.TargetPath));
+            Assert.True(File.Exists(snap.TargetPath));
+            Assert.Contains("pipe timeout", snap.Note ?? "", StringComparison.Ordinal);
+        }
+
+        // 2) User cancels during OnDownloadCompletedAsync after File.Move -> Succeeded with "未入库" note
+        var importEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelDoneTcs = new TaskCompletionSource<DownloadProgressSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (var engineCancel = new DownloadEngine(
+            _ => [new SourceRow("local", server.Url("/cancel-import.ipa"), "", payload.Length, sha)],
+            new InlineProgress(snap =>
+            {
+                if (snap.Status is DownloadJobStatus.Succeeded or DownloadJobStatus.Failed or DownloadJobStatus.Cancelled)
+                    cancelDoneTcs.TrySetResult(snap);
+            }),
+            programDir: ws.Root,
+            settingsPath: settingsPath,
+            preVerifiedAria2: verified)
+        {
+            OnDownloadCompletedAsync = async (_, token) =>
+            {
+                importEntered.TrySetResult();
+                await Task.Delay(TimeSpan.FromSeconds(10), token);
+                return "ok";
+            },
+        })
+        {
+            var row = SampleIndexRow("m56-cancel", "Cancel Import", "com.m56.cancel");
+            engineCancel.EnqueueJob(new DownloadJobRow(row, DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
+            await importEntered.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+            await engineCancel.CancelJobAsync(row.Id);
+
+            var snap = await cancelDoneTcs.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            Assert.Equal(DownloadJobStatus.Succeeded, snap.Status);
+            Assert.False(string.IsNullOrWhiteSpace(snap.TargetPath));
+            Assert.True(File.Exists(snap.TargetPath));
+            Assert.Contains("未入库", snap.Note ?? "", StringComparison.Ordinal);
+        }
     }
 
     private sealed class InlineProgress(Action<DownloadProgressSnapshot> handler) : IProgress<DownloadProgressSnapshot>

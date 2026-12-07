@@ -133,7 +133,8 @@ public partial class App : Application
         }
         catch
         {
-            return true;
+            // M5-3：单实例互斥体构造/获取异常时不默认当作已获得，避免多开并发监听同名管道
+            return false;
         }
     }
 

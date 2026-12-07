@@ -62,4 +62,22 @@ public sealed class ScanRootNumbersTests
         Assert.Equal(1, roundTrip[@"d:\a"]);
         Assert.Equal(2, roundTrip[@"e:\b"]);
     }
+
+    [Fact]
+    public void Ensure_非法路径不抛异常并分配编号()
+    {
+        using var ws = new TestWorkspace("scan-root-invalid");
+        using var db = IdeviceGui.Services.Data.AppDatabase.Open(ws.Full("library.db"));
+        var invalidRoot = new IdeviceGui.Services.Data.ScanRootRow
+        {
+            Id = 42,
+            Path = "::invalid::\0path",
+            Enabled = true,
+        };
+
+        var map = ScanRootNumbers.Ensure(db, new[] { invalidRoot });
+
+        Assert.Single(map);
+        Assert.True(map.TryGetValue("root#42", out var num) && num == 1);
+    }
 }

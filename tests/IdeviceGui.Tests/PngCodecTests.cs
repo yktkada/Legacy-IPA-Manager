@@ -289,4 +289,51 @@ public sealed class PngCodecTests
         WriteChunk(hugePng, "IEND", Array.Empty<byte>());
         Assert.Throws<InvalidDataException>(() => PngCodec.Decode(hugePng.ToArray()));
     }
+
+    [Fact]
+    public void Deflate炸弹超出期望字节数即早停抛异常()
+    {
+        // 1x1 标准 PNG：expectedRaw = (1*4 + 1) * 1 = 5 字节，实际压缩 64 KB 零字节流，必在 5 + 4096 附近早停
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(0, 4), 1);
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4, 4), 1);
+        ihdr[8] = 8;
+        ihdr[9] = 6;
+
+        byte[] idat;
+        using (var ms = new MemoryStream())
+        {
+            using (var zlib = new ZLibStream(ms, CompressionLevel.Optimal, leaveOpen: true))
+            {
+                zlib.Write(new byte[64 * 1024]);
+            }
+            idat = ms.ToArray();
+        }
+
+        using var png = new MemoryStream();
+        png.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+        WriteChunk(png, "IHDR", ihdr);
+        WriteChunk(png, "IDAT", idat);
+        WriteChunk(png, "IEND", Array.Empty<byte>());
+
+        var ex = Assert.Throws<InvalidDataException>(() => PngCodec.Decode(png.ToArray()));
+        Assert.Contains("期望上限", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void 超大像素面积_20000x20000_早停抛InvalidDataException不分配缓冲区()
+    {
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(0, 4), 20_000);
+        BinaryPrimitives.WriteInt32BigEndian(ihdr.AsSpan(4, 4), 20_000);
+        ihdr[8] = 8;
+        ihdr[9] = 6;
+
+        using var png = new MemoryStream();
+        png.Write(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+        WriteChunk(png, "IHDR", ihdr);
+        WriteChunk(png, "IEND", Array.Empty<byte>());
+
+        Assert.Throws<InvalidDataException>(() => PngCodec.Decode(png.ToArray()));
+    }
 }

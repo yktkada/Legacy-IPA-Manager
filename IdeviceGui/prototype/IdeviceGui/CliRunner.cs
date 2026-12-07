@@ -545,4 +545,32 @@ internal sealed class CliRunner : ICliRunner
         throw new DirectoryNotFoundException(
             "未能找到 ideviceinstaller.exe，已查找：" + string.Join(" | ", candidates));
     }
+
+    private static readonly string[] BundledHelperExeNames =
+    {
+        "AfcHelper.exe",
+        "IdeviceIconHelper.exe",
+    };
+
+    /// <summary>
+    /// 启动自检（10 §3.1）：随包独立 helper 子进程（AfcHelper.exe / IdeviceIconHelper.exe）必须与主程序同目录。
+    /// 缺失任意一项直接抛 <see cref="FileNotFoundException"/> 由启动链路提示并退出，避免运行时静默降级。
+    /// </summary>
+    internal static void EnsureBundledHelpers(string? programDirectory = null)
+    {
+        var dir = string.IsNullOrWhiteSpace(programDirectory) ? AppContext.BaseDirectory : programDirectory;
+        var missing = new List<string>();
+        foreach (var name in BundledHelperExeNames)
+        {
+            if (!File.Exists(Path.Combine(dir, name)))
+                missing.Add(name);
+        }
+
+        if (missing.Count > 0)
+        {
+            throw new FileNotFoundException(
+                $"未能找到随包辅助组件：{string.Join("、", missing)}（查找目录：{dir}）",
+                Path.Combine(dir, missing[0]));
+        }
+    }
 }

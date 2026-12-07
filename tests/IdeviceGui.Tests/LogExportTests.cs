@@ -12,6 +12,7 @@ namespace IdeviceGui.Tests;
 /// <summary>
 /// 日志导出（2026-11-01 用户要求）：全量缓冲 → txt，默认程序目录，UTF-8 带 BOM。
 /// </summary>
+[Collection("WpfUiSmoke")]
 public sealed class LogExportTests
 {
     [Fact]
@@ -90,6 +91,7 @@ public sealed class LogExportTests
         }
         finally
         {
+            vm.DetachAppEvents();
             try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败不影响断言 */ }
         }
     }

@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="App_DbOpenFailedFormat" xml:space="preserve"><value>Failed to open archive database: {0}</value></data>
+  <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve"><value>CyDownload Refresh is already running.</value></data>
+  <data name="App_SingleInstance_Title" xml:space="preserve"><value>CyDownload Refresh</value></data>
+  <data name="App_Title" xml:space="preserve"><value>CyDownload Refresh</value></data>
+  <data name="App_WritableRootFailedFormat" xml:space="preserve"><value>Cannot write to application directory: {0}</value></data>
+  <data name="Browse_Action_Detail" xml:space="preserve"><value>Details</value></data>
+  <data name="Browse_Action_DownloadDeps" xml:space="preserve"><value>Download (with Deps)</value></data>
+  <data name="Browse_Action_DownloadDirect" xml:space="preserve"><value>Download (.deb Only)</value></data>
+  <data name="Browse_Action_ResolveClosure" xml:space="preserve"><value>Inspect Closure</value></data>
+  <data name="Browse_Action_Sync" xml:space="preserve"><value>Sync Source</value></data>
+  <data name="Browse_AggregateToolTip" xml:space="preserve"><value>Group packages by ID (latest version shown by default; expand arrow for history)</value></data>
+  <data name="Browse_Aggregate_Collapse" xml:space="preserve"><value>Fold Versions</value></data>
+  <data name="Browse_Aggregate_Flat" xml:space="preserve"><value>Flat All</value></data>
+  <data name="Browse_AllSections" xml:space="preserve"><value>All Sections</value></data>
+  <data name="Browse_AllSources" xml:space="preserve"><value>All Enabled Sources</value></data>
+  <data name="Browse_Col_Versions" xml:space="preserve"><value>Versions</value></data>
+  <data name="Browse_ConfirmDeleteSourceWithCountFormat" xml:space="preserve"><value>Delete source &quot;{0}&quot;?
+This will also remove {1} indexed package record(s) (cached .deb files in the pool remain untouched).</value></data>
+  <data name="Browse_ConfirmResetSources" xml:space="preserve"><value>Restore built-in default APT sources?
+This resets default URLs, layouts, and enabled states for built-in repositories.</value></data>
+  <data name="Browse_CopyPackageId" xml:space="preserve"><value>Copy Package ID</value></data>
+  <data name="Browse_CountFilteredFormat" xml:space="preserve"><value>{0} / {1} packages</value></data>
+  <data name="Browse_CountTotalFormat" xml:space="preserve"><value>{0} packages</value></data>
+  <data name="Browse_DisabledSourcesGroup" xml:space="preserve"><value>Disabled Sources</value></data>
+  <data name="Browse_DisabledSourcesToolTip" xml:space="preserve"><value>Click to expand or collapse disabled sources</value></data>
+  <data name="Browse_GroupCountFormat" xml:space="preserve"><value>{0} ver</value></data>
+  <data name="Browse_NeverFetched" xml:space="preserve"><value>Not synced</value></data>
+  <data name="Browse_NoEnabledSources" xml:space="preserve"><value>No enabled APT sources.</value></data>
+  <data name="Browse_NoPackageSelected" xml:space="preserve"><value>Select at least one package first.</value></data>
+  <data name="Browse_NoSourceSelected" xml:space="preserve"><value>No source selected</value></data>
+  <data name="Browse_SearchPlaceholder" xml:space="preserve"><value>Search name, package id, section...</value></data>
+  <data name="Browse_SourceDisabledBadge" xml:space="preserve"><value>Off</value></data>
+  <data name="Browse_SourceDisabledTag" xml:space="preserve"><value>Disabled</value></data>
+  <data name="Browse_SourceMergedTag" xml:space="preserve"><value>Merged view</value></data>
+  <data name="Browse_SourceSyncingTag" xml:space="preserve"><value>Syncing...</value></data>
+  <data name="Browse_Source_Add" xml:space="preserve"><value>Add</value></data>
+  <data name="Browse_Source_Delete" xml:space="preserve"><value>Delete Source</value></data>
+  <data name="Browse_Source_Disable" xml:space="preserve"><value>Disable Source</value></data>
+  <data name="Browse_Source_DownloadAll" xml:space="preserve"><value>Download All Packages from Repo...</value></data>
+  <data name="Browse_Source_Edit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Browse_Source_Enable" xml:space="preserve"><value>Enable Source</value></data>
+  <data name="Browse_Source_ManageMenu" xml:space="preserve"><value>Manage Sources</value></data>
+  <data name="Browse_Source_NoPackagesToArchive" xml:space="preserve"><value>This source currently has no indexed packages. Please sync the source first.</value></data>
+  <data name="Browse_Source_ResetDefaults" xml:space="preserve"><value>Restore Built-in Sources</value></data>
+  <data name="Browse_Source_SyncThis" xml:space="preserve"><value>Sync This Source</value></data>
+  <data name="Browse_Source_ToggleEnabled" xml:space="preserve"><value>Enable / Disable</value></data>
+  <data name="Browse_SourcesHeader" xml:space="preserve"><value>APT Sources</value></data>
+  <data name="Browse_Status_SyncCanceled" xml:space="preserve"><value>Source sync canceled.</value></data>
+  <data name="Browse_Status_SyncDoneFormat" xml:space="preserve"><value>Source sync finished: {0} succeeded, {1} failed.</value></data>
+  <data name="Browse_Status_SyncProgressFormat" xml:space="preserve"><value>Downloading {0} index: {1} / {2}</value></data>
+  <data name="Browse_Status_SyncProgressUnknownFormat" xml:space="preserve"><value>Downloading {0} index: {1}</value></data>
+  <data name="Browse_Status_SyncingFormat" xml:space="preserve"><value>Syncing source: {0}...</value></data>
+  <data name="Closure_Button_DownloadAndExport" xml:space="preserve"><value>Download &amp; Export...</value></data>
+  <data name="Closure_Button_Enqueue" xml:space="preserve"><value>Enqueue Download</value></data>
+  <data name="Closure_Col_Dependency" xml:space="preserve"><value>Dependency</value></data>
+  <data name="Closure_Col_Reason" xml:space="preserve"><value>Reason</value></data>
+  <data name="Closure_Col_RequiredBy" xml:space="preserve"><value>Required By</value></data>
+  <data name="Closure_Col_Role" xml:space="preserve"><value>Role</value></data>
+  <data name="Closure_Col_SatisfiedBy" xml:space="preserve"><value>Satisfied By</value></data>
+  <data name="Closure_CyclesFormat" xml:space="preserve"><value>Detected dependency cycles (auto-broken cleanly): {0}</value></data>
+  <data name="Closure_Role_Dependency" xml:space="preserve"><value>Dependency</value></data>
+  <data name="Closure_Role_Target" xml:space="preserve"><value>Selected target</value></data>
+  <data name="Closure_SummaryFormat" xml:space="preserve"><value>To download: {0} ({1})  |  Satisfied by base: {2}  |  Unresolved: {3}</value></data>
+  <data name="Closure_Tab_Satisfied" xml:space="preserve"><value>Satisfied by Base</value></data>
+  <data name="Closure_Tab_ToDownload" xml:space="preserve"><value>To Download</value></data>
+  <data name="Closure_Tab_Unresolved" xml:space="preserve"><value>Unresolved</value></data>
+  <data name="Closure_TargetFormat" xml:space="preserve"><value>Target device: {0}</value></data>
+  <data name="Closure_Title" xml:space="preserve"><value>Dependency Closure Preview</value></data>
+  <data name="Col_Members" xml:space="preserve"><value>Items</value></data>
+  <data name="Col_MinIos" xml:space="preserve"><value>Min iOS</value></data>
+  <data name="Col_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Col_PackageId" xml:space="preserve"><value>Package ID</value></data>
+  <data name="Col_Repo" xml:space="preserve"><value>Source</value></data>
+  <data name="Col_RepoTarget" xml:space="preserve"><value>Source / Target</value></data>
+  <data name="Col_Section" xml:space="preserve"><value>Section</value></data>
+  <data name="Col_Size" xml:space="preserve"><value>Size</value></data>
+  <data name="Col_Time" xml:space="preserve"><value>Time</value></data>
+  <data name="Col_Version" xml:space="preserve"><value>Version</value></data>
+  <data name="Common_OpenFolder" xml:space="preserve"><value>Open Folder</value></data>
+  <data name="Common_Unknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="Detail_Architecture" xml:space="preserve"><value>Architecture</value></data>
+  <data name="Detail_Author" xml:space="preserve"><value>Author</value></data>
+  <data name="Detail_CopyAll" xml:space="preserve"><value>Copy All</value></data>
+  <data name="Detail_Depends" xml:space="preserve"><value>Depends</value></data>
+  <data name="Detail_Description" xml:space="preserve"><value>Description</value></data>
+  <data name="Detail_Filename" xml:space="preserve"><value>Filename</value></data>
+  <data name="Detail_InstalledSize" xml:space="preserve"><value>Installed Size</value></data>
+  <data name="Detail_Maintainer" xml:space="preserve"><value>Maintainer</value></data>
+  <data name="Detail_PreDepends" xml:space="preserve"><value>Pre-Depends</value></data>
+  <data name="Detail_Provides" xml:space="preserve"><value>Provides</value></data>
+  <data name="Detail_Title" xml:space="preserve"><value>Package Details</value></data>
+  <data name="Dialog_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Dialog_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Dialog_No" xml:space="preserve"><value>No</value></data>
+  <data name="Dialog_OK" xml:space="preserve"><value>OK</value></data>
+  <data name="Dialog_Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="Export_SelectFolderTitle" xml:space="preserve"><value>Select export directory (e.g. Cydia AutoInstall folder)</value></data>
+  <data name="GroupMgr_AddGroup" xml:space="preserve"><value>Add</value></data>
+  <data name="GroupMgr_AddSelectedFormat" xml:space="preserve"><value>Add Selected ({0}) Here</value></data>
+  <data name="GroupMgr_DeleteGroup" xml:space="preserve"><value>Delete</value></data>
+  <data name="GroupMgr_Error_DuplicateName" xml:space="preserve"><value>A group with this name already exists.</value></data>
+  <data name="GroupMgr_Error_EmptyName" xml:space="preserve"><value>Group name cannot be empty.</value></data>
+  <data name="GroupMgr_Error_ReservedName" xml:space="preserve"><value>That name is reserved by the system. Please choose another.</value></data>
+  <data name="GroupMgr_Groups" xml:space="preserve"><value>Groups</value></data>
+  <data name="GroupMgr_Members" xml:space="preserve"><value>Group Members</value></data>
+  <data name="GroupMgr_NewGroupHint" xml:space="preserve"><value>Enter group name</value></data>
+  <data name="GroupMgr_RemoveMember" xml:space="preserve"><value>Remove</value></data>
+  <data name="GroupMgr_RenameGroup" xml:space="preserve"><value>Rename</value></data>
+  <data name="GroupMgr_Title" xml:space="preserve"><value>Manage User Groups</value></data>
+  <data name="GroupName_Title" xml:space="preserve"><value>New Group</value></data>
+  <data name="Library_Action_DeleteGroup" xml:space="preserve"><value>Delete Record</value></data>
+  <data name="Library_Action_DeleteMissing" xml:space="preserve"><value>Remove Missing Records</value></data>
+  <data name="Library_Action_Export" xml:space="preserve"><value>Export Selected...</value></data>
+  <data name="Library_Action_OpenPool" xml:space="preserve"><value>Open Pool Folder</value></data>
+  <data name="Library_Action_PrunePool" xml:space="preserve"><value>Prune Unreferenced</value></data>
+  <data name="Library_Action_ToggleExpand" xml:space="preserve"><value>Expand / Collapse</value></data>
+  <data name="Library_AddToGroup" xml:space="preserve"><value>Add to Group</value></data>
+  <data name="Library_AddToGroup_NewOrManage" xml:space="preserve"><value>New or Manage Groups...</value></data>
+  <data name="Library_AddToGroup_NoneYet" xml:space="preserve"><value>(No custom groups yet)</value></data>
+  <data name="Library_AddedToGroupStatusFormat" xml:space="preserve"><value>Added {0} package(s) to group &quot;{1}&quot;</value></data>
+  <data name="Library_BundleModeToolTip" xml:space="preserve"><value>Group display mode</value></data>
+  <data name="Library_BundleMode_Adjacent" xml:space="preserve"><value>Adjacent</value></data>
+  <data name="Library_BundleMode_Collapse" xml:space="preserve"><value>Folded</value></data>
+  <data name="Library_BundleMode_Off" xml:space="preserve"><value>Flat</value></data>
+  <data name="Library_ConfirmDeleteMissing" xml:space="preserve"><value>Remove all database ledger entries whose local .deb files are missing?</value></data>
+  <data name="Library_ConfirmDeleteRunFormat" xml:space="preserve"><value>Delete {0} selected download/export history group(s)?
+Cached .deb files in the pool are kept untouched.</value></data>
+  <data name="Library_DeleteMissingDoneFormat" xml:space="preserve"><value>Removed {0} missing ledger records</value></data>
+  <data name="Library_DeleteMissingNone" xml:space="preserve"><value>No missing file records found</value></data>
+  <data name="Library_EmptyHint" xml:space="preserve"><value>Sync APT sources and download packages in Sources first.</value></data>
+  <data name="Library_EmptyTitle" xml:space="preserve"><value>No cached .deb packages yet</value></data>
+  <data name="Library_ExportDoneFormat" xml:space="preserve"><value>Export done: {0} copied, {1} identical skipped, {2} missing.</value></data>
+  <data name="Library_ExportNotWritableFormat" xml:space="preserve"><value>Target directory is not writable: {0}</value></data>
+  <data name="Library_Filter_All" xml:space="preserve"><value>All Cached Items</value></data>
+  <data name="Library_Filter_Ungrouped" xml:space="preserve"><value>Ungrouped Items</value></data>
+  <data name="Library_GroupCountFormat" xml:space="preserve"><value>{0} items</value></data>
+  <data name="Library_GroupCreatedStatusFormat" xml:space="preserve"><value>Created group &quot;{0}&quot;</value></data>
+  <data name="Library_GroupsHeader" xml:space="preserve"><value>User Groups</value></data>
+  <data name="Library_ManageGroups" xml:space="preserve"><value>Manage</value></data>
+  <data name="Library_Menu_ClearSelection" xml:space="preserve"><value>Clear Selection</value></data>
+  <data name="Library_Menu_CollapseAll" xml:space="preserve"><value>Collapse All Groups</value></data>
+  <data name="Library_Menu_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Library_Menu_CopyName" xml:space="preserve"><value>Package Name</value></data>
+  <data name="Library_Menu_CopyPath" xml:space="preserve"><value>Pool Path</value></data>
+  <data name="Library_Menu_CopyRow" xml:space="preserve"><value>Full Row Summary</value></data>
+  <data name="Library_Menu_CopyVersion" xml:space="preserve"><value>Version</value></data>
+  <data name="Library_Menu_EnterMultiSelect" xml:space="preserve"><value>Enter Multi-Select Mode</value></data>
+  <data name="Library_Menu_ExitMultiSelect" xml:space="preserve"><value>Exit Multi-Select Mode</value></data>
+  <data name="Library_Menu_ExpandAll" xml:space="preserve"><value>Expand All Groups</value></data>
+  <data name="Library_Menu_NewGroup" xml:space="preserve"><value>New Group...</value></data>
+  <data name="Library_Menu_SelectAll" xml:space="preserve"><value>Select All Visible</value></data>
+  <data name="Library_MissingFilter_HideMissing" xml:space="preserve"><value>Hide Missing Files</value></data>
+  <data name="Library_MissingFilter_ShowAll" xml:space="preserve"><value>Show All Files</value></data>
+  <data name="Library_MissingFilter_ShowOnly" xml:space="preserve"><value>Show Missing Only</value></data>
+  <data name="Library_MultiSelectToolTip" xml:space="preserve"><value>Toggle multi-select mode (Ctrl+Alt+L)</value></data>
+  <data name="Library_NoRowSelected" xml:space="preserve"><value>Select at least one cached row or group to export.</value></data>
+  <data name="Library_PruneDoneFormat" xml:space="preserve"><value>Pool pruned: {0} files deleted ({1}).</value></data>
+  <data name="Library_RemoveFromCurrentGroup" xml:space="preserve"><value>Remove from Current Group</value></data>
+  <data name="Library_RemovedFromGroupStatusFormat" xml:space="preserve"><value>Removed {0} package(s) from group &quot;{1}&quot;</value></data>
+  <data name="Library_SearchPlaceholder" xml:space="preserve"><value>Search cached packages...</value></data>
+  <data name="Library_SelectedCountFormat" xml:space="preserve"><value>Selected {0}</value></data>
+  <data name="Library_SummaryFormat" xml:space="preserve"><value>{0} runs · {1} cached · {2} rows</value></data>
+  <data name="License_Dialog_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="License_Dialog_Copied" xml:space="preserve"><value>Copied to clipboard</value></data>
+  <data name="License_Dialog_CopyAll" xml:space="preserve"><value>Copy All</value></data>
+  <data name="License_Dialog_MissingPathFormat" xml:space="preserve"><value>Not found: {0}</value></data>
+  <data name="License_Dialog_OpenFileFailedFormat" xml:space="preserve"><value>Could not launch Notepad ({1}). Open {0} with a text editor.</value></data>
+  <data name="License_PrimaryDialog_Fallback" xml:space="preserve"><value>PolyForm Noncommercial License 1.0.0
+
+Full license text is provided in LICENSE beside the executable.</value></data>
+  <data name="License_PrimaryDialog_Header" xml:space="preserve"><value>First-party source and original assets are licensed under PolyForm Noncommercial 1.0.0 (https://polyformproject.org/licenses/noncommercial/1.0.0). Third-party components keep their own upstream licenses.</value></data>
+  <data name="License_PrimaryDialog_OpenFile" xml:space="preserve"><value>Open LICENSE File</value></data>
+  <data name="License_PrimaryDialog_Title" xml:space="preserve"><value>Software License</value></data>
+  <data name="License_ThirdPartyDialog_Body" xml:space="preserve"><value>NuGet &amp; Runtime Libraries:
+- .NET / WPF (MIT)
+- Microsoft.Data.Sqlite / e_sqlite3 (MIT)
+- SharpCompress (MIT) - bz2 / xz / zstd / tar decompression
+
+See THIRD_PARTY_NOTICES.md and LICENSES\ beside the executable for complete license texts.</value></data>
+  <data name="License_ThirdPartyDialog_Header" xml:space="preserve"><value>The following third-party components keep their own upstream open-source licenses and are not subject to the PolyForm Noncommercial restriction.</value></data>
+  <data name="License_ThirdPartyDialog_OpenFolder" xml:space="preserve"><value>Open LICENSES Folder</value></data>
+  <data name="License_ThirdPartyDialog_Title" xml:space="preserve"><value>Third-Party Components &amp; Licenses</value></data>
+  <data name="Logs_Clear" xml:space="preserve"><value>Clear</value></data>
+  <data name="Logs_Header" xml:space="preserve"><value>Operation Log</value></data>
+  <data name="Logs_OpenFile" xml:space="preserve"><value>Open Log File</value></data>
+  <data name="Main_Status_Ready" xml:space="preserve"><value>Ready</value></data>
+  <data name="Main_TargetLabel" xml:space="preserve"><value>Target:</value></data>
+  <data name="Main_Toolbar_Logs" xml:space="preserve"><value>Logs</value></data>
+  <data name="Main_Toolbar_Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Main_Toolbar_SyncAll" xml:space="preserve"><value>Refresh All</value></data>
+  <data name="Queue_Action_CancelAll" xml:space="preserve"><value>Cancel Active</value></data>
+  <data name="Queue_Action_ClearFinished" xml:space="preserve"><value>Clear Finished</value></data>
+  <data name="Queue_Action_RetryFailed" xml:space="preserve"><value>Retry Failed</value></data>
+  <data name="Queue_BatchDoneFormat" xml:space="preserve"><value>Download batch complete: {0} succeeded, {1} failed.</value></data>
+  <data name="Queue_Collapse" xml:space="preserve"><value>Collapse Download Queue</value></data>
+  <data name="Queue_Expand" xml:space="preserve"><value>Expand Download Queue</value></data>
+  <data name="Queue_FromCacheTag" xml:space="preserve"><value>Cached in pool</value></data>
+  <data name="Queue_Item_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Queue_Item_OpenFolder" xml:space="preserve"><value>Locate</value></data>
+  <data name="Queue_Item_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Queue_State_Cached" xml:space="preserve"><value>From Pool</value></data>
+  <data name="Queue_State_Canceled" xml:space="preserve"><value>Canceled</value></data>
+  <data name="Queue_State_Done" xml:space="preserve"><value>Completed</value></data>
+  <data name="Queue_State_Downloading" xml:space="preserve"><value>Downloading</value></data>
+  <data name="Queue_State_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="Queue_State_Waiting" xml:space="preserve"><value>Waiting</value></data>
+  <data name="Queue_SummaryFormat" xml:space="preserve"><value>Total {0}  |  Active {1}  |  Done {2}  |  Failed {3}</value></data>
+  <data name="RepoArchive_AutoGroupCheck" xml:space="preserve"><value>Add downloaded packages to a custom library group automatically:</value></data>
+  <data name="RepoArchive_DefaultGroupNameFormat" xml:space="preserve"><value>Archive · {0}</value></data>
+  <data name="RepoArchive_HeaderFormat" xml:space="preserve"><value>Source: {0}</value></data>
+  <data name="RepoArchive_ScopeAll" xml:space="preserve"><value>All historical versions (full mirror archive)</value></data>
+  <data name="RepoArchive_ScopeHeader" xml:space="preserve"><value>Archive Scope (bypasses dependency resolution and downloads .deb files directly into the local pool):</value></data>
+  <data name="RepoArchive_ScopeLatest" xml:space="preserve"><value>Latest version of each package only (recommended)</value></data>
+  <data name="RepoArchive_StartButton" xml:space="preserve"><value>Start Download</value></data>
+  <data name="RepoArchive_StartedStatusFormat" xml:space="preserve"><value>Enqueued {0} package(s) from source &quot;{1}&quot; directly for archiving.</value></data>
+  <data name="RepoArchive_StatsKnownFormat" xml:space="preserve"><value>{0} packages, total {1}, {2} already cached</value></data>
+  <data name="RepoArchive_StatsWithUnknownFormat" xml:space="preserve"><value>{0} packages, approx. {1} ({2} unknown size), {3} already cached</value></data>
+  <data name="RepoArchive_Title" xml:space="preserve"><value>Download Repo Packages for Archive</value></data>
+  <data name="Search_ClearToolTip" xml:space="preserve"><value>Clear search</value></data>
+  <data name="Search_MatchModeHeader" xml:space="preserve"><value>Match mode</value></data>
+  <data name="Search_ModeContains" xml:space="preserve"><value>Contains</value></data>
+  <data name="Search_ModeExact" xml:space="preserve"><value>Exact match</value></data>
+  <data name="Search_ModePrefix" xml:space="preserve"><value>Starts with</value></data>
+  <data name="Search_OptionsToolTip" xml:space="preserve"><value>Search fields and match mode</value></data>
+  <data name="Settings_About_LicenseButton" xml:space="preserve"><value>Software License...</value></data>
+  <data name="Settings_About_Summary" xml:space="preserve"><value>Offline Cydia APT repository sync, Debian dependency closure solver, content-addressed deb pool, and AutoInstall exporter for legacy iOS devices.</value></data>
+  <data name="Settings_About_ThirdPartyButton" xml:space="preserve"><value>Third-Party Notices...</value></data>
+  <data name="Settings_About_VersionFormat" xml:space="preserve"><value>Version {0}</value></data>
+  <data name="Settings_Appearance_ClickSpring" xml:space="preserve"><value>Enable subtle 0.97x button press spring</value></data>
+  <data name="Settings_Appearance_ColorDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="Settings_Appearance_ColorLight" xml:space="preserve"><value>Light</value></data>
+  <data name="Settings_Appearance_ColorMode" xml:space="preserve"><value>Color Mode:</value></data>
+  <data name="Settings_Appearance_ColorSystem" xml:space="preserve"><value>Follow System</value></data>
+  <data name="Settings_Appearance_LangHeader" xml:space="preserve"><value>Language</value></data>
+  <data name="Settings_Appearance_LangSystem" xml:space="preserve"><value>Follow System (Chinese / English)</value></data>
+  <data name="Settings_Appearance_Language" xml:space="preserve"><value>Display Language:</value></data>
+  <data name="Settings_Appearance_LegacyHint" xml:space="preserve"><value>Legacy theme stays compact light; Dark / Mica / ClickSpring require Fluent.</value></data>
+  <data name="Settings_Appearance_Mica" xml:space="preserve"><value>Enable Windows 11 Mica backdrop when supported</value></data>
+  <data name="Settings_Appearance_RestartHint" xml:space="preserve"><value>Takes effect after restart.</value></data>
+  <data name="Settings_Appearance_Style" xml:space="preserve"><value>UI Style:</value></data>
+  <data name="Settings_Appearance_StyleFluent" xml:space="preserve"><value>Fluent (Windows 11 style)</value></data>
+  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve"><value>Legacy (Classic light style)</value></data>
+  <data name="Settings_Appearance_ThemeHeader" xml:space="preserve"><value>Theme &amp; Visual Style (Applies Live)</value></data>
+  <data name="Settings_Button_Apply" xml:space="preserve"><value>Apply</value></data>
+  <data name="Settings_Button_Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Settings_Layout_Language_ZhCn" xml:space="preserve"><value>简体中文</value></data>
+  <data name="Settings_Library_ArchiveDir" xml:space="preserve"><value>Archive &amp; Pool:</value></data>
+  <data name="Settings_Library_Header" xml:space="preserve"><value>Library Display &amp; Sources</value></data>
+  <data name="Settings_Library_LogsDir" xml:space="preserve"><value>Logs Directory:</value></data>
+  <data name="Settings_Library_MergeGroups" xml:space="preserve"><value>Merge download groups by root package name</value></data>
+  <data name="Settings_Library_PathsHeader" xml:space="preserve"><value>Portable / LocalState Directories</value></data>
+  <data name="Settings_Network_ConcurrencyHeader" xml:space="preserve"><value>Queue Concurrency</value></data>
+  <data name="Settings_Network_HttpHeader" xml:space="preserve"><value>HTTP Timeouts (Old APT Repos)</value></data>
+  <data name="Settings_Network_MaxParallel" xml:space="preserve"><value>Global Concurrent Downloads:</value></data>
+  <data name="Settings_Network_MaxPerRepo" xml:space="preserve"><value>Max Per Repo:</value></data>
+  <data name="Settings_Network_MaxPerRepoHint" xml:space="preserve"><value>Old Cydia servers often return 502 above 2 connections.</value></data>
+  <data name="Settings_Network_NoProgressHint" xml:space="preserve"><value>Aborts only when stream stalls; slow continuous downloads keep running.</value></data>
+  <data name="Settings_Network_NoProgressSec" xml:space="preserve"><value>No-Progress Timeout (s):</value></data>
+  <data name="Settings_Network_TotalMinutes" xml:space="preserve"><value>Total Timeout (min):</value></data>
+  <data name="Settings_Network_TotalMinutesHint" xml:space="preserve"><value>Hard upper bound per index or deb request (1 - 60 min).</value></data>
+  <data name="Settings_Tab_About" xml:space="preserve"><value>About</value></data>
+  <data name="Settings_Tab_Appearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="Settings_Tab_Library" xml:space="preserve"><value>Library &amp; Paths</value></data>
+  <data name="Settings_Tab_Network" xml:space="preserve"><value>Network &amp; Queue</value></data>
+  <data name="Settings_Tab_Target" xml:space="preserve"><value>Target Device</value></data>
+  <data name="Settings_Target_Arches" xml:space="preserve"><value>Architectures:</value></data>
+  <data name="Settings_Target_ArchesHint" xml:space="preserve"><value>e.g. iphoneos-arm or iphoneos-arm64 (comma separated)</value></data>
+  <data name="Settings_Target_BaseMode" xml:space="preserve"><value>Installed Base Mode:</value></data>
+  <data name="Settings_Target_BaseNone" xml:space="preserve"><value>None (download all reachable dependencies)</value></data>
+  <data name="Settings_Target_BasePreset" xml:space="preserve"><value>Preset (31 core jailbreak base packages)</value></data>
+  <data name="Settings_Target_CfVersion" xml:space="preserve"><value>CoreFoundation:</value></data>
+  <data name="Settings_Target_Header" xml:space="preserve"><value>Dependency Resolution Target</value></data>
+  <data name="Settings_Target_IosVersion" xml:space="preserve"><value>iOS Version:</value></data>
+  <data name="Settings_Target_MaxCandidates" xml:space="preserve"><value>Max Candidates / Name:</value></data>
+  <data name="Settings_Target_MaxCandidatesHint" xml:space="preserve"><value>Backtracking cap per dependency (1 - 10)</value></data>
+  <data name="Settings_Target_MaxNodes" xml:space="preserve"><value>Max Dependency Nodes:</value></data>
+  <data name="Settings_Target_MaxNodesHint" xml:space="preserve"><value>Prevents runaway graphs (50 - 5000)</value></data>
+  <data name="Settings_Target_Preset" xml:space="preserve"><value>Device Preset:</value></data>
+  <data name="Settings_Target_ProductType" xml:space="preserve"><value>Product Type:</value></data>
+  <data name="Settings_Target_ResolverLimits" xml:space="preserve"><value>Solver Safeguards</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>Settings - CyDownload Refresh</value></data>
+  <data name="SourceEdit_ArchAndPriority" xml:space="preserve"><value>Arch / Priority:</value></data>
+  <data name="SourceEdit_Component" xml:space="preserve"><value>Component:</value></data>
+  <data name="SourceEdit_DistsNeedSuiteComponent" xml:space="preserve"><value>Dists layout requires both Suite and Component.</value></data>
+  <data name="SourceEdit_DuplicateNameFormat" xml:space="preserve"><value>A source named &quot;{0}&quot; already exists. Please use another name.</value></data>
+  <data name="SourceEdit_Enabled" xml:space="preserve"><value>Enable this source during batch sync</value></data>
+  <data name="SourceEdit_InvalidUrlFormat" xml:space="preserve"><value>Invalid source URL: {0}</value></data>
+  <data name="SourceEdit_Layout" xml:space="preserve"><value>Layout:</value></data>
+  <data name="SourceEdit_MissingName" xml:space="preserve"><value>Cannot derive source name; please enter one manually.</value></data>
+  <data name="SourceEdit_Name" xml:space="preserve"><value>Display Name:</value></data>
+  <data name="SourceEdit_NameHint" xml:space="preserve"><value>Leave blank to derive automatically from the host name.</value></data>
+  <data name="SourceEdit_Preview" xml:space="preserve"><value>Index URL Preview:</value></data>
+  <data name="SourceEdit_PriorityHint" xml:space="preserve"><value>Smaller priority number is preferred during dependency resolution.</value></data>
+  <data name="SourceEdit_Suite" xml:space="preserve"><value>Suite / Dist:</value></data>
+  <data name="SourceEdit_Title" xml:space="preserve"><value>Edit APT Source</value></data>
+  <data name="SourceEdit_Url" xml:space="preserve"><value>Source URL:</value></data>
+  <data name="Tab_Browse" xml:space="preserve"><value>Sources</value></data>
+  <data name="Tab_Library" xml:space="preserve"><value>Library</value></data>
+  <data name="Tab_Queue" xml:space="preserve"><value>Download Queue</value></data>
+  <data name="Target_CustomLabel" xml:space="preserve"><value>Custom...</value></data>
+  <data name="Window_Title" xml:space="preserve"><value>CyDownload Refresh - Legacy IPA Manager</value></data>
+</root>

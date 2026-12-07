@@ -152,7 +152,7 @@ internal readonly record struct UninstallOutcome(
 
 /// <summary>
 /// AFC helper（AfcHelper.exe）执行清理的结果。
-/// TimedOut 与 DeviceUnreachable 都会导致暂停该设备队列（07 §3.3）。
+/// TimedOut 仅暂停该设备队列（不判设备掉线）；DeviceUnreachable 暂停并标记断开（07 §3.3）。
 /// </summary>
 internal readonly record struct AfcCleanOutcome(
     int Removed,
@@ -222,7 +222,7 @@ internal interface ICliRunner
 
 /// <summary>
 /// AFC 独立进程封装。主程序不直接 P/Invoke AFC（总览 §6.4）。
-/// 实现：AfcHelperRunner（启动 AfcHelper.exe、30 s 总时长 + 无输出超时、杀进程树）。
+/// 实现：AfcHelperRunner（clean 180 s 总时长 + 60 s 无输出；space 30 s 总时长 + 15 s 无输出；超时杀进程树）。
 /// </summary>
 internal interface IAfcHelper
 {
@@ -230,7 +230,7 @@ internal interface IAfcHelper
     Task<AfcCleanOutcome> CleanStagingAsync(string udid, IProgress<string>? log, CancellationToken ct);
 
     /// <summary>读设备可用空间（AFC FSTotalBytes / FSFreeBytes），作为 ideviceinfo 的兜底（02 §3）。</summary>
-    Task<AfcSpaceOutcome> QuerySpaceAsync(string udid, CancellationToken ct);
+    Task<AfcSpaceOutcome> QuerySpaceAsync(string udid, CancellationToken ct, IProgress<string>? log = null);
 }
 
 /// <summary>

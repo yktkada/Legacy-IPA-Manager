@@ -156,6 +156,25 @@ public class IpaReaderTests
         Assert.Equal(0L, info.Size);
     }
 
+    [Fact]
+    public void Read_OversizedInfoPlist_ReturnsBoundedError()
+    {
+        using var ws = new TestWorkspace("ipa-oversized-plist");
+        var path = ws.Full("oversized.ipa");
+        using (var zip = new System.IO.Compression.ZipArchive(File.Create(path), System.IO.Compression.ZipArchiveMode.Create))
+        {
+            var entry = zip.CreateEntry("Payload/Huge.app/Info.plist", System.IO.Compression.CompressionLevel.Optimal);
+            using var s = entry.Open();
+            var chunk = new byte[1024 * 1024];
+            for (var i = 0; i < 5; i++) s.Write(chunk);
+        }
+
+        var info = IpaReader.Read(path);
+
+        Assert.False(string.IsNullOrWhiteSpace(info.Error));
+        Assert.Contains("超出上限", info.Error);
+    }
+
     private static byte[] XmlPlist(string dictBody) => Encoding.UTF8.GetBytes(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
         "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">" +

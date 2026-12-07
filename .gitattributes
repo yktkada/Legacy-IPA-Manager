@@ -1,6 +1,8 @@
 * text=auto
 
 tests/IdeviceGui.Tests/fixtures/** binary
+tests/IdeviceGui.Tests/**/Fixtures/** -text
+*.bz2 binary
 toolkit/*.exe binary
 toolkit/*.dll binary
 third_party/** text=auto

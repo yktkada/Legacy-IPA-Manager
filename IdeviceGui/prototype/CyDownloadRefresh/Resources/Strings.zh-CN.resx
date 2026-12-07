@@ -1,0 +1,308 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="App_DbOpenFailedFormat" xml:space="preserve"><value>打开存档库失败：{0}</value></data>
+  <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve"><value>CyDownload Refresh 已在运行。</value></data>
+  <data name="App_SingleInstance_Title" xml:space="preserve"><value>CyDownload Refresh</value></data>
+  <data name="App_Title" xml:space="preserve"><value>CyDownload Refresh</value></data>
+  <data name="App_WritableRootFailedFormat" xml:space="preserve"><value>程序目录不可写，请移动到可写目录：{0}</value></data>
+  <data name="Browse_Action_Detail" xml:space="preserve"><value>详情</value></data>
+  <data name="Browse_Action_DownloadDeps" xml:space="preserve"><value>解析并下载</value></data>
+  <data name="Browse_Action_DownloadDirect" xml:space="preserve"><value>仅下载 deb（不解依赖）</value></data>
+  <data name="Browse_Action_ResolveClosure" xml:space="preserve"><value>预览依赖闭包</value></data>
+  <data name="Browse_Action_Sync" xml:space="preserve"><value>同步当前源</value></data>
+  <data name="Browse_AggregateToolTip" xml:space="preserve"><value>版本显示模式（默认按包名折叠，最新一版置顶，可展开全部历史版本）</value></data>
+  <data name="Browse_Aggregate_Collapse" xml:space="preserve"><value>折叠多版本</value></data>
+  <data name="Browse_Aggregate_Flat" xml:space="preserve"><value>平铺全部</value></data>
+  <data name="Browse_AllSections" xml:space="preserve"><value>全部分类</value></data>
+  <data name="Browse_AllSources" xml:space="preserve"><value>全部已启用源</value></data>
+  <data name="Browse_Col_Versions" xml:space="preserve"><value>版本数</value></data>
+  <data name="Browse_ConfirmDeleteSourceWithCountFormat" xml:space="preserve"><value>确定删除软件源「{0}」吗？
+这将同时移除 {1} 条已索引包记录（本地缓存池的 deb 文件不会被删）。</value></data>
+  <data name="Browse_ConfirmResetSources" xml:space="preserve"><value>确定恢复默认内置软件源吗？
+这将还原内置源的地址、目录结构与默认启用状态。</value></data>
+  <data name="Browse_CopyPackageId" xml:space="preserve"><value>复制 Package ID</value></data>
+  <data name="Browse_CountFilteredFormat" xml:space="preserve"><value>显示 {0} / {1} 个包</value></data>
+  <data name="Browse_CountTotalFormat" xml:space="preserve"><value>共 {0} 个包</value></data>
+  <data name="Browse_DisabledSourcesGroup" xml:space="preserve"><value>已停用源</value></data>
+  <data name="Browse_DisabledSourcesToolTip" xml:space="preserve"><value>点击展开或收起已停用源</value></data>
+  <data name="Browse_GroupCountFormat" xml:space="preserve"><value>{0} 版</value></data>
+  <data name="Browse_NeverFetched" xml:space="preserve"><value>未同步</value></data>
+  <data name="Browse_NoEnabledSources" xml:space="preserve"><value>当前没有已启用的 APT 源。</value></data>
+  <data name="Browse_NoPackageSelected" xml:space="preserve"><value>请先选中至少一个包。</value></data>
+  <data name="Browse_NoSourceSelected" xml:space="preserve"><value>未选中源</value></data>
+  <data name="Browse_SearchPlaceholder" xml:space="preserve"><value>搜索名称、包名或分类…</value></data>
+  <data name="Browse_SourceDisabledBadge" xml:space="preserve"><value>停用</value></data>
+  <data name="Browse_SourceDisabledTag" xml:space="preserve"><value>已停用</value></data>
+  <data name="Browse_SourceMergedTag" xml:space="preserve"><value>合并视图</value></data>
+  <data name="Browse_SourceSyncingTag" xml:space="preserve"><value>同步中...</value></data>
+  <data name="Browse_Source_Add" xml:space="preserve"><value>添加</value></data>
+  <data name="Browse_Source_Delete" xml:space="preserve"><value>删除源</value></data>
+  <data name="Browse_Source_Disable" xml:space="preserve"><value>停用此源</value></data>
+  <data name="Browse_Source_DownloadAll" xml:space="preserve"><value>下载该源所有软件包…</value></data>
+  <data name="Browse_Source_Edit" xml:space="preserve"><value>编辑</value></data>
+  <data name="Browse_Source_Enable" xml:space="preserve"><value>启用此源</value></data>
+  <data name="Browse_Source_ManageMenu" xml:space="preserve"><value>源管理菜单</value></data>
+  <data name="Browse_Source_NoPackagesToArchive" xml:space="preserve"><value>该源暂无已索引的软件包，请先同步该源。</value></data>
+  <data name="Browse_Source_ResetDefaults" xml:space="preserve"><value>补全内置默认源</value></data>
+  <data name="Browse_Source_SyncThis" xml:space="preserve"><value>同步此源</value></data>
+  <data name="Browse_Source_ToggleEnabled" xml:space="preserve"><value>启用 / 停用</value></data>
+  <data name="Browse_SourcesHeader" xml:space="preserve"><value>APT 源列表</value></data>
+  <data name="Browse_Status_SyncCanceled" xml:space="preserve"><value>已取消源同步。</value></data>
+  <data name="Browse_Status_SyncDoneFormat" xml:space="preserve"><value>源同步完成：{0} 成功，{1} 失败。</value></data>
+  <data name="Browse_Status_SyncProgressFormat" xml:space="preserve"><value>正在下载 {0} 索引：{1} / {2}</value></data>
+  <data name="Browse_Status_SyncProgressUnknownFormat" xml:space="preserve"><value>正在下载 {0} 索引：{1}</value></data>
+  <data name="Browse_Status_SyncingFormat" xml:space="preserve"><value>正在同步源：{0}…</value></data>
+  <data name="Closure_Button_DownloadAndExport" xml:space="preserve"><value>下载并导出到目录…</value></data>
+  <data name="Closure_Button_Enqueue" xml:space="preserve"><value>加入下载队列</value></data>
+  <data name="Closure_Col_Dependency" xml:space="preserve"><value>依赖表达式</value></data>
+  <data name="Closure_Col_Reason" xml:space="preserve"><value>原因</value></data>
+  <data name="Closure_Col_RequiredBy" xml:space="preserve"><value>依赖方</value></data>
+  <data name="Closure_Col_Role" xml:space="preserve"><value>角色</value></data>
+  <data name="Closure_Col_SatisfiedBy" xml:space="preserve"><value>满足来源</value></data>
+  <data name="Closure_CyclesFormat" xml:space="preserve"><value>检测到依赖环（导出时已自动打破）：{0}</value></data>
+  <data name="Closure_Role_Dependency" xml:space="preserve"><value>前置依赖</value></data>
+  <data name="Closure_Role_Target" xml:space="preserve"><value>目标包</value></data>
+  <data name="Closure_SummaryFormat" xml:space="preserve"><value>待下载 {0} 个（{1}） | 基线满足 {2} 个 | 未解析 {3} 个</value></data>
+  <data name="Closure_Tab_Satisfied" xml:space="preserve"><value>基线已满足</value></data>
+  <data name="Closure_Tab_ToDownload" xml:space="preserve"><value>待下载列表</value></data>
+  <data name="Closure_Tab_Unresolved" xml:space="preserve"><value>未解析依赖</value></data>
+  <data name="Closure_TargetFormat" xml:space="preserve"><value>目标设备：{0}</value></data>
+  <data name="Closure_Title" xml:space="preserve"><value>依赖闭包预览</value></data>
+  <data name="Col_Members" xml:space="preserve"><value>成员</value></data>
+  <data name="Col_MinIos" xml:space="preserve"><value>最低 iOS</value></data>
+  <data name="Col_Name" xml:space="preserve"><value>名称</value></data>
+  <data name="Col_PackageId" xml:space="preserve"><value>包名 (Package ID)</value></data>
+  <data name="Col_Repo" xml:space="preserve"><value>来源</value></data>
+  <data name="Col_RepoTarget" xml:space="preserve"><value>源 / 目标环境</value></data>
+  <data name="Col_Section" xml:space="preserve"><value>分类</value></data>
+  <data name="Col_Size" xml:space="preserve"><value>大小</value></data>
+  <data name="Col_Time" xml:space="preserve"><value>时间</value></data>
+  <data name="Col_Version" xml:space="preserve"><value>版本</value></data>
+  <data name="Common_OpenFolder" xml:space="preserve"><value>打开所在目录</value></data>
+  <data name="Common_Unknown" xml:space="preserve"><value>未知</value></data>
+  <data name="Detail_Architecture" xml:space="preserve"><value>架构</value></data>
+  <data name="Detail_Author" xml:space="preserve"><value>作者</value></data>
+  <data name="Detail_CopyAll" xml:space="preserve"><value>复制全部</value></data>
+  <data name="Detail_Depends" xml:space="preserve"><value>依赖</value></data>
+  <data name="Detail_Description" xml:space="preserve"><value>描述</value></data>
+  <data name="Detail_Filename" xml:space="preserve"><value>相对路径</value></data>
+  <data name="Detail_InstalledSize" xml:space="preserve"><value>安装后大小</value></data>
+  <data name="Detail_Maintainer" xml:space="preserve"><value>维护者</value></data>
+  <data name="Detail_PreDepends" xml:space="preserve"><value>预依赖</value></data>
+  <data name="Detail_Provides" xml:space="preserve"><value>提供 (Provides)</value></data>
+  <data name="Detail_Title" xml:space="preserve"><value>包详情</value></data>
+  <data name="Dialog_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Dialog_Close" xml:space="preserve"><value>关闭</value></data>
+  <data name="Dialog_No" xml:space="preserve"><value>否</value></data>
+  <data name="Dialog_OK" xml:space="preserve"><value>确定</value></data>
+  <data name="Dialog_Yes" xml:space="preserve"><value>是</value></data>
+  <data name="Export_SelectFolderTitle" xml:space="preserve"><value>选择导出目录（如 AutoInstall 文件夹）</value></data>
+  <data name="GroupMgr_AddGroup" xml:space="preserve"><value>新建</value></data>
+  <data name="GroupMgr_AddSelectedFormat" xml:space="preserve"><value>将已选 ({0}) 项加入此组</value></data>
+  <data name="GroupMgr_DeleteGroup" xml:space="preserve"><value>删除</value></data>
+  <data name="GroupMgr_Error_DuplicateName" xml:space="preserve"><value>已存在同名分组。</value></data>
+  <data name="GroupMgr_Error_EmptyName" xml:space="preserve"><value>分组名称不能为空。</value></data>
+  <data name="GroupMgr_Error_ReservedName" xml:space="preserve"><value>该名称为系统保留关键字，请更换其他名称。</value></data>
+  <data name="GroupMgr_Groups" xml:space="preserve"><value>分组列表</value></data>
+  <data name="GroupMgr_Members" xml:space="preserve"><value>组内成员</value></data>
+  <data name="GroupMgr_NewGroupHint" xml:space="preserve"><value>输入分组名称（新建或重命名）</value></data>
+  <data name="GroupMgr_RemoveMember" xml:space="preserve"><value>移除</value></data>
+  <data name="GroupMgr_RenameGroup" xml:space="preserve"><value>重命名</value></data>
+  <data name="GroupMgr_Title" xml:space="preserve"><value>用户分组管理</value></data>
+  <data name="GroupName_Title" xml:space="preserve"><value>新建分组</value></data>
+  <data name="Library_Action_DeleteGroup" xml:space="preserve"><value>删除记录</value></data>
+  <data name="Library_Action_DeleteMissing" xml:space="preserve"><value>清理缺失记录</value></data>
+  <data name="Library_Action_Export" xml:space="preserve"><value>导出到目录…</value></data>
+  <data name="Library_Action_OpenPool" xml:space="preserve"><value>打开缓存池</value></data>
+  <data name="Library_Action_PrunePool" xml:space="preserve"><value>清理孤立缓存</value></data>
+  <data name="Library_Action_ToggleExpand" xml:space="preserve"><value>展开 / 收起</value></data>
+  <data name="Library_AddToGroup" xml:space="preserve"><value>添加到分组</value></data>
+  <data name="Library_AddToGroup_NewOrManage" xml:space="preserve"><value>新建分组 / 管理分组…</value></data>
+  <data name="Library_AddToGroup_NoneYet" xml:space="preserve"><value>（暂无自定义分组）</value></data>
+  <data name="Library_AddedToGroupStatusFormat" xml:space="preserve"><value>已将 {0} 个包加入分组「{1}」</value></data>
+  <data name="Library_BundleModeToolTip" xml:space="preserve"><value>同包显示方式（折叠 / 相邻 / 关闭分组）</value></data>
+  <data name="Library_BundleMode_Adjacent" xml:space="preserve"><value>同包相邻</value></data>
+  <data name="Library_BundleMode_Collapse" xml:space="preserve"><value>同包折叠</value></data>
+  <data name="Library_BundleMode_Off" xml:space="preserve"><value>关闭分组</value></data>
+  <data name="Library_ConfirmDeleteMissing" xml:space="preserve"><value>确定删除所有本地 .deb 文件已缺失的资料库台账记录吗？</value></data>
+  <data name="Library_ConfirmDeleteRunFormat" xml:space="preserve"><value>确定删除所选的 {0} 条导出/下载历史记录吗？
+仅删除记录，不会删除本地缓存池中的 deb 文件。</value></data>
+  <data name="Library_DeleteMissingDoneFormat" xml:space="preserve"><value>已清理 {0} 条缺失文件台账记录</value></data>
+  <data name="Library_DeleteMissingNone" xml:space="preserve"><value>未发现缺失文件记录</value></data>
+  <data name="Library_EmptyHint" xml:space="preserve"><value>请先在「软件源」刷新源并下载插件包。</value></data>
+  <data name="Library_EmptyTitle" xml:space="preserve"><value>资料库暂无已缓存插件</value></data>
+  <data name="Library_ExportDoneFormat" xml:space="preserve"><value>导出完成：复制 {0} 个，跳过一致 {1} 个，缺失 {2} 个。</value></data>
+  <data name="Library_ExportNotWritableFormat" xml:space="preserve"><value>目标目录不可写：{0}</value></data>
+  <data name="Library_Filter_All" xml:space="preserve"><value>全部已缓存项</value></data>
+  <data name="Library_Filter_Ungrouped" xml:space="preserve"><value>未分组项</value></data>
+  <data name="Library_GroupCountFormat" xml:space="preserve"><value>{0} 个</value></data>
+  <data name="Library_GroupCreatedStatusFormat" xml:space="preserve"><value>已创建分组「{0}」</value></data>
+  <data name="Library_GroupsHeader" xml:space="preserve"><value>用户分组</value></data>
+  <data name="Library_ManageGroups" xml:space="preserve"><value>管理分组</value></data>
+  <data name="Library_Menu_ClearSelection" xml:space="preserve"><value>清空已选</value></data>
+  <data name="Library_Menu_CollapseAll" xml:space="preserve"><value>全部折叠</value></data>
+  <data name="Library_Menu_Copy" xml:space="preserve"><value>复制</value></data>
+  <data name="Library_Menu_CopyName" xml:space="preserve"><value>名称</value></data>
+  <data name="Library_Menu_CopyPath" xml:space="preserve"><value>缓存路径</value></data>
+  <data name="Library_Menu_CopyRow" xml:space="preserve"><value>整行</value></data>
+  <data name="Library_Menu_CopyVersion" xml:space="preserve"><value>版本</value></data>
+  <data name="Library_Menu_EnterMultiSelect" xml:space="preserve"><value>进入多选模式</value></data>
+  <data name="Library_Menu_ExitMultiSelect" xml:space="preserve"><value>退出多选模式</value></data>
+  <data name="Library_Menu_ExpandAll" xml:space="preserve"><value>全部展开</value></data>
+  <data name="Library_Menu_NewGroup" xml:space="preserve"><value>新建分组…</value></data>
+  <data name="Library_Menu_SelectAll" xml:space="preserve"><value>全选可见项</value></data>
+  <data name="Library_MissingFilter_HideMissing" xml:space="preserve"><value>隐藏缺失文件</value></data>
+  <data name="Library_MissingFilter_ShowAll" xml:space="preserve"><value>显示全部文件</value></data>
+  <data name="Library_MissingFilter_ShowOnly" xml:space="preserve"><value>仅看缺失文件</value></data>
+  <data name="Library_MultiSelectToolTip" xml:space="preserve"><value>多选模式（Ctrl+Alt+L / 点击切换 / 拖动范围多选）</value></data>
+  <data name="Library_NoRowSelected" xml:space="preserve"><value>请先选中要导出的组或 deb 包。</value></data>
+  <data name="Library_PruneDoneFormat" xml:space="preserve"><value>已清理未引用缓存：{0} 个文件（{1}）。</value></data>
+  <data name="Library_RemoveFromCurrentGroup" xml:space="preserve"><value>从当前分组移出</value></data>
+  <data name="Library_RemovedFromGroupStatusFormat" xml:space="preserve"><value>已从分组「{0}」移出 {1} 个包</value></data>
+  <data name="Library_SearchPlaceholder" xml:space="preserve"><value>搜索资料库包名、ID 或源…</value></data>
+  <data name="Library_SelectedCountFormat" xml:space="preserve"><value>已选 {0}</value></data>
+  <data name="Library_SummaryFormat" xml:space="preserve"><value>{0} 组 · {1} 包 · {2} 行</value></data>
+  <data name="License_Dialog_Close" xml:space="preserve"><value>关闭</value></data>
+  <data name="License_Dialog_Copied" xml:space="preserve"><value>已复制到剪贴板</value></data>
+  <data name="License_Dialog_CopyAll" xml:space="preserve"><value>复制全部</value></data>
+  <data name="License_Dialog_MissingPathFormat" xml:space="preserve"><value>未找到：{0}</value></data>
+  <data name="License_Dialog_OpenFileFailedFormat" xml:space="preserve"><value>无法启动记事本（{1}），请使用文本编辑器打开 {0}。</value></data>
+  <data name="License_PrimaryDialog_Fallback" xml:space="preserve"><value>PolyForm Noncommercial License 1.0.0
+
+完整协议正文见程序目录 LICENSE 文件。</value></data>
+  <data name="License_PrimaryDialog_Header" xml:space="preserve"><value>本程序源码与原创资源采用 PolyForm Noncommercial 1.0.0 许可协议（条款地址：https://polyformproject.org/licenses/noncommercial/1.0.0）。第三方组件各自保留上游开源协议。</value></data>
+  <data name="License_PrimaryDialog_OpenFile" xml:space="preserve"><value>打开 LICENSE 文件</value></data>
+  <data name="License_PrimaryDialog_Title" xml:space="preserve"><value>软件许可协议</value></data>
+  <data name="License_ThirdPartyDialog_Body" xml:space="preserve"><value>内置与依赖的第三方开源库：
+- .NET / WPF（MIT）
+- Microsoft.Data.Sqlite / e_sqlite3（MIT）
+- SharpCompress（MIT）——用于 bz2 / xz / zstd / tar 解压
+
+完整版权与许可文本见程序目录 THIRD_PARTY_NOTICES.md 与 LICENSES\ 目录。</value></data>
+  <data name="License_ThirdPartyDialog_Header" xml:space="preserve"><value>以下第三方组件各自保留其上游开源协议，不受 PolyForm 非商用条款限制。</value></data>
+  <data name="License_ThirdPartyDialog_OpenFolder" xml:space="preserve"><value>打开 LICENSES 目录</value></data>
+  <data name="License_ThirdPartyDialog_Title" xml:space="preserve"><value>第三方组件与许可</value></data>
+  <data name="Logs_Clear" xml:space="preserve"><value>清空</value></data>
+  <data name="Logs_Header" xml:space="preserve"><value>运行日志</value></data>
+  <data name="Logs_OpenFile" xml:space="preserve"><value>打开日志文件</value></data>
+  <data name="Main_Status_Ready" xml:space="preserve"><value>就绪</value></data>
+  <data name="Main_TargetLabel" xml:space="preserve"><value>目标环境：</value></data>
+  <data name="Main_Toolbar_Logs" xml:space="preserve"><value>日志</value></data>
+  <data name="Main_Toolbar_Settings" xml:space="preserve"><value>设置</value></data>
+  <data name="Main_Toolbar_SyncAll" xml:space="preserve"><value>刷新全部源</value></data>
+  <data name="Queue_Action_CancelAll" xml:space="preserve"><value>取消进行中</value></data>
+  <data name="Queue_Action_ClearFinished" xml:space="preserve"><value>清理已结束</value></data>
+  <data name="Queue_Action_RetryFailed" xml:space="preserve"><value>重试失败项</value></data>
+  <data name="Queue_BatchDoneFormat" xml:space="preserve"><value>下载批次结束：{0} 成功，{1} 失败。</value></data>
+  <data name="Queue_Collapse" xml:space="preserve"><value>收起下载队列</value></data>
+  <data name="Queue_Expand" xml:space="preserve"><value>展开下载队列</value></data>
+  <data name="Queue_FromCacheTag" xml:space="preserve"><value>缓存复用</value></data>
+  <data name="Queue_Item_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Queue_Item_OpenFolder" xml:space="preserve"><value>定位</value></data>
+  <data name="Queue_Item_Retry" xml:space="preserve"><value>重试</value></data>
+  <data name="Queue_State_Cached" xml:space="preserve"><value>命中缓存池</value></data>
+  <data name="Queue_State_Canceled" xml:space="preserve"><value>已取消</value></data>
+  <data name="Queue_State_Done" xml:space="preserve"><value>已完成</value></data>
+  <data name="Queue_State_Downloading" xml:space="preserve"><value>下载中</value></data>
+  <data name="Queue_State_Failed" xml:space="preserve"><value>失败</value></data>
+  <data name="Queue_State_Waiting" xml:space="preserve"><value>等待中</value></data>
+  <data name="Queue_SummaryFormat" xml:space="preserve"><value>共 {0} 项 | 进行中 {1} | 完成 {2} | 失败 {3}</value></data>
+  <data name="RepoArchive_AutoGroupCheck" xml:space="preserve"><value>下载完成后自动归入资料库自定义分组：</value></data>
+  <data name="RepoArchive_DefaultGroupNameFormat" xml:space="preserve"><value>存档 · {0}</value></data>
+  <data name="RepoArchive_HeaderFormat" xml:space="preserve"><value>软件源：{0}</value></data>
+  <data name="RepoArchive_ScopeAll" xml:space="preserve"><value>下载全部历史版本（完整镜像存档）</value></data>
+  <data name="RepoArchive_ScopeHeader" xml:space="preserve"><value>存档范围（跳过依赖解析，按并发控制直接下载 deb 并入本地池，已缓存自动跳过）：</value></data>
+  <data name="RepoArchive_ScopeLatest" xml:space="preserve"><value>仅下载每个包最新版本（推荐）</value></data>
+  <data name="RepoArchive_StartButton" xml:space="preserve"><value>开始下载</value></data>
+  <data name="RepoArchive_StartedStatusFormat" xml:space="preserve"><value>已将源「{1}」的 {0} 个软件包直接加入下载队列准备存档。</value></data>
+  <data name="RepoArchive_StatsKnownFormat" xml:space="preserve"><value>共 {0} 个包，合计 {1}，{2} 个已缓存</value></data>
+  <data name="RepoArchive_StatsWithUnknownFormat" xml:space="preserve"><value>共 {0} 个包，约 {1}（{2} 个未知大小），{3} 个已缓存</value></data>
+  <data name="RepoArchive_Title" xml:space="preserve"><value>下载整源软件包存档</value></data>
+  <data name="Search_ClearToolTip" xml:space="preserve"><value>清空搜索</value></data>
+  <data name="Search_MatchModeHeader" xml:space="preserve"><value>匹配方式</value></data>
+  <data name="Search_ModeContains" xml:space="preserve"><value>包含</value></data>
+  <data name="Search_ModeExact" xml:space="preserve"><value>精确</value></data>
+  <data name="Search_ModePrefix" xml:space="preserve"><value>前缀</value></data>
+  <data name="Search_OptionsToolTip" xml:space="preserve"><value>搜索字段与匹配方式</value></data>
+  <data name="Settings_About_LicenseButton" xml:space="preserve"><value>软件许可协议…</value></data>
+  <data name="Settings_About_Summary" xml:space="preserve"><value>面向老式越狱 iOS 设备的离线 Cydia APT 源同步、Debian 依赖闭包解析、内容寻址 deb 缓存池与 AutoInstall 导出伴侣工具。</value></data>
+  <data name="Settings_About_ThirdPartyButton" xml:space="preserve"><value>第三方组件声明…</value></data>
+  <data name="Settings_About_VersionFormat" xml:space="preserve"><value>版本 {0}</value></data>
+  <data name="Settings_Appearance_ClickSpring" xml:space="preserve"><value>启用 0.97× 按钮点击弹性缩放动画</value></data>
+  <data name="Settings_Appearance_ColorDark" xml:space="preserve"><value>深色</value></data>
+  <data name="Settings_Appearance_ColorLight" xml:space="preserve"><value>浅色</value></data>
+  <data name="Settings_Appearance_ColorMode" xml:space="preserve"><value>明暗模式：</value></data>
+  <data name="Settings_Appearance_ColorSystem" xml:space="preserve"><value>跟随系统</value></data>
+  <data name="Settings_Appearance_LangHeader" xml:space="preserve"><value>界面语言</value></data>
+  <data name="Settings_Appearance_LangSystem" xml:space="preserve"><value>跟随系统（中 / 英）</value></data>
+  <data name="Settings_Appearance_Language" xml:space="preserve"><value>界面语言：</value></data>
+  <data name="Settings_Appearance_LegacyHint" xml:space="preserve"><value>经典 (Legacy) 主题固定紧凑浅色；深色/云母/回弹仅 Fluent 可用。</value></data>
+  <data name="Settings_Appearance_Mica" xml:space="preserve"><value>支持时启用 Windows 11 Mica 云母材质背景</value></data>
+  <data name="Settings_Appearance_RestartHint" xml:space="preserve"><value>切换语言需重启后生效。</value></data>
+  <data name="Settings_Appearance_Style" xml:space="preserve"><value>界面风格：</value></data>
+  <data name="Settings_Appearance_StyleFluent" xml:space="preserve"><value>Fluent 现代风格（默认）</value></data>
+  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve"><value>经典浅色风格 (Legacy)</value></data>
+  <data name="Settings_Appearance_ThemeHeader" xml:space="preserve"><value>主题与外观（实时生效）</value></data>
+  <data name="Settings_Button_Apply" xml:space="preserve"><value>应用</value></data>
+  <data name="Settings_Button_Ok" xml:space="preserve"><value>确定</value></data>
+  <data name="Settings_Layout_Language_ZhCn" xml:space="preserve"><value>简体中文</value></data>
+  <data name="Settings_Library_ArchiveDir" xml:space="preserve"><value>存档与池目录：</value></data>
+  <data name="Settings_Library_Header" xml:space="preserve"><value>资料库与源显示</value></data>
+  <data name="Settings_Library_LogsDir" xml:space="preserve"><value>独立日志目录：</value></data>
+  <data name="Settings_Library_MergeGroups" xml:space="preserve"><value>按根插件名合并显示资料库组行</value></data>
+  <data name="Settings_Library_PathsHeader" xml:space="preserve"><value>隔离存储路径（仅程序目录 / LocalState）</value></data>
+  <data name="Settings_Network_ConcurrencyHeader" xml:space="preserve"><value>并发下载控制</value></data>
+  <data name="Settings_Network_HttpHeader" xml:space="preserve"><value>HTTP 超时（老源耐受保护）</value></data>
+  <data name="Settings_Network_MaxParallel" xml:space="preserve"><value>全局并发下载数：</value></data>
+  <data name="Settings_Network_MaxPerRepo" xml:space="preserve"><value>单源并发上限：</value></data>
+  <data name="Settings_Network_MaxPerRepoHint" xml:space="preserve"><value>老式 Cydia 源并发过高易返回 502（建议 ≤ 2）。</value></data>
+  <data name="Settings_Network_NoProgressHint" xml:space="preserve"><value>仅在连续无数据收发时超时，慢速持续传输不误杀。</value></data>
+  <data name="Settings_Network_NoProgressSec" xml:space="preserve"><value>无新字节判卡死 (秒)：</value></data>
+  <data name="Settings_Network_TotalMinutes" xml:space="preserve"><value>单次请求总上限 (分)：</value></data>
+  <data name="Settings_Network_TotalMinutesHint" xml:space="preserve"><value>单次索引或 deb 下载的兜底总时长上限（1 - 60 分钟）。</value></data>
+  <data name="Settings_Tab_About" xml:space="preserve"><value>关于</value></data>
+  <data name="Settings_Tab_Appearance" xml:space="preserve"><value>外观与语言</value></data>
+  <data name="Settings_Tab_Library" xml:space="preserve"><value>资料库与路径</value></data>
+  <data name="Settings_Tab_Network" xml:space="preserve"><value>网络与队列</value></data>
+  <data name="Settings_Tab_Target" xml:space="preserve"><value>目标设备</value></data>
+  <data name="Settings_Target_Arches" xml:space="preserve"><value>目标架构：</value></data>
+  <data name="Settings_Target_ArchesHint" xml:space="preserve"><value>如 iphoneos-arm 或 iphoneos-arm64（逗号分隔）</value></data>
+  <data name="Settings_Target_BaseMode" xml:space="preserve"><value>已装基线假定：</value></data>
+  <data name="Settings_Target_BaseNone" xml:space="preserve"><value>不假定基线（下载全部可达依赖）</value></data>
+  <data name="Settings_Target_BasePreset" xml:space="preserve"><value>31 包越狱基线（推荐新越狱/日常使用）</value></data>
+  <data name="Settings_Target_CfVersion" xml:space="preserve"><value>CoreFoundation 版本：</value></data>
+  <data name="Settings_Target_Header" xml:space="preserve"><value>依赖解析目标环境</value></data>
+  <data name="Settings_Target_IosVersion" xml:space="preserve"><value>iOS 版本：</value></data>
+  <data name="Settings_Target_MaxCandidates" xml:space="preserve"><value>同名最大候选数：</value></data>
+  <data name="Settings_Target_MaxCandidatesHint" xml:space="preserve"><value>同一包名回溯候选版本上限（1 - 10）</value></data>
+  <data name="Settings_Target_MaxNodes" xml:space="preserve"><value>最大展开节点数：</value></data>
+  <data name="Settings_Target_MaxNodesHint" xml:space="preserve"><value>防止复杂依赖图死循环（50 - 5000）</value></data>
+  <data name="Settings_Target_Preset" xml:space="preserve"><value>设备预设：</value></data>
+  <data name="Settings_Target_ProductType" xml:space="preserve"><value>设备型号 (ProductType)：</value></data>
+  <data name="Settings_Target_ResolverLimits" xml:space="preserve"><value>求解器保护阈值</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>设置 - CyDownload Refresh</value></data>
+  <data name="SourceEdit_ArchAndPriority" xml:space="preserve"><value>架构 / 优先级：</value></data>
+  <data name="SourceEdit_Component" xml:space="preserve"><value>组件 (Component)：</value></data>
+  <data name="SourceEdit_DistsNeedSuiteComponent" xml:space="preserve"><value>dists 结构必须填写 Suite 与 Component。</value></data>
+  <data name="SourceEdit_DuplicateNameFormat" xml:space="preserve"><value>已存在名为「{0}」的软件源，请使用其他名称。</value></data>
+  <data name="SourceEdit_Enabled" xml:space="preserve"><value>启用此源（参与批量同步与解析）</value></data>
+  <data name="SourceEdit_InvalidUrlFormat" xml:space="preserve"><value>无效的源地址：{0}</value></data>
+  <data name="SourceEdit_Layout" xml:space="preserve"><value>目录结构：</value></data>
+  <data name="SourceEdit_MissingName" xml:space="preserve"><value>无法推导源名称，请手动输入。</value></data>
+  <data name="SourceEdit_Name" xml:space="preserve"><value>名称标识：</value></data>
+  <data name="SourceEdit_NameHint" xml:space="preserve"><value>留空则自动从域名推导。</value></data>
+  <data name="SourceEdit_Preview" xml:space="preserve"><value>索引地址预览：</value></data>
+  <data name="SourceEdit_PriorityHint" xml:space="preserve"><value>数字越小优先级越高（冲突时优先选用）。</value></data>
+  <data name="SourceEdit_Suite" xml:space="preserve"><value>发行代号 (Suite)：</value></data>
+  <data name="SourceEdit_Title" xml:space="preserve"><value>编辑 APT 源</value></data>
+  <data name="SourceEdit_Url" xml:space="preserve"><value>源地址：</value></data>
+  <data name="Tab_Browse" xml:space="preserve"><value>软件源</value></data>
+  <data name="Tab_Library" xml:space="preserve"><value>资料库</value></data>
+  <data name="Tab_Queue" xml:space="preserve"><value>下载队列</value></data>
+  <data name="Target_CustomLabel" xml:space="preserve"><value>自定义...</value></data>
+  <data name="Window_Title" xml:space="preserve"><value>CyDownload Refresh - Legacy IPA Manager</value></data>
+</root>

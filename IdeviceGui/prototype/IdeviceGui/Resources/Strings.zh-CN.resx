@@ -42,6 +42,12 @@
   <data name="Main_Toolbar_OpenIndexToolTip" xml:space="preserve">
     <value>打开索引浏览/下载工具 IdeviceIndex</value>
   </data>
+  <data name="Main_Toolbar_OpenCyDownload" xml:space="preserve">
+    <value>Cydia 插件…</value>
+  </data>
+  <data name="Main_Toolbar_OpenCyDownloadToolTip" xml:space="preserve">
+    <value>打开 Cydia 源同步与 deb 下载工具 CyDownload Refresh</value>
+  </data>
   <data name="Main_Toolbar_InstallTo" xml:space="preserve">
     <value>安装到…</value>
   </data>
@@ -327,6 +333,15 @@
   <data name="Main_Index_LaunchFailedFormat" xml:space="preserve">
     <value>未能启动 IPA 索引工具：{0}</value>
   </data>
+  <data name="Main_CyDownload_DialogTitle" xml:space="preserve">
+    <value>CyDownload Refresh</value>
+  </data>
+  <data name="Main_CyDownload_MissingExe" xml:space="preserve">
+    <value>CyDownloadRefresh.exe 缺失，安装不完整。请重新安装或把 CyDownloadRefresh.exe 放回程序目录。</value>
+  </data>
+  <data name="Main_CyDownload_LaunchFailedFormat" xml:space="preserve">
+    <value>未能启动 CyDownload Refresh：{0}</value>
+  </data>
   <data name="Main_Dialog_AddScanRootTitle" xml:space="preserve">
     <value>选择要加入扫描根的目录</value>
   </data>
@@ -356,6 +371,12 @@
   </data>
   <data name="App_SingleInstance_Title" xml:space="preserve">
     <value>Legacy IPA Manager 仅允许一个实例。</value>
+  </data>
+  <data name="App_SingleInstance_UnknownContinue" xml:space="preserve">
+    <value>未能确认单实例互斥锁状态（详情已写入 crash.log）。程序将继续启动，请避免与已有实例同时操作同一设备或资料库。</value>
+  </data>
+  <data name="App_SingleInstance_SessionFallbackLog" xml:space="preserve">
+    <value>全局单实例互斥体创建被拒，已回退到当前会话级锁；若混合提权或跨会话启动，仍可能双开写入同一资料库。</value>
   </data>
   <data name="App_Error_CannotWriteProgramDirTitle" xml:space="preserve">
     <value>未能写入程序目录</value>
@@ -518,6 +539,9 @@
   </data>
   <data name="Settings_Title" xml:space="preserve">
     <value>设置</value>
+  </data>
+  <data name="Settings_Title_Applying" xml:space="preserve">
+    <value>正在应用设置…</value>
   </data>
   <data name="Settings_Button_Ok" xml:space="preserve">
     <value>确定</value>
@@ -1069,6 +1093,12 @@
   <data name="App_Paths_WriteLogsDirFailedFormat" xml:space="preserve">
     <value>日志目录不可写：{0}</value>
   </data>
+  <data name="App_Paths_CreateDataDirFailedFormat" xml:space="preserve">
+    <value>未能创建数据目录：{0}</value>
+  </data>
+  <data name="App_Paths_WriteDataDirFailedFormat" xml:space="preserve">
+    <value>数据目录不可写：{0}</value>
+  </data>
   <data name="App_Paths_ReasonFormat" xml:space="preserve">
     <value>原因：{0}</value>
   </data>
@@ -1111,6 +1141,9 @@
   <data name="Settings_Security_RiskNote" xml:space="preserve">
     <value>风险说明：开启后程序缺陷可能损坏程序目录外的数据，风险由使用者承担。</value>
   </data>
+  <data name="Settings_Security_SingleInstanceFallbackWarning" xml:space="preserve">
+    <value>提示：检测到可能双开风险——全局单实例互斥体被拒，已回退会话级锁；请避免以不同权限或跨会话重复运行并同时写入同一 library.db。</value>
+  </data>
   <data name="Settings_Security_ConfirmTitle" xml:space="preserve">
     <value>允许程序在程序目录外写入</value>
   </data>
@@ -1130,6 +1163,9 @@
   </data>
   <data name="Main_Closing_Step_SavingLayout" xml:space="preserve">
     <value>正在保存布局</value>
+  </data>
+  <data name="Main_Closing_Step_SaveLayoutTimedOut" xml:space="preserve">
+    <value>保存布局超时，已跳过</value>
   </data>
   <data name="Main_Closing_Step_ClosingImportPipe" xml:space="preserve">
     <value>正在关闭导入管道</value>
@@ -1259,6 +1295,9 @@
   </data>
   <data name="Main_Status_CancelledUploadFormat" xml:space="preserve">
     <value>[{0}] 已取消（上传中断）：{1}</value>
+  </data>
+  <data name="Main_Status_CancelledBeforeUploadFormat" xml:space="preserve">
+    <value>[{0}] 已取消（未开始执行）：{1}</value>
   </data>
   <data name="Main_Status_CancelAfterInstallFormat" xml:space="preserve">
     <value>[{0}] 装完自动卸载：{1}</value>
@@ -1479,6 +1518,9 @@
   <data name="Main_Status_ScanStoppedSaved" xml:space="preserve">
     <value>扫描已中止，已保存当前更改</value>
   </data>
+  <data name="Main_Status_ScanBusyWait" xml:space="preserve">
+    <value>正在调整扫描目录或刷新已在进行中，请稍候…</value>
+  </data>
   <data name="Main_Status_ScanSkippedAllIncrementalRoots" xml:space="preserve">
     <value>所有扫描根均未参与增量扫描，已保持现有资料库</value>
   </data>
@@ -1571,10 +1613,46 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
   <data name="License_Dialog_Close" xml:space="preserve">
     <value>关闭</value>
   </data>
+  <data name="License_Dialog_Copied" xml:space="preserve">
+    <value>已复制到剪贴板</value>
+  </data>
+  <data name="License_Dialog_CopyAll" xml:space="preserve">
+    <value>复制全部</value>
+  </data>
   <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
     <value>未找到：{0}</value>
   </data>
   <data name="License_Dialog_OpenFileFailedFormat" xml:space="preserve">
     <value>无法启动记事本（{1}），请使用默认文本编辑器打开 {0}。</value>
+  </data>
+  <data name="Main_Toolbar_OpenShshChecker" xml:space="preserve">
+    <value>SHSH 查询…</value>
+  </data>
+  <data name="Main_Toolbar_OpenShshCheckerToolTip" xml:space="preserve">
+    <value>打开 SHSHChecker 窗口；选中设备时自动填入机型与 ECID 并立即查询 SHSH 备份</value>
+  </data>
+  <data name="Main_Shsh_DialogTitle" xml:space="preserve">
+    <value>SHSHChecker</value>
+  </data>
+  <data name="Main_Shsh_MissingExe" xml:space="preserve">
+    <value>SHSHChecker.exe 缺失，安装不完整。请重新安装或把 SHSHChecker.exe 放回程序目录。</value>
+  </data>
+  <data name="Main_Shsh_LaunchFailedFormat" xml:space="preserve">
+    <value>未能启动 SHSHChecker：{0}</value>
+  </data>
+  <data name="Main_Toolbar_OpenIdeviceWeb" xml:space="preserve">
+    <value>局域网 Web…</value>
+  </data>
+  <data name="Main_Toolbar_OpenIdeviceWebToolTip" xml:space="preserve">
+    <value>打开局域网 Web 服务（资料库浏览、OTA 安装、Cydia 软件源与 Remote 下载）</value>
+  </data>
+  <data name="Main_IdeviceWeb_DialogTitle" xml:space="preserve">
+    <value>局域网 Web</value>
+  </data>
+  <data name="Main_IdeviceWeb_MissingExe" xml:space="preserve">
+    <value>IdeviceWeb.exe 缺失，安装不完整。请重新安装或把 IdeviceWeb.exe 放回程序目录。</value>
+  </data>
+  <data name="Main_IdeviceWeb_LaunchFailedFormat" xml:space="preserve">
+    <value>未能启动 IdeviceWeb：{0}</value>
   </data>
 </root>

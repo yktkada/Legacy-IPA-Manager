@@ -64,12 +64,19 @@ internal sealed class Aria2Daemon : IAsyncDisposable
             CleanupStaleSessionFile(defaultSessionFile);
 
         const int maxAttempts = 3;
+        var tmpDir = Path.Combine(Path.GetDirectoryName(sessionFile) ?? Path.Combine(Path.GetFullPath(programDir), "data"), "tmp");
+        Directory.CreateDirectory(tmpDir);
+        CleanupStaleRpcConfFiles(tmpDir);
+
         Exception? lastFailure = null;
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             ct.ThrowIfCancellationRequested();
             var port = PickFreeLoopbackPort();
             var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant();
+            var rpcConfPath = Path.Combine(tmpDir, $"aria2-rpc-{Environment.ProcessId}-{Guid.NewGuid():N}.conf");
+            await File.WriteAllTextAsync(rpcConfPath, $"rpc-secret={secret}\n", ct).ConfigureAwait(false);
+
             var psi = new ProcessStartInfo(verified.ExePath)
             {
                 UseShellExecute = false,
@@ -79,11 +86,25 @@ internal sealed class Aria2Daemon : IAsyncDisposable
                 WorkingDirectory = Path.GetDirectoryName(verified.ExePath) ?? programDir,
             };
 
-            foreach (var arg in BuildArguments(settings, port, secret, sessionFile))
+            foreach (var arg in BuildArguments(settings, port, secret: null, sessionFile, rpcConfPath))
                 psi.ArgumentList.Add(arg);
 
-            var process = Process.Start(psi) ?? throw new InvalidOperationException(
-                Strings.Format(nameof(Strings.Download_Error_DaemonFailedFormat), "Process.Start returned null"));
+            Process? process;
+            try
+            {
+                process = Process.Start(psi);
+            }
+            catch
+            {
+                CleanupStaleSessionFile(rpcConfPath);
+                throw;
+            }
+            if (process is null)
+            {
+                CleanupStaleSessionFile(rpcConfPath);
+                throw new InvalidOperationException(
+                    Strings.Format(nameof(Strings.Download_Error_DaemonFailedFormat), "Process.Start returned null"));
+            }
 
             var stdoutDrain = DrainAsync(process.StandardOutput);
             var stderrDrain = DrainCaptureAsync(process.StandardError);
@@ -93,15 +114,19 @@ internal sealed class Aria2Daemon : IAsyncDisposable
             try
             {
                 await WaitForRpcReadyAsync(daemon, ct).ConfigureAwait(false);
+                // Best-effort: aria2c has parsed --conf-path into memory once RPC responds; remove secret file from disk.
+                CleanupStaleSessionFile(rpcConfPath);
                 return daemon;
             }
             catch (OperationCanceledException)
             {
+                CleanupStaleSessionFile(rpcConfPath);
                 await daemon.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
             catch (Exception ex)
             {
+                CleanupStaleSessionFile(rpcConfPath);
                 lastFailure = ex;
                 await daemon.DisposeAsync().ConfigureAwait(false);
                 if (attempt == maxAttempts)
@@ -150,17 +175,29 @@ internal sealed class Aria2Daemon : IAsyncDisposable
     internal static IReadOnlyList<string> BuildArguments(
         DownloadSettings settings,
         int port,
-        string secret,
-        string sessionFile)
+        string? secret,
+        string sessionFile,
+        string? confFilePath = null)
     {
         var safeUa = DownloadSettings.SanitizeUserAgent(settings.UserAgent);
-        var args = new List<string>
+        var args = new List<string>(24);
+        if (!string.IsNullOrWhiteSpace(confFilePath))
         {
-            "--no-conf=true",
+            // --conf-path loads our generated secret-only file and suppresses user-global aria2.conf (SEC-9).
+            args.Add($"--conf-path={confFilePath}");
+        }
+        else
+        {
+            args.Add("--no-conf=true");
+            if (!string.IsNullOrWhiteSpace(secret))
+                args.Add($"--rpc-secret={secret}");
+        }
+
+        args.AddRange(
+        [
             "--enable-rpc=true",
             "--rpc-listen-all=false",
             $"--rpc-listen-port={port.ToString(CultureInfo.InvariantCulture)}",
-            $"--rpc-secret={secret}",
             "--enable-dht=false",
             "--enable-dht6=false",
             "--bt-enable-lpd=false",
@@ -183,7 +220,7 @@ internal sealed class Aria2Daemon : IAsyncDisposable
             $"--user-agent={safeUa}",
             $"--stop-with-process={Environment.ProcessId.ToString(CultureInfo.InvariantCulture)}",
             "--auto-save-interval=30",
-        };
+        ]);
 
         if (string.Equals(settings.ControlFileMode, DownloadSettings.ControlSession, StringComparison.OrdinalIgnoreCase))
         {
@@ -193,6 +230,21 @@ internal sealed class Aria2Daemon : IAsyncDisposable
 
         args.Add("--quiet=true");
         return args;
+    }
+
+    private static void CleanupStaleRpcConfFiles(string tmpDir)
+    {
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(tmpDir, "aria2-rpc-*.conf"))
+            {
+                CleanupStaleSessionFile(file);
+            }
+        }
+        catch
+        {
+            // best-effort: ignore inaccessible temp directory when pruning stale aria2 RPC conf files
+        }
     }
 
     private static void CleanupStaleSessionFile(string sessionFile)
@@ -207,6 +259,10 @@ internal sealed class Aria2Daemon : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// 在回环接口探得空闲高位端口（M5-2：TcpListener 释放到 aria2c 绑定之间存在短时 TOCTOU 窗口，
+    /// 已由 <see cref="StartAsync"/> 外层最多 3 次重新选口与启动重试兜底）。
+    /// </summary>
     private static int PickFreeLoopbackPort()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -274,7 +330,8 @@ internal sealed class Aria2Daemon : IAsyncDisposable
             if (!_process.HasExited)
             {
                 _process.Kill(entireProcessTree: true);
-                _process.WaitForExit(2000);
+                using var killWaitCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(2000));
+                await _process.WaitForExitAsync(killWaitCts.Token).ConfigureAwait(false);
             }
         }
         catch

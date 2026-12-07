@@ -594,4 +594,91 @@ public sealed class IndexDatabaseTests
         var byDeviceMaskAsc = db.Search(new IndexQuery("", 0, 0, IndexSort.DeviceFamily, false), 0);
         Assert.Equal(1, byDeviceMaskAsc[0].DeviceMask);
     }
+
+    [Fact]
+    public void AdvancedFilter_VersionRange_ComparesNumericallyAcrossSingleAndDoubleDigits()
+    {
+        using var ws = new TestWorkspace("indexdb-ver-range");
+        var dbPath = ws.Full("ver-range.db");
+        using (var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False"))
+        {
+            conn.Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+                CREATE TABLE entries (
+                    id TEXT PRIMARY KEY, bundle_id TEXT NOT NULL, bundle_lower TEXT NOT NULL,
+                    title TEXT, version TEXT, min_os TEXT, min_os_num INTEGER,
+                    size INTEGER, size_exact INTEGER, device_mask INTEGER,
+                    icon TEXT, category TEXT, subgenre TEXT, developer TEXT
+                );
+                CREATE TABLE sources (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL, source_id TEXT,
+                    url TEXT NOT NULL, page TEXT, size INTEGER, sha256 TEXT
+                );
+                CREATE TABLE descriptions (entry_id TEXT NOT NULL, lang TEXT NOT NULL, text TEXT NOT NULL);
+                INSERT INTO entries VALUES
+                    ('v19', 'com.ver', 'com.ver', 'V19', '1.9', '6.0', 60000, 100, 1, 1, '', '', '', ''),
+                    ('v110', 'com.ver', 'com.ver', 'V110', '1.10', '6.0', 60000, 100, 1, 1, '', '', '', ''),
+                    ('v90', 'com.ver', 'com.ver', 'V90', '9.0', '6.0', 60000, 100, 1, 1, '', '', '', ''),
+                    ('v99', 'com.ver', 'com.ver', 'V99', '9.9', '6.0', 60000, 100, 1, 1, '', '', '', ''),
+                    ('v100', 'com.ver', 'com.ver', 'V100', '10.0', '6.0', 60000, 100, 1, 1, '', '', '', '');
+                """;
+            cmd.ExecuteNonQuery();
+        }
+
+        var db = new IndexDatabase(dbPath);
+        var filter9to10 = new IndexAdvancedFilterState
+        {
+            Enabled = true,
+            Groups =
+            [
+                new IndexAdvancedFilterGroup
+                {
+                    Join = IndexFilterJoin.And,
+                    Conditions =
+                    [
+                        new IndexAdvancedFilterCondition
+                        {
+                            Column = IndexFilterColumn.Version,
+                            Min = "9.0",
+                            Max = "10.0",
+                        },
+                    ],
+                },
+            ],
+        };
+
+        var sqlHits = db.Search(new IndexQuery("", 0, 0, IndexSort.Title, false, AdvancedFilter: filter9to10), 50);
+        Assert.Equal(["v100", "v90", "v99"], sqlHits.Select(r => r.Id).OrderBy(x => x).ToArray());
+
+        var snapHits = db.QueryFullSnapshotWithCancellation(
+            new IndexQuery("", 0, 0, IndexSort.Title, false, AdvancedFilter: filter9to10),
+            IndexBundleDisplayMode.Off,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(["v100", "v90", "v99"], snapHits.Rows.Select(r => r.Id).OrderBy(x => x).ToArray());
+
+        var filter110 = new IndexAdvancedFilterState
+        {
+            Enabled = true,
+            Groups =
+            [
+                new IndexAdvancedFilterGroup
+                {
+                    Join = IndexFilterJoin.And,
+                    Conditions =
+                    [
+                        new IndexAdvancedFilterCondition
+                        {
+                            Column = IndexFilterColumn.Version,
+                            Min = "1.10",
+                            Max = "1.10",
+                        },
+                    ],
+                },
+            ],
+        };
+        var sql110 = db.Search(new IndexQuery("", 0, 0, IndexSort.Title, false, AdvancedFilter: filter110), 50);
+        Assert.Equal(["v110"], sql110.Select(r => r.Id).ToArray());
+    }
 }

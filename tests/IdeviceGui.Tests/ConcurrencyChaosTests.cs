@@ -39,8 +39,7 @@ namespace IdeviceGui.Tests;
 [Trait("Category", "Integration")]
 public sealed class ConcurrencyChaosTests
 {
-    private static readonly string ToolkitDir =
-        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "idevice-toolkit"));
+    private static readonly string ToolkitDir = IdeviceIndexDownloadTests.ResolveToolkitDir();
 
     [Fact]
     public void IdeviceGui_TenDeviceConcurrency_DiskMutation_And_UiChaos_ConvergesCleanly()
@@ -1395,7 +1394,7 @@ public sealed class ConcurrencyChaosTests
             return new AfcCleanOutcome(0, false, false, null);
         }
 
-        public async Task<AfcSpaceOutcome> QuerySpaceAsync(string udid, CancellationToken ct)
+        public async Task<AfcSpaceOutcome> QuerySpaceAsync(string udid, CancellationToken ct, IProgress<string>? log = null)
         {
             await Task.Delay(5, ct).ConfigureAwait(false);
             if (cli.IsOffline(udid))

@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace IdeviceIconHelper;
@@ -16,6 +18,7 @@ internal static class Program
     private const int Success = 0;
     private const int ConnFailed = -3;
     private const int BatchSize = 10;
+    private const ulong MaxIconSizeBytes = 8UL * 1024UL * 1024UL; // M7-2: 单张 SpringBoard 图标上限 8 MB
 
     private static int Main(string[] args)
     {
@@ -48,7 +51,7 @@ internal static class Program
         {
             foreach (var bundleId in bundles)
             {
-                results.Add(FetchOne(device, ref client, ref used, bundleId, outDir));
+                results.Add(FetchOneSafe(device, ref client, ref used, bundleId, outDir));
             }
         }
         finally
@@ -64,7 +67,7 @@ internal static class Program
         });
         if (jsonPath is not null)
         {
-            File.WriteAllText(jsonPath, json);
+            WriteTextAtomic(jsonPath, json);
         }
         else
         {
@@ -74,6 +77,19 @@ internal static class Program
         var ok = results.Count(x => x.Rc == Success);
         Console.Error.WriteLine($"完成: {ok}/{results.Count} 成功");
         return 0;
+    }
+
+    private static IconResult FetchOneSafe(IntPtr device, ref IntPtr client, ref int used, string bundleId, string outDir)
+    {
+        try
+        {
+            return FetchOne(device, ref client, ref used, bundleId, outDir);
+        }
+        catch (Exception ex)
+        {
+            // M7-1：单条写盘/格式化异常绝不拖垮整批图标提取
+            return new IconResult(bundleId, -1, 0, null, null, 0, 0, 1, null, ex.Message);
+        }
     }
 
     private static IconResult FetchOne(IntPtr device, ref IntPtr client, ref int used, string bundleId, string outDir)
@@ -102,13 +118,18 @@ internal static class Program
             call.Stop();
             lastRc = rc;
 
-            if (rc == Success && pngData != IntPtr.Zero && pngSize > 0 && pngSize <= int.MaxValue)
+            if (rc == Success && pngData != IntPtr.Zero && pngSize > 0 && pngSize <= MaxIconSizeBytes)
             {
                 byte[] bytes;
                 try
                 {
                     bytes = new byte[(int)pngSize];
                     Marshal.Copy(pngData, bytes, 0, bytes.Length);
+                }
+                catch (Exception ex)
+                {
+                    total.Stop();
+                    return new IconResult(bundleId, -1, 0, null, null, (long)call.Elapsed.TotalMilliseconds, (long)total.Elapsed.TotalMilliseconds, attempts, null, ex.Message);
                 }
                 finally
                 {
@@ -125,6 +146,13 @@ internal static class Program
                 }
                 total.Stop();
                 return new IconResult(bundleId, rc, bytes.Length, width, height, (long)call.Elapsed.TotalMilliseconds, (long)total.Elapsed.TotalMilliseconds, attempts, path);
+            }
+
+            if (rc == Success && pngData != IntPtr.Zero && pngSize > MaxIconSizeBytes)
+            {
+                IdeviceNative.free(pngData);
+                total.Stop();
+                return new IconResult(bundleId, -1, 0, null, null, (long)call.Elapsed.TotalMilliseconds, (long)total.Elapsed.TotalMilliseconds, attempts, null, $"icon too large ({pngSize} bytes)");
             }
 
             if (pngData != IntPtr.Zero)
@@ -153,8 +181,48 @@ internal static class Program
         return new IconResult(bundleId, lastRc, 0, null, null, 0, (long)total.Elapsed.TotalMilliseconds, attempts, null);
     }
 
-    private static string SafeName(string bundleId)
-        => bundleId.Replace('/', '_').Replace('\\', '_').Replace(':', '_');
+    internal static void WriteTextAtomic(string path, string content)
+    {
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, content);
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best-effort: temp json cleanup before rethrow */ }
+            throw;
+        }
+    }
+
+    /// <summary>白名单清洗图标文件名，并附带 8 位 SHA-256 后缀防止不同 BundleId 清洗碰撞（M7-2）。</summary>
+    internal static string SafeName(string? bundleId)
+    {
+        var raw = bundleId ?? string.Empty;
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..8];
+        const int maxTotalLength = 120;
+        const int maxPrefixLength = maxTotalLength - 1 - 8;
+        var cleaned = "icon";
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            Span<char> buf = stackalloc char[Math.Min(raw.Length, maxPrefixLength)];
+            var len = 0;
+            foreach (var ch in raw)
+            {
+                if (len >= maxPrefixLength) break;
+                buf[len++] = (ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_' or '-')
+                    ? ch
+                    : '_';
+            }
+            var trimmed = new string(buf[..len]).Trim('.');
+            if (trimmed.Length > 0) cleaned = trimmed;
+        }
+        return $"{cleaned}-{hash}";
+    }
 
     private static (int? Width, int? Height) ReadPngSize(ReadOnlySpan<byte> data)
     {
@@ -227,7 +295,8 @@ internal sealed record IconResult(
     long ElapsedMs,
     long TotalMs,
     int Attempts,
-    string? Path);
+    string? Path,
+    string? Error = null);
 
 internal static class IdeviceNative
 {
@@ -255,6 +324,10 @@ internal static class IdeviceNative
         out IntPtr pngData,
         out ulong pngSize);
 
+    /// <summary>
+    /// 跨 CRT 释放前提（M7-3）：当前随包 idevice-toolkit 由 mingw 构建并链接 msvcrt.dll，
+    /// libimobiledevice-1.0.dll 返回的堆指针必须由同一 msvcrt.dll!free 释放；更换工具链 CRT 时需同步核对。
+    /// </summary>
     [DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void free(IntPtr ptr);
 }

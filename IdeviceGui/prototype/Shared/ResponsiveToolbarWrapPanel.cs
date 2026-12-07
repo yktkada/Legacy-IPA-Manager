@@ -3,6 +3,8 @@ using System.Windows.Controls;
 
 #if IDEVICEINDEX
 namespace IdeviceIndex;
+#elif CYDOWNLOADREFRESH
+namespace CyDownloadRefresh.Views;
 #else
 namespace IdeviceGui.Views;
 #endif

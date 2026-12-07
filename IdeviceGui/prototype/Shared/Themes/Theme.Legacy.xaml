@@ -35,6 +35,17 @@
         <Setter Property="theme:ThemeEffects.PopupPassThrough" Value="True" />
     </Style>
 
+    <Style TargetType="TextBox">
+        <Style.Triggers>
+            <Trigger Property="AcceptsReturn" Value="True">
+                <Setter Property="VerticalContentAlignment" Value="Top" />
+            </Trigger>
+            <Trigger Property="IsReadOnly" Value="True">
+                <Setter Property="CaretBrush" Value="Transparent" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <Style x:Key="Theme_ToolbarButtonStyle" TargetType="Button">
         <Setter Property="Height" Value="24" />
         <Setter Property="MinHeight" Value="0" />
@@ -445,7 +456,7 @@
                         <Storyboard RepeatBehavior="Forever">
                             <DoubleAnimation Storyboard.TargetName="PulseFill"
                                              Storyboard.TargetProperty="(UIElement.OpacityMask).(Brush.RelativeTransform).(TranslateTransform.X)"
-                                             From="-0.45" To="1.05" Duration="0:0:1.25">
+                                             From="-0.45" To="1.05" Duration="0:0:1.2">
                                 <DoubleAnimation.EasingFunction>
                                     <CubicEase EasingMode="EaseInOut" />
                                 </DoubleAnimation.EasingFunction>

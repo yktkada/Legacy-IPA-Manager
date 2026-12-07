@@ -61,6 +61,15 @@ jobs:
             Copy-Item LICENSE,COPYRIGHT,THIRD_PARTY_NOTICES.md,CHANGELOG.md,README.md,README.zh-CN.md,USER-GUIDE.md,使用指南.md,ASSETS.md $stage -Force
             Copy-Item 'assets' (Join-Path $stage 'assets') -Recurse -Force
             Copy-Item 'toolkit\*' $stage -Recurse -Force
+            @(
+              'IdeviceGui.exe','IdeviceIndex.exe','CyDownloadRefresh.exe','SHSHChecker.exe','IdeviceWeb.exe',
+              'AfcHelper.exe','IdeviceIconHelper.exe','e_sqlite3.dll','SharpCompress.dll',
+              'ideviceinstaller.exe','aria2c.exe','zh-CN\IdeviceGui.resources.dll',
+              'zh-CN\IdeviceIndex.resources.dll','zh-CN\CyDownloadRefresh.resources.dll',
+              'zh-CN\SHSHChecker.resources.dll','zh-CN\IdeviceWeb.resources.dll'
+            ) | ForEach-Object {
+              if (-not (Test-Path (Join-Path $stage $_))) { throw "Missing staged release file: $_" }
+            }
             Get-ChildItem $stage -Recurse -File | ForEach-Object {
               $rel = $_.FullName.Substring($stage.Length).TrimStart('\')
               $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()

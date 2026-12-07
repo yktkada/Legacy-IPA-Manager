@@ -99,4 +99,17 @@ public sealed class GroupStoreTests
         Assert.NotNull(warning);
         Assert.Single(Directory.GetFiles(ws.Root, "groups.bad-*.json"));
     }
+
+    [Fact]
+    public void AddMembers_无FileId和路径时按快照去重()
+    {
+        var group = new UserGroup { Name = "去重" };
+        var r1 = Row(1, "", fileId: null, bundle: "com.dup", version: "1.2", build: "20", size: 4096);
+        var r2 = Row(2, "", fileId: null, bundle: "com.dup", version: "1.2", build: "20", size: 4096);
+
+        var added = GroupStore.AddMembers(group, new[] { r1, r2 });
+
+        Assert.Equal(1, added);
+        Assert.Single(group.Members);
+    }
 }

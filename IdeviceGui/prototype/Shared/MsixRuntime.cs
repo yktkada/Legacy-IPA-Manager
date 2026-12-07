@@ -3,6 +3,10 @@ using System.Runtime.InteropServices;
 
 #if IDEVICEINDEX
 namespace IdeviceIndex;
+#elif CYDOWNLOADREFRESH
+namespace CyDownloadRefresh.Infrastructure;
+#elif IDEVICEWEB
+namespace IdeviceWeb.Infrastructure;
 #else
 namespace IdeviceGui.Services;
 #endif

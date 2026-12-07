@@ -142,6 +142,39 @@ internal static class IosVersionCatalog
         return true;
     }
 
+    /// <summary>
+    /// 解析应用版本号（支持 1–4 段非负数字，单段上限 65535，供高级筛选版本范围按数值比较，M5-4）。
+    /// 返回打包后的非负整数（0.0 = 0 亦合法），保证 <c>1.10 &gt; 1.9</c>、<c>10.0 &gt; 9.0</c>。
+    /// </summary>
+    public static bool TryParseAppVersionNum(string? raw, out long versionNum)
+    {
+        versionNum = -1;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+
+        var trimmed = raw.Trim();
+        var parts = trimmed.Split('.');
+        if (parts.Length is < 1 or > 4) return false;
+
+        Span<long> nums = stackalloc long[4];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            if (parts[i].Length == 0) return false;
+            foreach (var ch in parts[i])
+            {
+                if (ch is < '0' or > '9') return false;
+            }
+            if (!long.TryParse(parts[i], NumberStyles.None, CultureInfo.InvariantCulture, out var seg) ||
+                seg < 0 || seg > 65535)
+            {
+                return false;
+            }
+            nums[i] = seg;
+        }
+
+        versionNum = (nums[0] << 48) | (nums[1] << 32) | (nums[2] << 16) | nums[3];
+        return true;
+    }
+
     public static string FormatVersionNum(int versionNum)
     {
         if (versionNum <= 0) return "";

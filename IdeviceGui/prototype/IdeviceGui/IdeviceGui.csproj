@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>IdeviceGui</AssemblyName>
@@ -21,7 +22,16 @@
     <AfcHelperOutputDir Condition="'$(AfcHelperOutputDir)' == ''">$(MSBuildThisFileDirectory)..\..\AfcHelper\bin\$(Configuration)\net10.0\</AfcHelperOutputDir>
     <IconHelperOutputDir Condition="'$(IconHelperOutputDir)' == ''">$(MSBuildThisFileDirectory)..\IdeviceIconHelper\bin\$(Configuration)\net10.0\</IconHelperOutputDir>
     <IndexOutputDir Condition="'$(IndexOutputDir)' == ''">$(MSBuildThisFileDirectory)..\IdeviceIndex\bin\$(Configuration)\net10.0-windows\</IndexOutputDir>
+    <CyDownloadOutputDir Condition="'$(CyDownloadOutputDir)' == ''">$(MSBuildThisFileDirectory)..\CyDownloadRefresh\bin\$(Configuration)\net10.0-windows\</CyDownloadOutputDir>
+    <ShshCheckerOutputDir Condition="'$(ShshCheckerOutputDir)' == ''">$(MSBuildThisFileDirectory)..\SHSHCheckerWin\bin\$(Configuration)\net10.0-windows\</ShshCheckerOutputDir>
+    <IdeviceWebOutputDir Condition="'$(IdeviceWebOutputDir)' == ''">$(MSBuildThisFileDirectory)..\IdeviceWeb\bin\$(Configuration)\net10.0-windows\</IdeviceWebOutputDir>
   </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="app.ico" />
@@ -111,42 +121,101 @@
     <ProjectReference Include="..\IdeviceIndex\IdeviceIndex.csproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
+    <ProjectReference Include="..\CyDownloadRefresh\CyDownloadRefresh.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
+    <ProjectReference Include="..\SHSHCheckerWin\SHSHCheckerWin.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
+    <ProjectReference Include="..\IdeviceWeb\IdeviceWeb.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
   </ItemGroup>
 
-  <Target Name="CopyIconHelperToOutput" AfterTargets="Build">
-    <ItemGroup>
-      <IconHelperFiles Include="$(IconHelperOutputDir)IdeviceIconHelper.exe;$(IconHelperOutputDir)IdeviceIconHelper.dll;$(IconHelperOutputDir)IdeviceIconHelper.runtimeconfig.json;$(IconHelperOutputDir)IdeviceIconHelper.deps.json" />
-    </ItemGroup>
+  <Target Name="PrepareBundledToolFiles">
     <Warning Condition="!Exists('$(IconHelperOutputDir)IdeviceIconHelper.exe')"
              Text="IdeviceIconHelper.exe 未找到（$(IconHelperOutputDir)）：设备图标将不可用。" />
-    <Copy SourceFiles="@(IconHelperFiles)" DestinationFolder="$(OutDir)"
-          SkipUnchangedFiles="true" Condition="Exists('$(IconHelperOutputDir)IdeviceIconHelper.exe')" />
-  </Target>
-
-  <Target Name="CopyAfcHelperToOutput" AfterTargets="Build">
-    <ItemGroup>
-      <AfcHelperFiles Include="$(AfcHelperOutputDir)AfcHelper.exe;$(AfcHelperOutputDir)AfcHelper.dll;$(AfcHelperOutputDir)AfcHelper.runtimeconfig.json" />
-    </ItemGroup>
     <Warning Condition="!Exists('$(AfcHelperOutputDir)AfcHelper.exe')"
              Text="AfcHelper.exe 未找到（$(AfcHelperOutputDir)）：AFC 清理与空间查询将不可用。" />
-    <Copy SourceFiles="@(AfcHelperFiles)" DestinationFolder="$(OutDir)"
-          SkipUnchangedFiles="true" Condition="Exists('$(AfcHelperOutputDir)AfcHelper.exe')" />
-  </Target>
 
-  <!-- IdeviceIndex.exe 是基础组件（临时需求 §6.1）：Release 缺失即构建失败；Debug 允许缺失。 -->
-  <Target Name="CopyIndexHelperToOutput" AfterTargets="Build">
-    <ItemGroup>
-      <IndexHelperFiles Include="$(IndexOutputDir)IdeviceIndex.exe;$(IndexOutputDir)IdeviceIndex.dll;$(IndexOutputDir)IdeviceIndex.runtimeconfig.json;$(IndexOutputDir)IdeviceIndex.deps.json;$(IndexOutputDir)e_sqlite3.dll" />
-    </ItemGroup>
+    <!-- IdeviceIndex.exe / CyDownloadRefresh.exe / SHSHChecker.exe 为 Release 必需组件：缺失即构建失败。 -->
     <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(IndexOutputDir)IdeviceIndex.exe')"
            Text="Release 缺少 IdeviceIndex.exe（$(IndexOutputDir)）：索引浏览/下载组件是必需依赖。" />
     <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(IndexOutputDir)zh-CN\IdeviceIndex.resources.dll')"
            Text="Release 缺少 zh-CN\IdeviceIndex.resources.dll（$(IndexOutputDir)zh-CN\）：索引工具中文资源卫星程序集是必需依赖。" />
     <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(IndexOutputDir)IdeviceIndex.exe')"
              Text="IdeviceIndex.exe 未找到（$(IndexOutputDir)）：Debug 允许缺失，但索引功能不可用。" />
-    <Copy SourceFiles="@(IndexHelperFiles)" DestinationFolder="$(OutDir)"
-          SkipUnchangedFiles="true" Condition="Exists('$(IndexOutputDir)IdeviceIndex.exe')" />
-    <Copy SourceFiles="$(IndexOutputDir)zh-CN\IdeviceIndex.resources.dll" DestinationFolder="$(OutDir)zh-CN"
-          SkipUnchangedFiles="true" Condition="Exists('$(IndexOutputDir)zh-CN\IdeviceIndex.resources.dll')" />
+
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(CyDownloadOutputDir)CyDownloadRefresh.exe')"
+           Text="Release 缺少 CyDownloadRefresh.exe（$(CyDownloadOutputDir)）：CyDownload Refresh 组件是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(CyDownloadOutputDir)zh-CN\CyDownloadRefresh.resources.dll')"
+           Text="Release 缺少 zh-CN\CyDownloadRefresh.resources.dll（$(CyDownloadOutputDir)zh-CN\）：中文资源卫星程序集是必需依赖。" />
+    <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(CyDownloadOutputDir)CyDownloadRefresh.exe')"
+             Text="CyDownloadRefresh.exe 未找到（$(CyDownloadOutputDir)）：Debug 允许缺失，但 CyDownload 功能不可用。" />
+
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(ShshCheckerOutputDir)SHSHChecker.exe')"
+           Text="Release 缺少 SHSHChecker.exe（$(ShshCheckerOutputDir)）：SHSH 查询组件是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(ShshCheckerOutputDir)zh-CN\SHSHChecker.resources.dll')"
+           Text="Release 缺少 zh-CN\SHSHChecker.resources.dll（$(ShshCheckerOutputDir)zh-CN\）：SHSH 工具中文资源卫星程序集是必需依赖。" />
+    <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(ShshCheckerOutputDir)SHSHChecker.exe')"
+             Text="SHSHChecker.exe 未找到（$(ShshCheckerOutputDir)）：Debug 允许缺失，但 SHSH 功能不可用。" />
+
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(IdeviceWebOutputDir)IdeviceWeb.exe')"
+           Text="Release 缺少 IdeviceWeb.exe（$(IdeviceWebOutputDir)）：局域网 Web 服务组件是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(IdeviceWebOutputDir)zh-CN\IdeviceWeb.resources.dll')"
+           Text="Release 缺少 zh-CN\IdeviceWeb.resources.dll（$(IdeviceWebOutputDir)zh-CN\）：IdeviceWeb 中文资源卫星程序集是必需依赖。" />
+    <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(IdeviceWebOutputDir)IdeviceWeb.exe')"
+             Text="IdeviceWeb.exe 未找到（$(IdeviceWebOutputDir)）：Debug 允许缺失，但局域网 Web 功能不可用。" />
+
+    <ItemGroup>
+      <BundledToolRootFiles Include="$(IconHelperOutputDir)IdeviceIconHelper.exe;$(IconHelperOutputDir)IdeviceIconHelper.dll;$(IconHelperOutputDir)IdeviceIconHelper.runtimeconfig.json;$(IconHelperOutputDir)IdeviceIconHelper.deps.json"
+                            Condition="Exists('$(IconHelperOutputDir)IdeviceIconHelper.exe')" />
+      <BundledToolRootFiles Include="$(AfcHelperOutputDir)AfcHelper.exe;$(AfcHelperOutputDir)AfcHelper.dll;$(AfcHelperOutputDir)AfcHelper.runtimeconfig.json;$(AfcHelperOutputDir)AfcHelper.deps.json"
+                            Condition="Exists('$(AfcHelperOutputDir)AfcHelper.exe')" />
+      <BundledToolRootFiles Include="$(IndexOutputDir)IdeviceIndex.exe;$(IndexOutputDir)IdeviceIndex.dll;$(IndexOutputDir)IdeviceIndex.runtimeconfig.json;$(IndexOutputDir)IdeviceIndex.deps.json;$(IndexOutputDir)e_sqlite3.dll"
+                            Condition="Exists('$(IndexOutputDir)IdeviceIndex.exe')" />
+      <BundledToolRootFiles Include="$(CyDownloadOutputDir)CyDownloadRefresh.exe;$(CyDownloadOutputDir)CyDownloadRefresh.dll;$(CyDownloadOutputDir)CyDownloadRefresh.runtimeconfig.json;$(CyDownloadOutputDir)CyDownloadRefresh.deps.json;$(CyDownloadOutputDir)SharpCompress.dll"
+                            Condition="Exists('$(CyDownloadOutputDir)CyDownloadRefresh.exe')" />
+      <BundledToolRootFiles Include="$(ShshCheckerOutputDir)SHSHChecker.exe;$(ShshCheckerOutputDir)SHSHChecker.dll;$(ShshCheckerOutputDir)SHSHChecker.runtimeconfig.json;$(ShshCheckerOutputDir)SHSHChecker.deps.json"
+                            Condition="Exists('$(ShshCheckerOutputDir)SHSHChecker.exe')" />
+      <BundledToolRootFiles Include="$(IdeviceWebOutputDir)IdeviceWeb.exe;$(IdeviceWebOutputDir)IdeviceWeb.dll;$(IdeviceWebOutputDir)IdeviceWeb.runtimeconfig.json;$(IdeviceWebOutputDir)IdeviceWeb.deps.json"
+                            Condition="Exists('$(IdeviceWebOutputDir)IdeviceWeb.exe')" />
+      <!-- IdeviceGui 仅声明 UseWPF，输出默认不含 WinForms 框架 DLL；把 SHSHChecker 依赖的 WinForms 程序集随包补齐。 -->
+      <BundledToolRootFiles Include="$(ShshCheckerOutputDir)System.Windows.Forms.dll;$(ShshCheckerOutputDir)System.Windows.Forms.Primitives.dll;$(ShshCheckerOutputDir)System.Windows.Forms.Design.dll;$(ShshCheckerOutputDir)System.Windows.Forms.Design.Editors.dll;$(ShshCheckerOutputDir)System.Design.dll;$(ShshCheckerOutputDir)System.Drawing.Design.dll;$(ShshCheckerOutputDir)Microsoft.VisualBasic.Forms.dll"
+                            Condition="Exists('$(ShshCheckerOutputDir)System.Windows.Forms.dll')" />
+
+      <BundledToolZhCnFiles Include="$(IndexOutputDir)zh-CN\IdeviceIndex.resources.dll"
+                            Condition="Exists('$(IndexOutputDir)zh-CN\IdeviceIndex.resources.dll')" />
+      <BundledToolZhCnFiles Include="$(CyDownloadOutputDir)zh-CN\CyDownloadRefresh.resources.dll"
+                            Condition="Exists('$(CyDownloadOutputDir)zh-CN\CyDownloadRefresh.resources.dll')" />
+      <BundledToolZhCnFiles Include="$(ShshCheckerOutputDir)zh-CN\SHSHChecker.resources.dll"
+                            Condition="Exists('$(ShshCheckerOutputDir)zh-CN\SHSHChecker.resources.dll')" />
+      <BundledToolZhCnFiles Include="$(IdeviceWebOutputDir)zh-CN\IdeviceWeb.resources.dll"
+                            Condition="Exists('$(IdeviceWebOutputDir)zh-CN\IdeviceWeb.resources.dll')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CopyBundledToolsToOutput" AfterTargets="Build" DependsOnTargets="PrepareBundledToolFiles">
+    <Copy SourceFiles="@(BundledToolRootFiles)" DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true" Condition="'@(BundledToolRootFiles)' != ''" />
+    <Copy SourceFiles="@(BundledToolZhCnFiles)" DestinationFolder="$(OutDir)zh-CN"
+          SkipUnchangedFiles="true" Condition="'@(BundledToolZhCnFiles)' != ''" />
+  </Target>
+
+  <!-- 发布目录（dotnet publish -o）不会自动收录 AfterTargets="Build" 拷进 OutDir 的伴侣程序入口 dll 与卫星资源，
+       必须显式同步到 $(PublishDir)，否则自包含发布包里 5 个辅助 exe 启动直接 0x8000809A（审查 P0-1）。 -->
+  <Target Name="CopyBundledToolsToPublish" AfterTargets="Publish" DependsOnTargets="CopySqliteNativeToOutput;PrepareBundledToolFiles"
+          Condition="'$(PublishDir)' != ''">
+    <ItemGroup>
+      <PublishSqliteNative Include="$(OutDir)e_sqlite3.dll" Condition="Exists('$(OutDir)e_sqlite3.dll')" />
+      <PublishSqliteNative Include="$(PublishDir)runtimes\win-x64\native\e_sqlite3.dll"
+                           Condition="!Exists('$(OutDir)e_sqlite3.dll') and Exists('$(PublishDir)runtimes\win-x64\native\e_sqlite3.dll')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PublishSqliteNative)" DestinationFolder="$(PublishDir)"
+          SkipUnchangedFiles="true" Condition="'@(PublishSqliteNative)' != ''" />
+    <Copy SourceFiles="@(BundledToolRootFiles)" DestinationFolder="$(PublishDir)"
+          SkipUnchangedFiles="true" Condition="'@(BundledToolRootFiles)' != ''" />
+    <Copy SourceFiles="@(BundledToolZhCnFiles)" DestinationFolder="$(PublishDir)zh-CN"
+          SkipUnchangedFiles="true" Condition="'@(BundledToolZhCnFiles)' != ''" />
   </Target>
 </Project>

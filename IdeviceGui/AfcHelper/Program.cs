@@ -81,7 +81,8 @@ internal static class Program
 
     private static int RunClean(AfcSession session, TextWriter stdout)
     {
-        var summary = session.CleanStaging();
+        var summary = session.CleanStaging(processed =>
+            stdout.WriteLine("progress=" + processed.ToString(CultureInfo.InvariantCulture)));
         foreach (var warning in summary.Warnings)
             stdout.WriteLine("warning=" + OneLine(warning));
         stdout.WriteLine("removed=" + summary.Removed.ToString(CultureInfo.InvariantCulture));

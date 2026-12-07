@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _viewportIconTimer;
     private ScrollViewer? _libraryScrollViewer;
     private bool _isDraggingLibraryScroll;
+    private long _lastShshLaunchTickMs;
 
     // 三栏布局（M4-b1）：比例 + 日志栏是否隐藏 + 浮层宽度（浮层本身在 M4-b3 落地）
     private LayoutState _layout = LayoutState.Default;
@@ -117,6 +118,18 @@ public partial class MainWindow : Window
                 ApplyLayout(layout);
                 ApplyLibraryColumns(columns);
             });
+            if (!string.IsNullOrWhiteSpace(_vm.DatabaseError) &&
+                ReferenceEquals(Application.Current?.MainWindow, this))
+            {
+                AppDialog.Show(
+                    this,
+                    Strings.Format(nameof(Strings.Main_Status_DbUnavailableFormat), _vm.DatabaseError, AppPaths.DataDirectory) +
+                    Environment.NewLine + Environment.NewLine + Strings.App_Error_Exiting,
+                    Strings.App_Error_CannotStartTitle,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                Application.Current?.Shutdown(1);
+            }
         }, "初始化主窗口");
 
 
@@ -977,11 +990,22 @@ public partial class MainWindow : Window
         {
             var layout = _layout with { LogHidden = _logHidden, Columns = CurrentColumns() };
             var columns = CaptureLibraryColumns();
-            await Task.Run(() =>
+            var saveTask = Task.Run(() =>
             {
                 _vm.SaveLayout(layout);
                 _vm.SaveGridColumns(columns);
             });
+            var finished = await Task.WhenAny(saveTask, Task.Delay(TimeSpan.FromSeconds(2)));
+            if (ReferenceEquals(finished, saveTask))
+            {
+                await saveTask;
+            }
+            else
+            {
+                _ = saveTask.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                _vm.MarkSettingsWriteIncompleteForClosing();
+                SetClosingTitleStep(Strings.Main_Closing_Step_SaveLayoutTimedOut);
+            }
         }
         catch
         {
@@ -1670,7 +1694,7 @@ public partial class MainWindow : Window
             };
             psi.ArgumentList.Add("--lang");
             psi.ArgumentList.Add(UiLanguage.CurrentLanguage);
-            Process.Start(psi);
+            using var proc = Process.Start(psi);
         }
         catch (Exception ex)
         {
@@ -1679,6 +1703,231 @@ public partial class MainWindow : Window
             AppDialog.Show(this, message, Strings.Main_Index_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
+
+    private void OnOpenCyDownloadClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null) return;
+        var exe = Path.Combine(AppContext.BaseDirectory, "CyDownloadRefresh.exe");
+        if (!File.Exists(exe))
+        {
+            var message = Strings.Main_CyDownload_MissingExe;
+            _vm.ShowError(message);
+            AppDialog.Show(this, message, Strings.Main_CyDownload_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = exe,
+                WorkingDirectory = AppContext.BaseDirectory,
+                UseShellExecute = false,
+            };
+            psi.ArgumentList.Add("--lang");
+            psi.ArgumentList.Add(UiLanguage.CurrentLanguage);
+
+            var dev = _vm.SelectedDevice?.Device;
+            if (dev is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(dev.Version))
+                {
+                    psi.ArgumentList.Add("--ios");
+                    psi.ArgumentList.Add(dev.Version);
+                }
+                if (!string.IsNullOrWhiteSpace(dev.Product))
+                {
+                    psi.ArgumentList.Add("--product");
+                    psi.ArgumentList.Add(dev.Product);
+                }
+            }
+
+            using var proc = Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            var message = Strings.Format(nameof(Strings.Main_CyDownload_LaunchFailedFormat), ex.Message);
+            _vm.ShowError(message);
+            AppDialog.Show(this, message, Strings.Main_CyDownload_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void OnOpenIdeviceWebClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null) return;
+        var exe = Path.Combine(AppContext.BaseDirectory, "IdeviceWeb.exe");
+        if (!File.Exists(exe))
+        {
+            var message = Strings.Main_IdeviceWeb_MissingExe;
+            _vm.ShowError(message);
+            AppDialog.Show(this, message, Strings.Main_IdeviceWeb_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = exe,
+                WorkingDirectory = AppContext.BaseDirectory,
+                UseShellExecute = false,
+            };
+            foreach (var arg in BuildIdeviceWebArguments(
+                         UiLanguage.CurrentLanguage,
+                         AppPaths.AllowDataDirectoryOverride,
+                         AppPaths.DataDirectory,
+                         AppPaths.WritableRootDirectory))
+            {
+                psi.ArgumentList.Add(arg);
+            }
+
+            using var proc = Process.Start(psi);
+        }
+        catch (Exception ex)
+        {
+            var message = Strings.Format(nameof(Strings.Main_IdeviceWeb_LaunchFailedFormat), ex.Message);
+            _vm.ShowError(message);
+            AppDialog.Show(this, message, Strings.Main_IdeviceWeb_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    internal static IReadOnlyList<string> BuildIdeviceWebArguments(
+        string language,
+        bool allowDataDirOverride,
+        string dataDirectory,
+        string writableRootDirectory)
+    {
+        var args = new List<string>(10)
+        {
+            "--lang",
+            language
+        };
+        if (allowDataDirOverride)
+            args.Add(AppPaths.AllowTestDataDirArg);
+
+        var libraryDb = Path.Combine(dataDirectory, "library.db");
+
+        string? cyDataOverride = allowDataDirOverride
+            ? AppPaths.TryNormalizeOverridePath(Environment.GetEnvironmentVariable("CYDOWNLOAD_DATA"))
+            : null;
+        var archiveDb = !string.IsNullOrWhiteSpace(cyDataOverride)
+            ? Path.Combine(cyDataOverride, "archive.db")
+            : Path.Combine(writableRootDirectory, "cydownload", "archive.db");
+
+        string? indexDataOverride = allowDataDirOverride
+            ? AppPaths.TryNormalizeOverridePath(Environment.GetEnvironmentVariable("IDEVICEINDEX_DATA"))
+            : null;
+        var indexerSettingsPath = Path.Combine(
+            !string.IsNullOrWhiteSpace(indexDataOverride) ? indexDataOverride : dataDirectory,
+            "indexer.json");
+        var customIndexDb = TryReadCustomIndexDbPath(indexerSettingsPath);
+        var indexDb = !string.IsNullOrWhiteSpace(customIndexDb)
+            ? customIndexDb
+            : !string.IsNullOrWhiteSpace(indexDataOverride)
+                ? Path.Combine(indexDataOverride, "index", "index.db")
+                : Path.Combine(writableRootDirectory, "index", "index.db");
+
+        args.Add("--library-db");
+        args.Add(libraryDb);
+        args.Add("--archive-db");
+        args.Add(archiveDb);
+        args.Add("--index-db");
+        args.Add(indexDb);
+        return args;
+    }
+
+    private static string? TryReadCustomIndexDbPath(string indexerSettingsPath)
+    {
+        try
+        {
+            if (!File.Exists(indexerSettingsPath))
+                return null;
+
+            var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(indexerSettingsPath))
+                as System.Text.Json.Nodes.JsonObject;
+            var raw = node?["Index.DbPath"]?.GetValue<string>();
+            return AppPaths.TryNormalizeOverridePath(raw);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static bool IsShshCheckerRunning()
+    {
+        try
+        {
+            if (System.Threading.Mutex.TryOpenExisting(ShshStatusService.GuiSingleInstanceMutexName, out var existing))
+            {
+                existing.Dispose();
+                return true;
+            }
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+
+        return false;
+    }
+
+    private void OnOpenShshCheckerClick(object sender, RoutedEventArgs e)
+        => SafeFireAndForget.RunHandler(async () =>
+        {
+            if (_vm is null) return;
+            var nowTick = Environment.TickCount64;
+            if (_lastShshLaunchTickMs != 0 && nowTick - _lastShshLaunchTickMs < 5000 && IsShshCheckerRunning())
+            {
+                return;
+            }
+
+            var exe = Path.Combine(AppContext.BaseDirectory, ShshStatusService.ExecutableFileName);
+            var exists = await Task.Run(() => File.Exists(exe)).ConfigureAwait(true);
+            if (!exists)
+            {
+                var message = Strings.Main_Shsh_MissingExe;
+                _vm.ShowError(message);
+                AppDialog.Show(this, message, Strings.Main_Shsh_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            try
+            {
+                var device = _vm.SelectedDevice?.Device;
+                var ecidArg = ShshStatusService.TryResolveEcidArgument(device);
+                var psi = new ProcessStartInfo
+                {
+                    FileName = exe,
+                    WorkingDirectory = AppContext.BaseDirectory,
+                    UseShellExecute = false,
+                    RedirectStandardInput = ecidArg is not null,
+                };
+                foreach (var arg in ShshStatusService.BuildGuiArguments(device, UiLanguage.CurrentLanguage, ecidViaStdin: true))
+                {
+                    psi.ArgumentList.Add(arg);
+                }
+
+                using var proc = Process.Start(psi);
+                if (proc is not null && ecidArg is not null)
+                {
+                    await proc.StandardInput.WriteLineAsync(ecidArg).ConfigureAwait(true);
+                    proc.StandardInput.Close();
+                }
+
+                _lastShshLaunchTickMs = Environment.TickCount64;
+            }
+            catch (Exception ex)
+            {
+                var message = Strings.Format(nameof(Strings.Main_Shsh_LaunchFailedFormat), ex.Message);
+                _vm.ShowError(message);
+                AppDialog.Show(this, message, Strings.Main_Shsh_DialogTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }, "打开 SHSHChecker");
 
     private void OnAddRootClick(object sender, RoutedEventArgs e)
         => SafeFireAndForget.RunHandler(async () =>

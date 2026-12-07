@@ -40,7 +40,11 @@
 - **Bilingual UI (`Strings.resx`) & Dual Themes**: Seamless English and Simplified Chinese interface switching (`Settings -> Appearance`), Fluent (default, with Win11 Mica) & Classic Legacy visual styles, 3-state same-`BundleId` display (`Collapsed` / `Adjacent` / `Off`), plus live shutdown step progress in the window title bar.
 - **Zero User-Directory Footprint**: Stores databases, icons, and logs strictly inside `<program dir>\data` and `<program dir>\logs` without touching `%APPDATA%` or `%TEMP%`.
 
-> **Companion Tool**: Ships with `IdeviceIndex.exe`, a standalone offline IPA index browser & `aria2c` downloader that feeds downloaded packages directly into the main library over a local named pipe (see [IdeviceIndex README](IdeviceGui/prototype/IdeviceIndex/README.md)).
+> **Companion Suite**: Ships alongside four standalone helper apps in the program folder:
+> - `IdeviceIndex.exe` — offline IPA index browser & SHA-256-verified `aria2c` downloader (HTTPS + `.db.sha256` updates by default; feeds downloaded IPAs into the main library over a local named pipe; see [IdeviceIndex README](IdeviceGui/prototype/IdeviceIndex/README.md)).
+> - `CyDownloadRefresh.exe` — offline Cydia APT repository browser, Debian dependency resolver, content-addressed `.deb` archive pool, and `AutoInstall` exporter.
+> - `SHSHChecker.exe` — standalone SHSH blob lookup companion with headless `--pipe` JSON mode and prefilled GUI queries.
+> - `IdeviceWeb.exe` — LAN companion serving read-only library/OTA installs (with explicit HTTP plaintext notice & optional PIN read gate), local Cydia APT `/repo`, and PIN/CSRF-protected `/remote` index download triggers.
 
 ---
 
@@ -58,14 +62,14 @@
 ## Build & Verify
 
 ```powershell
-# Release build (bundles AfcHelper, IdeviceIconHelper, IdeviceIndex, and toolkit/)
+# Release build (bundles AfcHelper, IdeviceIconHelper, IdeviceIndex, CyDownloadRefresh, SHSHChecker, IdeviceWeb, and toolkit/)
 dotnet build .\IdeviceGui\prototype\IdeviceGui\IdeviceGui.csproj -c Release
 
 # Fast unit test gate
 dotnet test .\tests\IdeviceGui.Tests\IdeviceGui.Tests.csproj -c Release -- --filter-not-trait Category=Integration
 ```
 
-`Directory.Build.props` automatically sets `RepoToolkitDir` to `toolkit\`, so builds require no external MSYS2 setup. Third-party toolchain source snapshots are under `third_party/` (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+`IdeviceGui.csproj` automatically falls back to `toolkit\` when present (and accepts `-p:ToolkitDir=...`), so builds require no external MSYS2 setup. Third-party toolchain source snapshots are under `third_party/` (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ---
 

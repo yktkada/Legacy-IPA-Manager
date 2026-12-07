@@ -534,11 +534,11 @@ public sealed class IndexImporterTests
 
         using var handler = new StubHttpMessageHandler(uri =>
         {
-            if (uri.AbsoluteUri == "http://127.0.0.1/idx/manifest.json")
+            if (uri.AbsoluteUri == "https://127.0.0.1/idx/manifest.json")
                 return (HttpStatusCode.OK, Encoding.UTF8.GetBytes(manifestJson));
-            if (uri.AbsoluteUri == "http://127.0.0.1/idx/entries.jsonl.gz")
+            if (uri.AbsoluteUri == "https://127.0.0.1/idx/entries.jsonl.gz")
                 return (HttpStatusCode.OK, gzBytes);
-            if (uri.AbsoluteUri == "http://127.0.0.1/idx/patch-r2.json")
+            if (uri.AbsoluteUri == "https://127.0.0.1/idx/patch-r2.json")
                 return (HttpStatusCode.OK, Encoding.UTF8.GetBytes(patchJson));
             return (HttpStatusCode.NotFound, []);
         });
@@ -555,7 +555,7 @@ public sealed class IndexImporterTests
 
         // 1. Download manifest.json + entries.jsonl.gz and full rebuild
         var fullRes = await IndexImporter.DownloadAndApplyUpdateAsync(
-            "http://127.0.0.1/idx/manifest.json",
+            "https://127.0.0.1/idx/manifest.json",
             progDir,
             null,
             IndexImportMode.FullReplace,
@@ -569,7 +569,7 @@ public sealed class IndexImporterTests
 
         // 2. Download incremental patch.json and apply onto local DB
         var incRes = await IndexImporter.DownloadAndApplyUpdateAsync(
-            "http://127.0.0.1/idx/patch-r2.json",
+            "https://127.0.0.1/idx/patch-r2.json",
             progDir,
             fullRes.TargetDbPath,
             IndexImportMode.Incremental,
@@ -586,6 +586,55 @@ public sealed class IndexImporterTests
         var tmpRoot = Path.Combine(progDir, "data", "tmp");
         if (Directory.Exists(tmpRoot))
             Assert.Empty(Directory.GetDirectories(tmpRoot));
+    }
+
+    [Fact]
+    public async Task DownloadAndApplyUpdateAsync_RejectsContentLengthAbove512MB()
+    {
+        using var ws = new TestWorkspace("index-import-oversize");
+        var progDir = ws.Full("prog");
+        Directory.CreateDirectory(Path.Combine(progDir, "data"));
+
+        var handler = new OversizedContentLengthHandler(513L * 1024L * 1024L);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            IndexImporter.DownloadAndApplyUpdateAsync(
+                "https://127.0.0.1/idx/huge.json",
+                progDir,
+                null,
+                IndexImportMode.FullReplace,
+                httpHandler: handler,
+                ct: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void CreateWritableUpdateTempDir_ThrowsWithoutFallingBackToUserTemp()
+    {
+        using var ws = new TestWorkspace("index-temp-nofallback");
+        var progDir = ws.Full("prog");
+        var dataDir = Path.Combine(progDir, "data");
+        Directory.CreateDirectory(dataDir);
+        // Obstruct <data>\tmp with a regular file so Directory.CreateDirectory fails.
+        File.WriteAllText(Path.Combine(dataDir, "tmp"), "blocked");
+
+        var systemFallback = Path.Combine(Path.GetTempPath(), "LegacyIpaManager-index-update");
+        var existedBefore = Directory.Exists(systemFallback);
+
+        var ex = Assert.Throws<InvalidDataException>(() => IndexImporter.CreateWritableUpdateTempDir(progDir));
+        Assert.Contains(Path.Combine(dataDir, "tmp"), ex.Message, StringComparison.OrdinalIgnoreCase);
+        if (!existedBefore)
+        {
+            Assert.False(Directory.Exists(systemFallback));
+        }
+    }
+
+    private sealed class OversizedContentLengthHandler(long advertisedLength) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var streamContent = new StreamContent(Stream.Null);
+            streamContent.Headers.ContentLength = advertisedLength;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = streamContent });
+        }
     }
 
     private sealed class StubHttpMessageHandler(Func<Uri, (HttpStatusCode Status, byte[] Body)> responder) : HttpMessageHandler

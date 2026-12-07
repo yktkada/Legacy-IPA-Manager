@@ -83,6 +83,10 @@ internal sealed record IconLoadResult(
 internal static class IpaDeepReader
 {
     private const int MinIconSide = 57;
+    internal const int MaxPlistBytes = 4 * 1024 * 1024;
+    internal const int MaxIconBytes = 32 * 1024 * 1024;
+    internal const int MaxZipEntries = 200_000;
+    internal const long MaxDecompressionRatio = 200;
 
     public static DeepParseResult Read(string path) =>
         Read(path, iconPicker: null, fallbackDecoder: null, out _, out _);
@@ -118,6 +122,11 @@ internal static class IpaDeepReader
         try
         {
             using var zip = ZipFile.OpenRead(path);
+            if (zip.Entries.Count > MaxZipEntries)
+            {
+                result.Error = $"条目超出上限：zip 条目数 {zip.Entries.Count} 超过 {MaxZipEntries}";
+                return result;
+            }
             var infoEntry = zip.Entries.FirstOrDefault(e =>
             {
                 var entryName = EntryName(e);
@@ -136,7 +145,7 @@ internal static class IpaDeepReader
             var appPrefix = "Payload/" + appDir + "/";
             result.AppDirectory = appDir;
 
-            var plistBytes = ReadEntry(infoEntry);
+            var plistBytes = ReadEntry(infoEntry, MaxPlistBytes);
             var dict = Plist.Parse(plistBytes) as Dictionary<string, object?>;
 
             result.BundleId = Str(dict, "CFBundleIdentifier");
@@ -225,7 +234,11 @@ internal static class IpaDeepReader
             if (exeFullName is not null)
             {
                 if (exeEntry is not null)
+                {
                     result.Arch = MachO.ReadArch(ReadHead(exeEntry, 4096));
+                    if (string.IsNullOrEmpty(result.Arch))
+                        result.Warning ??= "无法识别可执行文件：" + result.Executable;
+                }
                 else
                     result.Warning = "未能找到可执行文件：" + result.Executable;
             }
@@ -239,6 +252,11 @@ internal static class IpaDeepReader
                 loadedIcon = LoadIconFromZip(zip, picked.Entry, picked.Bucket, fallbackDecoder, isIconCached, out iconError);
             }
 
+            return result;
+        }
+        catch (EntryTooLargeException ex)
+        {
+            result.Error = ex.Message;
             return result;
         }
         catch (InvalidDataException ex)
@@ -288,7 +306,7 @@ internal static class IpaDeepReader
                 return null;
             }
 
-            var raw = ReadEntry(entry);
+            var raw = ReadEntry(entry, MaxIconBytes);
             var iconKey = Convert.ToHexString(SHA1.HashData(raw)).ToLowerInvariant();
             if (isIconCached is not null && isIconCached(iconKey, bucketPx))
                 return IconLoadResult.KeyOnly(iconKey, bucketPx);
@@ -494,12 +512,39 @@ internal static class IpaDeepReader
         try { return JsonSerializer.Serialize(raw); } catch { return ""; }
     }
 
-    private static byte[] ReadEntry(ZipArchiveEntry entry)
+    internal sealed class EntryTooLargeException(string message) : Exception(message);
+
+    internal static byte[] ReadEntry(ZipArchiveEntry entry, int maxBytes)
     {
+        var ratioCap = entry.CompressedLength > 0
+            ? Math.Max(1024L * 1024L, entry.CompressedLength * MaxDecompressionRatio)
+            : maxBytes;
+        var effectiveMax = (int)Math.Min(maxBytes, ratioCap);
+
+        if (entry.Length > effectiveMax)
+            throw new EntryTooLargeException($"条目超出上限：{EntryName(entry)}（声明 {entry.Length} 字节 > 上限 {effectiveMax} 字节）");
+
         using var stream = entry.Open();
-        using var ms = new MemoryStream();
-        stream.CopyTo(ms);
-        return ms.ToArray();
+        using var ms = new MemoryStream(entry.Length > 0 ? (int)Math.Min(entry.Length, effectiveMax) : 4096);
+        var buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
+        try
+        {
+            var total = 0;
+            while (true)
+            {
+                var read = stream.Read(buffer, 0, buffer.Length);
+                if (read == 0) break;
+                total += read;
+                if (total > effectiveMax)
+                    throw new EntryTooLargeException($"条目超出上限：{EntryName(entry)}（已解压超过 {effectiveMax} 字节）");
+                ms.Write(buffer, 0, read);
+            }
+            return ms.ToArray();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     /// <summary>读图片头：PNG 先读 256 B 小前缀即可命中 IHDR；仅当不足（如长 EXIF JPEG）时在同一流内续读至 64 KB。</summary>
@@ -632,6 +677,8 @@ internal static class ImageProbe
 /// <summary>Mach-O 头解析（fat / fat64 / thin / 反转魔数）。</summary>
 internal static class MachO
 {
+    private const int MaxFatArchCount = 64;
+
     public static string ReadArch(byte[] head)
     {
         if (head.Length < 8) return "";
@@ -644,7 +691,8 @@ internal static class MachO
             case 0xCAFEBABF:
             {
                 var is64 = magic == 0xCAFEBABF;
-                var count = (int)BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(4, 4));
+                var rawCount = BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(4, 4));
+                var count = (int)Math.Min(rawCount, MaxFatArchCount);
                 var offset = 8;
                 var stride = is64 ? 32 : 20;
                 for (var i = 0; i < count && offset + 8 <= head.Length; i++, offset += stride)
@@ -661,7 +709,8 @@ internal static class MachO
             case 0xBFBAFECA:
             {
                 var is64 = magic == 0xBFBAFECA;
-                var count = (int)BinaryPrimitives.ReadUInt32LittleEndian(head.AsSpan(4, 4));
+                var rawCount = BinaryPrimitives.ReadUInt32LittleEndian(head.AsSpan(4, 4));
+                var count = (int)Math.Min(rawCount, MaxFatArchCount);
                 var offset = 8;
                 for (var i = 0; i < count && offset + 8 <= head.Length; i++, offset += is64 ? 32 : 20)
                 {
@@ -675,12 +724,14 @@ internal static class MachO
 
             case 0xFEEDFACE:
             case 0xFEEDFACF:
+                if (head.Length < 12) break;
                 Add(archs, BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(4, 4)),
                     BinaryPrimitives.ReadUInt32BigEndian(head.AsSpan(8, 4)) & 0x00FFFFFF);
                 break;
 
             case 0xCEFAEDFE:
             case 0xCFFAEDFE:
+                if (head.Length < 12) break;
                 Add(archs, BinaryPrimitives.ReadUInt32LittleEndian(head.AsSpan(4, 4)),
                     BinaryPrimitives.ReadUInt32LittleEndian(head.AsSpan(8, 4)) & 0x00FFFFFF);
                 break;

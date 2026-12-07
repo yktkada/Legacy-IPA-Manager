@@ -484,6 +484,12 @@
   <data name="Download_Note_SavedToFormat" xml:space="preserve">
     <value>Saved: {0}</value>
   </data>
+  <data name="Download_Note_SavedNotImportedCancelledFormat" xml:space="preserve">
+    <value>Downloaded, not imported (cancelled): {0}</value>
+  </data>
+  <data name="Download_Note_ImportFailedFormat" xml:space="preserve">
+    <value>Downloaded, library import failed: {0}</value>
+  </data>
   <data name="Window_ConfirmExitActiveDownloadsFormat" xml:space="preserve">
     <value>{0} download(s) are still in progress. Exit anyway and stop active downloads?</value>
   </data>
@@ -922,7 +928,7 @@
     <value>Index</value>
   </data>
   <data name="Import_RemoteGroup" xml:space="preserve">
-    <value>Remote update patch URL (http/https)</value>
+    <value>Remote update URL (HTTPS default)</value>
   </data>
   <data name="Import_UpdateUrlLabel" xml:space="preserve">
     <value>Update URL</value>
@@ -932,6 +938,12 @@
   </data>
   <data name="Import_Error_UpdateUrlInvalid" xml:space="preserve">
     <value>Update URL must be a valid http:// or https:// address.</value>
+  </data>
+  <data name="Import_Error_TempDirUnwritableFormat" xml:space="preserve">
+    <value>Temporary directory is not writable: {0}</value>
+  </data>
+  <data name="Import_Error_DownloadTooLargeFormat" xml:space="preserve">
+    <value>Index update download exceeds the {0} MB safety limit.</value>
   </data>
   <data name="Import_Stage_Downloading" xml:space="preserve">
     <value>Downloading remote index package...</value>
@@ -1068,6 +1080,12 @@ Artwork:
   <data name="License_Dialog_Close" xml:space="preserve">
     <value>Close</value>
   </data>
+  <data name="License_Dialog_Copied" xml:space="preserve">
+    <value>Copied to clipboard</value>
+  </data>
+  <data name="License_Dialog_CopyAll" xml:space="preserve">
+    <value>Copy All</value>
+  </data>
   <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
     <value>Not found: {0}</value>
   </data>
@@ -1118,5 +1136,17 @@ Open the release page now?</value>
   </data>
   <data name="Settings_About_StoreManagedUpdates" xml:space="preserve">
     <value>Updates for this Microsoft Store edition are managed automatically by Microsoft Store.</value>
+  </data>
+  <data name="Import_AllowInsecureUpdateCheck" xml:space="preserve">
+    <value>Allow insecure updates (plain HTTP / unverified direct .db links)</value>
+  </data>
+  <data name="Import_Error_InsecureHttpRejected" xml:space="preserve">
+    <value>Plain HTTP update URLs are blocked by default. Use HTTPS or check "Allow insecure updates".</value>
+  </data>
+  <data name="Import_Error_UnverifiedDbRejected" xml:space="preserve">
+    <value>Direct .db update lacks a matching .sha256 checksum file. Use manifest.json or check "Allow insecure updates".</value>
+  </data>
+  <data name="Import_InsecureUrlWarning" xml:space="preserve">
+    <value>Warning: Plain HTTP or direct .db without SHA-256 can be tampered with on the network.</value>
   </data>
 </root>

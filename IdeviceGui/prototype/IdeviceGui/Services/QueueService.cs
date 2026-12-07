@@ -818,7 +818,7 @@ internal sealed class QueueService
     public void Pause(string udid)
     {
         if (!_pumps.TryGetValue(udid, out var handle)) return;
-        try { handle.Cts.Cancel(); } catch (ObjectDisposedException) { }
+        try { handle.Cts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: pump CTS already disposed during shutdown */ }
     }
 
     /// <summary>
@@ -888,8 +888,11 @@ internal sealed class QueueService
     /// <item>已取消 → 返回 AlreadyCancelled。</item>
     /// </list>
     /// </summary>
-    public CancelOutcome Cancel(string udid, Guid itemId)
+    public CancelOutcome Cancel(string udid, Guid itemId) => Cancel(udid, itemId, out _);
+
+    public CancelOutcome Cancel(string udid, Guid itemId, out bool wasUploading)
     {
+        wasUploading = false;
         if (!_queues.TryGetValue(udid, out var list)) return CancelOutcome.NotFound;
 
         CancelOutcome outcome;
@@ -923,9 +926,12 @@ internal sealed class QueueService
                 case QueueStatus.Cleaning:
                 case QueueStatus.SpaceCheck:
                 case QueueStatus.Installing when item.Uploading:
+                    wasUploading = item.Status == QueueStatus.Installing && item.Uploading;
                     ctsToCancel = item.ItemCts;
                     outcome = CancelOutcome.CancelledRunning;
-                    logMessage = $"取消请求：{DisplayName(item)}（成功，已结束进程）";
+                    logMessage = wasUploading
+                        ? $"取消请求：{DisplayName(item)}（成功，已结束传输）"
+                        : $"取消请求：{DisplayName(item)}（未开始传输，已中止前置检查）";
                     break;
 
                 case QueueStatus.Installing:
@@ -946,7 +952,7 @@ internal sealed class QueueService
 
         if (ctsToCancel is not null)
         {
-            try { ctsToCancel.Cancel(); } catch (ObjectDisposedException) { }
+            try { ctsToCancel.Cancel(); } catch (ObjectDisposedException) { /* best-effort: pump CTS already disposed during shutdown */ }
         }
 
         if (cancelledTarget is not null)
@@ -991,18 +997,28 @@ internal sealed class QueueService
     /// <summary>安装中取消 → 装完后自动卸载（复用卸载链路：校验设备 + 卸载前回读 + 卸载）。返回 true 表示设备已离线暂停。</summary>
     private async Task<bool> RunAutoUninstallAsync(string udid, QueueItem original, CancellationToken ct)
     {
-        bool hadInstalledBefore;
+        bool? hadInstalledBefore;
         string displayName;
         JobKind originalKind;
+        var preUninstallStatus = QueueStatus.Done;
+        var preUninstallNote = string.Empty;
         lock (GateFor(udid))
         {
+            preUninstallStatus = original.Status;
+            preUninstallNote = original.Note ?? string.Empty;
             original.CancelAfterInstall = false;
-            hadInstalledBefore = original.HadInstalledBefore == true;
+            hadInstalledBefore = original.HadInstalledBefore;
             displayName = DisplayName(original);
             originalKind = original.Kind;
-            if (hadInstalledBefore)
+            if (hadInstalledBefore == true)
             {
                 original.Note = "已覆盖更新（已清除原数据），未自动卸载";
+                original.Status = QueueStatus.Cancelled;
+                Interlocked.Increment(ref _version);
+            }
+            else if (hadInstalledBefore is null)
+            {
+                original.Note = "已装·装前状态未知，未自动卸载（请手动确认）";
                 original.Status = QueueStatus.Cancelled;
                 Interlocked.Increment(ref _version);
             }
@@ -1010,10 +1026,19 @@ internal sealed class QueueService
 
         // 审查 P1-2（选项 A）：装前已经存在同一个 App → 这次是覆盖安装、原有数据已被清，
         // 再自动卸载会把用户的 App 一起删掉（不可逆）。此时不卸载，只如实记 Note。
-        if (hadInstalledBefore)
+        if (hadInstalledBefore == true)
         {
             LogDetail(udid, $"装完不自动卸载（装前已存在）：{displayName}");
             _events.Report(new JobStatusEvent(udid, original.Id, QueueStatus.Cancelled, "已覆盖更新（已清除原数据），未自动卸载", original.BundleId, originalKind));
+            return false;
+        }
+
+        // M2-1（保守三态）：装前回读失败/超时（HadInstalledBefore == null）不等于未装，
+        // 绝不猜测并自动卸载，避免误删装前已存在的用户 App。
+        if (hadInstalledBefore is null)
+        {
+            LogEnd(udid, $"装完不自动卸载（装前状态未知）：{displayName}");
+            _events.Report(new JobStatusEvent(udid, original.Id, QueueStatus.Cancelled, "已装·装前状态未知，未自动卸载（请手动确认）", original.BundleId, originalKind));
             return false;
         }
 
@@ -1061,18 +1086,25 @@ internal sealed class QueueService
         LogDetail(udid, $"装完自动卸载：{displayName}（取消请求顺延执行）");
 
         var paused = await RunItemAsync(udid, uninstall, ct).ConfigureAwait(false);
+        var notInstalledOnDevice = !paused
+            && preUninstallStatus == QueueStatus.Failed
+            && uninstall.Status == QueueStatus.Failed
+            && (uninstall.Note?.Contains("无需卸载", StringComparison.Ordinal) ?? false);
+        var finalStatus = notInstalledOnDevice ? QueueStatus.Failed : QueueStatus.Cancelled;
         var finalNote = paused
             ? "已装但设备离线，自动卸载未完成"
             : uninstall.Status == QueueStatus.Done
                 ? "已取消（装完已卸载）"
-                : "已装·自动卸载未完成：" + (uninstall.Note ?? uninstall.Status.ToText());
+                : notInstalledOnDevice
+                    ? $"{preUninstallNote}（已取消自动卸载：设备上未装）"
+                    : "已装·自动卸载未完成：" + (uninstall.Note ?? uninstall.Status.ToText());
         lock (GateFor(udid))
         {
             original.Note = finalNote;
-            original.Status = QueueStatus.Cancelled;
+            original.Status = finalStatus;
             Interlocked.Increment(ref _version);
         }
-        _events.Report(new JobStatusEvent(udid, original.Id, QueueStatus.Cancelled, finalNote, original.BundleId, originalKind));
+        _events.Report(new JobStatusEvent(udid, original.Id, finalStatus, finalNote, original.BundleId, originalKind));
         return paused;
     }
 
@@ -1084,7 +1116,7 @@ internal sealed class QueueService
 
         foreach (var h in handles)
         {
-            try { h.Cts.Cancel(); } catch (ObjectDisposedException) { }
+            try { h.Cts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: pump CTS already disposed during shutdown */ }
         }
 
         var loops = handles.Where(h => h.Loop is not null).Select(h => h.Loop!).ToArray();
@@ -1094,11 +1126,17 @@ internal sealed class QueueService
             {
                 var all = Task.WhenAll(loops);
                 var finished = await Task.WhenAny(all, Task.Delay(timeout ?? TimeSpan.FromSeconds(8))).ConfigureAwait(false);
-                if (!ReferenceEquals(finished, all) || !all.IsCompletedSuccessfully)
+                if (!ReferenceEquals(finished, all))
                 {
                     // 有泵没在宽限内退出：库/日志可能还被它用着，调用方不要再 Dispose（进程即将退出）
                     ShutdownIncomplete = true;
                     LogDetail("关闭队列超时：仍有泵未退出，跳过库与日志的显式释放");
+                }
+                else if (all.IsFaulted)
+                {
+                    // 泵已完成但带异常退出（M2-4）：不算"未退出超时"，单独记异常日志且允许正常释放库
+                    var inner = all.Exception?.Flatten().InnerExceptions.FirstOrDefault();
+                    LogDetail("关闭队列时发现泵异常结束：" + (inner is null ? "未知错误" : $"{inner.GetType().Name}: {inner.Message}"));
                 }
             }
             catch
@@ -1108,7 +1146,26 @@ internal sealed class QueueService
         }
 
         foreach (var h in handles)
-            h.Cts.Dispose();
+        {
+            // M2-4：若关窗超时仍有残留泵在运行，立即 Dispose CTS 会导致泵下次 CreateLinkedTokenSource 抛 ObjectDisposedException；
+            // 仅在泵已完成（或未曾超时）时同步 Dispose，未完成则延迟到 Loop 结束后自动释放。
+            if (h.Loop is { IsCompleted: false })
+            {
+                _ = h.Loop.ContinueWith(
+                    static (_, state) =>
+                    {
+                        try { ((CancellationTokenSource)state!).Dispose(); } catch { /* best-effort: delayed CTS disposal must not fail shutdown */ }
+                    },
+                    h.Cts,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+            else
+            {
+                h.Cts.Dispose();
+            }
+        }
         _pumps.Clear();
     }
 
@@ -1142,13 +1199,17 @@ internal sealed class QueueService
                 }
                 catch (OperationCanceledException) when (itemCts.IsCancellationRequested && !ct.IsCancellationRequested)
                 {
-                    // 单任务取消（上传阶段被杀 / 安装前）：不算失败，不触发设备离线判定
+                    // 单任务取消（上传阶段被杀 / 安装前检查中止）：不算失败，不触发设备离线判定（M2-3）
                     JobKind cancelKind;
                     string cancelName;
+                    bool wasUploading;
+                    string cancelNote;
                     lock (GateFor(udid))
                     {
+                        wasUploading = current.Status == QueueStatus.Installing && current.Uploading;
+                        cancelNote = wasUploading ? "已取消（上传中断）" : "已取消（未开始执行）";
                         current.Status = QueueStatus.Cancelled;
-                        current.Note = "已取消（上传中断）";
+                        current.Note = cancelNote;
                         current.WasInterrupted = false;
                         current.ItemCts = null;
                         cancelKind = current.Kind;
@@ -1156,8 +1217,10 @@ internal sealed class QueueService
                         Interlocked.Increment(ref _version);
                     }
 
-                    _events.Report(new JobStatusEvent(udid, current.Id, QueueStatus.Cancelled, "已取消（上传中断）", current.BundleId, cancelKind));
-                    LogDetail(udid, $"已取消（上传中断）：{cancelName}；残留未清理");
+                    _events.Report(new JobStatusEvent(udid, current.Id, QueueStatus.Cancelled, cancelNote, current.BundleId, cancelKind));
+                    LogDetail(udid, wasUploading
+                        ? $"已取消（上传中断）：{cancelName}；残留未清理"
+                        : $"已取消（未开始执行）：{cancelName}");
                     current = null;
                     continue;
                 }
@@ -1173,7 +1236,10 @@ internal sealed class QueueService
                 bool shouldAutoRetry;
                 lock (GateFor(udid))
                 {
-                    shouldAutoUninstall = current.CancelAfterInstall && current.Status == QueueStatus.Done && !ct.IsCancellationRequested;
+                    shouldAutoUninstall = current.CancelAfterInstall
+                        && current.Kind == JobKind.Install
+                        && current.Status is QueueStatus.Done or QueueStatus.Failed
+                        && !ct.IsCancellationRequested;
                     shouldAutoRetry = !shouldAutoUninstall
                         && current.Status == QueueStatus.Failed
                         && !ct.IsCancellationRequested
@@ -1332,7 +1398,8 @@ internal sealed class QueueService
             next.Status = QueueStatus.VerifyDevice;
             next.ItemCts = itemCts;
             next.Uploading = true;
-            next.CancelAfterInstall = false;
+            if (!next.WasInterrupted)
+                next.CancelAfterInstall = false;
             note = next.Note;
             kind = next.Kind;
             Interlocked.Increment(ref _version);
@@ -1352,12 +1419,12 @@ internal sealed class QueueService
     /// <summary>返回 true = 该设备需要暂停（离线 / 不可达 / 身份不符），泵循环应停住等用户继续。</summary>
     private async Task<bool> RunItemAsync(string udid, QueueItem item, CancellationToken ct)
     {
-        // 每次开始执行都重置"本次运行"的取消状态（审查 P1-1）：Uploading 必须回到 true，
-        // 否则装过一次的条目再次入队后，上传阶段的取消会被误判成"已进入安装段"。
+        // 每次全新执行时重置"本次运行"的取消状态（审查 P1-1），但中断后恢复（WasInterrupted）须保留已排定的装完卸载意图（M2-1）。
         lock (GateFor(udid))
         {
             item.Uploading = true;
-            item.CancelAfterInstall = false;
+            if (!item.WasInterrupted)
+                item.CancelAfterInstall = false;
         }
 
         // 安装链路按 docs/07 §3.9 的权威步骤 1–10 拆成 6 个私有方法（T2，2026-11-03：纯提取，语义不变）。
@@ -1407,8 +1474,8 @@ internal sealed class QueueService
         }
 
         // 2026-11-05：瞬间入队后，覆盖判断必须在安装前取；复用 ReadbackService 的 30 s 缓存，
-        // 缓存未命中才真正回读一次。失败保持 null → 自动卸载按“未装”处理（会卸载）；
-        // 只有 true 才代表装前已有同 BundleId，自动卸载时跳过、避免删掉用户原 App。
+        // 缓存未命中才真正回读一次。失败保持 null → M2-1 起取消安装段时保守跳过自动卸载，
+        // 仅明确 false（确认装前未装）时才允许装完自动卸载。
         if (item.Kind == JobKind.Install && !item.WasInterrupted &&
             item.HadInstalledBefore is null && _readback is not null)
         {
@@ -1528,7 +1595,7 @@ internal sealed class QueueService
             }
 
             if (clean.TimedOut)
-                return PauseDevice(udid, item, "AFC helper 超时，已结束进程：设备不可达", disconnect: true);
+                return PauseDevice(udid, item, "AFC 清理超时（可能仍有残留），已暂停该设备队列", disconnect: false);
             if (clean.DeviceUnreachable)
                 return PauseDevice(udid, item, "AFC 未能连接到设备" + (clean.Warning is null ? "" : "：" + clean.Warning), disconnect: true);
             if (clean.Warning is not null)
@@ -1750,9 +1817,15 @@ internal sealed class QueueService
     private async Task<string?> TryConfirmInstalledAfterFailureAsync(
         string udid, QueueItem item, CancellationToken ct)
     {
+        if (_readback is null)
+        {
+            LogDetail(udid, "未接入回读服务，跳过安装报错后回读确认");
+            return null;
+        }
+
         try
         {
-            _readback!.Invalidate(udid);
+            _readback.Invalidate(udid);
             var installed = await _readback.ListInstalledAsync(udid, ct).ConfigureAwait(false);
             RaiseInstalledApps(udid, installed);
             var hit = InstalledAppSet.Find(installed, item.BundleId);
@@ -1771,9 +1844,15 @@ internal sealed class QueueService
     private async Task<bool> TryConfirmUninstalledAfterFailureAsync(
         string udid, QueueItem item, CancellationToken ct)
     {
+        if (_readback is null)
+        {
+            LogDetail(udid, "未接入回读服务，跳过卸载报错后回读确认");
+            return false;
+        }
+
         try
         {
-            _readback!.Invalidate(udid);
+            _readback.Invalidate(udid);
             var installed = await _readback.ListInstalledAsync(udid, ct).ConfigureAwait(false);
             RaiseInstalledApps(udid, installed);
             return InstalledAppSet.Find(installed, item.BundleId) is null;
@@ -1938,7 +2017,15 @@ internal sealed class QueueService
     {
         try
         {
-            return await _afc.QuerySpaceAsync(udid, ct).ConfigureAwait(false);
+            var outcome = await _afc.QuerySpaceAsync(udid, ct, CliLog(udid)).ConfigureAwait(false);
+            if (!outcome.Ok)
+            {
+                var reason = outcome.DeviceUnreachable
+                    ? "设备不可达"
+                    : (outcome.Error ?? (outcome.TimedOut ? "查询超时" : "未知原因"));
+                LogDetail(udid, $"AFC 空间查询未返回有效容量：{reason}");
+            }
+            return outcome;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)

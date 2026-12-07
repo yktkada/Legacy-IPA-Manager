@@ -59,30 +59,43 @@ internal sealed class AppDatabase : IDisposable
     }
 
     /// <summary>打开（必要时建库）并校验 schema 版本。若检测到坏库，自动重命名备份并重建新库。</summary>
-    public static AppDatabase Open(string databasePath)
+    public static AppDatabase Open(string databasePath, Action<string>? trace = null)
     {
         var full = Path.GetFullPath(databasePath);
         var directory = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
+        trace?.Invoke(
+            $"AppDatabase.Open path={full} existed={File.Exists(full)} " +
+            $"TEMP={Environment.GetEnvironmentVariable("TEMP")} TMP={Environment.GetEnvironmentVariable("TMP")} " +
+            $"SQLITE_TMPDIR={Environment.GetEnvironmentVariable("SQLITE_TMPDIR")}");
+
         try
         {
-            return OpenCore(full, recoveredBackupPath: null);
+            return OpenCore(full, recoveredBackupPath: null, trace);
         }
         catch (Exception ex) when (IsCorruptionFailure(ex) && File.Exists(full))
         {
+            trace?.Invoke($"AppDatabase.Open corrupt recovery triggered: {ex.GetType().Name}: {ex.Message}");
             SqliteConnection.ClearAllPools();
             var backupPath = BackupCorruptDatabaseFiles(full);
-            return OpenCore(full, recoveredBackupPath: backupPath);
+            return OpenCore(full, recoveredBackupPath: backupPath, trace);
+        }
+        catch (Exception ex)
+        {
+            var code = ex is SqliteException se ? $" sqlite={se.SqliteErrorCode}/{se.SqliteExtendedErrorCode}" : "";
+            trace?.Invoke($"AppDatabase.Open failed: {ex.GetType().Name}{code}: {ex.Message}");
+            throw;
         }
     }
 
-    private static AppDatabase OpenCore(string full, string? recoveredBackupPath)
+    private static AppDatabase OpenCore(string full, string? recoveredBackupPath, Action<string>? trace = null)
     {
         using var conn = NewConnection(full, SqliteOpenMode.ReadWriteCreate);
         var journalMode = (Convert.ToString(Scalar(conn, "PRAGMA journal_mode=WAL;")) ?? "").ToLowerInvariant();
         var busyTimeout = Convert.ToInt32(Scalar(conn, "PRAGMA busy_timeout=" + BusyTimeoutMs + ";"));
         var userVersion = Convert.ToInt32(Scalar(conn, "PRAGMA user_version;"));
+        trace?.Invoke($"AppDatabase.OpenCore opened journal_mode={journalMode} busy_timeout={busyTimeout} user_version={userVersion}");
 
         if (userVersion > 0)
         {
@@ -95,6 +108,7 @@ internal sealed class AppDatabase : IDisposable
         {
             SchemaSql.CreateV1Schema(conn);
             userVersion = Convert.ToInt32(Scalar(conn, "PRAGMA user_version;"));
+            trace?.Invoke($"AppDatabase.OpenCore created schema user_version={userVersion}");
         }
 
         if (userVersion == 1)
@@ -102,12 +116,14 @@ internal sealed class AppDatabase : IDisposable
             // v1 → v2：新增 Packages.OriginKind（IPA 来源，2026-11-05）。只加列，不动已有数据。
             SchemaSql.UpgradeV1ToV2(conn);
             userVersion = Convert.ToInt32(Scalar(conn, "PRAGMA user_version;"));
+            trace?.Invoke($"AppDatabase.OpenCore upgraded schema user_version={userVersion}");
         }
 
         if (userVersion != SchemaSql.CurrentVersion)
         {
+            var bytes = File.Exists(full) ? new FileInfo(full).Length : -1;
             throw new InvalidOperationException(
-                $"数据库版本 {userVersion} 与目标版本 {SchemaSql.CurrentVersion} 不一致：" + full +
+                $"数据库版本 {userVersion} 与目标版本 {SchemaSql.CurrentVersion} 不一致（journal_mode={journalMode}, bytes={bytes}）：" + full +
                 "。开发期可删除该文件重建（docs/09 §4）。");
         }
 
@@ -147,7 +163,7 @@ internal sealed class AppDatabase : IDisposable
             catch
             {
                 // 附属 WAL/SHM 重命名失败时尝试删除，避免新库被旧 WAL 污染
-                try { File.Delete(src); } catch { }
+                try { File.Delete(src); } catch { /* best-effort: delete leftover WAL/SHM sidecar after corrupt rename */ }
             }
         }
 

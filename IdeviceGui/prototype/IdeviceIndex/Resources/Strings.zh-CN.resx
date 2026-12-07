@@ -484,6 +484,12 @@
   <data name="Download_Note_SavedToFormat" xml:space="preserve">
     <value>已保存：{0}</value>
   </data>
+  <data name="Download_Note_SavedNotImportedCancelledFormat" xml:space="preserve">
+    <value>已下载，未入库（已取消）：{0}</value>
+  </data>
+  <data name="Download_Note_ImportFailedFormat" xml:space="preserve">
+    <value>已下载但入库失败：{0}</value>
+  </data>
   <data name="Window_ConfirmExitActiveDownloadsFormat" xml:space="preserve">
     <value>当前仍有 {0} 个下载任务进行中，确定要退出并停止下载吗？</value>
   </data>
@@ -922,7 +928,7 @@
     <value>索引</value>
   </data>
   <data name="Import_RemoteGroup" xml:space="preserve">
-    <value>远程更新补丁链接（http/https）</value>
+    <value>远程更新链接（默认仅允许 HTTPS）</value>
   </data>
   <data name="Import_UpdateUrlLabel" xml:space="preserve">
     <value>更新链接</value>
@@ -932,6 +938,12 @@
   </data>
   <data name="Import_Error_UpdateUrlInvalid" xml:space="preserve">
     <value>更新链接必须是有效的 http:// 或 https:// 地址。</value>
+  </data>
+  <data name="Import_Error_TempDirUnwritableFormat" xml:space="preserve">
+    <value>目录不可写，无法保存更新临时文件：{0}</value>
+  </data>
+  <data name="Import_Error_DownloadTooLargeFormat" xml:space="preserve">
+    <value>索引更新文件超过安全上限（{0} MB），已中止下载。</value>
   </data>
   <data name="Import_Stage_Downloading" xml:space="preserve">
     <value>正在下载远程索引更新包…</value>
@@ -1068,6 +1080,12 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
   <data name="License_Dialog_Close" xml:space="preserve">
     <value>关闭</value>
   </data>
+  <data name="License_Dialog_Copied" xml:space="preserve">
+    <value>已复制到剪贴板</value>
+  </data>
+  <data name="License_Dialog_CopyAll" xml:space="preserve">
+    <value>复制全部</value>
+  </data>
   <data name="License_Dialog_MissingPathFormat" xml:space="preserve">
     <value>未找到：{0}</value>
   </data>
@@ -1118,5 +1136,17 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
   </data>
   <data name="Settings_About_StoreManagedUpdates" xml:space="preserve">
     <value>此 Microsoft Store 版本的应用更新由 Microsoft Store 自动管理。</value>
+  </data>
+  <data name="Import_AllowInsecureUpdateCheck" xml:space="preserve">
+    <value>允许不安全更新（HTTP 明文或无 SHA-256 校验的 .db 直链）</value>
+  </data>
+  <data name="Import_Error_InsecureHttpRejected" xml:space="preserve">
+    <value>默认禁止明文 HTTP 更新。请改用 HTTPS，或显式勾选「允许不安全更新」。</value>
+  </data>
+  <data name="Import_Error_UnverifiedDbRejected" xml:space="preserve">
+    <value>直链 .db 缺少配套的 .sha256 校验文件。请使用 manifest.json，或显式勾选「允许不安全更新」。</value>
+  </data>
+  <data name="Import_InsecureUrlWarning" xml:space="preserve">
+    <value>风险提示：明文 HTTP 或无 SHA-256 校验的 .db 直链可能在网络传输中被篡改。</value>
   </data>
 </root>

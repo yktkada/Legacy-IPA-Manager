@@ -80,6 +80,9 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
     /// <summary>测试覆写重试退避基础间隔。</summary>
     internal TimeSpan? BackoffBaseOverride { get; set; }
 
+    /// <summary>磁盘路径占用探测回调（可在测试中注入慢速替身验证锁外探测不卡 UI）。</summary>
+    internal Func<string, bool>? PathExistsProbe { get; set; }
+
     public DownloadEngine(
         Func<string, IReadOnlyList<SourceRow>> loadSources,
         IProgress<DownloadProgressSnapshot>? progress = null,
@@ -310,7 +313,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         }
         finally
         {
-            try { _suspendLock.Release(); } catch (ObjectDisposedException) { }
+            try { _suspendLock.Release(); } catch (ObjectDisposedException) { /* best-effort: lock or CTS already disposed on shutdown */ }
         }
 
         if (!effectiveSuspended) SignalPump();
@@ -363,7 +366,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         }
 
         SignalPump();
-        try { _engineCts.Cancel(); } catch (ObjectDisposedException) { }
+        try { _engineCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: lock or CTS already disposed on shutdown */ }
 
         if (_daemon is { HasExited: false } daemon)
         {
@@ -428,8 +431,8 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         {
             foreach (var part in partPathsToDelete)
             {
-                try { DownloadPathPolicy.TryDeleteSingleFile(part); } catch { }
-                try { DownloadPathPolicy.TryDeleteSingleFile(part + ".aria2"); } catch { }
+                try { DownloadPathPolicy.TryDeleteSingleFile(part); } catch { /* best-effort: partial/temp file cleanup */ }
+                try { DownloadPathPolicy.TryDeleteSingleFile(part + ".aria2"); } catch { /* best-effort: partial/temp file cleanup */ }
             }
         }
     }
@@ -593,8 +596,24 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         {
             if (active.WasCancelledByUser)
             {
-                CleanupPartOnCancelIfNeeded(active);
-                reportCancelled = true;
+                if (active.MovedToTarget && !string.IsNullOrWhiteSpace(active.TargetPath))
+                {
+                    // M5-6：文件已落盘，用户取消仅跳过后续入库，状态须与磁盘一致（标 Succeeded + 说明未入库）
+                    ReportProgress(new DownloadProgressSnapshot(
+                        active.EntryId,
+                        DownloadJobStatus.Succeeded,
+                        100,
+                        "",
+                        Strings.Format(nameof(Strings.Download_Note_SavedNotImportedCancelledFormat), active.TargetPath),
+                        active.TargetPath,
+                        active.SourceSummary,
+                        Generation: active.Generation));
+                }
+                else
+                {
+                    CleanupPartOnCancelIfNeeded(active);
+                    reportCancelled = true;
+                }
             }
         }
         catch (Exception ex)
@@ -710,25 +729,13 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
             return;
         }
 
-        string targetPath;
-        lock (_stateLock)
-        {
-            var fullExisting = string.IsNullOrWhiteSpace(active.ExistingTargetPath)
-                ? null
-                : Path.GetFullPath(active.ExistingTargetPath);
-            if (fullExisting is not null &&
-                string.Equals(Path.GetDirectoryName(fullExisting), targetDir, StringComparison.OrdinalIgnoreCase) &&
-                !_reservedTargetPaths.Contains(fullExisting))
-            {
-                targetPath = fullExisting;
-            }
-            else
-            {
-                targetPath = DownloadPathPolicy.AllocateUniqueTargetPath(
-                    targetDir, active.Title, active.Version, active.BundleId, _reservedTargetPaths);
-            }
-            _reservedTargetPaths.Add(targetPath);
-        }
+        var targetPath = await AllocateAndReserveTargetPathAsync(
+            targetDir,
+            active.ExistingTargetPath,
+            active.Title,
+            active.Version,
+            active.BundleId,
+            ct).ConfigureAwait(false);
 
         var partPath = targetPath + ".part";
         active.TargetPath = targetPath;
@@ -951,7 +958,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
             finally
             {
                 SwitchTrackedHost(active, null, signalPump: true);
-                try { hostGate.Release(); } catch (ObjectDisposedException) { }
+                try { hostGate.Release(); } catch (ObjectDisposedException) { /* best-effort: lock or CTS already disposed on shutdown */ }
             }
 
             if (succeededSource is not null) break;
@@ -995,24 +1002,31 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
             return;
         }
 
-        if (File.Exists(targetPath))
+        var targetAlreadyExists = await Task.Run(() => File.Exists(targetPath), ct).ConfigureAwait(false);
+        if (targetAlreadyExists)
         {
+            var updatedPath = await AllocateAndReserveTargetPathAsync(
+                targetDir,
+                existingTargetPath: null,
+                active.Title,
+                active.Version,
+                active.BundleId,
+                ct).ConfigureAwait(false);
             lock (_stateLock)
             {
-                var updatedPath = DownloadPathPolicy.AllocateUniqueTargetPath(
-                    targetDir, active.Title, active.Version, active.BundleId, _reservedTargetPaths);
                 _reservedTargetPaths.Remove(targetPath);
-                _reservedTargetPaths.Add(updatedPath);
-                targetPath = updatedPath;
-                active.TargetPath = updatedPath;
             }
+            targetPath = updatedPath;
+            active.TargetPath = updatedPath;
         }
 
         File.Move(partPath, targetPath, overwrite: false);
-        try { DownloadPathPolicy.TryDeleteSingleFile(partPath + ".aria2"); } catch { }
+        active.MovedToTarget = true;
+        try { DownloadPathPolicy.TryDeleteSingleFile(partPath + ".aria2"); } catch { /* best-effort: partial/temp file cleanup */ }
         active.TargetPath = targetPath;
 
         string? finalNote = Strings.Format(nameof(Strings.Download_Note_SavedToFormat), targetPath);
+        var importFailed = false;
         if (OnDownloadCompletedAsync is not null)
         {
             ReportProgress(new DownloadProgressSnapshot(
@@ -1031,20 +1045,68 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
             }
             catch (Exception ex)
             {
-                finalNote = ex.Message;
+                // M5-6：文件已保存但入库失败，状态标 Failed 并在 Note 中如实说明且保留 TargetPath
+                importFailed = true;
+                finalNote = Strings.Format(nameof(Strings.Download_Note_ImportFailedFormat), ex.Message);
             }
         }
 
         ReportProgress(new DownloadProgressSnapshot(
             active.EntryId,
-            DownloadJobStatus.Succeeded,
+            importFailed ? DownloadJobStatus.Failed : DownloadJobStatus.Succeeded,
             100,
             "",
             finalNote,
             targetPath,
             active.SourceSummary,
-            OpenFolderIfConfigured: settings.OpenFolderWhenDone,
+            OpenFolderIfConfigured: !importFailed && settings.OpenFolderWhenDone,
             Generation: active.Generation));
+    }
+
+    private async Task<string> AllocateAndReserveTargetPathAsync(
+        string targetDir,
+        string? existingTargetPath,
+        string? title,
+        string version,
+        string bundleId,
+        CancellationToken ct)
+    {
+        var probe = PathExistsProbe ?? DownloadPathPolicy.IsDiskPathTaken;
+        var fullExisting = string.IsNullOrWhiteSpace(existingTargetPath)
+            ? null
+            : Path.GetFullPath(existingTargetPath);
+        if (fullExisting is not null &&
+            string.Equals(Path.GetDirectoryName(fullExisting), targetDir, StringComparison.OrdinalIgnoreCase))
+        {
+            lock (_stateLock)
+            {
+                if (!_reservedTargetPaths.Contains(fullExisting))
+                {
+                    _reservedTargetPaths.Add(fullExisting);
+                    return fullExisting;
+                }
+            }
+        }
+
+        HashSet<string> reservedSnapshot;
+        lock (_stateLock)
+            reservedSnapshot = new HashSet<string>(_reservedTargetPaths, StringComparer.OrdinalIgnoreCase);
+
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            var candidate = await Task.Run(
+                () => DownloadPathPolicy.AllocateUniqueTargetPath(
+                    targetDir, title, version, bundleId, reservedSnapshot, probe),
+                ct).ConfigureAwait(false);
+
+            lock (_stateLock)
+            {
+                if (_reservedTargetPaths.Add(candidate))
+                    return candidate;
+                reservedSnapshot = new HashSet<string>(_reservedTargetPaths, StringComparer.OrdinalIgnoreCase);
+            }
+        }
     }
 
     internal async Task<AttemptOutcome> MonitorDownloadGidAsync(
@@ -1407,7 +1469,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
             {
                 if (tmp is not null)
                 {
-                    try { DownloadPathPolicy.TryDeleteSingleFile(tmp); } catch { }
+                    try { DownloadPathPolicy.TryDeleteSingleFile(tmp); } catch { /* best-effort: partial/temp file cleanup */ }
                 }
             }
         }
@@ -1578,6 +1640,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         public volatile bool IsShuttingDown;
         public volatile bool KeepPartsOnShutdown;
         public volatile bool WasCancelledByUser;
+        public volatile bool MovedToTarget;
         public double LastPercent;
 
         public void MarkCancelled() => WasCancelledByUser = true;

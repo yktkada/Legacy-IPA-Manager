@@ -7,6 +7,10 @@ using System.Windows.Media;
 
 #if IDEVICEINDEX
 namespace IdeviceIndex;
+#elif CYDOWNLOADREFRESH
+using CyDownloadRefresh.ViewModels;
+
+namespace CyDownloadRefresh.Views;
 #else
 using IdeviceGui.ViewModels.Library;
 

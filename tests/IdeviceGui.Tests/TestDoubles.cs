@@ -268,7 +268,7 @@ internal sealed class FakeAfcHelper : IAfcHelper
         return Task.FromResult(CleanResult);
     }
 
-    public Task<AfcSpaceOutcome> QuerySpaceAsync(string udid, CancellationToken ct)
+    public Task<AfcSpaceOutcome> QuerySpaceAsync(string udid, CancellationToken ct, IProgress<string>? log = null)
     {
         Interlocked.Increment(ref _spaceCalls);
         if (ct.IsCancellationRequested) return Task.FromCanceled<AfcSpaceOutcome>(ct);

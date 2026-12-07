@@ -32,17 +32,17 @@
 
 ### 2. High-Scale Library (50,000+ IPAs) & Deep Offline Parsing
 - **Incremental Reconciliation**: SQLite (`WAL`) + NTFS `FileId` / size / mtime tracking; deep-parses `Info.plist`, ZIP uncompressed breakdown, Mach-O architectures (`armv6`-`arm64`), CgBI-restored PNG icons, and package origin (`SC_Info` Original / `embedded.mobileprovision` Re-signed / Decrypted).
-- **Fast Navigation**: Same-`BundleId` grouping, **0-9 / A-Z / #** quick jump bar (with Chinese Pinyin initials), `Shift + Mouse Wheel` horizontal scrolling, user custom groups (`data\groups.json`), per-device library scroll memory, and automatic missing-file detection/dimming.
+- **Fast Navigation**: Same-`BundleId` 3-state grouping (`Adjacent` default / `Collapsed` / `Off`), **0-9 / A-Z / #** quick jump bar (with Chinese Pinyin initials), `Shift + Mouse Wheel` horizontal scrolling, user custom groups (`data\groups.json`), per-device library scroll memory, and automatic missing-file detection/dimming.
 
 ### 3. Hardware-Accurate Compatibility & Rule Filtering
 - **100% Offline Screen-Tier Analysis**: Extracts highest supported screen tier (`OG 3.5"`, `3.5"`, `4"`, `4.7"`, `iPad Retina`) directly from internal IPA launch images, storyboards, and icon dimensions.
 - **3-State Compatibility & Multi-Group Filter**: Instant switching between **Off / Installable / Adapted** for the active device (`HardwareModel` primary + `ProductType` fallback), plus composable AND/OR advanced filters by version, size, architecture, state, and origin.
-- **Live Installed Matching**: Highlights exact-version matches (green + check) and alternate-version matches (light blue) directly in the library grid.
+- **Live Installed Matching**: Highlights exact-version matches in green (`✓`) inside the locked checkmark column (and alternate versions in white `✓` when same-`BundleId` grouping is set to `Off`) directly in the library grid.
 
 ### 4. Keyboard-First Desktop UX & Portable Isolation
 - **Single-Key Menu & Global Shortcuts**: Left-gutter shortcut badges in context menus (`<Letter>` while open, or `Ctrl + Alt + <Letter>` directly on the grid: `C` copy submenu, `E` reveal in Explorer, `I` force install, `G/W/M/X` groups, `H/D` missing files, `Ctrl + L` toggle log).
-- **Bilingual UI (`Strings.resx`) & Dual Themes**: Seamless English and Simplified Chinese interface switching (`Settings -> Appearance`), Fluent (default, with Win11 Mica) & Classic Legacy visual styles, 3-state same-`BundleId` display (`Collapsed` / `Adjacent` / `Off`), plus live shutdown step progress in the window title bar.
-- **Zero User-Directory Footprint**: Stores databases, icons, and logs strictly inside `<program dir>\data` and `<program dir>\logs` without touching `%APPDATA%` or `%TEMP%` (Microsoft Store packaged builds use isolated Store `LocalState`).
+- **Bilingual UI (`Strings.resx`) & Dual Themes**: Seamless English and Simplified Chinese interface switching (`Settings -> Appearance`), Fluent (default, with Win11 Mica) & Classic Legacy visual styles, 3-state same-`BundleId` display (`Adjacent` default / `Collapsed` / `Off`), plus live shutdown step progress in the window title bar.
+- **Zero User-Directory Footprint**: Stores databases, caches, and logs strictly inside the program directory (`data`, `cydownload`, `web`, `index`, `logs`) without touching `%APPDATA%` or `%TEMP%` (Microsoft Store packaged builds use isolated Store `LocalState`).
 
 ---
 

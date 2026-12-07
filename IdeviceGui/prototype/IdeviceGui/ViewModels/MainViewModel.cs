@@ -2841,7 +2841,20 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     {
         if (_db is null) return;
         lock (_settingsWriteGate) _pendingSettingsWrites.Add(new(key, value));
-        _ = SafeFireAndForget.Run(FlushSettingsAsync, "保存设置");   // 常规路径自动落库（窗口"应用"会再 await 一次确保完成）
+        _ = SafeFireAndForget.Run(FlushSettingsIgnoreAlreadyReportedAsync, "保存设置");   // 常规路径自动落库（窗口"应用"会再 await 一次确保完成）
+    }
+
+    private async Task FlushSettingsIgnoreAlreadyReportedAsync()
+    {
+        try
+        {
+            await FlushSettingsAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // WriteSettingsBatchAfterAsync 内部已通过 ReportError 写入状态栏与日志，并在失败时把键值重并回待写队列；
+            // 这里不再上抛给 SafeFireAndForget，避免同一失败二次记录或经静态 App.UnhandledErrorReported 跨实例串台。
+        }
     }
 
     /// <summary>把排队的设置一次事务写入（可 await）；失败写日志，不再静默吞掉（审查 N7 / P1-6）。</summary>

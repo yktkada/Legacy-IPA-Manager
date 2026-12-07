@@ -176,6 +176,9 @@ public sealed class MainViewModelStatusTests
         var dbPath = ws.Full("library.db");
         var db = IdeviceGui.Services.Data.AppDatabase.Open(dbPath);
         var vm = new MainViewModel(new FakeCliRunner(), new FakeAfcHelper());
+        var unhandledReports = new List<string>();
+        void CaptureUnhandled(string msg) => unhandledReports.Add(msg);
+        App.UnhandledErrorReported += CaptureUnhandled;
         try
         {
             typeof(MainViewModel).GetField("_db", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(vm, db);
@@ -186,12 +189,17 @@ public sealed class MainViewModelStatusTests
             saveSetting.Invoke(vm, new object[] { "Grid.RowHeight", "40" });
             await Assert.ThrowsAsync<ObjectDisposedException>(() => vm.FlushSettingsAsync());
 
+            // 即使后台 SafeFireAndForget 恢复跑完，也不应再通过静态 App.UnhandledErrorReported 二次广播/串台
+            await Task.Delay(30, TestContext.Current.CancellationToken);
+            Assert.Empty(unhandledReports);
+
             var pendingField = typeof(MainViewModel).GetField("_pendingSettingsWrites", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             var pending = (List<KeyValuePair<string, string>>)pendingField.GetValue(vm)!;
             Assert.Contains(pending, kv => kv.Key == "Grid.RowHeight" && kv.Value == "40");
         }
         finally
         {
+            App.UnhandledErrorReported -= CaptureUnhandled;
             vm.DetachAppEvents();
         }
     }

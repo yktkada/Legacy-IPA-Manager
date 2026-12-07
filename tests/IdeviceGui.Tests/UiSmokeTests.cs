@@ -573,3 +573,12 @@ public sealed class UiSmokeTests
         }
     }
 }
+
+/// <summary>
+/// 这组测试会触摸 WPF Application/Dispatcher、静态 App 事件、全局主题与环境变量，
+/// 禁用与其它集合并发，避免跨集合踩环境或抢占线程池引发竞态。
+/// </summary>
+[CollectionDefinition("WpfUiSmoke", DisableParallelization = true)]
+public sealed class WpfUiSmokeCollection
+{
+}

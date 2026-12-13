@@ -61,19 +61,19 @@ public sealed class StartupSkeletonPerfTests
         Assert.Equal(ThemeConfig.StyleLegacy, first.Theme.Style);
         Assert.True(File.Exists(cachePath));
 
-        // 缓存文件时间戳 >= DB 时直接命中缓存
+        // 缓存文件时间戳严格新于 DB 时直接命中缓存
         File.SetLastWriteTimeUtc(cachePath, DateTime.UtcNow.AddSeconds(2));
         var second = UiLanguage.PeekStartupSettings(dbPath);
         Assert.Equal(UiLanguage.English, second.Language);
         Assert.Equal(ThemeConfig.StyleLegacy, second.Theme.Style);
 
-        // DB 变更且时间戳新于缓存时自动失效并重读 SQLite
+        // 同时间戳滴答（cacheMtime == dbMtime）写库时必须视为失效并重读 SQLite（防 Windows 15.6ms 粒度误命中）
         using (var db = AppDatabase.Open(dbPath))
         {
             SettingsStore.SetString(db, UiLanguage.SettingKey, UiLanguage.Chinese);
             SettingsStore.SetString(db, ThemeConfig.StyleKey, ThemeConfig.StyleFluent);
         }
-        File.SetLastWriteTimeUtc(cachePath, DateTime.UtcNow.AddMinutes(-5));
+        File.SetLastWriteTimeUtc(cachePath, File.GetLastWriteTimeUtc(dbPath));
 
         var third = UiLanguage.PeekStartupSettings(dbPath);
         Assert.Equal(UiLanguage.Chinese, third.Language);

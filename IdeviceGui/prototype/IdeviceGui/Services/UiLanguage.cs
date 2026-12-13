@@ -56,7 +56,7 @@ internal static class UiLanguage
     }
 
     /// <summary>
-    /// 启动期建窗前预读语言与外观主题 5 个键：优先读同目录轻量缓存 <c>startup-prefs.ini</c>（时间戳不旧于
+    /// 启动期建窗前预读语言与外观主题 5 个键：优先读同目录轻量缓存 <c>startup-prefs.ini</c>（时间戳严格新于
     /// <c>library.db</c>/<c>-wal</c> 时免去在 UI 线程冷加载 <c>e_sqlite3.dll</c>），否则回落单条只读 SQLite 并回写缓存。
     /// </summary>
     public static (string Language, IdeviceGui.Views.ThemeConfig Theme) PeekStartupSettings(string databasePath)
@@ -145,10 +145,11 @@ internal static class UiLanguage
             var cachePath = Path.Combine(dir, "startup-prefs.ini");
             if (!File.Exists(cachePath)) return false;
 
+            // 要求缓存时间戳严格新于 DB/-wal，防止 Windows 15.6 ms 时钟粒度下同滴答写库误命中旧缓存
             var cacheMtime = File.GetLastWriteTimeUtc(cachePath);
-            if (cacheMtime < File.GetLastWriteTimeUtc(databasePath)) return false;
+            if (cacheMtime <= File.GetLastWriteTimeUtc(databasePath)) return false;
             var walPath = databasePath + "-wal";
-            if (File.Exists(walPath) && cacheMtime < File.GetLastWriteTimeUtc(walPath)) return false;
+            if (File.Exists(walPath) && cacheMtime <= File.GetLastWriteTimeUtc(walPath)) return false;
 
             var values = new Dictionary<string, string?>(StringComparer.Ordinal);
             foreach (var raw in File.ReadAllLines(cachePath, System.Text.Encoding.UTF8))

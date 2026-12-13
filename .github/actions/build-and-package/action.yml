@@ -48,6 +48,7 @@ runs:
           Copy-Item "$toolkit\*" $stage -Recurse -Force
           @(
             'IdeviceGui.exe','IdeviceIndex.exe','CyDownloadRefresh.exe','SHSHChecker.exe','IdeviceWeb.exe','IdeviceUpdater.exe',
+            'IdeviceShared.Core.dll','IdeviceShared.Wpf.dll',
             'AfcHelper.exe','IdeviceIconHelper.exe','e_sqlite3.dll','SharpCompress.dll',
             'ideviceinstaller.exe','aria2c.exe','aria2.manifest.json','zh-CN\IdeviceGui.resources.dll',
             'zh-CN\IdeviceIndex.resources.dll','zh-CN\CyDownloadRefresh.resources.dll',

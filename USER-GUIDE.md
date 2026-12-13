@@ -17,7 +17,7 @@
 |---|---|
 | OS & Runtime | Windows 10 / 11 (64-bit) + **.NET 10 Desktop Runtime** (distributed as framework-dependent and self-contained `.tar.zst` bundles, with Microsoft Store MSIX packaging support) |
 | iTunes | **Required** (provides Apple Mobile Device Service); **no Apple ID sign-in needed** |
-| Devices | Jailbroken devices with **AppSync Unified**; hardware-verified on **iOS 4–10 & iPad** (including iPhone 4 / 4S / 5, iPad 2, iPod touch 5) |
+| Devices | Jailbroken devices with **AppSync Unified**; hardware-verified on **iOS 4 / 6 / 7 / 8 & iPad** (including iPhone 4 / 4S / 5, iPad 2, iPod touch 5; iOS 9 / 10 target-supported, untested) |
 | Permissions | Portable builds require a writable program folder (all state stays in `<program dir>\data`, `cydownload`, `web`, `index`, `library`, and `logs`, not `%APPDATA%` or `%TEMP%`); Store MSIX builds isolate writable state inside `LocalState` |
 
 ### 1.2 Four Steps to Your First Install

@@ -10,39 +10,12 @@ For **v1.1.0** release notes, see [GitHub Releases (v1.1.0)](https://github.com/
 
 ## [1.3.0] - 2026-12-13
 
-[English](#130-english) | [简体中文](#130-zh)
-
-<a id="130-english"></a>
-### English
-
-This release expands Legacy IPA Manager into a complete companion suite with offline Cydia `.deb` management, SHSH blob lookup, a local LAN Web/OTA server, and an opt-in standalone update checker, alongside a full 100k-row performance overhaul, single-file SQLite icon storage, and broad security/reliability hardening.
-
-#### Added
-- **`CyDownloadRefresh.exe` (Offline Cydia Repo & `.deb` Manager)**: Added a dedicated Cydia APT repository browser (`Browse` / `Library` / `Queue` / `Sources`), Debian dependency closure resolver, content-addressed `.deb` download pool, batch whole-repo archive downloader, custom user groups, and `AutoInstall` topological exporter; launchable directly from the main toolbar.
-- **`SHSHChecker.exe` (SHSH Blob Lookup Companion)**: Added standalone SHSH lookup integrated into the `IdeviceGui` toolbar, prefilling the selected device's model, architecture, and ECID to query blobs automatically, plus a headless `--pipe` JSON mode.
-- **`IdeviceWeb.exe` (LAN Web & OTA Companion)**: Added a local Web server for read-only IPA library browsing and `itms-services://` OTA installs (`/library`, `/ota/request`), local Cydia APT `/repo` serving, and PIN + CSRF-protected `/remote` download triggers routed to `IdeviceIndex`, with opt-in per-directory Windows Firewall rules and safe window-close cleanup.
-- **`IdeviceUpdater.exe` (Standalone Update Checker)**: Added an on-demand update checker & settings companion for portable/non-Store builds (auto-exits when idle; automatically disabled in Microsoft Store MSIX builds).
-- **Unified Companion Infrastructure**: Extracted `IdeviceShared.Core` and `IdeviceShared.Wpf` shared libraries plus unified satellite launching and CLI contracts across all desktop companions, sharing Fluent/Classic live theme switching, dual-language (`en` / `zh-CN`) localization, and portable `<program dir>\data` & `logs` isolation.
-
-#### Performance & Storage
-- **100k-Row Library & Two-Stage Progressive Startup**: Libraries over 500 rows now render an initial 200-row first screen immediately while pre-building the full list off the UI thread and taking over progressively via 3 ms time-sliced `Replace`/`Add` batches without `DataGrid` `Reset` teardown stalls.
-- **Single-File SQLite Icon Store (`data\icons.db`)**: Replaced tens of thousands of loose icon files with a single SQLite blob store (`IconBlobStore`) featuring manual unreferenced-icon cleanup with recent-write protection, paired with a byte-bounded LRU memory cache and automatic off-viewport icon release.
-- **Responsive Scrolling, Search & Startup**: Added adaptive search debouncing, incremental delta library updates without full reloads, idle-time control warmup, lightweight `data\startup-prefs.ini` startup preference caching, and automatic 7-day retention cleanup for archived logs.
-
-#### Security & Reliability
-- **`IdeviceIndex` Safer Updates & Secrets Isolation**: Enforced HTTPS and `.db.sha256` verification by default for remote index updates (with explicit opt-in toggles in the import dialog for legacy HTTP or unverified databases), and moved `aria2c` RPC secrets out of process command-line arguments into an isolated config file.
-- **`IdeviceWeb` LAN Safety & Access Controls**: Added an explicit plaintext HTTP warning banner plus an optional read-only PIN switch for library & remote routes (keeping anonymous Cydia APT `/repo` access intact), CSRF enforcement on `/remote` sign-in, bounded failed-login tracking, `/healthz` restricted to loopback only (use TCP port probing for external monitoring), and validated explicit scan-root configuration.
-- **Parser, Client & Lifecycle Hardening**: Capped Mach-O fat binary header counts during offline IPA parsing, disabled HTTP auto-redirects on SHSH lookup clients (with bounded same-origin HTTPS GET redirects up to 2 hops), added automatic corrupt-DB backup & rebuild on deferred `quick_check` failure, tightened single-instance locking, queue cancellation, and atomic persistence, and eliminated duplicate error reporting on background settings saves.
-
-#### Packaging
-- **Updated `.tar.zst` Bundles**: Release archives (`Legacy-IPA-Manager-1.3.0.tar.zst` and `Legacy-IPA-Manager-1.3.0--self-contained.tar.zst`) now bundle all desktop executables (`IdeviceGui`, `IdeviceIndex`, `CyDownloadRefresh`, `SHSHChecker`, `IdeviceWeb`, `IdeviceUpdater`), `IdeviceShared.Core.dll` / `IdeviceShared.Wpf.dll`, `AfcHelper.exe`, `IdeviceIconHelper.exe`, localized resources, and UTF-8 `SHA256SUMS.txt`.
-
----
+[简体中文](#130-zh) | [English](#130-english)
 
 <a id="130-zh"></a>
 ### 简体中文
 
-此版本将主程序扩展为完整的伴生工具套件——新增离线 Cydia `.deb` 管理、SHSH 备份查询、局域网 Web/OTA 服务与独立更新检查工具，同时完成 10 万行级资料库全量性能专项优化、单文件 SQLite 图标库迁移以及全套件安全与稳定性加固。
+本更新带来了多项重要的新功能，同时包含大量性能优化，bug修复与其他改进。此版本将主程序扩展为完整的伴生工具套件——新增离线 Cydia `.deb` 管理、SHSH 备份查询、局域网 Web/OTA 服务与独立更新检查工具，同时完成 10 万行级资料库全量性能专项优化、单文件 SQLite 图标库迁移以及全套件安全与稳定性加固。
 
 #### 新增（Added）
 - **`CyDownloadRefresh.exe`（离线 Cydia 源与 `.deb` 管理器）**：新增离线 Cydia APT 软件源浏览、Debian 依赖闭包求解、内容寻址 `.deb` 下载池、整源批量下载、自定义分组与 `AutoInstall` 拓扑导出工具，可从主界面工具栏直接打开。
@@ -63,6 +36,33 @@ This release expands Legacy IPA Manager into a complete companion suite with off
 
 #### 打包发布（Packaging）
 - **新版 `.tar.zst` 发布套件**：`Legacy-IPA-Manager-1.3.0.tar.zst` 与 `Legacy-IPA-Manager-1.3.0--self-contained.tar.zst` 现完整打包全部桌面主/伴生程序（含 `IdeviceUpdater.exe`）、`IdeviceShared.Core.dll` / `IdeviceShared.Wpf.dll`、辅助进程、双语资源与 UTF-8 `SHA256SUMS.txt`。
+
+---
+
+<a id="130-english"></a>
+### English
+
+This update brings several major new features, along with extensive performance optimizations, bug fixes, and other improvements. It expands Legacy IPA Manager into a complete companion suite with offline Cydia `.deb` management, SHSH blob lookup, a local LAN Web/OTA server, and an opt-in standalone update checker, alongside a full 100k-row performance overhaul, single-file SQLite icon storage, and broad security/reliability hardening.
+
+#### Added
+- **`CyDownloadRefresh.exe` (Offline Cydia Repo & `.deb` Manager)**: Added a dedicated Cydia APT repository browser (`Browse` / `Library` / `Queue` / `Sources`), Debian dependency closure resolver, content-addressed `.deb` download pool, batch whole-repo archive downloader, custom user groups, and `AutoInstall` topological exporter; launchable directly from the main toolbar.
+- **`SHSHChecker.exe` (SHSH Blob Lookup Companion)**: Added standalone SHSH lookup integrated into the `IdeviceGui` toolbar, prefilling the selected device's model, architecture, and ECID to query blobs automatically, plus a headless `--pipe` JSON mode.
+- **`IdeviceWeb.exe` (LAN Web & OTA Companion)**: Added a local Web server for read-only IPA library browsing and `itms-services://` OTA installs (`/library`, `/ota/request`), local Cydia APT `/repo` serving, and PIN + CSRF-protected `/remote` download triggers routed to `IdeviceIndex`, with opt-in per-directory Windows Firewall rules and safe window-close cleanup.
+- **`IdeviceUpdater.exe` (Standalone Update Checker)**: Added an on-demand update checker & settings companion for portable/non-Store builds (auto-exits when idle; automatically disabled in Microsoft Store MSIX builds).
+- **Unified Companion Infrastructure**: Extracted `IdeviceShared.Core` and `IdeviceShared.Wpf` shared libraries plus unified satellite launching and CLI contracts across all desktop companions, sharing Fluent/Classic live theme switching, dual-language (`en` / `zh-CN`) localization, and portable `<program dir>\data` & `logs` isolation.
+
+#### Performance & Storage
+- **100k-Row Library & Two-Stage Progressive Startup**: Libraries over 500 rows now render an initial 200-row first screen immediately while pre-building the full list off the UI thread and taking over progressively via 3 ms time-sliced `Replace`/`Add` batches without `DataGrid` `Reset` teardown stalls.
+- **Single-File SQLite Icon Store (`data\icons.db`)**: Replaced tens of thousands of loose icon files with a single SQLite blob store (`IconBlobStore`) featuring manual unreferenced-icon cleanup with recent-write protection, paired with a byte-bounded LRU memory cache and automatic off-viewport icon release.
+- **Responsive Scrolling, Search & Startup**: Added adaptive search debouncing, incremental delta library updates without full reloads, idle-time control warmup, lightweight `data\startup-prefs.ini` startup preference caching, and automatic 7-day retention cleanup for archived logs.
+
+#### Security & Reliability
+- **`IdeviceIndex` Safer Updates & Secrets Isolation**: Enforced HTTPS and `.db.sha256` verification by default for remote index updates (with explicit opt-in toggles in the import dialog for legacy HTTP or unverified databases), and moved `aria2c` RPC secrets out of process command-line arguments into an isolated config file.
+- **`IdeviceWeb` LAN Safety & Access Controls**: Added an explicit plaintext HTTP warning banner plus an optional read-only PIN switch for library & remote routes (keeping anonymous Cydia APT `/repo` access intact), CSRF enforcement on `/remote` sign-in, bounded failed-login tracking, `/healthz` restricted to loopback only (use TCP port probing for external monitoring), and validated explicit scan-root configuration.
+- **Parser, Client & Lifecycle Hardening**: Capped Mach-O fat binary header counts during offline IPA parsing, disabled HTTP auto-redirects on SHSH lookup clients (with bounded same-origin HTTPS GET redirects up to 2 hops), added automatic corrupt-DB backup & rebuild on deferred `quick_check` failure, tightened single-instance locking, queue cancellation, and atomic persistence, and eliminated duplicate error reporting on background settings saves.
+
+#### Packaging
+- **Updated `.tar.zst` Bundles**: Release archives (`Legacy-IPA-Manager-1.3.0.tar.zst` and `Legacy-IPA-Manager-1.3.0--self-contained.tar.zst`) now bundle all desktop executables (`IdeviceGui`, `IdeviceIndex`, `CyDownloadRefresh`, `SHSHChecker`, `IdeviceWeb`, `IdeviceUpdater`), `IdeviceShared.Core.dll` / `IdeviceShared.Wpf.dll`, `AfcHelper.exe`, `IdeviceIconHelper.exe`, localized resources, and UTF-8 `SHA256SUMS.txt`.
 
 ---
 

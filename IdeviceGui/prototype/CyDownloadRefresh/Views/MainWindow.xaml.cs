@@ -131,6 +131,7 @@ public partial class MainWindow : Window
         Loaded += (_, _) =>
         {
             SafeFireAndForget.Run(vm.InitializeAsync, "InitializeMain", vm.Log, vm.SetStatus);
+            _ = RunStartupUpdateCheckAsync();
         };
         Closing += OnWindowClosing;
     }
@@ -285,10 +286,64 @@ public partial class MainWindow : Window
         if (_vm is not null) _vm.IsLogHidden = !_vm.IsLogHidden;
     }
 
+    private UpdaterStateSnapshot? _latestUpdateState;
+
+    private async Task RunStartupUpdateCheckAsync()
+    {
+        if (MsixRuntime.IsStoreMode)
+            return;
+
+        try
+        {
+            var resp = await UpdaterClient.AutoCheckAsync();
+            if (!IsLoaded || !resp.Ok || resp.State is null)
+                return;
+
+            _latestUpdateState = resp.State;
+            var result = resp.State.LastResult;
+            if (resp.State.Triggered &&
+                result is { Ok: true, IsUpdateAvailable: true } &&
+                !string.IsNullOrWhiteSpace(result.LatestVersion))
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (!IsLoaded) return;
+                    var msg = Strings.Format(
+                        nameof(Strings.Update_Dialog_MessageFormat),
+                        result.LatestVersion,
+                        result.CurrentVersion);
+                    var choice = AppDialog.Show(
+                        this,
+                        msg,
+                        Strings.Update_Dialog_Title,
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Information);
+                    if (choice == MessageBoxResult.Yes)
+                    {
+                        var targetUrl = string.IsNullOrWhiteSpace(result.ReleaseUrl)
+                            ? resp.State.Config.Url
+                            : result.ReleaseUrl;
+                        _ = UpdaterClient.TryOpenReleasePageAsync(targetUrl, openProgram: null);
+                    }
+                });
+            }
+        }
+        catch
+        {
+            // 启动自动检查更新异常必须全量兜底
+        }
+    }
+
     private void OnOpenSettingsClick(object sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        var win = new SettingsWindow(_vm) { Owner = this };
+        var win = new SettingsWindow(
+            _vm,
+            initialUpdateState: _latestUpdateState,
+            onUpdateStateChanged: s => _latestUpdateState = s)
+        {
+            Owner = this,
+        };
         win.ShowDialog();
     }
 
@@ -317,7 +372,7 @@ public partial class MainWindow : Window
         try
         {
             var win = new SettingsWindow(_vm, initialTabIndex: 0) { Owner = this };
-            if (win.ShowDialog() != true)
+            if (win.ShowDialog() != true && !win.HasAppliedChanges)
                 _vm.SyncTargetPresetSelection();
         }
         finally

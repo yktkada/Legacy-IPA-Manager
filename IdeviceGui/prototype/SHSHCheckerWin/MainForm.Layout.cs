@@ -146,6 +146,12 @@ public sealed partial class MainForm
         _downloadAllButton.Enabled = false;
         _downloadAllButton.Margin = new Padding(8, 0, 0, 0);
 
+        _aboutButton.Text = Strings.Get("K192");
+        _aboutButton.AutoSize = true;
+        _aboutButton.Padding = new Padding(10, 4, 10, 4);
+        _aboutButton.UseVisualStyleBackColor = true;
+        _aboutButton.Margin = new Padding(16, 0, 0, 0);
+
         var buttons = new FlowLayoutPanel
         {
             AutoSize = true,
@@ -156,6 +162,7 @@ public sealed partial class MainForm
         buttons.Controls.Add(_cydiaButton);
         buttons.Controls.Add(_downloadButton);
         buttons.Controls.Add(_downloadAllButton);
+        buttons.Controls.Add(_aboutButton);
 
         grid.Controls.Add(buttons, 1, 5);
         return grid;

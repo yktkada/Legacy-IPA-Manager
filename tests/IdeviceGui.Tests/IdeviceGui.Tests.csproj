@@ -31,6 +31,7 @@
     <ProjectReference Include="..\..\IdeviceGui\prototype\CyDownloadRefresh\CyDownloadRefresh.csproj" />
     <ProjectReference Include="..\..\IdeviceGui\prototype\SHSHCheckerWin\SHSHCheckerWin.csproj" />
     <ProjectReference Include="..\..\IdeviceGui\prototype\IdeviceWeb\IdeviceWeb.csproj" />
+    <ProjectReference Include="..\..\IdeviceGui\prototype\IdeviceUpdater\IdeviceUpdater.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -40,15 +40,10 @@
   <ItemGroup>
     <Compile Include="..\Shared\AppDialog.cs" Link="Views\AppDialog.cs" />
     <Compile Include="..\Shared\AppTheme.cs" Link="Views\AppTheme.cs" />
-    <Compile Include="..\Shared\FluentScrollTrack.cs" Link="Views\FluentScrollTrack.cs" />
     <Compile Include="..\Shared\MsixRuntime.cs" Link="Infrastructure\MsixRuntime.cs" />
     <Compile Include="..\Shared\ShellFolderOpener.cs" Link="Infrastructure\ShellFolderOpener.cs" />
-    <Page Include="..\Shared\Themes\Theme.Legacy.xaml" Link="Themes\Theme.Legacy.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
-    <Page Include="..\Shared\Themes\Theme.Fluent.xaml" Link="Themes\Theme.Fluent.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
+    <Compile Include="..\Shared\UpdaterAboutUiHelper.cs" Link="Infrastructure\UpdaterAboutUiHelper.cs" />
+    <Compile Include="..\Shared\UpdaterClient.cs" Link="Infrastructure\UpdaterClient.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -58,4 +53,13 @@
   <ItemGroup>
     <InternalsVisibleTo Include="IdeviceGui.Tests" />
   </ItemGroup>
+
+  <Target Name="CheckOptionalUpdaterDependency" AfterTargets="Build">
+    <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(OutDir)IdeviceUpdater.exe') And !Exists('$(MSBuildThisFileDirectory)..\IdeviceUpdater\bin\$(Configuration)\net10.0-windows\IdeviceUpdater.exe')"
+             Text="IdeviceUpdater.exe 未找到（$(OutDir)）：Debug 独立构建允许缺失，但更新检查与设置功能不可用。" />
+  </Target>
+  <ItemGroup>
+    <ProjectReference Include="..\IdeviceShared.Wpf\IdeviceShared.Wpf.csproj" />
+  </ItemGroup>
+
 </Project>

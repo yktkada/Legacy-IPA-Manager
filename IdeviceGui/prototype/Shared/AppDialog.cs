@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Shapes;
 
@@ -9,6 +10,8 @@ namespace IdeviceIndex;
 namespace CyDownloadRefresh.Views;
 #elif IDEVICEWEB
 namespace IdeviceWeb.Views;
+#elif IDEVICEUPDATER
+namespace IdeviceUpdater.Views;
 #else
 namespace IdeviceGui.Views;
 #endif
@@ -184,5 +187,60 @@ internal static class AppDialog
         };
         path.SetResourceReference(Shape.FillProperty, brushKey);
         return path;
+    }
+}
+
+/// <summary>
+/// Shared bottom-bar feedback and input-dirty tracking helpers for all Settings windows.
+/// </summary>
+internal static class SettingsFooterHelper
+{
+    public static void UpdateFooterState(
+        Button okButton,
+        Button applyButton,
+        Button cancelButton,
+        TextBlock statusText,
+        bool isBusy,
+        bool isDirty,
+        bool hasApplied,
+        string cancelText,
+        string closeText,
+        string appliedText)
+    {
+        okButton.IsEnabled = !isBusy;
+        applyButton.IsEnabled = !isBusy && isDirty;
+        cancelButton.Content = !isDirty && hasApplied ? closeText : cancelText;
+        if (!isBusy && !isDirty && hasApplied)
+        {
+            statusText.Text = appliedText;
+            statusText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            statusText.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    public static void AttachInputDirtyTracking(
+        UIElement container,
+        Func<object, bool> shouldIgnore,
+        Action markDirty)
+    {
+        container.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, e) =>
+        {
+            if (!shouldIgnore(e.OriginalSource)) markDirty();
+        }), handledEventsToo: true);
+        container.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler((_, e) =>
+        {
+            if (!shouldIgnore(e.OriginalSource)) markDirty();
+        }), handledEventsToo: true);
+        container.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler((_, e) =>
+        {
+            if (!shouldIgnore(e.OriginalSource)) markDirty();
+        }), handledEventsToo: true);
+        container.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((_, e) =>
+        {
+            if (e.OriginalSource is ComboBox && !shouldIgnore(e.OriginalSource)) markDirty();
+        }), handledEventsToo: true);
     }
 }

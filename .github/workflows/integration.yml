@@ -1,0 +1,67 @@
+name: integration
+
+on:
+  schedule:
+    - cron: '30 18 * * *'
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: 'Integration tier to run (integration or multiprocess)'
+        required: false
+        default: 'integration'
+        type: choice
+        options:
+          - integration
+          - multiprocess
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  integration-tests:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/Directory.Build.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Integration Tier Gate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toolkitDir = if (Test-Path 'toolkit') { (Resolve-Path 'toolkit').Path } else { (Resolve-Path 'idevice-toolkit').Path }
+          $selectedTier = if ("${{ inputs.tier }}" -eq 'multiprocess') { 'multiprocess' } else { 'integration' }
+          if (Test-Path 'probe/test_gate.py') {
+            python probe/test_gate.py $selectedTier --toolkit-dir "$toolkitDir" --output Detailed
+          } else {
+            $filterArg = if ($selectedTier -eq 'multiprocess') { 'Category=MultiProcess' } else { 'Category=Integration' }
+            dotnet test tests/IdeviceGui.Tests/IdeviceGui.Tests.csproj -c Release --nologo -p:ToolkitDir="$toolkitDir" -- --filter-trait $filterArg --parallel none --output Detailed
+          }
+          if ($LASTEXITCODE -ne 0) {
+            Get-ChildItem 'tests/IdeviceGui.Tests/bin/Release/net10.0-windows/TestResults' -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Host "=== $($_.Name) ==="
+              Get-Content $_.FullName
+            }
+            exit $LASTEXITCODE
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: integration-test-results
+          path: tests/IdeviceGui.Tests/bin/Release/net10.0-windows/TestResults/
+          if-no-files-found: ignore

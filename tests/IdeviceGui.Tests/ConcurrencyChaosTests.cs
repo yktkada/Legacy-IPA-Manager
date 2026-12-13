@@ -513,9 +513,11 @@ public sealed class ConcurrencyChaosTests
         var prevUiCulture = CultureInfo.CurrentUICulture;
         var prevLang = IndexLanguage.CurrentLanguage;
         var prevTheme = IndexAppTheme.SetActiveConfigForTesting(IndexThemeConfig.Default);
+        var prevSuppressAutoStart = IdeviceIndex.UpdaterClient.OverrideAutoStartDaemonForTests.Value;
 
         try
         {
+            IdeviceIndex.UpdaterClient.OverrideAutoStartDaemonForTests.Value = false;
             IndexLanguage.Apply(null, "en");
 
             var initialDownloadSettings = new DownloadSettings
@@ -539,7 +541,6 @@ public sealed class ConcurrencyChaosTests
             };
 
             IndexerSettings.SaveDownloadSettings(initialDownloadSettings, defaultSettingsPath, AppContext.BaseDirectory);
-            IndexerSettings.SaveAppUpdateSettings(new AppUpdateSettings(false, 7, ""), defaultSettingsPath);
             IndexerSettings.SaveMergeSameBundle(true, defaultSettingsPath);
             IndexerSettings.SaveDisplayLimit(0, defaultSettingsPath);
             if (File.Exists(deadLinksPath))
@@ -799,6 +800,7 @@ public sealed class ConcurrencyChaosTests
         finally
         {
             SqliteConnection.ClearAllPools();
+            IdeviceIndex.UpdaterClient.OverrideAutoStartDaemonForTests.Value = prevSuppressAutoStart;
             IndexAppTheme.SetActiveConfigForTesting(prevTheme);
             IndexLanguage.Apply(null, prevLang);
             CultureInfo.CurrentCulture = prevCulture;

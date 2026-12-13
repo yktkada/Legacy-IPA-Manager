@@ -174,7 +174,12 @@ public sealed class MsixStoreTests
             try { if (Directory.Exists(sandbox)) Directory.Delete(sandbox, recursive: true); } catch { }
         }
     }
+}
 
+[Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
+public sealed class MsixStoreUiTests
+{
     [Fact]
     public void IndexSettingsWindow_InStoreMode_HidesExternalUpdaterAndShowsStoreNotice()
     {

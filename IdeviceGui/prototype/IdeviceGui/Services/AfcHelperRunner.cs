@@ -216,33 +216,28 @@ internal sealed class AfcHelperRunner : IAfcHelper
             var key = line[..separator].Trim();
             var value = line[(separator + 1)..].Trim();
 
-            switch (key.ToLowerInvariant())
+            if (key.Equals(KeyRemoved, StringComparison.OrdinalIgnoreCase))
             {
-                case KeyRemoved:
-                    if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var removed))
-                        parsed.Removed = removed;
-                    break;
-
-                case KeyWarning:
-                    if (value.Length > 0) parsed.Warnings.Add(value);
-                    break;
-
-                case KeyUnreachable:
-                    if (value == "1") parsed.Unreachable = true;
-                    break;
-
-                case KeyTotal:
-                    if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var total))
-                        parsed.Total = total;
-                    break;
-
-                case KeyFree:
-                    if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var free))
-                        parsed.Free = free;
-                    break;
-
-                default:
-                    break;
+                if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var removed))
+                    parsed.Removed = removed;
+            }
+            else if (key.Equals(KeyWarning, StringComparison.OrdinalIgnoreCase))
+            {
+                if (value.Length > 0) parsed.Warnings.Add(value);
+            }
+            else if (key.Equals(KeyUnreachable, StringComparison.OrdinalIgnoreCase))
+            {
+                if (value == "1") parsed.Unreachable = true;
+            }
+            else if (key.Equals(KeyTotal, StringComparison.OrdinalIgnoreCase))
+            {
+                if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var total))
+                    parsed.Total = total;
+            }
+            else if (key.Equals(KeyFree, StringComparison.OrdinalIgnoreCase))
+            {
+                if (long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var free))
+                    parsed.Free = free;
             }
         }
 

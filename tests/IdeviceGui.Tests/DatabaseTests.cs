@@ -406,4 +406,60 @@ public sealed class DatabaseTests
         Assert.True(freelistIncMaint.Vacuumed);
         Assert.True(db.QuickCheck().Ok);
     }
+
+    [Fact]
+    public void 批量失效图标置空与单路径查询_超500批且复用只读连接正常释放()
+    {
+        using var ws = new TestWorkspace("db-batch-clean");
+        var dbPath = ws.Full("library.db");
+        using (var db = AppDatabase.Open(dbPath))
+        {
+            var root = ScanRootStore.Add(db, ws.Root).Row!;
+            var rows = new List<PackageRow>(620);
+            for (var i = 0; i < 620; i++)
+            {
+                var p = Path.Combine(ws.Root, $"app{i}.ipa");
+                rows.Add(new PackageRow
+                {
+                    ScanRootId = root.Id,
+                    FilePath = p,
+                    FileName = $"app{i}.ipa",
+                    NormalizedPath = ScanPaths.Normalize(p),
+                    IdentityKind = IdentityKind.PathFallback,
+                    ParseState = ParseStates.Ok,
+                    ExistsFlag = true,
+                    FirstSeenUtc = "2026-12-12T00:00:00Z",
+                    LastSeenUtc = "2026-12-12T00:00:00Z",
+                    IconKey = i == 0 ? "alive-64" : $"dead{i}-64",
+                });
+            }
+
+            Assert.Equal(620, PackageStore.Save(db, rows));
+            Assert.All(rows, r => Assert.True(r.Id > 0));
+
+            var found = PackageStore.FindByNormalizedPath(db, root.Id, ScanPaths.Normalize(Path.Combine(ws.Root, "app12.ipa")));
+            Assert.NotNull(found);
+            Assert.Equal("app12.ipa", found.FileName);
+
+            var cleared = PackageStore.ClearMissingIconKeys(
+                db,
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "alive-64" });
+            Assert.Equal(619, cleared);
+            Assert.Equal("alive-64", PackageStore.LoadById(db, rows[0].Id)!.IconKey);
+            Assert.Null(PackageStore.LoadById(db, rows[619].Id)!.IconKey);
+
+            // Reentrant db.Read falls back to transient connection without deadlock
+            var nestedCount = db.Read(_ => db.Read(innerConn =>
+            {
+                using var c = innerConn.CreateCommand();
+                c.CommandText = "SELECT COUNT(*) FROM Packages;";
+                return Convert.ToInt64(c.ExecuteScalar());
+            }));
+            Assert.Equal(620, nestedCount);
+        }
+
+        // Dispose 后池/只读连接已完全关闭，可以直接删库文件
+        File.Delete(dbPath);
+        Assert.False(File.Exists(dbPath));
+    }
 }

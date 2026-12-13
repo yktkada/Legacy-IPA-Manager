@@ -102,9 +102,12 @@ public sealed class I4Client : IDisposable
         string raw;
         try
         {
-            using var response = await _http
-                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
+            using var response = await HttpContentReader
+                .GetWithSameOriginHttpsRedirectAsync(_http, url, ct)
                 .ConfigureAwait(false);
+            if (HttpContentReader.IsRedirectStatus(response.StatusCode))
+                return Fail(HttpContentReader.FormatRedirectError(response), "", json, cipher, url, sw.Elapsed);
+
             raw = await HttpContentReader
                 .ReadStringAsync(response, HttpContentReader.MaxQueryResponseBytes, ct)
                 .ConfigureAwait(false);
@@ -262,6 +265,9 @@ public sealed class I4Client : IDisposable
             using var response = await _http
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
                 .ConfigureAwait(false);
+            if (HttpContentReader.IsRedirectStatus(response.StatusCode))
+                return new I4UploadResult(false, HttpContentReader.FormatRedirectError(response), json, url, string.Empty, sw.Elapsed);
+
             var raw = await HttpContentReader
                 .ReadStringAsync(response, HttpContentReader.MaxQueryResponseBytes, ct)
                 .ConfigureAwait(false);
@@ -356,9 +362,23 @@ public sealed class I4Client : IDisposable
 
         try
         {
-            using var response = await _http
-                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
+            using var response = await HttpContentReader
+                .GetWithSameOriginHttpsRedirectAsync(_http, url, ct)
                 .ConfigureAwait(false);
+            if (HttpContentReader.IsRedirectStatus(response.StatusCode))
+            {
+                sw.Stop();
+                return new ShshDownloadResult
+                {
+                    Success = false,
+                    Message = HttpContentReader.FormatRedirectError(response),
+                    RequestUrl = url,
+                    PayloadJson = json,
+                    CipherBase64 = cipher,
+                    Elapsed = sw.Elapsed,
+                };
+            }
+
             var bytes = await HttpContentReader
                 .ReadBytesAsync(response, HttpContentReader.MaxDownloadResponseBytes, ct)
                 .ConfigureAwait(false);

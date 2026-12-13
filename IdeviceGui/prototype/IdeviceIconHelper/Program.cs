@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -36,6 +35,7 @@ internal static class Program
         }
 
         Directory.CreateDirectory(outDir);
+        var fullOutDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outDir));
         var results = new List<IconResult>(bundles.Count);
 
         var rc = IdeviceNative.idevice_new(out var device, udid);
@@ -51,7 +51,7 @@ internal static class Program
         {
             foreach (var bundleId in bundles)
             {
-                results.Add(FetchOneSafe(device, ref client, ref used, bundleId, outDir));
+                results.Add(FetchOneSafe(device, ref client, ref used, bundleId, fullOutDir));
             }
         }
         finally
@@ -79,11 +79,11 @@ internal static class Program
         return 0;
     }
 
-    private static IconResult FetchOneSafe(IntPtr device, ref IntPtr client, ref int used, string bundleId, string outDir)
+    private static IconResult FetchOneSafe(IntPtr device, ref IntPtr client, ref int used, string bundleId, string fullOutDir)
     {
         try
         {
-            return FetchOne(device, ref client, ref used, bundleId, outDir);
+            return FetchOne(device, ref client, ref used, bundleId, fullOutDir);
         }
         catch (Exception ex)
         {
@@ -92,7 +92,7 @@ internal static class Program
         }
     }
 
-    private static IconResult FetchOne(IntPtr device, ref IntPtr client, ref int used, string bundleId, string outDir)
+    private static IconResult FetchOne(IntPtr device, ref IntPtr client, ref int used, string bundleId, string fullOutDir)
     {
         var total = Stopwatch.StartNew();
         var attempts = 0;
@@ -136,7 +136,9 @@ internal static class Program
                     IdeviceNative.free(pngData);
                 }
                 var (width, height) = ReadPngSize(bytes);
-                var path = Path.Combine(outDir, SafeName(bundleId) + ".png");
+                var path = Path.GetFullPath(Path.Combine(fullOutDir, SafeName(bundleId) + ".png"));
+                if (!path.StartsWith(fullOutDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException($"图标输出路径越界：{path}");
                 File.WriteAllBytes(path, bytes);
                 used++;
                 if (used >= BatchSize)
@@ -199,35 +201,14 @@ internal static class Program
         }
     }
 
-    /// <summary>白名单清洗图标文件名，并附带 8 位 SHA-256 后缀防止不同 BundleId 清洗碰撞（M7-2）。</summary>
-    internal static string SafeName(string? bundleId)
-    {
-        var raw = bundleId ?? string.Empty;
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..8];
-        const int maxTotalLength = 120;
-        const int maxPrefixLength = maxTotalLength - 1 - 8;
-        var cleaned = "icon";
-        if (!string.IsNullOrWhiteSpace(raw))
-        {
-            Span<char> buf = stackalloc char[Math.Min(raw.Length, maxPrefixLength)];
-            var len = 0;
-            foreach (var ch in raw)
-            {
-                if (len >= maxPrefixLength) break;
-                buf[len++] = (ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_' or '-')
-                    ? ch
-                    : '_';
-            }
-            var trimmed = new string(buf[..len]).Trim('.');
-            if (trimmed.Length > 0) cleaned = trimmed;
-        }
-        return $"{cleaned}-{hash}";
-    }
+    /// <summary>白名单清洗图标文件名，并附带 8 位 SHA-256 后缀防止不同 BundleId 清洗碰撞（M7-2 / 6.9 P2-1）。</summary>
+    internal static string SafeName(string? bundleId) => IdeviceShared.SafeIconFileName.Build(bundleId);
 
     private static (int? Width, int? Height) ReadPngSize(ReadOnlySpan<byte> data)
     {
         if (data.Length < 24) return (null, null);
-        if (!data[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })) return (null, null);
+        ReadOnlySpan<byte> pngMagic = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        if (!data[..8].SequenceEqual(pngMagic)) return (null, null);
         if (!data.Slice(12, 4).SequenceEqual("IHDR"u8)) return (null, null);
         var width = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(16, 4));
         var height = BinaryPrimitives.ReadUInt32BigEndian(data.Slice(20, 4));
@@ -264,9 +245,9 @@ internal static class Program
             }
         }
 
-        if (string.IsNullOrWhiteSpace(udid) || string.IsNullOrWhiteSpace(outDir) || bundlesFile is null)
+        if (string.IsNullOrWhiteSpace(udid) || udid.IndexOf('\0') >= 0 || string.IsNullOrWhiteSpace(outDir) || bundlesFile is null)
         {
-            error = "必须提供 --udid / --bundles-file / --out";
+            error = "必须提供合法的 --udid / --bundles-file / --out";
             return false;
         }
 

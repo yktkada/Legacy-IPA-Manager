@@ -1,22 +1,112 @@
 using System.Diagnostics;
-using System.Reflection;
+using System.Globalization;
 using System.Windows;
+using IdeviceShared;
+using IdeviceWeb.Infrastructure;
 using IdeviceWeb.Resources;
 
 namespace IdeviceWeb.Views;
 
 public partial class AboutWindow : Window
 {
+    private readonly Action<UpdaterStateSnapshot>? _onUpdateStateChanged;
+    private readonly bool _allowAutoSyncOnLoad;
+    private UpdaterStateSnapshot? _latestUpdateState;
+    private bool _closed;
+
     public AboutWindow()
+        : this(initialUpdateState: null, onUpdateStateChanged: null, allowAutoSyncOnLoad: false)
     {
-        InitializeComponent();
-        var infoVersion = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        var versionText = !string.IsNullOrWhiteSpace(infoVersion)
-            ? infoVersion.Split('+')[0]
-            : Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
-        VersionText.Text = Strings.Format(nameof(Strings.About_VersionFormat), versionText);
     }
+
+    internal AboutWindow(
+        UpdaterStateSnapshot? initialUpdateState,
+        Action<UpdaterStateSnapshot>? onUpdateStateChanged,
+        bool allowAutoSyncOnLoad = true)
+    {
+        _latestUpdateState = initialUpdateState;
+        _onUpdateStateChanged = onUpdateStateChanged;
+        _allowAutoSyncOnLoad = allowAutoSyncOnLoad;
+
+        InitializeComponent();
+        AboutAppIconImage.Source = AppTheme.LoadLargeAppIcon(typeof(AboutWindow).Assembly, minLargePx: 48);
+        VersionText.Text = Strings.Format(
+            nameof(Strings.About_VersionFormat),
+            UpdaterClient.GetCurrentAppVersion());
+
+        var isStore = MsixRuntime.IsStoreMode;
+        UpdateActionsPanel.Visibility = isStore ? Visibility.Collapsed : Visibility.Visible;
+        StoreUpdatesText.Visibility = isStore ? Visibility.Visible : Visibility.Collapsed;
+        ApplyUpdateStateToUi(_latestUpdateState);
+
+        Loaded += (_, _) =>
+        {
+            if (_allowAutoSyncOnLoad)
+                _ = RefreshUpdateStateFromDaemonAsync();
+        };
+        Activated += (_, _) =>
+        {
+            if (_allowAutoSyncOnLoad)
+                _ = RefreshUpdateStateFromDaemonAsync();
+        };
+        Closed += (_, _) => _closed = true;
+    }
+
+    private UpdaterAboutUiTargets CreateUpdateTargets() => new(
+        UpdateBanner,
+        UpdateAvailableText,
+        UpdateStatusText,
+        LastCheckedText,
+        CheckNowButton);
+
+    private static UpdaterAboutUiLabels CreateUpdateLabels() => new(
+        Strings.About_Checking,
+        Strings.About_CheckFailedFormat,
+        Strings.About_LaunchUpdaterFailedFormat,
+        Strings.About_LastCheckedFormat,
+        Strings.About_UpdateAvailableFormat,
+        Strings.About_UpToDateFormat);
+
+    private void UpdateSyncedState(UpdaterStateSnapshot state)
+    {
+        _latestUpdateState = state;
+        _onUpdateStateChanged?.Invoke(state);
+    }
+
+    private Task RefreshUpdateStateFromDaemonAsync()
+        => UpdaterAboutUiHelper.RefreshStateAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            UpdateSyncedState);
+
+    private async void CheckNow_Click(object sender, RoutedEventArgs e)
+        => await UpdaterAboutUiHelper.CheckNowAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            UpdateSyncedState);
+
+    private async void OpenUpdaterSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var theme = AppTheme.ActiveConfig;
+        await UpdaterAboutUiHelper.OpenUpdaterSettingsAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            language: UiLanguage.CurrentLanguage,
+            themeStyle: theme.Style,
+            colorMode: theme.ColorMode);
+    }
+
+    private async void OpenReleasePage_Click(object sender, RoutedEventArgs e)
+        => await UpdaterAboutUiHelper.OpenReleasePageAsync(
+            CreateUpdateTargets(),
+            () => !_closed,
+            _latestUpdateState);
+
+    private void ApplyUpdateStateToUi(UpdaterStateSnapshot? state)
+        => UpdaterAboutUiHelper.ApplyState(CreateUpdateTargets(), CreateUpdateLabels(), state);
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
     {

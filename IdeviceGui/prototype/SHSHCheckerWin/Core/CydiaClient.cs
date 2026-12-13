@@ -111,9 +111,12 @@ public sealed class CydiaClient : IDisposable
         string raw;
         try
         {
-            using var response = await _http
-                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
+            using var response = await HttpContentReader
+                .GetWithSameOriginHttpsRedirectAsync(_http, url, ct)
                 .ConfigureAwait(false);
+            if (HttpContentReader.IsRedirectStatus(response.StatusCode))
+                return Fail(HttpContentReader.FormatRedirectError(response), "", url, sw.Elapsed);
+
             raw = await HttpContentReader
                 .ReadStringAsync(response, HttpContentReader.MaxQueryResponseBytes, ct)
                 .ConfigureAwait(false);
@@ -164,9 +167,20 @@ public sealed class CydiaClient : IDisposable
         string manifest;
         try
         {
-            using var manifestResponse = await _http
-                .GetAsync(manifestUrl, HttpCompletionOption.ResponseHeadersRead, ct)
+            using var manifestResponse = await HttpContentReader
+                .GetWithSameOriginHttpsRedirectAsync(_http, manifestUrl, ct)
                 .ConfigureAwait(false);
+            if (HttpContentReader.IsRedirectStatus(manifestResponse.StatusCode))
+            {
+                return new CydiaDownloadResult
+                {
+                    Success = false,
+                    Message = HttpContentReader.FormatRedirectError(manifestResponse),
+                    ManifestUrl = manifestUrl,
+                    Elapsed = sw.Elapsed,
+                };
+            }
+
             manifest = await HttpContentReader
                 .ReadStringAsync(manifestResponse, HttpContentReader.MaxDownloadResponseBytes, ct)
                 .ConfigureAwait(false);
@@ -234,6 +248,17 @@ public sealed class CydiaClient : IDisposable
             using var response = await _http
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct)
                 .ConfigureAwait(false);
+            if (HttpContentReader.IsRedirectStatus(response.StatusCode))
+            {
+                return new CydiaDownloadResult
+                {
+                    Success = false,
+                    Message = HttpContentReader.FormatRedirectError(response),
+                    ManifestUrl = manifestUrl,
+                    Elapsed = sw.Elapsed,
+                };
+            }
+
             httpOk = response.IsSuccessStatusCode;
             httpCode = (int)response.StatusCode;
             httpReason = response.ReasonPhrase ?? string.Empty;

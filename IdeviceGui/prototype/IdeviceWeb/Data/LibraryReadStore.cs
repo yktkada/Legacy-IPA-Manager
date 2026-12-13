@@ -40,19 +40,25 @@ internal sealed record LibraryPageResult(
 
 internal sealed class LibraryReadStore
 {
+    private const long ScanRootsCacheTtlMs = 5_000;
+
     private readonly string _dbPath;
     private readonly string _iconsDirectory;
-    private readonly IReadOnlyList<string>? _allowedRoots;
+    private readonly Lock _scanRootsLock = new();
+    private string? _cachedScanRootsStamp;
+    private IReadOnlyList<string>? _cachedScanRoots;
+    private bool _cachedScanRootsHasValue;
+    private long _cachedScanRootsExpiresAtMs;
+    private int _scanRootsQueryCount;
 
-    public LibraryReadStore(string dbPath, string iconsDirectory, IReadOnlyList<string>? allowedRoots = null)
+    internal int ScanRootsQueryCount => Volatile.Read(ref _scanRootsQueryCount);
+
+    public LibraryReadStore(string dbPath, string iconsDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dbPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(iconsDirectory);
         _dbPath = Path.GetFullPath(dbPath);
         _iconsDirectory = Path.GetFullPath(iconsDirectory);
-        _allowedRoots = allowedRoots is null
-            ? null
-            : allowedRoots.Where(r => !string.IsNullOrWhiteSpace(r)).Select(NormalizeRootPrefix).ToArray();
     }
 
     public bool IsAvailable => File.Exists(_dbPath);
@@ -199,7 +205,7 @@ internal sealed class LibraryReadStore
         if (canonicalPath is null || !string.Equals(Path.GetExtension(canonicalPath), ".ipa", StringComparison.OrdinalIgnoreCase))
             return false;
 
-        var roots = _allowedRoots ?? LoadEnabledScanRootsIfPresent(conn);
+        var roots = GetEnabledScanRootsSnapshot(conn);
         if (roots is not null && !IsPathUnderAnyRoot(canonicalPath, roots))
             return false;
 
@@ -235,8 +241,47 @@ internal sealed class LibraryReadStore
         }
     }
 
-    private static IReadOnlyList<string>? LoadEnabledScanRootsIfPresent(SqliteConnection conn)
+    private IReadOnlyList<string>? GetEnabledScanRootsSnapshot(SqliteConnection conn)
     {
+        var stamp = ComputeDbFileStamp(_dbPath);
+        var nowMs = Environment.TickCount64;
+        lock (_scanRootsLock)
+        {
+            if (_cachedScanRootsHasValue
+                && string.Equals(_cachedScanRootsStamp, stamp, StringComparison.Ordinal)
+                && nowMs < _cachedScanRootsExpiresAtMs)
+            {
+                return _cachedScanRoots;
+            }
+        }
+
+        var loaded = LoadEnabledScanRootsIfPresent(conn);
+        var updatedAtMs = Environment.TickCount64;
+        lock (_scanRootsLock)
+        {
+            _cachedScanRootsStamp = stamp;
+            _cachedScanRoots = loaded;
+            _cachedScanRootsHasValue = true;
+            _cachedScanRootsExpiresAtMs = updatedAtMs + ScanRootsCacheTtlMs;
+        }
+        return loaded;
+    }
+
+    private static string ComputeDbFileStamp(string dbPath)
+    {
+        static string FileStamp(string path)
+        {
+            if (!File.Exists(path)) return "0:0";
+            var fi = new FileInfo(path);
+            return $"{fi.LastWriteTimeUtc.Ticks}:{fi.Length}";
+        }
+
+        return $"{FileStamp(dbPath)}|{FileStamp(dbPath + "-wal")}";
+    }
+
+    private IReadOnlyList<string>? LoadEnabledScanRootsIfPresent(SqliteConnection conn)
+    {
+        Interlocked.Increment(ref _scanRootsQueryCount);
         using (var tableCmd = conn.CreateCommand())
         {
             tableCmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ScanRoots' LIMIT 1;";

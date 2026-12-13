@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>IdeviceUpdater</AssemblyName>
+    <RootNamespace>IdeviceUpdater</RootNamespace>
+    <AssemblyTitle>Legacy IPA Manager - Updater</AssemblyTitle>
+    <Product>Legacy IPA Manager</Product>
+    <Description>Legacy IPA Manager - Update Checker &amp; Settings</Description>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <DefineConstants>$(DefineConstants);IDEVICEUPDATER</DefineConstants>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="app.ico" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES\*"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES')"
+          Link="LICENSES\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\toolkit\LICENSES\*"
+          Condition="!Exists('$(MSBuildThisFileDirectory)..\..\..\idevice-toolkit\LICENSES') and Exists('$(MSBuildThisFileDirectory)..\..\..\toolkit\LICENSES')"
+          Link="LICENSES\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\LICENSE"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\LICENSE')"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)..\..\..\THIRD_PARTY_NOTICES.md"
+          Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\THIRD_PARTY_NOTICES.md')"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\AppDialog.cs" Link="Views\AppDialog.cs" />
+    <Compile Include="..\Shared\AppTheme.cs" Link="Views\AppTheme.cs" />
+    <Compile Include="..\Shared\MsixRuntime.cs" Link="Infrastructure\MsixRuntime.cs" />
+    <Compile Include="..\Shared\UpdaterClient.cs" Link="UpdaterClient.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdeviceGui.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\IdeviceShared.Wpf\IdeviceShared.Wpf.csproj" />
+  </ItemGroup>
+
+</Project>

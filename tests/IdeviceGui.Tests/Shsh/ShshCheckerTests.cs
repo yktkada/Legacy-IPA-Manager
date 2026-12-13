@@ -357,6 +357,57 @@ public sealed class ShshCheckerTests
     }
 
     [Fact]
+    public async Task Clients_FollowBoundedSameOriginHttpsGetRedirects_AndRejectUnsafeOrPostRedirects()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        // 1. Same-origin HTTPS 302 (1 hop) succeeds on GET
+        var hopCalls = 0;
+        using var sameOriginHandler = new StubHttpMessageHandler(req =>
+        {
+            hopCalls++;
+            if (hopCalls == 1)
+            {
+                var r = new HttpResponseMessage(HttpStatusCode.Redirect);
+                r.Headers.Location = new Uri("/tss@home/api/check/v2/1234567890123", UriKind.Relative);
+                return r;
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json"),
+            };
+        });
+        using var cydiaSame = new CydiaClient(handler: sameOriginHandler);
+        var okRes = await cydiaSame.QueryAsync(1234567890123UL, ct);
+        Assert.True(okRes.Success);
+        Assert.Equal(2, hopCalls);
+
+        // 2. Cross-origin HTTPS 302 rejected with clear localized K191 message
+        using var crossOriginHandler = new StubHttpMessageHandler(_ =>
+        {
+            var r = new HttpResponseMessage(HttpStatusCode.MovedPermanently);
+            r.Headers.Location = new Uri("https://evil.example/redirect");
+            return r;
+        });
+        using var i4Cross = new I4Client(handler: crossOriginHandler);
+        var crossRes = await i4Cross.QueryBackupsAsync(1234567890123UL, "iPhone5,2", ct);
+        Assert.False(crossRes.Success);
+        Assert.Contains("301", crossRes.Message, StringComparison.Ordinal);
+
+        // 3. Too many hops (>2) rejected
+        using var loopHandler = new StubHttpMessageHandler(req =>
+        {
+            var r = new HttpResponseMessage(HttpStatusCode.Found);
+            r.Headers.Location = req.RequestUri;
+            return r;
+        });
+        using var cydiaLoop = new CydiaClient(handler: loopHandler);
+        var loopRes = await cydiaLoop.QueryAsync(1234567890123UL, ct);
+        Assert.False(loopRes.Success);
+        Assert.Contains("302", loopRes.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task PipeMode_BrokenStdout_AndActivationPayloadForwarding_HandleGracefully()
     {
         var ct = TestContext.Current.CancellationToken;

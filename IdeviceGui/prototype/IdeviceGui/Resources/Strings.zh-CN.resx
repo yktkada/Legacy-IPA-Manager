@@ -552,6 +552,12 @@
   <data name="Settings_Button_Cancel" xml:space="preserve">
     <value>取消</value>
   </data>
+  <data name="Settings_Button_Close" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="Settings_Status_Applied" xml:space="preserve">
+    <value>设置已应用。</value>
+  </data>
   <data name="Settings_Button_MoveUp" xml:space="preserve">
     <value>上移</value>
   </data>
@@ -702,6 +708,27 @@
   </data>
   <data name="Settings_Icons_BucketHint" xml:space="preserve">
     <value>图标尺寸跟随网格行高；缓存档位取 16 的倍数。</value>
+  </data>
+  <data name="Settings_Icons_MemoryCacheLimit" xml:space="preserve">
+    <value>内存图标缓冲 (MB)：</value>
+  </data>
+  <data name="Settings_Icons_MemoryCacheLimitToolTip" xml:space="preserve">
+    <value>内存中已解码图标的 LRU 环形缓冲（256-8192 MB，默认 2048 MB）；内存不足时自动清空降档。</value>
+  </data>
+  <data name="Settings_Icons_EvictButton" xml:space="preserve">
+    <value>淘汰未引用图标</value>
+  </data>
+  <data name="Settings_Icons_DiskStatsFormat" xml:space="preserve">
+    <value>磁盘图标库：{0} 条（{1:F1} MB），可回收未引用：{2} 条（{3:F1} MB）</value>
+  </data>
+  <data name="Settings_Icons_EvictConfirmFormat" xml:space="preserve">
+    <value>确定从 icons.db 清理 {0} 条未引用图标（可释放约 {1:F1} MB）？当前资料库在用图标不受影响。</value>
+  </data>
+  <data name="Settings_Icons_EvictDoneFormat" xml:space="preserve">
+    <value>已淘汰 {0} 条未引用图标，释放 {1:F1} MB。</value>
+  </data>
+  <data name="Settings_Icons_EvictNone" xml:space="preserve">
+    <value>当前没有可回收的未引用图标。</value>
   </data>
   <data name="Settings_Log_ToFile" xml:space="preserve">
     <value>写文件日志 logs\app.log</value>
@@ -1104,6 +1131,9 @@
   </data>
   <data name="App_Paths_CopyRetryHint" xml:space="preserve">
     <value>请将程序复制到可写位置后重试。</value>
+  </data>
+  <data name="App_Paths_ProbeDeleteFailedFormat" xml:space="preserve">
+    <value>写入成功，但无法删除探测文件“{0}”（目录可能禁止删除子文件）：{1}</value>
   </data>
   <data name="Device_Product_China" xml:space="preserve">
     <value>（中国大陆）</value>
@@ -1561,7 +1591,7 @@
     <value>许可协议：</value>
   </data>
   <data name="Settings_About_IndexUpdateNote" xml:space="preserve">
-    <value>版本更新检查与在线 IPA 索引在 IdeviceIndex 中提供。</value>
+    <value>在线 IPA 索引在 IdeviceIndex 中提供。</value>
   </data>
   <data name="Settings_About_OpenIndexButton" xml:space="preserve">
     <value>打开 IPA 索引..</value>
@@ -1654,5 +1684,47 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
   </data>
   <data name="Main_IdeviceWeb_LaunchFailedFormat" xml:space="preserve">
     <value>未能启动 IdeviceWeb：{0}</value>
+  </data>
+  <data name="Settings_Status_SaveFailedRevertedFormat" xml:space="preserve">
+    <value>设置未保存，已回退：{0}</value>
+  </data>
+  <data name="Settings_About_CheckNow" xml:space="preserve">
+    <value>立即检查</value>
+  </data>
+  <data name="Settings_About_Checking" xml:space="preserve">
+    <value>正在检查更新…</value>
+  </data>
+  <data name="Settings_About_UpToDateFormat" xml:space="preserve">
+    <value>当前已是最新版本（{0}）。</value>
+  </data>
+  <data name="Settings_About_UpdateAvailableFormat" xml:space="preserve">
+    <value>更新可用：version {0}</value>
+  </data>
+  <data name="Settings_About_CheckFailedFormat" xml:space="preserve">
+    <value>检查更新失败：{0}</value>
+  </data>
+  <data name="Settings_About_OpenReleasePage" xml:space="preserve">
+    <value>打开发布页</value>
+  </data>
+  <data name="Settings_About_OpenUpdaterSettings" xml:space="preserve">
+    <value>更新设置…</value>
+  </data>
+  <data name="Settings_About_LaunchUpdaterFailedFormat" xml:space="preserve">
+    <value>打开更新设置失败：{0}</value>
+  </data>
+  <data name="Settings_About_LastCheckedFormat" xml:space="preserve">
+    <value>上次检查：{0}</value>
+  </data>
+  <data name="Settings_About_StoreManagedUpdates" xml:space="preserve">
+    <value>此 Microsoft Store 版本的应用更新由 Microsoft Store 自动管理。</value>
+  </data>
+  <data name="Update_Dialog_Title" xml:space="preserve">
+    <value>发现新版本</value>
+  </data>
+  <data name="Update_Dialog_MessageFormat" xml:space="preserve">
+    <value>更新可用：version {0}
+当前版本：{1}
+
+是否立即打开发布页面查看更新？</value>
   </data>
 </root>

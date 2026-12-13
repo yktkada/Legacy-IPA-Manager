@@ -109,7 +109,7 @@ internal sealed class ReadbackService : IReadbackService
 
         // ideviceinstaller / libplist 输出可能带 UTF-8 BOM，XDocument 不接受根节点前的 BOM
         var text = xml.TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
-        if (Plist.Parse(Encoding.UTF8.GetBytes(text)) is not List<object?> list)
+        if (Plist.ParseXmlText(text) is not List<object?> list)
             throw new InvalidOperationException("回读输出不是 plist 数组");
 
         var apps = new List<InstalledApp>(list.Count);

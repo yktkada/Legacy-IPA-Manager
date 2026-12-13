@@ -30,6 +30,25 @@ internal sealed class DeviceInfo : ObservableObject
     private BatteryUsage _usage = BatteryUsage.Unknown;
     private BatteryHealth _health = BatteryHealth.Unknown;
     private BatterySpec _spec = BatterySpec.Unknown;
+    private string? _cachedBrushColor;
+    private System.Windows.Media.SolidColorBrush? _cachedColorBrush;
+    private int _updateDepth;
+    private bool _derivedDirty;
+
+    /// <summary>开启批量属性更新：期间只写字段不重复发 27 条派生通知，在 <see cref="EndUpdate"/> 一次合并发出。</summary>
+    public void BeginUpdate() => _updateDepth++;
+
+    /// <summary>结束批量属性更新（支持嵌套）；归零且有变更时统一发一次派生通知。</summary>
+    public void EndUpdate()
+    {
+        if (_updateDepth <= 0) return;
+        _updateDepth--;
+        if (_updateDepth == 0 && _derivedDirty)
+        {
+            _derivedDirty = false;
+            RaiseDerived();
+        }
+    }
 
     /// <summary>信息行字段配置（M4-b4 接口预留：设置面板以后接；启动时由 ViewModel 从 Settings 读入）。</summary>
     public static IReadOnlyList<DeviceInfoFieldSetting> Fields { get; set; } = DeviceInfoFields.Default;
@@ -176,12 +195,21 @@ internal sealed class DeviceInfo : ObservableObject
     /// <summary>颜色是 hex 时才画色块（与 iOS 版本无关，按值判断）。</summary>
     public bool HasColorSwatch => IsHexColor(_color);
 
-    /// <summary>色块画刷（<c>#RRGGBB</c> / <c>#RGB</c> / 省略 <c>#</c>）；不是 hex 给 null。</summary>
+    /// <summary>色块画刷（<c>#RRGGBB</c> / <c>#RGB</c> / 省略 <c>#</c>）；不是 hex 给 null（按颜色串缓存冻结画刷）。</summary>
     public object? ColorBrush
     {
         get
         {
-            if (!IsHexColor(_color)) return null;
+            if (string.Equals(_cachedBrushColor, _color, StringComparison.Ordinal))
+                return _cachedColorBrush;
+
+            _cachedBrushColor = _color;
+            if (!IsHexColor(_color))
+            {
+                _cachedColorBrush = null;
+                return null;
+            }
+
             var hex = _color.StartsWith('#') ? _color[1..] : _color;
             if (hex.Length == 3)
             {
@@ -193,10 +221,12 @@ internal sealed class DeviceInfo : ObservableObject
                 var brush = new System.Windows.Media.SolidColorBrush(
                     (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString("#" + hex));
                 brush.Freeze();
+                _cachedColorBrush = brush;
                 return brush;
             }
             catch (FormatException)
             {
+                _cachedColorBrush = null;
                 return null;
             }
         }
@@ -326,9 +356,6 @@ internal sealed class DeviceInfo : ObservableObject
         RaiseDerived();
     }
 
-    /// <summary>字段配置变化后由 ViewModel 调一次，刷新信息行与 ToolTip。</summary>
-    public void RefreshInfo() => RaiseDerived();
-
     // 让切换条 / 列表的 UIA 名称与界面文字一致（AGENTS §6.3）
     public override string ToString() => ShortName;
 
@@ -369,6 +396,12 @@ internal sealed class DeviceInfo : ObservableObject
 
     private void RaiseDerived()
     {
+        if (_updateDepth > 0)
+        {
+            _derivedDirty = true;
+            return;
+        }
+
         OnPropertyChanged(nameof(VersionText));
         OnPropertyChanged(nameof(SpaceText));
         OnPropertyChanged(nameof(ColorText));

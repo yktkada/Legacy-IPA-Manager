@@ -38,22 +38,16 @@
     <Compile Include="..\Shared\AlphabetJumpBar.cs" Link="AlphabetJumpBar.cs" />
     <Compile Include="..\Shared\AppDialog.cs" Link="AppDialog.cs" />
     <Compile Include="..\Shared\AppTheme.cs" Link="AppTheme.cs" />
-    <Compile Include="..\Shared\FluentScrollTrack.cs" Link="FluentScrollTrack.cs" />
     <Compile Include="..\Shared\LicenseDialogWindow.xaml.cs" Link="LicenseDialogWindow.xaml.cs">
       <DependentUpon>LicenseDialogWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="..\Shared\MenuShortcutIcons.cs" Link="MenuShortcutIcons.cs" />
     <Compile Include="..\Shared\MsixRuntime.cs" Link="MsixRuntime.cs" />
-    <Compile Include="..\Shared\QueueProgressHelper.cs" Link="QueueProgressHelper.cs" />
     <Compile Include="..\Shared\ResponsiveToolbarWrapPanel.cs" Link="ResponsiveToolbarWrapPanel.cs" />
     <Compile Include="..\Shared\ShellFolderOpener.cs" Link="ShellFolderOpener.cs" />
+    <Compile Include="..\Shared\UpdaterAboutUiHelper.cs" Link="UpdaterAboutUiHelper.cs" />
+    <Compile Include="..\Shared\UpdaterClient.cs" Link="UpdaterClient.cs" />
     <Page Include="..\Shared\LicenseDialogWindow.xaml" Link="LicenseDialogWindow.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
-    <Page Include="..\Shared\Themes\Theme.Legacy.xaml" Link="Themes\Theme.Legacy.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
-    <Page Include="..\Shared\Themes\Theme.Fluent.xaml" Link="Themes\Theme.Fluent.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
   </ItemGroup>
@@ -75,5 +69,11 @@
           SkipUnchangedFiles="true" Condition="Exists('%(SqliteNativeFiles.FullPath)')" />
     <Warning Condition="!Exists('$(OutDir)e_sqlite3.dll')"
              Text="找不到 e_sqlite3.dll（$(OutDir)e_sqlite3.dll）：索引库将无法打开。" />
+    <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(OutDir)IdeviceUpdater.exe') And !Exists('$(MSBuildThisFileDirectory)..\IdeviceUpdater\bin\$(Configuration)\net10.0-windows\IdeviceUpdater.exe')"
+             Text="IdeviceUpdater.exe 未找到（$(OutDir)）：Debug 独立构建允许缺失，但更新检查与设置功能不可用。" />
   </Target>
+  <ItemGroup>
+    <ProjectReference Include="..\IdeviceShared.Wpf\IdeviceShared.Wpf.csproj" />
+  </ItemGroup>
+
 </Project>

@@ -71,9 +71,9 @@ public sealed class XamlHandlerTests
         var mainXaml = File.ReadAllText(Path.Combine(
             root, "IdeviceGui", "prototype", "IdeviceGui", "Views", "MainWindow.xaml"));
         var fluentXaml = File.ReadAllText(Path.Combine(
-            root, "IdeviceGui", "prototype", "Shared", "Themes", "Theme.Fluent.xaml"));
+            root, "IdeviceGui", "prototype", "IdeviceShared.Wpf", "Themes", "Theme.Fluent.xaml"));
         var legacyXaml = File.ReadAllText(Path.Combine(
-            root, "IdeviceGui", "prototype", "Shared", "Themes", "Theme.Legacy.xaml"));
+            root, "IdeviceGui", "prototype", "IdeviceShared.Wpf", "Themes", "Theme.Legacy.xaml"));
 
         var tabStart = fluentXaml.IndexOf("<ControlTemplate x:Key=\"Theme_DeviceTabTemplate\"", StringComparison.Ordinal);
         var tabEnd = fluentXaml.IndexOf("</ControlTemplate>", tabStart, StringComparison.Ordinal);

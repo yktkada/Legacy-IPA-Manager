@@ -2,6 +2,7 @@ using System.IO;
 using System.Threading;
 using System.Windows;
 using IdeviceIndex.Resources;
+using IdeviceShared;
 
 namespace IdeviceIndex;
 
@@ -34,18 +35,31 @@ public partial class App : Application
         if (e.Args.Any(a => string.Equals(a, IndexerSettings.AllowTestDataDirArg, StringComparison.OrdinalIgnoreCase)))
             IndexerSettings.AllowDataDirectoryOverride = true;
 
+        var rawPipeName = GetArgument(e.Args, "--pipe-name");
+        var testPipeName = IndexerSettings.AllowDataDirectoryOverride
+            && !string.IsNullOrWhiteSpace(rawPipeName)
+            && rawPipeName.StartsWith("IdeviceGui.Test.", StringComparison.Ordinal)
+            ? rawPipeName
+            : null;
+        var isTestMode = IndexerSettings.AllowDataDirectoryOverride || testPipeName is not null;
+        var mutexName = testPipeName is null ? SingleInstanceMutexName : $"{SingleInstanceMutexName}.{testPipeName}";
+
         var cliLang = GetArgument(e.Args, "--lang");
         UiLanguage.Apply(cliLang, UiLanguage.SystemSetting);
 
         // Acquire session-scoped single-instance mutex BEFORE any disk read/write.
-        if (!TryAcquireSingleInstanceMutex(SingleInstanceMutexName, out _singleInstance))
+        if (!TryAcquireSingleInstanceMutex(mutexName, out _singleInstance))
         {
-            MessageBox.Show(
-                Strings.App_SingleInstance_AlreadyRunning,
-                Strings.App_SingleInstance_Title,
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            Shutdown(0);
+            LogIndexStartupDiagnostic("SingleInstance", Strings.App_SingleInstance_AlreadyRunning);
+            if (!isTestMode)
+            {
+                MessageBox.Show(
+                    Strings.App_SingleInstance_AlreadyRunning,
+                    Strings.App_SingleInstance_Title,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            Shutdown(isTestMode ? 1 : 0);
             return;
         }
 
@@ -53,11 +67,20 @@ public partial class App : Application
         if (!TryUseProgramTempDirectory(AppContext.BaseDirectory, out var tempWarning) &&
             !string.IsNullOrWhiteSpace(tempWarning))
         {
-            MessageBox.Show(
-                tempWarning,
-                Strings.App_Title,
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+            LogIndexStartupDiagnostic("TempDir", tempWarning);
+            if (!isTestMode)
+            {
+                MessageBox.Show(
+                    tempWarning,
+                    Strings.App_Title,
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+            else
+            {
+                Shutdown(1);
+                return;
+            }
         }
 
         var savedLang = IndexerSettings.LoadLanguage();
@@ -72,17 +95,21 @@ public partial class App : Application
 
         try
         {
-            var window = new MainWindow(resolvedDbPath, probeDbOnLoad: true);
+            var window = new MainWindow(resolvedDbPath, probeDbOnLoad: true, webDownloadPipeName: testPipeName);
             MainWindow = window;
             window.Show();
         }
         catch (Exception ex)
         {
-            AppDialog.Show(
-                Strings.Format(nameof(Strings.App_DbOpenFailedFormat), ex.Message),
-                Strings.App_Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            LogIndexStartupDiagnostic("MainWindow", ex.ToString());
+            if (!isTestMode)
+            {
+                AppDialog.Show(
+                    Strings.Format(nameof(Strings.App_DbOpenFailedFormat), ex.Message),
+                    Strings.App_Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            }
             AppTheme.Shutdown();
-            Shutdown(3);
+            Shutdown(isTestMode ? 1 : 3);
         }
     }
 
@@ -93,19 +120,62 @@ public partial class App : Application
         try
         {
             Directory.CreateDirectory(tmpDir);
-            var probe = Path.Combine(tmpDir, $".write-probe-{Environment.ProcessId}-{Guid.NewGuid():N}");
-            using (File.Create(probe)) { }
-            File.Delete(probe);
+            var dirProbe = DirectoryWriteProbe.ProbeDirectory(tmpDir);
+            if (!dirProbe.Ok)
+            {
+                warningMessage = Strings.Format(nameof(Strings.App_TempDirWarningFormat), tmpDir, dirProbe.FormatMessage());
+                return false;
+            }
 
+            var prevTemp = Environment.GetEnvironmentVariable("TEMP");
+            var prevTmp = Environment.GetEnvironmentVariable("TMP");
+            var prevSqlite = Environment.GetEnvironmentVariable("SQLITE_TMPDIR");
             Environment.SetEnvironmentVariable("TEMP", tmpDir);
             Environment.SetEnvironmentVariable("TMP", tmpDir);
             Environment.SetEnvironmentVariable("SQLITE_TMPDIR", tmpDir);
+
+            var sqliteProbe = SqliteWriteProbe.ProbeWalRoundtrip(tmpDir);
+            if (!sqliteProbe.Ok)
+            {
+                Environment.SetEnvironmentVariable("TEMP", prevTemp);
+                Environment.SetEnvironmentVariable("TMP", prevTmp);
+                Environment.SetEnvironmentVariable("SQLITE_TMPDIR", prevSqlite);
+                warningMessage = Strings.Format(nameof(Strings.App_TempDirWarningFormat), tmpDir, sqliteProbe.FormatMessage());
+                return false;
+            }
+
             return true;
         }
         catch (Exception ex)
         {
             warningMessage = Strings.Format(nameof(Strings.App_TempDirWarningFormat), tmpDir, ex.Message);
             return false;
+        }
+    }
+
+    private static void LogIndexStartupDiagnostic(string context, string message)
+    {
+        try
+        {
+            Console.Error.WriteLine($"[IdeviceIndex] [{context}] {message}");
+        }
+        catch
+        {
+            // best-effort stderr
+        }
+
+        try
+        {
+            var logsDir = Path.Combine(IndexerSettings.GetWritableRoot(AppContext.BaseDirectory), "logs");
+            Directory.CreateDirectory(logsDir);
+            var logPath = Path.Combine(logsDir, "index-startup.log");
+            File.AppendAllText(
+                logPath,
+                $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff}] [{context}] {message.ReplaceLineEndings(" | ")}{Environment.NewLine}");
+        }
+        catch
+        {
+            // best-effort startup log
         }
     }
 

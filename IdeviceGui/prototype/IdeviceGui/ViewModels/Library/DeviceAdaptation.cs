@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using IdeviceGui.Services.Parsing;
 
 namespace IdeviceGui.ViewModels.Library;
@@ -77,11 +78,27 @@ internal static class DeviceAdaptation
 
     private enum PadTier { NonRetina, Retina }
 
+    private const int DescribeCacheMaxEntries = 4096;
+    private static readonly ConcurrentDictionary<(string Family, string EvidenceJson, bool UseRetinaText), string> DescribeCache = new();
+
     /// <summary>按原始 family + 证据 JSON 出显示串（`LibraryRow.DeviceFamilyText`）。</summary>
     public static string Describe(string? family, string? evidenceJson, bool useRetinaText = true)
     {
+        var fam = (family ?? "").Trim();
+        var json = evidenceJson ?? "";
+        var key = (fam, json, useRetinaText);
+        if (DescribeCache.TryGetValue(key, out var cached)) return cached;
+
+        var computed = ComputeDescribe(fam, json, useRetinaText);
+        if (DescribeCache.Count >= DescribeCacheMaxEntries) DescribeCache.Clear();
+        DescribeCache.TryAdd(key, computed);
+        return computed;
+    }
+
+    private static string ComputeDescribe(string fam, string evidenceJson, bool useRetinaText)
+    {
         var evidence = LaunchEvidenceCodec.Parse(evidenceJson);
-        return (family ?? "").Trim() switch
+        return fam switch
         {
             "iPhone" => PhoneText(JudgePhone(evidence)),
             "iPad" => PadText(JudgePad(evidence), useRetinaText),

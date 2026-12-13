@@ -15,7 +15,7 @@ internal enum IndexSettingsGroup
 
 /// <summary>
 /// 设置窗口草稿与批量读写模型（纯逻辑，支持无 UI 单元测试）。
-/// 覆盖 docs/12 §3.4.1 全部设置项、`Ui.Language`、`Ui.ThemeStyle`、`Ui.ColorMode`、`Ui.MicaBackdrop`、`Ui.ClickSpring`、`Layout.RightSections`、`Queue.Columns`、`Security.AllowOutsideProgramDirWrite` 与 `Update.*`。
+/// 覆盖 docs/12 §3.4.1 全部设置项、`Ui.Language`、`Ui.ThemeStyle`、`Ui.ColorMode`、`Ui.MicaBackdrop`、`Ui.ClickSpring`、`Layout.RightSections`、`Queue.Columns` 与 `Security.AllowOutsideProgramDirWrite`。
 /// </summary>
 internal sealed class IndexSettingsDraft
 {
@@ -28,7 +28,6 @@ internal sealed class IndexSettingsDraft
     public IReadOnlyList<DownloadQueueColumnSetting> QueueColumns { get; set; } = DownloadQueueColumns.Default;
     public DownloadSettings Download { get; set; } = DownloadSettings.CreateDefault();
     public bool AllowOutsideProgramDirWrite { get; set; }
-    public AppUpdateSettings Update { get; set; } = AppUpdateSettings.Default;
 
     public static IndexSettingsDraft Load(string? settingsPath = null, string? programDir = null)
     {
@@ -44,7 +43,6 @@ internal sealed class IndexSettingsDraft
             QueueColumns = IndexerSettings.LoadQueueColumns(settingsPath).OrderBy(c => c.Order).ToList(),
             Download = IndexerSettings.LoadDownloadSettings(settingsPath, programDir),
             AllowOutsideProgramDirWrite = IndexerSettings.LoadAllowOutsideProgramDirWrite(settingsPath),
-            Update = IndexerSettings.LoadAppUpdateSettings(settingsPath),
         };
     }
 
@@ -59,7 +57,6 @@ internal sealed class IndexSettingsDraft
         QueueColumns = QueueColumns.ToList(),
         Download = Download with { },
         AllowOutsideProgramDirWrite = AllowOutsideProgramDirWrite,
-        Update = (Update ?? AppUpdateSettings.Default) with { },
     };
 
     public void Save(string? settingsPath = null, string? programDir = null)
@@ -70,7 +67,6 @@ internal sealed class IndexSettingsDraft
         Theme = (Theme ?? ThemeConfig.Default).Normalize();
         DisplayLimit = IndexerSettings.NormalizeDisplayLimit(DisplayLimit);
         OpenLinkProgram = (OpenLinkProgram ?? "").Trim();
-        Update = (Update ?? AppUpdateSettings.Default).Normalize();
 
         var currentLayout = IndexerSettings.LoadLayout(settingsPath);
         var updatedLayout = currentLayout with { RightSections = ReindexSections(RightSections) };
@@ -84,7 +80,6 @@ internal sealed class IndexSettingsDraft
         IndexerSettings.SaveQueueColumns(ReindexQueueColumns(QueueColumns), settingsPath);
         IndexerSettings.SaveAllowOutsideProgramDirWrite(AllowOutsideProgramDirWrite, settingsPath);
         IndexerSettings.SaveDownloadSettings(normalizedDownload, settingsPath, programDir);
-        IndexerSettings.SaveAppUpdateSettings(Update, settingsPath);
     }
 
     public void ResetGroup(IndexSettingsGroup group, string? programDir = null)
@@ -148,7 +143,6 @@ internal sealed class IndexSettingsDraft
                 break;
 
             case IndexSettingsGroup.About:
-                Update = AppUpdateSettings.Default;
                 break;
         }
     }

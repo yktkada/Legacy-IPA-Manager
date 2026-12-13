@@ -580,6 +580,12 @@
   <data name="Settings_Button_Cancel" xml:space="preserve">
     <value>Cancel</value>
   </data>
+  <data name="Settings_Button_Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="Settings_Status_Applied" xml:space="preserve">
+    <value>Changes applied.</value>
+  </data>
   <data name="Settings_General_Language" xml:space="preserve">
     <value>Interface Language</value>
   </data>
@@ -1092,23 +1098,17 @@ Artwork:
   <data name="License_Dialog_OpenFileFailedFormat" xml:space="preserve">
     <value>Could not launch Notepad ({1}). Open {0} with a text editor.</value>
   </data>
-  <data name="Settings_About_UpdatesSection" xml:space="preserve">
-    <value>Updates</value>
-  </data>
-  <data name="Settings_About_UpdateEnabled" xml:space="preserve">
-    <value>Automatically check for updates in the background on startup</value>
-  </data>
-  <data name="Settings_About_IntervalDays" xml:space="preserve">
-    <value>Check interval</value>
-  </data>
-  <data name="Settings_About_IntervalDaysUnit" xml:space="preserve">
-    <value>days</value>
-  </data>
-  <data name="Settings_About_UpdateUrl" xml:space="preserve">
-    <value>Update check URL</value>
-  </data>
   <data name="Settings_About_CheckNow" xml:space="preserve">
     <value>Check Now</value>
+  </data>
+  <data name="Settings_About_OpenUpdaterSettings" xml:space="preserve">
+    <value>Update Settings...</value>
+  </data>
+  <data name="Settings_About_LaunchUpdaterFailedFormat" xml:space="preserve">
+    <value>Failed to open update settings: {0}</value>
+  </data>
+  <data name="Settings_About_LastCheckedFormat" xml:space="preserve">
+    <value>Last checked: {0}</value>
   </data>
   <data name="Settings_About_Checking" xml:space="preserve">
     <value>Checking for updates...</value>

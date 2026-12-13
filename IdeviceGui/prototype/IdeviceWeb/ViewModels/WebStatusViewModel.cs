@@ -720,6 +720,7 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
 
             if (lastError is not null)
             {
+                var shouldStop = false;
                 lock (_persistLock)
                 {
                     // Preserve unsaved snapshot if no newer change arrived so subsequent saves retry.
@@ -727,7 +728,7 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
                     if (ReferenceEquals(_pendingSettings, next))
                     {
                         _isDrainingSettings = false;
-                        break;
+                        shouldStop = true;
                     }
                 }
 
@@ -745,7 +746,9 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
                 {
                     FeedbackMessage = msg;
                 }
-                return;
+
+                if (shouldStop)
+                    return;
             }
         }
     }

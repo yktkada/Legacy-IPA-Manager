@@ -81,4 +81,28 @@ public sealed class ProcessRunnerTests
         Assert.Equal("line-40", result.StdOutLines[^1]);
         Assert.Equal("err-40", result.StdErrLines[^1]);
     }
+
+    [Fact]
+    public async Task 超出输出上限时_截断内存缓冲且不阻塞实时行回调()
+    {
+        var callbackCount = 0;
+        var options = new ProcessRunOptions
+        {
+            FileName = "cmd.exe",
+            Arguments = new[] { "/c", "for /L %i in (1,1,20) do @echo row-%i" },
+            IdleTimeout = TimeSpan.FromSeconds(5),
+            TotalTimeout = TimeSpan.FromSeconds(10),
+            ExcludeFromKillAll = true,
+            MaxCapturedLines = 5,
+            OnStdOutLine = _ => Interlocked.Increment(ref callbackCount),
+        };
+
+        var result = await ProcessRunner.RunAsync(options, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ProcessStopReason.Exited, result.StopReason);
+        Assert.Equal(0, result.ExitCode);
+        Assert.Equal(20, callbackCount);
+        Assert.Equal(6, result.StdOutLines.Count);
+        Assert.Equal(ProcessRunner.TruncatedMarkerLine, result.StdOutLines[^1]);
+    }
 }

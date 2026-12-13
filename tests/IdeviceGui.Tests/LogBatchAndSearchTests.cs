@@ -207,6 +207,31 @@ public sealed class LogBatchAndSearchTests
         vm.FlushLogBatchNow();          // 清空后再刷，不应把待上屏行放回来
         Assert.Empty(vm.LogLines);
     }
+
+    [Fact]
+    public void 日志缓冲_超过2000行后O1覆盖旧行且批量上屏仅触发单次集合变更()
+    {
+        var timer = new ManualUiTimer();
+        var vm = NewVm(timer);
+
+        var changeEvents = 0;
+        vm.LogLines.CollectionChanged += (_, _) => changeEvents++;
+
+        for (var i = 0; i < MainViewModel.MaxLogLines + 125; i++)
+            vm.AppendLogForTest($"row-{i}", LogKind.End);
+
+        Assert.Equal(MainViewModel.MaxLogLines, vm.AllLogLines.Count);
+        Assert.Equal("row-125", vm.AllLogLines[0].Text);
+        Assert.Equal($"row-{MainViewModel.MaxLogLines + 124}", vm.AllLogLines[^1].Text);
+
+        changeEvents = 0;
+        timer.FireAll();
+
+        Assert.Equal(1, changeEvents);
+        Assert.Equal(MainViewModel.MaxLogLines, vm.LogLines.Count);
+        Assert.Equal("row-125", vm.LogLines[0].Text);
+        Assert.Equal($"row-{MainViewModel.MaxLogLines + 124}", vm.LogLines[^1].Text);
+    }
 }
 
 /// <summary>测试用计时器：只登记，不自动执行；手动 FireAll 推进"时钟"。</summary>

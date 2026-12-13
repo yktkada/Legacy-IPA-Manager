@@ -28,7 +28,43 @@ internal static class PngCodec
 
     /// <summary>是否是 CgBI（第一个 chunk 是 CgBI）。</summary>
     public static bool IsCgbi(ReadOnlySpan<byte> data) =>
-        IsPng(data) && data.Length >= 16 && Encoding.ASCII.GetString(data[12..16]) == "CgBI";
+        IsPng(data) && data.Length >= 16 && data.Slice(12, 4).SequenceEqual("CgBI"u8);
+
+    /// <summary>从 PNG 文件头（含 CgBI）解析宽高与 CgBI 标记；不解像素。</summary>
+    public static bool TryReadIhdrDimensions(
+        ReadOnlySpan<byte> head,
+        out int width,
+        out int height,
+        out bool isCgbi)
+    {
+        width = 0;
+        height = 0;
+        isCgbi = false;
+        if (!IsPng(head) || head.Length < 24) return false;
+        isCgbi = IsCgbi(head);
+
+        var offset = 8;
+        while (offset <= head.Length - 12)
+        {
+            var length = BinaryPrimitives.ReadUInt32BigEndian(head.Slice(offset, 4));
+            var typeSpan = head.Slice(offset + 4, 4);
+            if (typeSpan.SequenceEqual("IHDR"u8))
+            {
+                if (length < 13 || offset + 16 > head.Length) return false;
+                var w = BinaryPrimitives.ReadUInt32BigEndian(head.Slice(offset + 8, 4));
+                var h = BinaryPrimitives.ReadUInt32BigEndian(head.Slice(offset + 12, 4));
+                if (w == 0 || h == 0 || w > int.MaxValue || h > int.MaxValue) return false;
+                width = (int)w;
+                height = (int)h;
+                return true;
+            }
+
+            if (length > (uint)(head.Length - offset - 12)) break;
+            offset += 12 + (int)length;
+        }
+
+        return false;
+    }
 
     /// <summary>解码 PNG / CgBI 到 RGBA8888。只支持 8 位、非隔行、color type 2/6。</summary>
     public static DecodedPng Decode(byte[] data)
@@ -51,25 +87,25 @@ internal static class PngCodec
             var lengthU = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(offset, 4));
             if (lengthU > (uint)(data.Length - offset - 12)) throw new InvalidDataException("PNG chunk 越界");
             var length = (int)lengthU;
-            var type = Encoding.ASCII.GetString(data, offset + 4, 4);
+            var typeSpan = data.AsSpan(offset + 4, 4);
             var body = data.AsSpan(offset + 8, length);
-            switch (type)
+            if (typeSpan.SequenceEqual("IHDR"u8))
             {
-                case "IHDR":
-                    if (length < 13) throw new InvalidDataException("PNG IHDR 长度不足");
-                    ihdr = body.ToArray();
-                    width = BinaryPrimitives.ReadInt32BigEndian(body[..4]);
-                    height = BinaryPrimitives.ReadInt32BigEndian(body[4..8]);
-                    bitDepth = body[8];
-                    colorType = body[9];
-                    interlace = body[12];
-                    break;
-                case "IDAT":
-                    idat.Write(body);
-                    break;
-                case "IEND":
-                    done = true;
-                    break;
+                if (length < 13) throw new InvalidDataException("PNG IHDR 长度不足");
+                ihdr = body.ToArray();
+                width = BinaryPrimitives.ReadInt32BigEndian(body[..4]);
+                height = BinaryPrimitives.ReadInt32BigEndian(body[4..8]);
+                bitDepth = body[8];
+                colorType = body[9];
+                interlace = body[12];
+            }
+            else if (typeSpan.SequenceEqual("IDAT"u8))
+            {
+                idat.Write(body);
+            }
+            else if (typeSpan.SequenceEqual("IEND"u8))
+            {
+                done = true;
             }
 
             offset += 12 + length;
@@ -264,15 +300,13 @@ internal static class PngCodec
             return rgba;
         }
 
+        if (!cgbi)
+            return (byte[])pixels.Clone();
+
         for (var i = 0; i < count; i++)
         {
             var s = i * 4;
             var d = i * 4;
-            if (!cgbi)
-            {
-                Buffer.BlockCopy(pixels, s, rgba, d, 4);
-                continue;
-            }
 
             // CgBI：BGRA + 预乘 alpha → RGBA 反预乘
             int b = pixels[s], g = pixels[s + 1], r = pixels[s + 2], a = pixels[s + 3];
@@ -321,6 +355,15 @@ internal static class PngCodec
 
         if (source.Width <= width && source.Height <= height) return source;
 
+        var x0s = new int[width];
+        var x1s = new int[width];
+        for (var x = 0; x < width; x++)
+        {
+            var x0 = x * source.Width / width;
+            x0s[x] = x0;
+            x1s[x] = Math.Max(x0 + 1, (x + 1) * source.Width / width);
+        }
+
         var output = new byte[width * height * 4];
         for (var y = 0; y < height; y++)
         {
@@ -328,8 +371,8 @@ internal static class PngCodec
             var y1 = Math.Max(y0 + 1, (y + 1) * source.Height / height);
             for (var x = 0; x < width; x++)
             {
-                var x0 = x * source.Width / width;
-                var x1 = Math.Max(x0 + 1, (x + 1) * source.Width / width);
+                var x0 = x0s[x];
+                var x1 = x1s[x];
                 // 在**预乘**空间求平均，否则透明/半透明边缘会发黑（彩色边）：
                 // 全透明像素的 RGB 可能是 0，直接平均会把周围颜色拉暗。
                 long r = 0, g = 0, b = 0, a = 0;
@@ -400,18 +443,33 @@ internal static class PngCodec
 
         using var output = new MemoryStream();
         output.Write(Signature);
-        WriteChunk(output, "IHDR", ihdr);
-        WriteChunk(output, "IDAT", compressed);
-        WriteChunk(output, "IEND", Array.Empty<byte>());
+        WriteChunk(output, "IHDR"u8, ihdr);
+        WriteChunk(output, "IDAT"u8, compressed);
+        WriteChunk(output, "IEND"u8, ReadOnlySpan<byte>.Empty);
         return output.ToArray();
     }
 
-    private static void WriteChunk(Stream stream, string type, byte[] body)
+    private static readonly uint[] CrcTable = BuildCrcTable();
+
+    private static uint[] BuildCrcTable()
+    {
+        var table = new uint[256];
+        for (uint n = 0; n < 256; n++)
+        {
+            var c = n;
+            for (var k = 0; k < 8; k++)
+                c = (c & 1) != 0 ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+            table[n] = c;
+        }
+
+        return table;
+    }
+
+    private static void WriteChunk(Stream stream, ReadOnlySpan<byte> typeBytes, ReadOnlySpan<byte> body)
     {
         Span<byte> length = stackalloc byte[4];
         BinaryPrimitives.WriteInt32BigEndian(length, body.Length);
         stream.Write(length);
-        var typeBytes = Encoding.ASCII.GetBytes(type);
         stream.Write(typeBytes);
         stream.Write(body);
         var crc = Crc32(typeBytes, body);
@@ -420,22 +478,11 @@ internal static class PngCodec
         stream.Write(crcBytes);
     }
 
-    private static uint Crc32(byte[] type, byte[] body)
+    private static uint Crc32(ReadOnlySpan<byte> type, ReadOnlySpan<byte> body)
     {
         var crc = 0xFFFFFFFFu;
-        foreach (var b in type) crc = Update(crc, b);
-        foreach (var b in body) crc = Update(crc, b);
+        foreach (var b in type) crc = CrcTable[(crc ^ b) & 0xFF] ^ (crc >> 8);
+        foreach (var b in body) crc = CrcTable[(crc ^ b) & 0xFF] ^ (crc >> 8);
         return crc ^ 0xFFFFFFFFu;
-    }
-
-    private static uint Update(uint crc, byte value)
-    {
-        crc ^= value;
-        for (var i = 0; i < 8; i++)
-        {
-            crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320u : crc >> 1;
-        }
-
-        return crc;
     }
 }

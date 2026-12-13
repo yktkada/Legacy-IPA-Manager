@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using IdeviceShared;
 using Microsoft.Data.Sqlite;
 
 namespace IdeviceWeb.Data;
@@ -174,12 +175,7 @@ internal sealed class IndexReadStore
     }
 
     private static bool TableExists(SqliteConnection conn, string tableName)
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=@name LIMIT 1";
-        cmd.Parameters.AddWithValue("@name", tableName);
-        return cmd.ExecuteScalar() is not null;
-    }
+        => SqlitePrimitives.TableExists(conn, tableName);
 
     private static (string WhereClause, string? SearchParam) BuildSearchFilter(string? search)
     {

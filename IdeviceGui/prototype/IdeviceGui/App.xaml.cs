@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Windows;
@@ -30,6 +31,8 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        var measure = PerfProbeLog.IsEnabled;
+        var tStartup0 = measure ? Stopwatch.GetTimestamp() : 0L;
         base.OnStartup(e);
 
         RegisterGlobalExceptionHandlers();
@@ -45,6 +48,12 @@ public partial class App : Application
         if (e.Args.Any(a => string.Equals(a, AppPaths.AllowTestDataDirArg, StringComparison.OrdinalIgnoreCase)))
             AppPaths.AllowDataDirectoryOverride = true;
 
+        var startupOptions = StartupOptions.Parse(e.Args);
+        var testPipeName = StartupOptions.ResolveIsolatedTestPipeName(
+            startupOptions.PipeName,
+            AppPaths.AllowDataDirectoryOverride);
+        var isTestMode = AppPaths.AllowDataDirectoryOverride || testPipeName is not null;
+
         UiLanguage.Apply(UiLanguage.SystemSetting);
 
         // ① 单实例：两个进程同时写库 / 抢 USB 设备都会出事（docs/09 §4、10 §5）。
@@ -52,59 +61,106 @@ public partial class App : Application
         //    2026-11-29 起默认免 UAC 普通权限启动（不再在启动时 runas 自重启，见 docs/10 §4）。
         UsedSessionSingleInstanceFallback = false;
         SingleInstanceUnknown = false;
-        var singleInstanceState = TryAcquireSingleInstance();
+        var tMutex0 = measure ? Stopwatch.GetTimestamp() : 0L;
+        var singleInstanceState = TryAcquireSingleInstance(testPipeName);
+        var mutexUs = measure ? PerfProbeLog.ElapsedUs(tMutex0, Stopwatch.GetTimestamp()) : 0L;
         if (singleInstanceState == SingleInstanceAcquireState.AlreadyRunning)
         {
-            MessageBox.Show(
-                Strings.App_SingleInstance_AlreadyRunning + Environment.NewLine + Environment.NewLine +
+            ReportStartupFailure(
+                "App.Startup.SingleInstance",
+                Strings.App_SingleInstance_AlreadyRunning,
                 Strings.App_SingleInstance_Title,
-                Strings.App_SingleInstance_Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                isTestMode,
+                MessageBoxImage.Information);
             Shutdown(1);
             return;
         }
         if (singleInstanceState == SingleInstanceAcquireState.Unknown)
         {
             SingleInstanceUnknown = true;
-            MessageBox.Show(
-                Strings.App_SingleInstance_UnknownContinue,
-                Strings.App_SingleInstance_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            LogStartupDiagnostic("App.Startup.SingleInstanceUnknown", Strings.App_SingleInstance_UnknownContinue);
+            if (!isTestMode)
+            {
+                MessageBox.Show(
+                    Strings.App_SingleInstance_UnknownContinue,
+                    Strings.App_SingleInstance_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
 
         // ② 程序目录必须可写（硬约束 #7：只写程序目录，严禁用户目录；不可写就提示、不回退）
+        var tWrite0 = measure ? Stopwatch.GetTimestamp() : 0L;
         if (!AppPaths.EnsureWritable(out var problem))
         {
-            MessageBox.Show(problem, Strings.App_Error_CannotWriteProgramDirTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            ReportStartupFailure(
+                "App.Startup.EnsureWritable",
+                problem,
+                Strings.App_Error_CannotWriteProgramDirTitle,
+                isTestMode);
             Shutdown(1);
             return;
+        }
+        var writeProbeUs = measure ? PerfProbeLog.ElapsedUs(tWrite0, Stopwatch.GetTimestamp()) : 0L;
+
+        // 启用多核后台 JIT 预编译配置（落盘程序目录 <data>\startup.jit，符合硬约束 #7），压低后续启动冷 JIT 耗时。
+        try
+        {
+            System.Runtime.ProfileOptimization.SetProfileRoot(AppPaths.DataDirectory);
+            System.Runtime.ProfileOptimization.StartProfile("startup.jit");
+        }
+        catch
+        {
+            // best-effort: ProfileOptimization 不可用时不影响启动
         }
 
         // M1-1：若 Global 互斥体权限受限回退会话级（或 Unknown），再以数据目录独占文件锁拦截跨会话双开
         if (singleInstanceState is SingleInstanceAcquireState.AcquiredSessionFallback or SingleInstanceAcquireState.Unknown
             && !TryAcquireDataDirectoryInstanceLock(AppPaths.DataDirectory, out _instanceLockStream, out _instanceLockPath))
         {
-            MessageBox.Show(
-                Strings.App_SingleInstance_AlreadyRunning + Environment.NewLine + Environment.NewLine +
+            ReportStartupFailure(
+                "App.Startup.DataDirLock",
+                Strings.App_SingleInstance_AlreadyRunning,
                 Strings.App_SingleInstance_Title,
-                Strings.App_SingleInstance_Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                isTestMode,
+                MessageBoxImage.Information);
             Shutdown(1);
             return;
         }
 
         // ②.5 SQLite 临时文件必须落在程序目录（硬约束 #7；系统 TEMP 在严格沙箱下不可写会 SQLITE_CANTOPEN，踩坑 C27）
-        if (!AppPaths.UseProgramTempDirectory(out var tempProblem))
+        var tTemp0 = measure ? Stopwatch.GetTimestamp() : 0L;
+        if (!AppPaths.UseProgramTempDirectory(out var tempProblem, runSqliteProbe: false))
         {
-            MessageBox.Show(tempProblem, Strings.App_Error_CannotWriteTempDirTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+            ReportStartupFailure(
+                "App.Startup.TempDir",
+                tempProblem,
+                Strings.App_Error_CannotWriteTempDirTitle,
+                isTestMode);
             Shutdown(1);
             return;
         }
+        var tempDirUs = measure ? PerfProbeLog.ElapsedUs(tTemp0, Stopwatch.GetTimestamp()) : 0L;
 
-        // ②.6 启动语言与外观主题（docs/11 §2、docs/01 §6.8）：SQLite 临时目录就绪后预读 library.db 的 Ui.*（失败回落默认）
+        // ②.6 启动语言与外观主题（docs/11 §2、docs/01 §6.8）：SQLite 临时目录就绪后单连接预读 library.db 的 Ui.*（失败回落默认）
+        var tPeek0 = measure ? Stopwatch.GetTimestamp() : 0L;
         var dbPath = Path.Combine(AppPaths.DataDirectory, "library.db");
-        var savedLanguage = UiLanguage.PeekSettingFromDatabase(dbPath);
+        var (savedLanguage, savedTheme) = UiLanguage.PeekStartupSettings(dbPath);
         UiLanguage.Apply(savedLanguage);
         Views.AppDialog.ConfigureLabels(Strings.Dialog_OK, Strings.Dialog_Cancel, Strings.Dialog_Yes, Strings.Dialog_No);
-        var savedTheme = UiLanguage.PeekThemeConfigFromDatabase(dbPath);
+        var peekSettingsUs = measure ? PerfProbeLog.ElapsedUs(tPeek0, Stopwatch.GetTimestamp()) : 0L;
+
+        // 后台提前开库并预读设置/布局/列配置：与主题加载、MainWindow 构造及首帧渲染完全并行重叠，压低 B1-DbOpen 串行等待。
+        var dbPrewarmTask = StartupDatabasePrewarm.StartAsync(dbPath, AppPaths.LogsDirectory, prewarmed: true);
+
+        var tTheme0 = measure ? Stopwatch.GetTimestamp() : 0L;
         IdeviceGui.Views.AppTheme.Initialize(this, savedTheme);
+        var themeInitUs = measure ? PerfProbeLog.ElapsedUs(tTheme0, Stopwatch.GetTimestamp()) : 0L;
+        if (measure)
+        {
+            var tb = IdeviceGui.Views.AppTheme.LastInitBreakdown;
+            PerfProbeLog.WritePhase(
+                "B1-ThemeInit",
+                $"loadDict_us={tb.LoadDictUs} brushes_us={tb.BrushesUs}");
+        }
 
         // ③ 自检通过才建主窗口（App.xaml 已去掉 StartupUri）。
         //    **绝不能靠全局异常兜底处理启动失败**：窗口构造失败后如果只是 throw 让
@@ -113,6 +169,7 @@ public partial class App : Application
         //    所以这里自己 try/catch → 提示 → 显式 Shutdown(1)，让 OnExit 释放 Mutex。
         ICliRunner cli;
         IAfcHelper afc;
+        var tToolkit0 = measure ? Stopwatch.GetTimestamp() : 0L;
         try
         {
             cli = new CliRunner();
@@ -121,29 +178,110 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
+            StartupDatabasePrewarm.DisposeUnconsumedAsync(dbPrewarmTask);
             CrashReporter.Write("App.Startup.Toolkit", ex);
-            Views.AppDialog.Show(
+            ReportStartupFailure(
+                "App.Startup.Toolkit",
                 ex.Message + Environment.NewLine + Environment.NewLine + Strings.App_Error_Exiting,
-                Strings.App_Error_CannotStartTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+                Strings.App_Error_CannotStartTitle,
+                isTestMode,
+                useThemedDialog: true);
             Shutdown(1);
             return;
         }
+        var toolkitUs = measure ? PerfProbeLog.ElapsedUs(tToolkit0, Stopwatch.GetTimestamp()) : 0L;
 
         try
         {
             // 启动参数（M3 临时用 --root 指定扫描根；M4 会有正式的多根 UI）
-            var options = StartupOptions.Parse(e.Args);
-            var window = new Views.MainWindow(cli, afc, options.ScanRoot);
+            var tWin0 = measure ? Stopwatch.GetTimestamp() : 0L;
+            var window = new Views.MainWindow(cli, afc, startupOptions.ScanRoot, testPipeName, dbPrewarmTask);
+            var windowCtorUs = measure ? PerfProbeLog.ElapsedUs(tWin0, Stopwatch.GetTimestamp()) : 0L;
             MainWindow = window;
+            if (measure)
+            {
+                var tShow0 = Stopwatch.GetTimestamp();
+                long loadedUs = 0L;
+                RoutedEventHandler? onLoaded = null;
+                onLoaded = (_, _) =>
+                {
+                    window.Loaded -= onLoaded;
+                    loadedUs = PerfProbeLog.ElapsedUs(tShow0, Stopwatch.GetTimestamp());
+                };
+                window.Loaded += onLoaded;
+
+                EventHandler? onRendered = null;
+                onRendered = (_, _) =>
+                {
+                    window.ContentRendered -= onRendered;
+                    var now = Stopwatch.GetTimestamp();
+                    var renderedTotalUs = PerfProbeLog.ElapsedUs(tStartup0, now);
+                    var showToRenderedUs = PerfProbeLog.ElapsedUs(tShow0, now);
+                    PerfProbeLog.WritePhase(
+                        "B1-Startup",
+                        $"mutex_us={mutexUs} writeProbe_us={writeProbeUs} tempDir_us={tempDirUs} " +
+                        $"peekSettings_us={peekSettingsUs} themeInit_us={themeInitUs} toolkit_us={toolkitUs} " +
+                        $"windowCtor_us={windowCtorUs} showToLoaded_us={loadedUs} showToRendered_us={showToRenderedUs} " +
+                        $"contentRendered_total_us={renderedTotalUs}");
+                };
+                window.ContentRendered += onRendered;
+            }
             window.Show();
         }
         catch (Exception ex)
         {
+            StartupDatabasePrewarm.DisposeUnconsumedAsync(dbPrewarmTask);
             CrashReporter.Write("App.Startup.Window", ex);
-            Views.AppDialog.Show(
+            ReportStartupFailure(
+                "App.Startup.Window",
                 Strings.Format(nameof(Strings.App_Error_CreateMainWindowFormat), ex.Message) + Environment.NewLine + Environment.NewLine + Strings.App_Error_Exiting,
-                Strings.App_Error_CannotStartTitle, MessageBoxButton.OK, MessageBoxImage.Error);
+                Strings.App_Error_CannotStartTitle,
+                isTestMode,
+                useThemedDialog: true);
             Shutdown(1);
+        }
+    }
+
+    private static void ReportStartupFailure(
+        string context,
+        string message,
+        string dialogTitle,
+        bool isTestMode,
+        MessageBoxImage icon = MessageBoxImage.Error,
+        bool useThemedDialog = false)
+    {
+        LogStartupDiagnostic(context, message);
+        if (isTestMode) return;
+
+        if (useThemedDialog)
+            Views.AppDialog.Show(message, dialogTitle, MessageBoxButton.OK, icon);
+        else
+            MessageBox.Show(message, dialogTitle, MessageBoxButton.OK, icon);
+    }
+
+    private static void LogStartupDiagnostic(string context, string message)
+    {
+        try
+        {
+            Console.Error.WriteLine($"[IdeviceGui] [{context}] {message}");
+        }
+        catch
+        {
+            // best-effort stderr when running without attached console
+        }
+
+        CrashReporter.WriteMessage(context, message);
+
+        try
+        {
+            Directory.CreateDirectory(AppPaths.LogsDirectory);
+            var appLogPath = Path.Combine(AppPaths.LogsDirectory, "app.log");
+            var line = $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss.fff}] [Error] [{context}] {message.ReplaceLineEndings(" | ")}{Environment.NewLine}";
+            File.AppendAllText(appLogPath, line, System.Text.Encoding.UTF8);
+        }
+        catch
+        {
+            // best-effort app log during startup failure
         }
     }
 
@@ -154,13 +292,19 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private SingleInstanceAcquireState TryAcquireSingleInstance()
+    private SingleInstanceAcquireState TryAcquireSingleInstance(string? testPipeName = null)
     {
+        var globalMutex = testPipeName is null
+            ? GlobalSingleInstanceMutexName
+            : $@"Global\IdeviceGui.SingleInstance.{testPipeName}";
+        var localMutex = testPipeName is null
+            ? LocalSingleInstanceMutexName
+            : $"IdeviceGui.SingleInstance.{testPipeName}";
         try
         {
             try
             {
-                _singleInstance = new Mutex(initiallyOwned: true, GlobalSingleInstanceMutexName, out var createdGlobal);
+                _singleInstance = new Mutex(initiallyOwned: true, globalMutex, out var createdGlobal);
                 if (createdGlobal) return SingleInstanceAcquireState.Acquired;
                 _singleInstance.Dispose();
                 _singleInstance = null;
@@ -169,7 +313,7 @@ public partial class App : Application
             catch (UnauthorizedAccessException)
             {
                 // 会话策略不允许创建 Global\ 命名对象：回退会话级互斥体并标记提示（M1-1 / P3-4）
-                _singleInstance = new Mutex(initiallyOwned: true, LocalSingleInstanceMutexName, out var createdLocal);
+                _singleInstance = new Mutex(initiallyOwned: true, localMutex, out var createdLocal);
                 if (createdLocal)
                 {
                     UsedSessionSingleInstanceFallback = true;

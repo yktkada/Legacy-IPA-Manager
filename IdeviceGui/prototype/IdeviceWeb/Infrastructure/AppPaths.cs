@@ -1,4 +1,5 @@
 using System.IO;
+using IdeviceShared;
 
 namespace IdeviceWeb.Infrastructure;
 
@@ -122,15 +123,14 @@ internal static class AppPaths
             Directory.CreateDirectory(TempDirectory);
             Directory.CreateDirectory(LogsDirectory);
 
-            var probe = Path.Combine(WebRootDirectory, $".write-probe-{Environment.ProcessId}.tmp");
-            try
+            foreach (var dir in new[] { WebRootDirectory, TempDirectory, LogsDirectory })
             {
-                File.WriteAllText(probe, "ok");
-            }
-            finally
-            {
-                if (File.Exists(probe))
-                    File.Delete(probe);
+                var probe = DirectoryWriteProbe.ProbeDirectory(dir);
+                if (!probe.Ok)
+                {
+                    error = probe.FormatMessage();
+                    return false;
+                }
             }
             error = null;
             return true;

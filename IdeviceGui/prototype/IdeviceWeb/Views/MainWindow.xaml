@@ -2,8 +2,9 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:res="clr-namespace:IdeviceWeb.Resources"
+        xmlns:views="clr-namespace:IdeviceWeb.Views"
         Title="{x:Static res:Strings.App_Title}"
-        Width="560" Height="560" MinWidth="480" MinHeight="480"
+        Width="580" Height="700" MinWidth="500" MinHeight="640"
         Icon="pack://application:,,,/IdeviceWeb;component/app.ico"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Theme_WindowCanvasBrush}">
@@ -38,7 +39,6 @@
                             Style="{DynamicResource Theme_AccentButtonStyle}"
                             Content="{Binding ToggleButtonText}"
                             IsEnabled="{Binding IsBusy, Converter={x:Static views:InverseBoolConverter.Instance}}"
-                            xmlns:views="clr-namespace:IdeviceWeb.Views"
                             Click="ToggleServer_Click" />
                 </Grid>
 
@@ -46,8 +46,7 @@
                         Background="{DynamicResource Theme_SurfaceSubtleBrush}"
                         BorderBrush="{DynamicResource Theme_CardBorderBrush}"
                         BorderThickness="1"
-                        Visibility="{Binding NeedsFirewallRule, Converter={x:Static views:BoolToVisibilityConverter.Instance}}"
-                        xmlns:views="clr-namespace:IdeviceWeb.Views">
+                        Visibility="{Binding NeedsFirewallRule, Converter={x:Static views:BoolToVisibilityConverter.Instance}}">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -97,8 +96,9 @@
                               SelectedItem="{Binding SelectedInterface}"
                               DisplayMemberPath="DisplayLabel" />
                     <Button Grid.Column="1" MinWidth="68" Padding="10,4"
+                            Style="{DynamicResource Theme_SecondaryButtonStyle}"
                             Content="{x:Static res:Strings.Main_Action_RefreshInterfaces}"
-                            IsEnabled="{Binding IsBusy, Converter={StaticResource InverseBoolConverter}}"
+                            IsEnabled="{Binding IsBusy, Converter={x:Static views:InverseBoolConverter.Instance}}"
                             Click="RefreshInterfaces_Click" />
                 </Grid>
 
@@ -153,7 +153,8 @@
                                Foreground="{DynamicResource Theme_TextPrimaryBrush}" />
                     <TextBox Width="90" IsReadOnly="True" FontFamily="Consolas" FontWeight="SemiBold"
                              Text="{Binding PinCode, Mode=OneWay}" Margin="0,0,8,0" />
-                    <Button Padding="10,4" Style="{DynamicResource Theme_SecondaryButtonStyle}"
+                    <Button Padding="10,4"
+                            Style="{DynamicResource Theme_SecondaryButtonStyle}"
                             Content="{x:Static res:Strings.Main_Action_RefreshPin}"
                             Click="RefreshPin_Click" />
                 </StackPanel>
@@ -167,7 +168,7 @@
                    Text="{x:Static res:Strings.Main_LogHeader}"
                    Foreground="{DynamicResource Theme_TextPrimaryBrush}" />
 
-        <ListBox Grid.Row="4" ItemsSource="{Binding Logs}" FontFamily="Consolas" FontSize="12"
+        <ListBox Grid.Row="4" MinHeight="80" ItemsSource="{Binding Logs}" FontFamily="Consolas" FontSize="12"
                  Foreground="{DynamicResource Theme_TextPrimaryBrush}"
                  Background="{DynamicResource Theme_SurfaceCardBrush}"
                  BorderBrush="{DynamicResource Theme_CardBorderBrush}" />

@@ -9,6 +9,7 @@ using IdeviceGui.Services.Data;
 using IdeviceGui.Services.Scanning;
 using IdeviceGui.ViewModels;
 using IdeviceGui.ViewModels.Library;
+using IdeviceShared;
 using Microsoft.Win32;
 
 namespace IdeviceGui.Views;
@@ -26,11 +27,13 @@ internal partial class SettingsWindow : Window
     private SettingsDraft _draft;
     private bool _loading = true;   // XAML 加载期间 Slider 的 Min/Max 赋值会触发 ValueChanged，先挡住
     private bool _applied;
+    private bool _hasAppliedChanges;
     private bool _applying;
     private bool _rootOperationRunning;
     private bool _closed;           // 审查 N4：窗口已关，async void 根操作不要再弹框 / 碰控件
     private bool _dirty;            // 审查 N6：没改过就不要在关窗时"回滚一次"（会白跳一下）
     private string _savedFluentColorMode = ThemeConfig.ColorSystem;
+    private UpdaterStateSnapshot? _latestUpdateState;
     private readonly System.Windows.Threading.DispatcherTimer _previewTimer;   // 审查 N8：文本框防抖 300 ms
 
     private readonly List<(LibrarySortField Field, string Text)> _sortOptions = new()
@@ -66,12 +69,13 @@ internal partial class SettingsWindow : Window
     private readonly Dictionary<string, bool> _initialColumnVisibility = new(StringComparer.Ordinal);
     private readonly List<(string Key, System.Windows.Controls.CheckBox Box)> _columnBoxes = new();
 
-    public SettingsWindow(MainViewModel vm, MainWindow owner)
+    public SettingsWindow(MainViewModel vm, MainWindow owner, UpdaterStateSnapshot? initialUpdateState = null)
     {
         AppTheme.EnsureForWindow(this);
         InitializeComponent();
         _vm = vm;
         _owner = owner;
+        _latestUpdateState = initialUpdateState;
 
         var version = typeof(SettingsWindow).Assembly.GetName().Version;
         AboutVersionText.Text = Strings.Format(
@@ -107,6 +111,13 @@ internal partial class SettingsWindow : Window
             _previewTimer.Stop();
             if (!_loading && !_closed) Preview();
         };
+        var isStore = MsixRuntime.IsStoreMode;
+        AboutUpdateActionsPanel.Visibility = isStore ? Visibility.Collapsed : Visibility.Visible;
+        AboutStoreUpdatesText.Visibility = isStore ? Visibility.Visible : Visibility.Collapsed;
+        ApplyUpdateStateToUi(_latestUpdateState);
+        Loaded += (_, _) => _ = RefreshUpdateStateFromDaemonAsync();
+        Activated += (_, _) => _ = RefreshUpdateStateFromDaemonAsync();
+        UpdateFooterState();
     }
 
     // ── 构建静态选项 ─────────────────────────────────────────────────────────
@@ -152,7 +163,7 @@ internal partial class SettingsWindow : Window
             {
                 if (_loading) return;
                 _owner.SetLibraryColumnVisible(key, box.IsChecked == true);
-                _dirty = true;
+                MarkDirty();
             };
             _columnBoxes.Add((key, box));
             ColumnsPanel.Children.Add(box);
@@ -172,7 +183,7 @@ internal partial class SettingsWindow : Window
     private async Task SaveColumnVisibilityAsync()
     {
         var columns = _owner.CaptureLibraryColumns();
-        await _vm.SaveGridColumnsAsync(columns);
+        await _vm.SaveGridColumnsAsync(columns, throwOnError: true);
         foreach (var (key, box) in _columnBoxes) _initialColumnVisibility[key] = box.IsChecked == true;
     }
 
@@ -292,10 +303,12 @@ internal partial class SettingsWindow : Window
             }
 
             CacheMaxBox.Text = _draft.IconCacheMaxMb.ToString(CultureInfo.InvariantCulture);
+            IconMemoryCacheMaxBox.Text = _draft.IconMemoryCacheMaxMb.ToString(CultureInfo.InvariantCulture);
             IconMatchScaleCheck.IsChecked = _draft.IconMatchDisplayScale;
             IconDownscaleCheck.IsChecked = _draft.IconDownscaleCache;
             IconLoadWhileDraggingCheck.IsChecked = _draft.IconLoadWhileDragging;
             IconBucketHint.Text = Strings.Settings_Icons_BucketHint;
+            _ = RefreshIconDiskStatsAsync();
 
             LogToFileCheck.IsChecked = _draft.LogToFile;
             LogDetailCheck.IsChecked = _draft.LogDetailMode;
@@ -392,6 +405,8 @@ internal partial class SettingsWindow : Window
         }
 
         _draft.IconCacheMaxMb = ParseInt(CacheMaxBox.Text, _draft.IconCacheMaxMb, 64, 20480);
+        _draft.IconMemoryCacheMaxMb = ParseInt(IconMemoryCacheMaxBox.Text, _draft.IconMemoryCacheMaxMb,
+            Services.Imaging.IconMemoryCache.MinMaxMb, Services.Imaging.IconMemoryCache.MaxMaxMb);
         _draft.IconMatchDisplayScale = IconMatchScaleCheck.IsChecked == true;
         _draft.IconDownscaleCache = IconDownscaleCheck.IsChecked == true;
         _draft.IconLoadWhileDragging = IconLoadWhileDraggingCheck.IsChecked == true;
@@ -435,16 +450,125 @@ internal partial class SettingsWindow : Window
         return Math.Clamp(value, min, max);
     }
 
+    private double? GetDraftNumericValue(object? sender)
+    {
+        if (ReferenceEquals(sender, RowHeightBox)) return _draft.RowHeight;
+        if (ReferenceEquals(sender, SearchRowsBox)) return _draft.SearchDebounceRows;
+        if (ReferenceEquals(sender, SearchDelayBox)) return _draft.SearchDebounceMs;
+        if (ReferenceEquals(sender, BatchSizeBox)) return _draft.ScanBatchSize;
+        if (ReferenceEquals(sender, CacheMaxBox)) return _draft.IconCacheMaxMb;
+        if (ReferenceEquals(sender, IconMemoryCacheMaxBox)) return _draft.IconMemoryCacheMaxMb;
+        if (ReferenceEquals(sender, OverlayWidthBox)) return _draft.LogOverlayWidth;
+        if (ReferenceEquals(sender, PollSecondsBox)) return _draft.PollSeconds;
+        if (ReferenceEquals(sender, StableSecondsBox)) return _draft.ReconnectStableSeconds;
+        if (ReferenceEquals(sender, AutoRetryAttemptsBox)) return _draft.AutoRetryAttempts;
+        return null;
+    }
+
+    private async Task RefreshIconDiskStatsAsync()
+    {
+        try
+        {
+            var stats = await _vm.MeasureIconDiskStatsAsync().ConfigureAwait(true);
+            if (_closed) return;
+            IconDiskStatsText.Text = Strings.Format(
+                nameof(Strings.Settings_Icons_DiskStatsFormat),
+                stats.TotalCount,
+                stats.TotalBytes / 1024.0 / 1024.0,
+                stats.UnreferencedCount,
+                stats.UnreferencedBytes / 1024.0 / 1024.0);
+        }
+        catch
+        {
+            // best-effort stats refresh
+        }
+    }
+
+    private async void OnEvictUnreferencedIconsClick(object sender, RoutedEventArgs e)
+    {
+        if (_closed) return;
+        EvictIconsButton.IsEnabled = false;
+        try
+        {
+            var stats = await _vm.MeasureIconDiskStatsAsync().ConfigureAwait(true);
+            if (_closed) return;
+            if (stats.UnreferencedCount == 0)
+            {
+                AppDialog.Show(this, Strings.Settings_Icons_EvictNone, Strings.Settings_Icons_EvictButton, MessageBoxButton.OK, MessageBoxImage.Information);
+                await RefreshIconDiskStatsAsync().ConfigureAwait(true);
+                return;
+            }
+
+            var confirm = AppDialog.Show(
+                this,
+                Strings.Format(
+                    nameof(Strings.Settings_Icons_EvictConfirmFormat),
+                    stats.UnreferencedCount,
+                    stats.UnreferencedBytes / 1024.0 / 1024.0),
+                Strings.Settings_Icons_EvictButton,
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes || _closed) return;
+
+            var result = await _vm.EvictUnreferencedIconsAsync().ConfigureAwait(true);
+            if (_closed) return;
+            await RefreshIconDiskStatsAsync().ConfigureAwait(true);
+            AppDialog.Show(
+                this,
+                Strings.Format(
+                    nameof(Strings.Settings_Icons_EvictDoneFormat),
+                    result.RemovedCount,
+                    result.FreedBytes / 1024.0 / 1024.0),
+                Strings.Settings_Icons_EvictButton,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        finally
+        {
+            if (!_closed) EvictIconsButton.IsEnabled = true;
+        }
+    }
+
+    private static bool NumericValuesEqual(double? before, double? after)
+        => before.HasValue && after.HasValue
+            ? Math.Abs(before.Value - after.Value) < 1e-6
+            : !before.HasValue && !after.HasValue;
+
+    private void OnNumericTextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+    {
+        if (_loading || _closed) return;
+        var beforeVal = GetDraftNumericValue(sender);
+        ReadControlsToDraft();
+        var afterVal = GetDraftNumericValue(sender);
+        if (NumericValuesEqual(beforeVal, afterVal))
+            return;
+
+        MarkDirty();
+        SchedulePreview();
+    }
+
     /// <summary>
-    /// 数值框失焦：把非法/越界输入规范成实际生效值并回填（审查 N5：之前输入 `abc` 会静默用旧值、文本还留着）。
+    /// 数值框失焦：把非法/越界输入规范成实际生效值并回填（审查 N5：之前输入 `abc` 会静默用旧值、文本还留着）；
+    /// 仅当解析后的语义值实际改变时才置脏，等价写法（如 " 850 "/"0850"）或非法输入归位不误判脏（P3-7）。
     /// </summary>
     private void OnNumericLostFocus(object sender, RoutedEventArgs e)
     {
         if (_loading || _closed) return;
+        var textBefore = (sender as System.Windows.Controls.TextBox)?.Text;
+        var beforeVal = GetDraftNumericValue(sender);
         ReadControlsToDraft();
-        _dirty = true;
+        var afterVal = GetDraftNumericValue(sender);
         LoadDraftToControls();   // 用规范化后的草稿回填所有控件（含滑杆/下拉，简单且一致）
-        SchedulePreview();
+        var textAfter = (sender as System.Windows.Controls.TextBox)?.Text;
+        if (!NumericValuesEqual(beforeVal, afterVal))
+        {
+            MarkDirty();
+            SchedulePreview();
+        }
+        else if (_dirty && !string.Equals(textBefore, textAfter, StringComparison.Ordinal))
+        {
+            SchedulePreview();
+        }
     }
 
     private void UpdateDerivedHints()
@@ -631,8 +755,30 @@ internal partial class SettingsWindow : Window
     {
         if (_loading || _closed) return;
         ReadControlsToDraft();
-        _dirty = true;
+        MarkDirty();
         SchedulePreview();
+    }
+
+    private void MarkDirty()
+    {
+        if (_loading || _closed) return;
+        _dirty = true;
+        UpdateFooterState();
+    }
+
+    private void UpdateFooterState()
+    {
+        SettingsFooterHelper.UpdateFooterState(
+            OkButton,
+            ApplyButton,
+            CancelButton,
+            ApplyStatusText,
+            isBusy: _applying,
+            isDirty: _dirty,
+            hasApplied: _hasAppliedChanges,
+            cancelText: Strings.Settings_Button_Cancel,
+            closeText: Strings.Settings_Button_Close,
+            appliedText: Strings.Settings_Status_Applied);
     }
 
     private void SchedulePreview()
@@ -677,6 +823,59 @@ internal partial class SettingsWindow : Window
     private void OnOpenIndexFromAboutLinkClick(object sender, RoutedEventArgs e)
         => _owner.OpenIdeviceIndex();
 
+    private UpdaterAboutUiTargets CreateUpdateTargets() => new(
+        AboutUpdateBanner,
+        AboutUpdateAvailableText,
+        AboutUpdateStatusText,
+        AboutLastCheckedText,
+        CheckUpdateNowButton);
+
+    private static UpdaterAboutUiLabels CreateUpdateLabels() => new(
+        Strings.Settings_About_Checking,
+        Strings.Settings_About_CheckFailedFormat,
+        Strings.Settings_About_LaunchUpdaterFailedFormat,
+        Strings.Settings_About_LastCheckedFormat,
+        Strings.Settings_About_UpdateAvailableFormat,
+        Strings.Settings_About_UpToDateFormat);
+
+    private void UpdateSyncedState(UpdaterStateSnapshot state)
+    {
+        _latestUpdateState = state;
+        _owner.UpdateCachedUpdateState(state);
+    }
+
+    private Task RefreshUpdateStateFromDaemonAsync()
+        => UpdaterAboutUiHelper.RefreshStateAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            UpdateSyncedState);
+
+    private async void OnCheckUpdateNowClick(object sender, RoutedEventArgs e)
+        => await UpdaterAboutUiHelper.CheckNowAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            UpdateSyncedState);
+
+    private async void OnOpenUpdaterSettingsClick(object sender, RoutedEventArgs e)
+        => await UpdaterAboutUiHelper.OpenUpdaterSettingsAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            language: UiLanguage.NormalizeSetting(_draft.UiLanguage),
+            themeStyle: _draft.Theme.Style,
+            colorMode: _draft.Theme.ColorMode);
+
+    private async void OnOpenReleasePageClick(object sender, RoutedEventArgs e)
+        => await UpdaterAboutUiHelper.OpenReleasePageAsync(
+            CreateUpdateTargets(),
+            () => !_closed,
+            _latestUpdateState);
+
+    private void ApplyUpdateStateToUi(UpdaterStateSnapshot? state)
+        => UpdaterAboutUiHelper.ApplyState(CreateUpdateTargets(), CreateUpdateLabels(), state);
+
     private void OnResetAllSettingsClick(object sender, RoutedEventArgs e)
     {
         var confirm = AppDialog.Show(
@@ -689,7 +888,7 @@ internal partial class SettingsWindow : Window
 
         _draft.ResetAll();
         LoadDraftToControls();
-        _dirty = true;
+        MarkDirty();
         Preview();
     }
 
@@ -788,7 +987,7 @@ internal partial class SettingsWindow : Window
         _fields.Move(index, target);
         FieldsList.SelectedIndex = target;
         ReadControlsToDraft();
-        _dirty = true;
+        MarkDirty();
         SchedulePreview();
     }
 
@@ -812,7 +1011,7 @@ internal partial class SettingsWindow : Window
         _queueFields.Move(index, target);
         QueueFieldsList.SelectedIndex = target;
         ReadControlsToDraft();
-        _dirty = true;
+        MarkDirty();
         SchedulePreview();
     }
 
@@ -835,7 +1034,7 @@ internal partial class SettingsWindow : Window
                 if (!_closed && IsVisible)
                 {
                     AppDialog.Show(this,
-                        Strings.Format(nameof(Strings.Main_Status_SaveSettingsFailedFormat), ex.GetType().Name + ": " + ex.Message),
+                        Strings.Format(nameof(Strings.Settings_Status_SaveFailedRevertedFormat), ex.GetType().Name + ": " + ex.Message),
                         Strings.Settings_Title, MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
@@ -865,7 +1064,7 @@ internal partial class SettingsWindow : Window
                 if (!_closed && IsVisible)
                 {
                     AppDialog.Show(this,
-                        Strings.Format(nameof(Strings.Main_Status_SaveSettingsFailedFormat), ex.GetType().Name + ": " + ex.Message),
+                        Strings.Format(nameof(Strings.Settings_Status_SaveFailedRevertedFormat), ex.GetType().Name + ": " + ex.Message),
                         Strings.Settings_Title, MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
@@ -882,8 +1081,13 @@ internal partial class SettingsWindow : Window
 
     private void SetActionButtonsEnabled(bool enabled)
     {
-        OkButton.IsEnabled = enabled;
-        ApplyButton.IsEnabled = enabled;
+        if (!enabled)
+        {
+            OkButton.IsEnabled = false;
+            ApplyButton.IsEnabled = false;
+            return;
+        }
+        UpdateFooterState();
     }
 
     private void OnCancelClick(object sender, RoutedEventArgs e) => Close();
@@ -893,19 +1097,55 @@ internal partial class SettingsWindow : Window
         if (_closed) return;
         _previewTimer.Stop();
         ReadControlsToDraft();
-        _vm.ApplySettings(_draft, persist);
-        _owner.ApplySettingsLayout(_draft.LogHidden, _draft.LogOverlayWidth);
+        // 实时换肤等操作可能触发子控件模板重建，期间屏蔽控件事件避免把 _dirty 误置回 true
+        var wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            _vm.ApplySettings(_draft, persist);
+            _owner.ApplySettingsLayout(_draft.LogHidden, _draft.LogOverlayWidth);
+        }
+        finally
+        {
+            _loading = wasLoading;
+        }
 
         if (persist)
         {
-            await SaveColumnVisibilityAsync();
-            // 审查 N7：一次事务写完再返回（之前每键 fire-and-forget，关程序可能丢写）
-            await _vm.FlushSettingsAsync();
+            try
+            {
+                await SaveColumnVisibilityAsync();
+                // 审查 N7：一次事务写完再返回（之前每键 fire-and-forget，关程序可能丢写）
+                await _vm.FlushSettingsAsync();
+            }
+            catch
+            {
+                // P3-5：写库失败时清掉未落库待写项并把内存/布局回退到最后已持久化基线，同时保留 _dirty 供用户重试或取消。
+                _vm.DiscardPendingSettingsWrites();
+                wasLoading = _loading;
+                _loading = true;
+                try
+                {
+                    _vm.ApplySettings(_initial, persist: false);
+                    _owner.ApplySettingsLayout(_initial.LogHidden, _initial.LogOverlayWidth);
+                    RestoreColumnVisibility();
+                }
+                finally
+                {
+                    _loading = wasLoading;
+                }
+                _dirty = true;
+                if (!_closed) UpdateFooterState();
+                throw;
+            }
 
             // 审查 N1：应用之后**取消**不该把界面回滚到"打开窗口时"（库已是新值）；
             // 验收基线改为当前草稿——之后取消只会撤销"应用之后又改的那部分"。
+            _previewTimer.Stop();
             _initial = _draft.Clone();
             _dirty = false;
+            _hasAppliedChanges = true;
+            UpdateFooterState();
         }
 
         UpdateDerivedHints();

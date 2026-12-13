@@ -303,10 +303,10 @@ internal sealed class KestrelServerHost : IAsyncDisposable
             }
 
             var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted).ConfigureAwait(false);
-            if (form.TryGetValue("csrf", out var loginCsrf) &&
+            if (!form.TryGetValue("csrf", out var loginCsrf) ||
                 !_security.ValidateLoginCsrfToken(loginCsrf.ToString()))
             {
-                _log($"[Security] Invalid login CSRF token from {ctx.Connection.RemoteIpAddress}");
+                _log($"[Security] Missing or invalid login CSRF token from {ctx.Connection.RemoteIpAddress}");
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
                 await ctx.Response.WriteAsync("Forbidden: Invalid login token.").ConfigureAwait(false);
                 return;
@@ -392,7 +392,10 @@ internal sealed class KestrelServerHost : IAsyncDisposable
            || string.Equals(path, "/healthz", StringComparison.Ordinal)
            || string.Equals(path, "/ca.cer", StringComparison.Ordinal)
            || string.Equals(path, "/ca.mobileconfig", StringComparison.Ordinal)
-           || path.StartsWith("/ota/", StringComparison.Ordinal);
+           || path.StartsWith("/ota/", StringComparison.Ordinal)
+           // Cydia APT clients cannot complete PIN login forms; /repo only serves public archived .deb packages.
+           || string.Equals(path, "/repo", StringComparison.Ordinal)
+           || path.StartsWith("/repo/", StringComparison.Ordinal);
 
     internal static bool IsSameOriginBrowserPost(HttpContext ctx)
     {

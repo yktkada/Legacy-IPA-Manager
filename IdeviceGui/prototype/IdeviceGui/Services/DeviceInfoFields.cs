@@ -29,13 +29,23 @@ internal static class DeviceInfoFields
     /// <summary>默认配置（用户 2026-11-01 定稿）。</summary>
     public static IReadOnlyList<DeviceInfoFieldSetting> Default { get; } = BuildDefault();
 
-    /// <summary>按配置取"要显示的字段，按 order 升序"。</summary>
-    public static IReadOnlyList<DeviceInfoField> OrderedVisible(IReadOnlyList<DeviceInfoFieldSetting> settings) =>
-        settings.Where(s => s.Visible)
+    private static (IReadOnlyList<DeviceInfoFieldSetting> Source, IReadOnlyList<DeviceInfoField> Visible)? _orderedCache;
+
+    /// <summary>按配置取"要显示的字段，按 order 升序"（同一配置引用命中缓存，避免高频重算）。</summary>
+    public static IReadOnlyList<DeviceInfoField> OrderedVisible(IReadOnlyList<DeviceInfoFieldSetting> settings)
+    {
+        var cached = _orderedCache;
+        if (cached is { } hit && ReferenceEquals(hit.Source, settings))
+            return hit.Visible;
+
+        var visible = settings.Where(s => s.Visible)
                 .OrderBy(s => s.Order)
                 .ThenBy(s => DefaultOrder(s.Field))
                 .Select(s => s.Field)
-                .ToList();
+                .ToArray();
+        _orderedCache = (settings, visible);
+        return visible;
+    }
 
     /// <summary>解析持久化值；任何坏数据都回默认（不允许因为配置坏掉而让信息行空着）。</summary>
     public static IReadOnlyList<DeviceInfoFieldSetting> Parse(string? json)

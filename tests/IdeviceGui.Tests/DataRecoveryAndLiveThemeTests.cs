@@ -11,7 +11,7 @@ using GuiThemeConfig = IdeviceGui.Views.ThemeConfig;
 
 namespace IdeviceGui.Tests;
 
-[Collection("WpfUiSmoke")]
+[Collection("ProcessEnv")]
 public sealed class DataRecoveryAndLiveThemeTests
 {
     [Fact]
@@ -139,7 +139,12 @@ public sealed class DataRecoveryAndLiveThemeTests
             Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
         }
     }
+}
 
+[Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
+public sealed class LiveThemeUiTests
+{
     [Fact]
     public void AppTheme_LiveSwitch_UpdatesConfigDictionariesAndFiresThemeChanged_OnSta()
     {

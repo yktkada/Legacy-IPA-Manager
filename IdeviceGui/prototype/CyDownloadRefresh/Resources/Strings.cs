@@ -255,6 +255,18 @@ public static class Strings
     public static string Settings_About_Summary => Get(nameof(Settings_About_Summary));
     public static string Settings_About_ThirdPartyButton => Get(nameof(Settings_About_ThirdPartyButton));
     public static string Settings_About_VersionFormat => Get(nameof(Settings_About_VersionFormat));
+    public static string Settings_About_CheckNow => Get(nameof(Settings_About_CheckNow));
+    public static string Settings_About_Checking => Get(nameof(Settings_About_Checking));
+    public static string Settings_About_UpToDateFormat => Get(nameof(Settings_About_UpToDateFormat));
+    public static string Settings_About_UpdateAvailableFormat => Get(nameof(Settings_About_UpdateAvailableFormat));
+    public static string Settings_About_CheckFailedFormat => Get(nameof(Settings_About_CheckFailedFormat));
+    public static string Settings_About_OpenReleasePage => Get(nameof(Settings_About_OpenReleasePage));
+    public static string Settings_About_OpenUpdaterSettings => Get(nameof(Settings_About_OpenUpdaterSettings));
+    public static string Settings_About_LaunchUpdaterFailedFormat => Get(nameof(Settings_About_LaunchUpdaterFailedFormat));
+    public static string Settings_About_LastCheckedFormat => Get(nameof(Settings_About_LastCheckedFormat));
+    public static string Settings_About_StoreManagedUpdates => Get(nameof(Settings_About_StoreManagedUpdates));
+    public static string Update_Dialog_Title => Get(nameof(Update_Dialog_Title));
+    public static string Update_Dialog_MessageFormat => Get(nameof(Update_Dialog_MessageFormat));
     public static string Settings_Appearance_ClickSpring => Get(nameof(Settings_Appearance_ClickSpring));
     public static string Settings_Appearance_ColorDark => Get(nameof(Settings_Appearance_ColorDark));
     public static string Settings_Appearance_ColorLight => Get(nameof(Settings_Appearance_ColorLight));
@@ -272,6 +284,7 @@ public static class Strings
     public static string Settings_Appearance_ThemeHeader => Get(nameof(Settings_Appearance_ThemeHeader));
     public static string Settings_Button_Apply => Get(nameof(Settings_Button_Apply));
     public static string Settings_Button_Ok => Get(nameof(Settings_Button_Ok));
+    public static string Settings_Status_Applied => Get(nameof(Settings_Status_Applied));
     public static string Settings_Layout_Language_ZhCn => Get(nameof(Settings_Layout_Language_ZhCn));
     public static string Settings_Library_ArchiveDir => Get(nameof(Settings_Library_ArchiveDir));
     public static string Settings_Library_Header => Get(nameof(Settings_Library_Header));

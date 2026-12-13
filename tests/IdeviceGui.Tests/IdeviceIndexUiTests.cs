@@ -19,6 +19,7 @@ using IndexStrings = IdeviceIndex.Resources.Strings;
 namespace IdeviceGui.Tests;
 
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class IdeviceIndexUiTests
 {
     private static IndexRow SampleRow(string id = "id-1", string title = "Demo App", string bundleId = "com.example.demo") => new()
@@ -688,6 +689,8 @@ public sealed class IdeviceIndexUiTests
     {
         RunOnStaWithBindingCheck(cultureName, () =>
         {
+            var prevAutoStart = IdeviceIndex.UpdaterClient.OverrideAutoStartDaemonForTests.Value;
+            IdeviceIndex.UpdaterClient.OverrideAutoStartDaemonForTests.Value = false;
             var window = new IdeviceIndex.SettingsWindow();
             try
             {
@@ -705,9 +708,8 @@ public sealed class IdeviceIndexUiTests
                 Assert.NotNull(window.DisplayLimitBox);
                 Assert.NotNull(window.OpenLinkProgramBox);
                 Assert.False(string.IsNullOrWhiteSpace(window.AboutVersionText.Text));
-                Assert.True(window.UpdateEnabledCheck.IsChecked);
-                Assert.Equal("7", window.UpdateIntervalDaysBox.Text);
-                Assert.Equal(AppUpdateSettings.DefaultUrl, window.UpdateUrlBox.Text);
+                Assert.NotNull(window.CheckUpdateNowButton);
+                Assert.NotNull(window.OpenUpdaterSettingsButton);
 
                 for (var i = 0; i < window.Tabs.Items.Count; i++)
                 {
@@ -731,6 +733,7 @@ public sealed class IdeviceIndexUiTests
             finally
             {
                 window.Close();
+                IdeviceIndex.UpdaterClient.OverrideAutoStartDaemonForTests.Value = prevAutoStart;
             }
         });
     }
@@ -1013,6 +1016,72 @@ public sealed class IdeviceIndexUiTests
             {
                 timeout.Stop();
                 if (!closed)
+                    CloseWindowAndPump(window);
+            }
+        });
+    }
+
+    [Fact]
+    public void SettingsWindow_ApplyButton_ShowsFeedback_TogglesClose_And_CancelPreservesAppliedSettings()
+    {
+        using var ws = new TestWorkspace("index-settings-apply-cancel");
+        var settingsPath = Path.Combine(ws.Root, "data", "indexer.json");
+
+        RunOnStaWithBindingCheck("zh-CN", () =>
+        {
+            IndexSettingsDraft? callbackDraft = null;
+            var window = new IdeviceIndex.SettingsWindow(
+                onApplied: d => callbackDraft = d,
+                settingsPath: settingsPath,
+                programDir: ws.Root)
+            {
+                Left = -32000,
+                Top = -32000,
+                Width = 120,
+                Height = 120,
+                ShowActivated = false,
+                ShowInTaskbar = false,
+            };
+
+            try
+            {
+                window.Show();
+                Assert.False(window.ApplyButton.IsEnabled);
+                Assert.Equal(Visibility.Collapsed, window.ApplyStatusText.Visibility);
+                Assert.Equal(IndexStrings.Settings_Button_Cancel, window.CancelButton.Content);
+
+                window.DisplayLimitBox.Text = "250";
+                Assert.True(window.ApplyButton.IsEnabled);
+
+                window.ApplyButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                for (var i = 0; i < 80 && window.ApplyStatusText.Visibility != Visibility.Visible; i++)
+                {
+                    var f = new DispatcherFrame();
+                    var t = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(25) };
+                    t.Tick += (_, _) => { t.Stop(); f.Continue = false; };
+                    t.Start();
+                    Dispatcher.PushFrame(f);
+                }
+
+                Assert.Equal(Visibility.Visible, window.ApplyStatusText.Visibility);
+                Assert.Equal(IndexStrings.Settings_Status_Applied, window.ApplyStatusText.Text);
+                Assert.False(window.ApplyButton.IsEnabled);
+                Assert.Equal(IndexStrings.Settings_Button_Close, window.CancelButton.Content);
+                Assert.NotNull(callbackDraft);
+                Assert.Equal(250, callbackDraft!.DisplayLimit);
+
+                // 再次改动恢复“取消”并重亮“应用”
+                window.ConnectionsBox.Text = "6";
+                Assert.Equal(Visibility.Collapsed, window.ApplyStatusText.Visibility);
+                Assert.True(window.ApplyButton.IsEnabled);
+                Assert.Equal(IndexStrings.Settings_Button_Cancel, window.CancelButton.Content);
+
+                window.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.Equal(250, IndexerSettings.LoadDisplayLimit(settingsPath));
+            }
+            finally
+            {
+                if (window.IsVisible)
                     CloseWindowAndPump(window);
             }
         });
@@ -1657,113 +1726,5 @@ public sealed class IdeviceIndexUiTests
                 : format;
             errors.Add($"[{eventType}] {formatted}");
         }
-    }
-
-    [Fact]
-    public void AppUpdateSettings_NormalizeUrl_Interval_And_Schedule()
-    {
-        Assert.Equal(AppUpdateSettings.DefaultUrl, AppUpdateSettings.NormalizeUrl(null));
-        Assert.Equal(AppUpdateSettings.DefaultUrl, AppUpdateSettings.NormalizeUrl("   "));
-        Assert.Equal("https://example.com/releases", AppUpdateSettings.NormalizeUrl("example.com/releases"));
-        Assert.Equal("http://mirror.local/ver.json", AppUpdateSettings.NormalizeUrl("http://mirror.local/ver.json"));
-        Assert.Equal(7, AppUpdateSettings.Default.IntervalDays);
-        Assert.True(AppUpdateSettings.Default.Enabled);
-
-        var now = new DateTimeOffset(2026, 11, 27, 12, 0, 0, TimeSpan.Zero);
-        Assert.True(AppUpdateChecker.ShouldAutoCheck(AppUpdateSettings.Default, null, now));
-        Assert.False(AppUpdateChecker.ShouldAutoCheck(AppUpdateSettings.Default, now.AddDays(-6.5), now));
-        Assert.True(AppUpdateChecker.ShouldAutoCheck(AppUpdateSettings.Default, now.AddDays(-7.0), now));
-        Assert.False(AppUpdateChecker.ShouldAutoCheck(AppUpdateSettings.Default with { Enabled = false }, null, now));
-    }
-
-    [Fact]
-    public void IndexSettingsDraft_UpdateSettings_Persist_And_ResetAll()
-    {
-        using var ws = new TestWorkspace("index-update-settings");
-        var settingsPath = Path.Combine(ws.Root, "data", "indexer.json");
-
-        var draft = IndexSettingsDraft.Load(settingsPath, ws.Root);
-        Assert.True(draft.Update.Enabled);
-        Assert.Equal(7, draft.Update.IntervalDays);
-        Assert.Equal(AppUpdateSettings.DefaultUrl, draft.Update.Url);
-
-        draft.Update = new AppUpdateSettings(false, 14, "example.org/latest");
-        draft.Save(settingsPath, ws.Root);
-
-        var reloaded = IndexSettingsDraft.Load(settingsPath, ws.Root);
-        Assert.False(reloaded.Update.Enabled);
-        Assert.Equal(14, reloaded.Update.IntervalDays);
-        Assert.Equal("https://example.org/latest", reloaded.Update.Url);
-
-        reloaded.ResetAll(ws.Root);
-        Assert.True(reloaded.Update.Enabled);
-        Assert.Equal(7, reloaded.Update.IntervalDays);
-        Assert.Equal(AppUpdateSettings.DefaultUrl, reloaded.Update.Url);
-    }
-
-    [Fact]
-    public async Task AppUpdateChecker_ParsesUpdates_And_WrapsNetworkFailures()
-    {
-        var availableHandler = new FakeUpdateHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent("""{"tag_name":"v1.2.0","html_url":"https://github.com/yktkada/Legacy-IPA-Manager/releases/tag/v1.2.0"}"""),
-        });
-
-        var ct = TestContext.Current.CancellationToken;
-        var res = await AppUpdateChecker.CheckForUpdatesAsync(
-            AppUpdateSettings.Default,
-            currentVersion: "1.0.0",
-            httpHandler: availableHandler,
-            ct: ct);
-        Assert.True(res.Ok);
-        Assert.True(res.IsUpdateAvailable);
-        Assert.Equal("1.2.0", res.LatestVersion);
-
-        var upToDateHandler = new FakeUpdateHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent("""{"version":"1.0.0"}"""),
-        });
-        var upToDate = await AppUpdateChecker.CheckForUpdatesAsync(
-            new AppUpdateSettings(true, 7, "https://example.com/ver.json"),
-            currentVersion: "1.0.0",
-            httpHandler: upToDateHandler,
-            ct: ct);
-        Assert.True(upToDate.Ok);
-        Assert.False(upToDate.IsUpdateAvailable);
-
-        var throwingHandler = new FakeUpdateHttpHandler(_ => throw new HttpRequestException("offline"));
-        var failed = await AppUpdateChecker.CheckForUpdatesAsync(
-            AppUpdateSettings.Default,
-            currentVersion: "1.0.0",
-            httpHandler: throwingHandler,
-            ct: ct);
-        Assert.False(failed.Ok);
-        Assert.False(failed.IsUpdateAvailable);
-        Assert.False(string.IsNullOrWhiteSpace(failed.ErrorMessage));
-
-        // P3-索引-1: invalid UserAgent falls back to default UA instead of failing update check
-        string? observedUa = null;
-        var invalidUaHandler = new FakeUpdateHttpHandler(req =>
-        {
-            observedUa = req.Headers.UserAgent.ToString();
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"version":"1.0.0"}"""),
-            };
-        });
-        var invalidUaRes = await AppUpdateChecker.CheckForUpdatesAsync(
-            new AppUpdateSettings(true, 7, "https://example.com/ver.json"),
-            currentVersion: "1.0.0",
-            downloadSettings: new DownloadSettings { UserAgent = "bad\r\nagent" },
-            httpHandler: invalidUaHandler,
-            ct: ct);
-        Assert.True(invalidUaRes.Ok);
-        Assert.Contains("LegacyIPAManager/1.0.0", observedUa ?? "", StringComparison.Ordinal);
-    }
-
-    private sealed class FakeUpdateHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            => Task.FromResult(respond(request));
     }
 }

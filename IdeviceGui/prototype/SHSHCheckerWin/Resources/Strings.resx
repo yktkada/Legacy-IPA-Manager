@@ -582,5 +582,65 @@
   <data name="K190" xml:space="preserve">
     <value>Missing --product for i4 source query</value>
   </data>
+  <data name="K191" xml:space="preserve">
+    <value>Server redirected (HTTP {0}); blocked by security policy</value>
+  </data>
+  <data name="K192" xml:space="preserve">
+    <value>About…</value>
+  </data>
+  <data name="K193" xml:space="preserve">
+    <value>About SHSHChecker</value>
+  </data>
+  <data name="K194" xml:space="preserve">
+    <value>Version {0}</value>
+  </data>
+  <data name="K195" xml:space="preserve">
+    <value>Query, download, inspect, and upload SHSH blobs (i4 &amp; Cydia) for legacy iOS devices.</value>
+  </data>
+  <data name="K196" xml:space="preserve">
+    <value>License: PolyForm Noncommercial 1.0.0 (see LICENSE and THIRD_PARTY_NOTICES.md in the application folder).</value>
+  </data>
+  <data name="K197" xml:space="preserve">
+    <value>Check Now</value>
+  </data>
+  <data name="K198" xml:space="preserve">
+    <value>Update Settings…</value>
+  </data>
+  <data name="K199" xml:space="preserve">
+    <value>Checking for updates…</value>
+  </data>
+  <data name="K200" xml:space="preserve">
+    <value>You are up to date ({0}).</value>
+  </data>
+  <data name="K201" xml:space="preserve">
+    <value>Update available: version {0}</value>
+  </data>
+  <data name="K202" xml:space="preserve">
+    <value>Update check failed: {0}</value>
+  </data>
+  <data name="K203" xml:space="preserve">
+    <value>Open Release</value>
+  </data>
+  <data name="K204" xml:space="preserve">
+    <value>Failed to open update settings: {0}</value>
+  </data>
+  <data name="K205" xml:space="preserve">
+    <value>Last checked: {0}</value>
+  </data>
+  <data name="K206" xml:space="preserve">
+    <value>Updates for this Microsoft Store edition are managed automatically by Microsoft Store.</value>
+  </data>
+  <data name="K207" xml:space="preserve">
+    <value>Update Available</value>
+  </data>
+  <data name="K208" xml:space="preserve">
+    <value>Update available: version {0}
+Current version: {1}
+
+Open the release page now?</value>
+  </data>
+  <data name="K209" xml:space="preserve">
+    <value>Close</value>
+  </data>
 </root>
 

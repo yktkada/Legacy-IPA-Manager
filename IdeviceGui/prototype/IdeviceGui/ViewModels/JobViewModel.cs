@@ -67,24 +67,11 @@ internal sealed class JobViewModel : ObservableObject
 
     public string PackageVersionText => string.IsNullOrWhiteSpace(PackageVersion) ? "—" : PackageVersion;
     public string DisplayNameText => string.IsNullOrWhiteSpace(PackageDisplayName) ? FileName : PackageDisplayName;
-    public string InstalledSizeText => InstalledBytes is > 0 ? FormatBytes(InstalledBytes.Value) : "—";
+    public string InstalledSizeText => InstalledBytes is > 0 ? QueueService.FormatBytes(InstalledBytes.Value) : "—";
     public string FilePathText => string.IsNullOrWhiteSpace(FilePath) ? "—" : FilePath;
     public string OriginText => string.IsNullOrWhiteSpace(OriginKind) ? "—" : OriginKind;
     public string MinOsText => string.IsNullOrWhiteSpace(MinOs) ? "—" : MinOs;
     public string DeviceFamilyText => string.IsNullOrWhiteSpace(DeviceFamily) ? "—" : DeviceFamily;
-
-    private static string FormatBytes(long bytes)
-    {
-        string[] units = { "B", "KB", "MB", "GB" };
-        double value = bytes;
-        var unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
-        {
-            value /= 1024;
-            unit++;
-        }
-        return $"{value:0.#} {units[unit]}";
-    }
 
     /// <summary>峰值占用（压缩+解压）；仅显示/空间用，队列顺序改由服务端 OrderIndex 决定。</summary>
     public long PeakBytes { get; private set; }

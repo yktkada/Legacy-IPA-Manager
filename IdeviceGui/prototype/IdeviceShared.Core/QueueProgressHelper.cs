@@ -1,6 +1,6 @@
 namespace IdeviceShared;
 
-internal readonly record struct QueueProgressVisualState(
+public readonly record struct QueueProgressVisualState(
     bool HasProgress,
     bool IsIndeterminate,
     bool IsPaused,
@@ -9,7 +9,7 @@ internal readonly record struct QueueProgressVisualState(
 /// <summary>
 /// Shared queue row progress state resolver used by both IdeviceGui and IdeviceIndex.
 /// </summary>
-internal static class QueueProgressHelper
+public static class QueueProgressHelper
 {
     public static QueueProgressVisualState Resolve(
         bool isActiveProgressStage,

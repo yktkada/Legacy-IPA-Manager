@@ -28,13 +28,6 @@ internal static class ScanRootStore
         return list;
     });
 
-    public static ScanRootRow? FindByPath(AppDatabase db, string path)
-    {
-        var normalized = Normalize(path);
-        return List(db).FirstOrDefault(r =>
-            string.Equals(Normalize(r.Path), normalized, StringComparison.OrdinalIgnoreCase));
-    }
-
     /// <summary>添加根目录；重叠时返回错误、不写库。已存在则直接返回（幂等）。</summary>
     public static (ScanRootRow? Row, string? Error) Add(AppDatabase db, string path)
     {
@@ -186,12 +179,92 @@ internal static class PackageStore
         return ReadRows(reader);
     });
 
+    private const string LibraryColumns =
+        "ScanRootId, FilePath, FileName, NormalizedPath, VolumeSerial, FileIdHigh, FileIdLow, " +
+        "FileSize, DisplayName, BundleId, Version, Build, MinOs, AppDirName, " +
+        "DeviceFamily, Arch, AppSize, IconKey, LaunchImageJson, OriginKind, " +
+        "ParseState, ParseError, ExistsFlag";
+
+    private const string SelectForLibrarySql =
+        "SELECT Id, " + LibraryColumns + " FROM Packages";
+
     public static List<PackageRow> LoadAll(AppDatabase db) => db.Read(conn =>
     {
         using var cmd = conn.CreateCommand();
         cmd.CommandText = SelectSql + " ORDER BY ExistsFlag DESC, FilePath;";
         using var reader = cmd.ExecuteReader();
         return ReadRows(reader);
+    });
+
+    /// <summary>快速读取资料库总记录数（用于判断是否启用两阶段首屏加载）。</summary>
+    public static int CountAll(AppDatabase db) => db.Read(conn =>
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT COUNT(*) FROM Packages;";
+        return Convert.ToInt32(cmd.ExecuteScalar());
+    });
+
+    /// <summary>
+    /// 两阶段首屏加载的阶段 1 轻量查询（A1 轻量版）：按主键顺序直取前 <paramref name="limit"/> 条在位记录，
+    /// 避免全表排序；若全库均已缺失则回退为不限 ExistsFlag 的前 <paramref name="limit"/> 条。
+    /// </summary>
+    public static List<PackageRow> LoadTopForLibrary(AppDatabase db, int limit) => db.Read(conn =>
+    {
+        var take = Math.Max(1, limit);
+        using (var cmd = conn.CreateCommand())
+        {
+            cmd.CommandText = SelectForLibrarySql + " WHERE ExistsFlag <> 0 LIMIT $limit;";
+            cmd.Parameters.AddWithValue("$limit", take);
+            using var reader = cmd.ExecuteReader();
+            var rows = ReadLibraryRows(reader);
+            if (rows.Count > 0) return rows;
+        }
+
+        using (var fallback = conn.CreateCommand())
+        {
+            fallback.CommandText = SelectForLibrarySql + " LIMIT $limit;";
+            fallback.Parameters.AddWithValue("$limit", take);
+            using var reader = fallback.ExecuteReader();
+            return ReadLibraryRows(reader);
+        }
+    });
+
+    /// <summary>
+    /// 面向资料库视图的窄列投影查询（P2-7 轻量）：仅读取 <see cref="ViewModels.Library.LibraryRow.UpdateFrom"/>
+    /// 实际使用的 24 列，跳过扫描/统计/安装历史等 16 列，降低 100k 装载耗时与字符串分配。
+    /// </summary>
+    public static List<PackageRow> LoadAllForLibrary(AppDatabase db) => db.Read(conn =>
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = SelectForLibrarySql + " ORDER BY ExistsFlag DESC, FilePath;";
+        using var reader = cmd.ExecuteReader();
+        return ReadLibraryRows(reader);
+    });
+
+    /// <summary>A2 增量合并：按 Id 集合批量读取变更行（分块 500 规避 SQLite 参数上限），免全表 100k 重载。</summary>
+    public static List<PackageRow> LoadByIdsForLibrary(AppDatabase db, IReadOnlyCollection<long> ids) => db.Read(conn =>
+    {
+        var result = new List<PackageRow>(ids.Count);
+        if (ids.Count == 0) return result;
+
+        var idList = ids as IReadOnlyList<long> ?? ids.ToList();
+        const int chunkSize = 500;
+        for (var offset = 0; offset < idList.Count; offset += chunkSize)
+        {
+            var take = Math.Min(chunkSize, idList.Count - offset);
+            using var cmd = conn.CreateCommand();
+            var placeholders = new string[take];
+            for (var i = 0; i < take; i++)
+            {
+                var name = "$i" + i;
+                placeholders[i] = name;
+                cmd.Parameters.AddWithValue(name, idList[offset + i]);
+            }
+            cmd.CommandText = SelectForLibrarySql + " WHERE Id IN (" + string.Join(",", placeholders) + ");";
+            using var reader = cmd.ExecuteReader();
+            result.AddRange(ReadLibraryRows(reader));
+        }
+        return result;
     });
 
     public static PackageRow? LoadById(AppDatabase db, long id) => db.Read(conn =>
@@ -203,43 +276,64 @@ internal static class PackageStore
         return ReadRows(reader).FirstOrDefault();
     });
 
-    /// <summary>
-    /// 已标记不存在、但仍占用全局 FileId 唯一键的旧行。
-    /// </summary>
-    public static List<PackageRow> LoadMissingFileId(AppDatabase db) => db.Read(conn =>
+    internal sealed record OtherRootFileIdRef(
+        long Id,
+        long ScanRootId,
+        ulong VolumeSerial,
+        ulong FileIdHigh,
+        ulong FileIdLow,
+        string FilePath,
+        string? NormalizedPath);
+
+    internal sealed record PackageReachabilityRef(long Id, long ScanRootId, string FilePath);
+
+    public static PackageRow? FindByNormalizedPath(AppDatabase db, long scanRootId, string normalizedPath) => db.Read(conn =>
     {
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = SelectSql +
-            " WHERE ExistsFlag = 0 AND IdentityKind = 'FileId'" +
-            " AND VolumeSerial IS NOT NULL AND FileIdHigh IS NOT NULL AND FileIdLow IS NOT NULL;";
+        cmd.CommandText = SelectSql + " WHERE ScanRootId = $root AND NormalizedPath = $path LIMIT 1;";
+        cmd.Parameters.AddWithValue("$root", scanRootId);
+        cmd.Parameters.AddWithValue("$path", normalizedPath);
         using var reader = cmd.ExecuteReader();
-        return ReadRows(reader);
+        return ReadRows(reader).FirstOrDefault();
     });
 
-    /// <summary>
-    /// 全局按 FileId 查全表（不限 ExistsFlag）：用于跨根移动（目标根先扫时旧根仍为 ExistsFlag=1）
-    /// 与跨根硬链接检测，避免撞 <c>UX_Packages_FileId</c>。
-    /// </summary>
-    public static List<PackageRow> LoadAllFileId(AppDatabase db) => db.Read(conn =>
+    /// <summary>只加载在位包的路径可达性校验字段（Id / ScanRootId / FilePath），避免整表构造 40 列。</summary>
+    public static List<PackageReachabilityRef> LoadReachabilityForMissingCheck(AppDatabase db) => db.Read(conn =>
     {
+        var list = new List<PackageReachabilityRef>();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = SelectSql +
-            " WHERE IdentityKind = 'FileId'" +
-            " AND VolumeSerial IS NOT NULL AND FileIdHigh IS NOT NULL AND FileIdLow IS NOT NULL;";
+        cmd.CommandText = "SELECT Id, ScanRootId, FilePath FROM Packages WHERE ExistsFlag <> 0 AND FilePath IS NOT NULL AND FilePath <> '';";
         using var reader = cmd.ExecuteReader();
-        return ReadRows(reader);
+        while (reader.Read())
+            list.Add(new PackageReachabilityRef(reader.GetInt64(0), reader.GetInt64(1), reader.GetString(2)));
+        return list;
     });
 
-    /// <summary>只加载其他扫描根（排除 <paramref name="excludeScanRootId"/>）带有 FileId 的行，供单根对账跨根迁移判重用。</summary>
-    public static List<PackageRow> LoadOtherRootsFileId(AppDatabase db, long excludeScanRootId) => db.Read(conn =>
+    /// <summary>只加载其他扫描根（排除 <paramref name="excludeScanRootId"/>）带有 FileId 的轻量投影，跨根迁移命中时再 <see cref="LoadById"/> 取整行。</summary>
+    public static List<OtherRootFileIdRef> LoadOtherRootsFileIdRefs(AppDatabase db, long excludeScanRootId) => db.Read(conn =>
     {
+        var list = new List<OtherRootFileIdRef>();
         using var cmd = conn.CreateCommand();
-        cmd.CommandText = SelectSql +
+        cmd.CommandText =
+            "SELECT Id, ScanRootId, VolumeSerial, FileIdHigh, FileIdLow, FilePath, NormalizedPath" +
+            " FROM Packages" +
             " WHERE ScanRootId <> $root AND IdentityKind = 'FileId'" +
             " AND VolumeSerial IS NOT NULL AND FileIdHigh IS NOT NULL AND FileIdLow IS NOT NULL;";
         cmd.Parameters.AddWithValue("$root", excludeScanRootId);
         using var reader = cmd.ExecuteReader();
-        return ReadRows(reader);
+        while (reader.Read())
+        {
+            list.Add(new OtherRootFileIdRef(
+                reader.GetInt64(0),
+                reader.GetInt64(1),
+                unchecked((ulong)reader.GetInt64(2)),
+                unchecked((ulong)reader.GetInt64(3)),
+                unchecked((ulong)reader.GetInt64(4)),
+                reader.GetString(5),
+                NullableString(reader, 6)));
+        }
+
+        return list;
     });
 
     /// <summary>按全局唯一 FileId 查单行（不限 ExistsFlag / ScanRootId）。</summary>
@@ -271,41 +365,58 @@ internal static class PackageStore
         return keys;
     });
 
-    /// <summary>将指向已不存在缓存文件的 <c>IconKey</c> 批量置空（轻量 SQL，不装载整表）。</summary>
+    /// <summary>将指向已不存在缓存文件的 <c>IconKey</c> 批量置空（先按 DISTINCT 找失效键，再按批 IN 更新）。</summary>
     public static int ClearMissingIconKeys(AppDatabase db, IReadOnlySet<string> liveIconKeys)
     {
-        var brokenIds = db.Read(conn =>
+        if (liveIconKeys.Count == 0)
         {
-            var ids = new List<long>();
+            return db.Write(conn =>
+            {
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "UPDATE Packages SET IconKey = NULL WHERE IconKey IS NOT NULL AND IconKey <> '';";
+                return cmd.ExecuteNonQuery();
+            });
+        }
+
+        var missingKeys = db.Read(conn =>
+        {
+            var keys = new List<string>();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT Id, IconKey FROM Packages WHERE IconKey IS NOT NULL AND IconKey <> '';";
+            cmd.CommandText = "SELECT DISTINCT IconKey FROM Packages WHERE IconKey IS NOT NULL AND IconKey <> '';";
             using var reader = cmd.ExecuteReader();
             while (reader.Read())
             {
-                var key = reader.IsDBNull(1) ? null : reader.GetString(1);
+                var key = reader.IsDBNull(0) ? null : reader.GetString(0);
                 if (!string.IsNullOrEmpty(key) && !liveIconKeys.Contains(key))
-                    ids.Add(reader.GetInt64(0));
+                    keys.Add(key);
             }
 
-            return ids;
+            return keys;
         });
 
-        if (brokenIds.Count == 0) return 0;
+        if (missingKeys.Count == 0) return 0;
 
+        const int batchSize = 500;
         return db.Write(conn =>
         {
             using var tx = conn.BeginTransaction();
-            using var cmd = conn.CreateCommand();
-            cmd.Transaction = tx;
-            cmd.CommandText = "UPDATE Packages SET IconKey = NULL WHERE Id = $id;";
-            var idParam = cmd.CreateParameter();
-            idParam.ParameterName = "$id";
-            cmd.Parameters.Add(idParam);
-
             var updated = 0;
-            foreach (var id in brokenIds)
+            for (var offset = 0; offset < missingKeys.Count; offset += batchSize)
             {
-                idParam.Value = id;
+                var count = Math.Min(batchSize, missingKeys.Count - offset);
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                var sb = new System.Text.StringBuilder("UPDATE Packages SET IconKey = NULL WHERE IconKey IN (");
+                for (var i = 0; i < count; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    var paramName = "$k" + i;
+                    sb.Append(paramName);
+                    cmd.Parameters.AddWithValue(paramName, missingKeys[offset + i]);
+                }
+
+                sb.Append(");");
+                cmd.CommandText = sb.ToString();
                 updated += cmd.ExecuteNonQuery();
             }
 
@@ -320,17 +431,27 @@ internal static class PackageStore
     public static int MarkMissingBatch(AppDatabase db, IReadOnlyList<long> ids)
     {
         if (ids.Count == 0) return 0;
+        const int batchSize = 500;
         return db.Write(conn =>
         {
             using var tx = conn.BeginTransaction();
-            using var cmd = conn.CreateCommand();
-            cmd.Transaction = tx;
-            cmd.CommandText = "UPDATE Packages SET ExistsFlag = 0 WHERE Id = $id AND ExistsFlag <> 0;";
-            var idParam = cmd.Parameters.Add("$id", SqliteType.Integer);
             var updated = 0;
-            foreach (var id in ids)
+            for (var offset = 0; offset < ids.Count; offset += batchSize)
             {
-                idParam.Value = id;
+                var count = Math.Min(batchSize, ids.Count - offset);
+                using var cmd = conn.CreateCommand();
+                cmd.Transaction = tx;
+                var sb = new System.Text.StringBuilder("UPDATE Packages SET ExistsFlag = 0 WHERE ExistsFlag <> 0 AND Id IN (");
+                for (var i = 0; i < count; i++)
+                {
+                    if (i > 0) sb.Append(", ");
+                    var paramName = "$id" + i;
+                    sb.Append(paramName);
+                    cmd.Parameters.AddWithValue(paramName, ids[offset + i]);
+                }
+
+                sb.Append(");");
+                cmd.CommandText = sb.ToString();
                 updated += cmd.ExecuteNonQuery();
             }
 
@@ -436,7 +557,7 @@ internal static class PackageStore
         return new DbCleanupReport(orphanQueue, orphanPackages, dirtyFailed);
     });
 
-    private static readonly string InsertSql = "INSERT INTO Packages (" + Columns + ") VALUES (" + Values(Columns) + ");";
+    private static readonly string InsertSql = "INSERT INTO Packages (" + Columns + ") VALUES (" + Values(Columns) + ") RETURNING Id;";
     private static readonly string UpdateSql = "UPDATE Packages SET " + Assignments(Columns) + " WHERE Id = $id;";
 
     /// <summary>插入（<c>Id == 0</c>）或整行更新；一次事务写完（复用预编译命令）。返回写入行数。</summary>
@@ -447,7 +568,6 @@ internal static class PackageStore
         {
             using var tx = conn.BeginTransaction();
             SqliteCommand? insertCmd = null;
-            SqliteCommand? idCmd = null;
             SqliteCommand? updateCmd = null;
             try
             {
@@ -461,14 +581,10 @@ internal static class PackageStore
                             insertCmd = conn.CreateCommand();
                             insertCmd.Transaction = tx;
                             insertCmd.CommandText = InsertSql;
-                            idCmd = conn.CreateCommand();
-                            idCmd.Transaction = tx;
-                            idCmd.CommandText = "SELECT last_insert_rowid();";
                         }
 
                         Bind(insertCmd, row, includeId: false);
-                        insertCmd.ExecuteNonQuery();
-                        row.Id = Convert.ToInt64(idCmd!.ExecuteScalar());
+                        row.Id = Convert.ToInt64(insertCmd.ExecuteScalar());
                     }
                     else
                     {
@@ -492,10 +608,46 @@ internal static class PackageStore
             finally
             {
                 insertCmd?.Dispose();
-                idCmd?.Dispose();
                 updateCmd?.Dispose();
             }
         });
+    }
+
+    private static List<PackageRow> ReadLibraryRows(SqliteDataReader reader)
+    {
+        var list = new List<PackageRow>();
+        while (reader.Read())
+        {
+            list.Add(new PackageRow
+            {
+                Id = reader.GetInt64(0),
+                ScanRootId = reader.GetInt64(1),
+                FilePath = reader.GetString(2),
+                FileName = reader.GetString(3),
+                NormalizedPath = NullableString(reader, 4),
+                VolumeSerial = NullableULong(reader, 5),
+                FileIdHigh = NullableULong(reader, 6),
+                FileIdLow = NullableULong(reader, 7),
+                FileSize = reader.IsDBNull(8) ? 0 : reader.GetInt64(8),
+                DisplayName = NullableString(reader, 9),
+                BundleId = NullableString(reader, 10),
+                Version = NullableString(reader, 11),
+                Build = NullableString(reader, 12),
+                MinOs = NullableString(reader, 13),
+                AppDirName = NullableString(reader, 14),
+                DeviceFamily = NullableString(reader, 15),
+                Arch = NullableString(reader, 16),
+                AppSize = reader.IsDBNull(17) ? 0 : reader.GetInt64(17),
+                IconKey = NullableString(reader, 18),
+                LaunchImageJson = NullableString(reader, 19),
+                OriginKind = NullableString(reader, 20),
+                ParseState = NullableString(reader, 21) ?? ParseStates.Pending,
+                ParseError = NullableString(reader, 22),
+                ExistsFlag = reader.IsDBNull(23) || reader.GetInt64(23) != 0,
+            });
+        }
+
+        return list;
     }
 
     private static List<PackageRow> ReadRows(SqliteDataReader reader)
@@ -637,21 +789,6 @@ internal static class DeviceStore
         """;
 
     public static void Upsert(AppDatabase db, DeviceRow row) => db.Write(conn => UpsertCore(conn, null, row));
-
-    /// <summary>
-    /// 一次事务写完多台设备（启动 / 刷新用）。外部进程锁住库时，逐台 upsert 会**每台各等满
-    /// busy_timeout**（实测 3 台约 33 s 才报错），所以这里给短上限：设备快照不是关键数据，
-    /// 写不进去记一条日志即可，不能拖住启动（审核 P2-3 补充实测）。
-    /// </summary>
-    public static int UpsertMany(AppDatabase db, IReadOnlyList<DeviceRow> rows, int waitMs, int busyTimeoutMs) =>
-        db.Write(conn =>
-        {
-            using var tx = conn.BeginTransaction();
-            var written = 0;
-            foreach (var row in rows) written += UpsertCore(conn, tx, row);
-            tx.Commit();
-            return written;
-        }, waitMs, busyTimeoutMs);
 
     private static int UpsertCore(Microsoft.Data.Sqlite.SqliteConnection conn,
         Microsoft.Data.Sqlite.SqliteTransaction? tx, DeviceRow row)

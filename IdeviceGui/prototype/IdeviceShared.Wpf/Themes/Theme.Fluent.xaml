@@ -9,8 +9,6 @@
     <Thickness x:Key="Theme_DialogMargin">16,14,16,14</Thickness>
     <Thickness x:Key="Theme_DialogButtonBarMargin">0,12,0,0</Thickness>
     <Thickness x:Key="Theme_SettingsScrollPadding">14</Thickness>
-    <Thickness x:Key="Theme_WorkspaceGap">2</Thickness>
-    <Thickness x:Key="Theme_ToolbarItemMargin">0,0,6,6</Thickness>
     <Thickness x:Key="Theme_CellSeparatorThickness">0</Thickness>
     <Thickness x:Key="Theme_CellPadding">6,2</Thickness>
     <Thickness x:Key="Theme_CountBadgeMargin">6,0,0,6</Thickness>
@@ -20,7 +18,6 @@
     <sys:Double x:Key="Theme_StatusPopupVOffset">11</sys:Double>
     <Thickness x:Key="Theme_CjkOpticalOffset">0</Thickness>
 
-    <CornerRadius x:Key="Theme_CardCornerRadius">10</CornerRadius>
     <CornerRadius x:Key="Theme_ControlCornerRadius">6</CornerRadius>
     <CornerRadius x:Key="Theme_ListCornerRadius">4</CornerRadius>
     <CornerRadius x:Key="Theme_JumpBarCornerRadius">6</CornerRadius>
@@ -29,7 +26,6 @@
     <sys:Double x:Key="Theme_ToolbarControlHeight">28</sys:Double>
     <FontFamily x:Key="Theme_ToolbarFontFamily">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
     <Visibility x:Key="Theme_FluentOnlyVisibility">Visible</Visibility>
-    <Visibility x:Key="Theme_LegacyOnlyVisibility">Collapsed</Visibility>
 
     <!-- Shared Button ContentTemplate rendering attached vector icon without changing Content string -->
     <DataTemplate x:Key="Theme_ButtonIconContentTemplate">
@@ -1512,16 +1508,19 @@
         </Setter>
     </Style>
 
-    <Style x:Key="Theme_ResetButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="MinHeight" Value="26" />
-        <Setter Property="Padding" Value="10,3" />
-        <Setter Property="HorizontalAlignment" Value="Right" />
-        <Setter Property="Margin" Value="0,0,0,6" />
-        <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
-        <Setter Property="ContentTemplate" Value="{DynamicResource Theme_ButtonIconContentTemplate}" />
-        <Setter Property="theme:ThemeEffects.IconData" Value="{x:Static theme:ThemeIcons.Reset}" />
-        <Setter Property="theme:ThemeEffects.ClickSpring" Value="True" />
+    <Style x:Key="Theme_SecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceSubtleBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Theme_BorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Theme_AccentBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource Theme_AccentPressedBrush}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="Theme_ToolbarComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
@@ -2420,10 +2419,6 @@
         <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Template" Value="{DynamicResource Theme_QueueItemTemplate}" />
-    </Style>
-
-    <Style x:Key="Theme_IndexQueueItemAccentStyle" TargetType="ListBoxItem" BasedOn="{StaticResource Theme_QueueItemAccentStyle}">
-        <Setter Property="Background" Value="Transparent" />
     </Style>
 
 </ResourceDictionary>

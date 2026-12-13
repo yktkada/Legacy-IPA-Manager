@@ -11,6 +11,7 @@ namespace IdeviceGui.Tests;
 /// 这条覆盖的是**事件接线 + 双重订阅**，UI 线程切换由代码里的 Dispatcher 分支保证。
 /// </summary>
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class MainViewModelStatusTests
 {
     [Fact]

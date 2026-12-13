@@ -522,6 +522,16 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         }
     }
 
+    /// <summary>无 UI 订阅者时可在后台线程静默写入组边界标记，避免 100k 新建行在 UI 线程触发通知（P2-14）。</summary>
+    internal bool TrySetGroupFlagsSilent(bool isGroupMember, bool isGroupStart, bool isGroupEnd)
+    {
+        if (HasPropertyChangedSubscribers) return false;
+        _isGroupMember = isGroupMember;
+        _isGroupStart = isGroupStart;
+        _isGroupEnd = isGroupEnd;
+        return true;
+    }
+
     /// <summary>批量设置组边界标记，仅在任一标记变化时触发对应通知。</summary>
     internal void SetGroupFlags(bool isGroupMember, bool isGroupStart, bool isGroupEnd)
     {
@@ -759,12 +769,17 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     /// <summary>高级筛选用的语言无关规范键。</summary>
     public string ArchFilterKey => ArchText;
 
+    private const int ArchCacheMaxEntries = 256;
+    private static readonly char[] ArchSeparators = { ',', ';', '，', '；', ' ' };
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> ArchFormatCache = new(StringComparer.Ordinal);
+
     internal static string FormatArch(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "";
+        if (ArchFormatCache.TryGetValue(raw, out var cached)) return cached;
 
         var tokens = raw
-            .Split(new[] { ',', ';', '，', '；', ' ' }, StringSplitOptions.RemoveEmptyEntries)
+            .Split(ArchSeparators, StringSplitOptions.RemoveEmptyEntries)
             .Select(t => t.Trim())
             .Where(t => t.Length > 0)
             .Select(t => t.Equals("arm64", StringComparison.OrdinalIgnoreCase)
@@ -789,7 +804,10 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
             return rank != 0 ? rank : string.Compare(left, right, StringComparison.OrdinalIgnoreCase);
         });
 
-        return string.Join(", ", tokens);
+        var formatted = string.Join(", ", tokens);
+        if (ArchFormatCache.Count >= ArchCacheMaxEntries) ArchFormatCache.Clear();
+        ArchFormatCache.TryAdd(raw, formatted);
+        return formatted;
     }
     public string ParseState
     {

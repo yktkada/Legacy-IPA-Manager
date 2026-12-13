@@ -7,6 +7,8 @@ namespace IdeviceIndex;
 namespace CyDownloadRefresh.Infrastructure;
 #elif IDEVICEWEB
 namespace IdeviceWeb.Infrastructure;
+#elif IDEVICEUPDATER
+namespace IdeviceUpdater.Infrastructure;
 #else
 namespace IdeviceGui.Services;
 #endif

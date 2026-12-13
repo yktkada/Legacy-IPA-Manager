@@ -20,6 +20,7 @@ public sealed partial class MainForm : Form
     private readonly Button _cydiaButton = new();
     private readonly Button _downloadButton = new();
     private readonly Button _downloadAllButton = new();
+    private readonly Button _aboutButton = new();
     private readonly Label _statusLabel = new();
     private readonly ListView _listView = new();
     private readonly RichTextBox _rawBox = new();
@@ -58,6 +59,7 @@ public sealed partial class MainForm : Form
     private bool _autoQueryTriggered;
     private CancellationTokenSource? _activationCts;
     private bool _activationListenerStarted;
+    private UpdaterStateSnapshot? _latestUpdateState;
 
     internal sealed record StartupPrefillSnapshot(
         string Title,
@@ -143,6 +145,7 @@ public sealed partial class MainForm : Form
         _cydiaButton.Click += async (_, _) => await RunCydiaQueryAsync();
         _downloadButton.Click += async (_, _) => await DownloadSelectedAsync();
         _downloadAllButton.Click += async (_, _) => await DownloadAllAsync();
+        _aboutButton.Click += (_, _) => OpenAboutDialog();
         _upBrowseButton.Click += (_, _) => BrowseUploadFile();
         _upButton.Click += async (_, _) => await UploadFromPanelAsync();
         _upFileBox.TextChanged += (_, _) => OnUploadFileChanged();
@@ -216,6 +219,52 @@ public sealed partial class MainForm : Form
         }
 
         StartActivationListener();
+        _ = RunStartupUpdateCheckAsync();
+    }
+
+    private void OpenAboutDialog()
+    {
+        using var dialog = new AboutForm(_latestUpdateState, s => _latestUpdateState = s);
+        dialog.ShowDialog(this);
+    }
+
+    private async Task RunStartupUpdateCheckAsync()
+    {
+        if (UpdaterClient.IsPackagedStoreMode())
+            return;
+
+        try
+        {
+            var resp = await UpdaterClient.AutoCheckAsync().ConfigureAwait(true);
+            if (_closing || IsDisposed || !resp.Ok || resp.State is null)
+                return;
+
+            _latestUpdateState = resp.State;
+            var result = resp.State.LastResult;
+            if (resp.State.Triggered &&
+                result is { Ok: true, IsUpdateAvailable: true } &&
+                !string.IsNullOrWhiteSpace(result.LatestVersion))
+            {
+                var msg = Strings.Format("K208", result.LatestVersion, result.CurrentVersion);
+                var choice = MessageBox.Show(
+                    this,
+                    msg,
+                    Strings.Get("K207"),
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Information);
+                if (choice == DialogResult.Yes)
+                {
+                    var targetUrl = string.IsNullOrWhiteSpace(result.ReleaseUrl)
+                        ? resp.State.Config.Url
+                        : result.ReleaseUrl;
+                    _ = UpdaterClient.TryOpenReleasePageAsync(targetUrl, openProgram: null);
+                }
+            }
+        }
+        catch
+        {
+            // 启动自动检查更新异常必须全量兜底
+        }
     }
 
     private void StartActivationListener()

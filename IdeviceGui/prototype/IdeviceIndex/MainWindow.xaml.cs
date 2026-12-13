@@ -11,6 +11,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using IdeviceIndex.Resources;
+using IdeviceShared;
 using Microsoft.Win32;
 
 namespace IdeviceIndex;
@@ -138,12 +139,12 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     internal static Action<string> OpenFolderAction { get; set; } = OpenFolderInExplorer;
 
-    public MainWindow(string? dbPath = null, bool probeDbOnLoad = false)
-        : this(dbPath, probeDbOnLoad, preVerifiedAria2: null)
+    public MainWindow(string? dbPath = null, bool probeDbOnLoad = false, string? webDownloadPipeName = null)
+        : this(dbPath, probeDbOnLoad, preVerifiedAria2: null, webDownloadPipeName: webDownloadPipeName)
     {
     }
 
-    internal MainWindow(string? dbPath, bool probeDbOnLoad, Aria2VerifyResult? preVerifiedAria2)
+    internal MainWindow(string? dbPath, bool probeDbOnLoad, Aria2VerifyResult? preVerifiedAria2, string? webDownloadPipeName = null)
     {
         if (probeDbOnLoad && !string.IsNullOrWhiteSpace(dbPath))
         {
@@ -200,7 +201,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         _queue.OnSuspendChanged = suspended => _ = SetEngineSuspendedSafeAsync(suspended);
         RefreshQueueSummary();
 
-        _webDownloadPipeServer = new WebDownloadPipeServer(this);
+        _webDownloadPipeServer = new WebDownloadPipeServer(this, pipeName: webDownloadPipeName);
         _webDownloadPipeServer.Start();
 
         _layout = IndexerSettings.LoadLayout();
@@ -353,7 +354,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         _ = RunStartupUpdateCheckAsync();
     }
 
-    private AppUpdateCheckResult? _latestUpdateResult;
+    private UpdaterStateSnapshot? _latestUpdateState;
 
     private async Task RunStartupUpdateCheckAsync()
     {
@@ -362,35 +363,15 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
         try
         {
-            var (shouldCheck, updateSettings, downloadSettings) = await Task.Run(() =>
-            {
-                var upd = IndexerSettings.LoadAppUpdateSettings();
-                var last = IndexerSettings.LoadLastUpdateCheckUtc();
-                var dl = IndexerSettings.LoadDownloadSettings();
-                return (AppUpdateChecker.ShouldAutoCheck(upd, last, DateTimeOffset.UtcNow), upd, dl);
-            }, _windowCts.Token);
-
-            if (!shouldCheck || _isShuttingDown || _shutdownCompleted)
+            var resp = await UpdaterClient.AutoCheckAsync(ct: _windowCts.Token);
+            if (_isShuttingDown || _shutdownCompleted || !resp.Ok || resp.State is null)
                 return;
 
-            var result = await AppUpdateChecker.CheckForUpdatesAsync(
-                updateSettings,
-                downloadSettings,
-                ct: _windowCts.Token);
-
-            if (_isShuttingDown || _shutdownCompleted)
-                return;
-
-            if (result.Ok)
-            {
-                await Task.Run(() => IndexerSettings.SaveLastUpdateCheckUtc(DateTimeOffset.UtcNow), _windowCts.Token);
-            }
-
-            if (_isShuttingDown || _shutdownCompleted)
-                return;
-
-            _latestUpdateResult = result;
-            if (result.Ok && result.IsUpdateAvailable && !string.IsNullOrWhiteSpace(result.LatestVersion))
+            _latestUpdateState = resp.State;
+            var result = resp.State.LastResult;
+            if (resp.State.Triggered &&
+                result is { Ok: true, IsUpdateAvailable: true } &&
+                !string.IsNullOrWhiteSpace(result.LatestVersion))
             {
                 await Dispatcher.InvokeAsync(() =>
                 {
@@ -408,14 +389,17 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                     if (choice == MessageBoxResult.Yes)
                     {
                         var targetUrl = string.IsNullOrWhiteSpace(result.ReleaseUrl)
-                            ? updateSettings.Url
+                            ? resp.State.Config.Url
                             : result.ReleaseUrl;
-                        var openProg = IndexerSettings.LoadOpenLinkProgram();
-                        var launch = ExternalLinkOpener.TryBuildStartInfo(targetUrl, openProg);
-                        if (launch.Ok && launch.StartInfo is not null)
+                        var openProg = _openLinkProgram;
+                        _ = Task.Run(() =>
                         {
-                            try { Process.Start(launch.StartInfo); } catch { /* best-effort: background UI preference save or link launch */ }
-                        }
+                            var launch = ExternalLinkOpener.TryBuildStartInfo(targetUrl, openProg);
+                            if (launch.Ok && launch.StartInfo is not null)
+                            {
+                                try { Process.Start(launch.StartInfo); } catch { /* best-effort */ }
+                            }
+                        });
                     }
                 });
             }
@@ -708,9 +692,6 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             current = openSub;
         }
     }
-
-    private static DependencyObject? FindLogicalOrVisualParent(DependencyObject? child)
-        => child is null ? null : VisualTreeHelper.GetParent(child);
 
     private static T? FindAncestor<T>(DependencyObject? start) where T : DependencyObject
     {
@@ -2967,8 +2948,8 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             OnSettingsApplied,
             Volatile.Read(ref _db)?.Path,
             path => _ = SwitchDatabaseAsync(path),
-            initialUpdateResult: _latestUpdateResult,
-            onUpdateChecked: res => _latestUpdateResult = res)
+            initialUpdateState: _latestUpdateState,
+            onUpdateStateChanged: state => _latestUpdateState = state)
         {
             Owner = this,
         };

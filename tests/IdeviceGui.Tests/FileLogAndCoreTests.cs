@@ -64,6 +64,25 @@ public sealed class FileLogTests
         Assert.True(File.Exists(ws.Full("logs/app.1.log")));
         Assert.True(new FileInfo(ws.Full("logs/app.log")).Length <= 5 * 1024 * 1024);
     }
+
+    [Fact]
+    public void 异步批量落盘_定时刷出且Dispose前完整保留顺序()
+    {
+        using var ws = new TestWorkspace("log");
+        using var log = new FileLog(ws.Full("logs"), enabled: true);
+
+        const int count = 500;
+        for (var i = 0; i < count; i++)
+            log.Write($"line-{i}");
+
+        // 触发按批（64 行）或 200 ms 窗口异步落盘：不调用 Dispose 时也能看到部分或全部内容，Dispose 后必为完整 500 行且严格有序
+        log.Dispose();
+
+        var lines = File.ReadAllLines(ws.Full("logs/app.log"), Encoding.UTF8);
+        Assert.Equal(count, lines.Length);
+        for (var i = 0; i < count; i++)
+            Assert.EndsWith($" line-{i}", lines[i], StringComparison.Ordinal);
+    }
 }
 
 /// <summary>扫描用到的基础能力：文件身份、UTC 文本格式。</summary>

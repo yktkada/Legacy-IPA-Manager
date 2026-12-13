@@ -4,6 +4,7 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using IdeviceShared;
 
 namespace IdeviceIndex;
 
@@ -229,14 +230,10 @@ internal sealed class MainAppPipeClient
             if (reqBytes.Length <= 0 || reqBytes.Length > MaxFrameBytes)
                 return (false, "invalid_request", null);
 
-            var frame = new byte[4 + reqBytes.Length];
-            BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(0, 4), reqBytes.Length);
-            Buffer.BlockCopy(reqBytes, 0, frame, 4, reqBytes.Length);
-            await pipe.WriteAsync(frame, ioCt).ConfigureAwait(false);
-            await pipe.FlushAsync(ioCt).ConfigureAwait(false);
+            await PipeFrameIO.WriteBytesFrameAsync(pipe, reqBytes, flush: true, ioCt).ConfigureAwait(false);
 
             var header = new byte[4];
-            if (!await TryReadExactAsync(pipe, header, ioCt).ConfigureAwait(false))
+            if (!await PipeFrameIO.TryReadExactAsync(pipe, header, ioCt).ConfigureAwait(false))
                 return (false, "main_not_running", null);
 
             var len = BinaryPrimitives.ReadInt32LittleEndian(header);
@@ -244,7 +241,7 @@ internal sealed class MainAppPipeClient
                 return (false, "invalid_response", null);
 
             var respBytes = new byte[len];
-            if (!await TryReadExactAsync(pipe, respBytes, ioCt).ConfigureAwait(false))
+            if (!await PipeFrameIO.TryReadExactAsync(pipe, respBytes, ioCt).ConfigureAwait(false))
                 return (false, "main_not_running", null);
 
             var doc = JsonDocument.Parse(respBytes, new JsonDocumentOptions { MaxDepth = 16 });
@@ -290,16 +287,4 @@ internal sealed class MainAppPipeClient
         => obj.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String
             ? prop.GetString() ?? ""
             : "";
-
-    private static async Task<bool> TryReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
-    {
-        var offset = 0;
-        while (offset < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(offset, buffer.Length - offset), ct).ConfigureAwait(false);
-            if (read == 0) return false;
-            offset += read;
-        }
-        return true;
-    }
 }

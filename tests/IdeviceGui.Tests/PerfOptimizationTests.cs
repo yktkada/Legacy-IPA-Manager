@@ -469,6 +469,7 @@ public sealed class PerfOptimizationTests
 }
 
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class PerfOptimizationThemeTests
 {
     [Fact]
@@ -513,11 +514,10 @@ public sealed class PerfOptimizationThemeTests
             MicaEnabled: true,
             ClickSpringEnabled: true);
 
-        Assert.Equal(System.Windows.ThemeMode.None, IdeviceGui.Views.AppTheme.ResolveWpfThemeMode(legacyWithDark));
         Assert.False(IdeviceGui.Views.AppTheme.ResolveDarkMode(legacyWithDark));
-        Assert.Equal(System.Windows.ThemeMode.Light, IdeviceGui.Views.AppTheme.ResolveWpfThemeMode(
+        Assert.False(IdeviceGui.Views.AppTheme.ResolveDarkMode(
             new IdeviceGui.Views.ThemeConfig(IdeviceGui.Views.ThemeConfig.StyleFluent, IdeviceGui.Views.ThemeConfig.ColorLight, true, true)));
-        Assert.Equal(System.Windows.ThemeMode.Dark, IdeviceGui.Views.AppTheme.ResolveWpfThemeMode(
+        Assert.True(IdeviceGui.Views.AppTheme.ResolveDarkMode(
             new IdeviceGui.Views.ThemeConfig(IdeviceGui.Views.ThemeConfig.StyleFluent, IdeviceGui.Views.ThemeConfig.ColorDark, true, true)));
 
         var legacyDict = new System.Windows.ResourceDictionary();
@@ -536,8 +536,8 @@ public sealed class PerfOptimizationThemeTests
         IdeviceIndex.AppTheme.ApplySemanticBrushes(fluentIndexDict, isDark: true, isFluent: true);
         Assert.Equal(System.Windows.Visibility.Visible, fluentIndexDict["Theme_FluentOnlyVisibility"]);
         Assert.NotNull(fluentIndexDict["Theme_AccentButtonStyle"]);
+        Assert.NotNull(fluentIndexDict["Theme_SecondaryButtonStyle"]);
         Assert.NotNull(fluentIndexDict["Theme_SettingsCardStyle"]);
-        Assert.NotNull(fluentIndexDict["Theme_ResetButtonStyle"]);
         Assert.NotNull(fluentIndexDict["Theme_SettingsTabItemStyle"]);
         Assert.NotNull(fluentIndexDict["Theme_StatusBarStyle"]);
 
@@ -555,7 +555,8 @@ public sealed class PerfOptimizationThemeTests
     }
 }
 
-[Collection("ProcessEnv")]
+[Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class FluentThemeStaTests
 {
     [Fact]
@@ -684,6 +685,7 @@ public sealed class FluentThemeStaTests
 }
 
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Integration")]
 public sealed class PerfOptimizationDownloadTests
 {
     [Fact]

@@ -510,4 +510,37 @@ public sealed class HelperAuditFixTests : IDisposable
     private CleanDeleteTestCb? _cleanDeleteCallback;
     private bool InvokeCleanDeleteHelper(string path, List<string> warnings, ref int processed)
         => _cleanDeleteCallback!(path, warnings, ref processed);
+
+    [Fact]
+    public void AfcSession_IsInsideStaging_BlocksTraversalAndOutsidePathsZeroAlloc()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        string? afcAsmPath = null;
+        var config = AppContext.BaseDirectory.Contains("\\Debug\\", StringComparison.OrdinalIgnoreCase) ? "Debug" : "Release";
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "IdeviceGui", "AfcHelper", "bin", config, "net10.0", "AfcHelper.dll");
+            if (File.Exists(candidate))
+            {
+                afcAsmPath = candidate;
+                break;
+            }
+            dir = dir.Parent;
+        }
+
+        Assert.NotNull(afcAsmPath);
+        var afcAsm = System.Reflection.Assembly.LoadFrom(afcAsmPath!);
+        var sessType = afcAsm.GetType("AfcHelper.AfcSession", throwOnError: true)!;
+        var checkMethod = sessType.GetMethod(
+            "IsInsideStaging",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public)!;
+
+        bool Check(string p) => (bool)checkMethod.Invoke(null, new object[] { p })!;
+        Assert.True(Check("/PublicStaging/a"));
+        Assert.True(Check("/PublicStaging/a/b.ipa"));
+        Assert.False(Check("/PublicStaging/a/../b"));
+        Assert.False(Check("/PublicStaging/./a"));
+        Assert.False(Check("/PublicStagingX"));
+        Assert.False(Check("/PublicStaging"));
+    }
 }

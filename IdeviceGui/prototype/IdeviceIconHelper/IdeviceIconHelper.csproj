@@ -13,4 +13,8 @@
   <ItemGroup>
     <None Include="$(ToolkitDir)\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\IdeviceShared.Core\IdeviceShared.Core.csproj" />
+  </ItemGroup>
+
 </Project>

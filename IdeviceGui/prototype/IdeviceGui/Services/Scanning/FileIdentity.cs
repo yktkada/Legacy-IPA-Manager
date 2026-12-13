@@ -72,5 +72,3 @@ internal static class ScanPaths
 {
     public static string Normalize(string path) => Path.GetFullPath(path).ToLowerInvariant();
 }
-
-/// <summary>流式 SHA1（不整文件读进内存）。实测 87 MB / 170 ms ≈ 512 MB/s（docs/03 §3.3.1）。</summary>

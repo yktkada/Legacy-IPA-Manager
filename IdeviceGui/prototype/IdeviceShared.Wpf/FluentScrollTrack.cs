@@ -8,7 +8,7 @@ namespace IdeviceShared;
 /// 解决 WPF 默认 <see cref="Track"/> 忽略 <c>Thumb.MinHeight/MinWidth</c>、按 <c>VerticalScrollBarButtonHeight * 0.5</c>
 /// (~8.5 DIP) 强制截断并从布局槽裁掉底端圆角的问题，保证超大数据量下滚动条滑块维持圆角胶囊最小长度并精确映射拖拽距离。
 /// </summary>
-internal sealed class FluentScrollTrack : Track
+public sealed class FluentScrollTrack : Track
 {
     public static readonly DependencyProperty MinThumbLengthProperty = DependencyProperty.Register(
         nameof(MinThumbLength),

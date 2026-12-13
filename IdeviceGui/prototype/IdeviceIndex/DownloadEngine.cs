@@ -611,7 +611,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
                 }
                 else
                 {
-                    CleanupPartOnCancelIfNeeded(active);
+                    await CleanupPartOnCancelIfNeededAsync(active).ConfigureAwait(false);
                     reportCancelled = true;
                 }
             }
@@ -888,7 +888,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
 
                     if (outcome.Kind == AttemptOutcomeKind.SizeOrSpaceExceeded)
                     {
-                        CleanupPartAndControl(partPath);
+                        await CleanupPartAndControlAsync(partPath).ConfigureAwait(false);
                         ReportProgress(new DownloadProgressSnapshot(
                             active.EntryId, DownloadJobStatus.Failed, 0, "", outcome.ErrorMessage,
                             targetPath, mirrorLabel, Generation: active.Generation));
@@ -897,7 +897,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
 
                     if (outcome.Kind == AttemptOutcomeKind.DiskFull)
                     {
-                        CleanupPartAndControl(partPath);
+                        await CleanupPartAndControlAsync(partPath).ConfigureAwait(false);
                         var spaceReCheck = DownloadPathPolicy.CheckPreDownload(
                             targetDir, Math.Max(source.Size, outcome.TotalLength), settings, _programDir, _settingsPath);
                         var msg = !spaceReCheck.Ok && !string.IsNullOrWhiteSpace(spaceReCheck.ErrorMessage)
@@ -985,7 +985,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         var verifyPart = DownloadPathPolicy.VerifyPartFile(partPath, expectedBytes, succeededSource.Sha256);
         if (!verifyPart.Ok)
         {
-            CleanupPartAndControl(partPath);
+            await CleanupPartAndControlAsync(partPath).ConfigureAwait(false);
             ReportProgress(new DownloadProgressSnapshot(
                 active.EntryId, DownloadJobStatus.Failed, 0, "", verifyPart.ErrorMessage,
                 targetPath, active.SourceSummary, Generation: active.Generation));
@@ -1385,14 +1385,14 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
         return options;
     }
 
-    private void CleanupPartOnCancelIfNeeded(ActiveJob active)
+    private async Task CleanupPartOnCancelIfNeededAsync(ActiveJob active)
     {
         var settings = IndexerSettings.LoadDownloadSettings(_settingsPath, _programDir);
         if (settings.KeepPartFiles || string.IsNullOrWhiteSpace(active.PartPath)) return;
-        CleanupPartAndControl(active.PartPath);
+        await CleanupPartAndControlAsync(active.PartPath).ConfigureAwait(false);
     }
 
-    private static void CleanupPartAndControl(string partPath)
+    private static async Task CleanupPartAndControlAsync(string partPath)
     {
         for (var i = 0; i < 20; i++)
         {
@@ -1404,7 +1404,7 @@ internal sealed partial class DownloadEngine : IAsyncDisposable
             }
             catch (IOException)
             {
-                if (i < 19) Thread.Sleep(50);
+                if (i < 19) await Task.Delay(50).ConfigureAwait(false);
             }
             catch
             {

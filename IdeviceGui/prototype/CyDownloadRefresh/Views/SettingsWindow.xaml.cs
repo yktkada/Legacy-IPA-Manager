@@ -14,26 +14,46 @@ namespace CyDownloadRefresh.Views;
 public partial class SettingsWindow : Window
 {
     private readonly CyDownloadMainViewModel _vm;
+    private readonly Action<UpdaterStateSnapshot>? _onUpdateStateChanged;
     private readonly IReadOnlyList<TargetProfile> _presets = BuiltInTargets.All();
     private string _savedFluentColorMode = ThemeConfig.ColorSystem;
+    private UpdaterStateSnapshot? _latestUpdateState;
     private bool _loading;
+    private bool _closed;
+    private bool _dirty;
+    private bool _hasAppliedChanges;
 
-    internal SettingsWindow(CyDownloadMainViewModel vm, int initialTabIndex = 0)
+    internal bool HasAppliedChanges => _hasAppliedChanges;
+
+    internal SettingsWindow(
+        CyDownloadMainViewModel vm,
+        int initialTabIndex = 0,
+        UpdaterStateSnapshot? initialUpdateState = null,
+        Action<UpdaterStateSnapshot>? onUpdateStateChanged = null)
     {
         _vm = vm;
+        _latestUpdateState = initialUpdateState;
+        _onUpdateStateChanged = onUpdateStateChanged;
         AppTheme.EnsureForWindow(this);
         InitializeComponent();
 
         AboutIconImage.Source = AppTheme.LoadLargeAppIcon(typeof(SettingsWindow).Assembly);
-        var ver = typeof(SettingsWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-                  ?? typeof(SettingsWindow).Assembly.GetName().Version?.ToString(3)
-                  ?? "1.2.1";
+        var ver = UpdaterClient.GetCurrentAppVersion();
         AboutVersionText.Text = string.Format(CultureInfo.InvariantCulture, Strings.Settings_About_VersionFormat, ver);
 
         LoadPresets();
         LoadFromSettings(vm.Settings);
         if (Tabs.Items.Count > 0)
             Tabs.SelectedIndex = Math.Clamp(initialTabIndex, 0, Tabs.Items.Count - 1);
+        SettingsFooterHelper.AttachInputDirtyTracking(Tabs, _ => _loading || _closed, MarkDirty);
+
+        var isStore = MsixRuntime.IsStoreMode;
+        AboutUpdateActionsPanel.Visibility = isStore ? Visibility.Collapsed : Visibility.Visible;
+        AboutStoreUpdatesText.Visibility = isStore ? Visibility.Visible : Visibility.Collapsed;
+        ApplyUpdateStateToUi(_latestUpdateState);
+        Loaded += (_, _) => _ = RefreshUpdateStateFromDaemonAsync();
+        Activated += (_, _) => _ = RefreshUpdateStateFromDaemonAsync();
+        UpdateFooterState();
     }
 
     private void LoadPresets()
@@ -94,7 +114,7 @@ public partial class SettingsWindow : Window
 
     private void OnTargetPresetChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading) return;
+        if (_loading || _closed) return;
         var idx = TargetPresetCombo.SelectedIndex;
         if (idx == _presets.Count)
         {
@@ -123,7 +143,7 @@ public partial class SettingsWindow : Window
 
     private void OnTargetFieldTextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_loading) return;
+        if (_loading || _closed) return;
         var probe = BuildTargetSettings(_vm.Settings.Target).ToProfile();
         var matched = BuiltInTargets.Match(probe);
         var nextIndex = _presets.Count;
@@ -147,12 +167,12 @@ public partial class SettingsWindow : Window
 
     private void OnThemeStyleChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (!_loading) UpdateAppearanceControlsState();
+        if (!_loading && !_closed) UpdateAppearanceControlsState();
     }
 
     private void OnColorModeChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loading) return;
+        if (_loading || _closed) return;
         var style = GetSelectedComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
         if (string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal))
             _savedFluentColorMode = ThemeConfig.NormalizeColorMode(GetSelectedComboTag(ColorModeCombo, ThemeConfig.ColorSystem));
@@ -216,17 +236,64 @@ public partial class SettingsWindow : Window
     private void ApplyChanges()
     {
         var next = BuildUpdatedSettings();
-        _vm.UpdateSettings(next);
-        AppTheme.ApplyLive(Application.Current, next.ToThemeConfig());
-        _vm.RefreshThemeAppearance();
-        _vm.Library.MergeSameGroups = next.MergeSameGroups;
+        var wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            _vm.UpdateSettings(next);
+            if (Application.Current is { } app)
+                AppTheme.ApplyLive(app, next.ToThemeConfig());
+            _vm.RefreshThemeAppearance();
+            _vm.Library.MergeSameGroups = next.MergeSameGroups;
+        }
+        finally
+        {
+            _loading = wasLoading;
+        }
     }
 
-    private void OnApplyClick(object sender, RoutedEventArgs e) => ApplyChanges();
+    private void MarkDirty()
+    {
+        if (_loading || _closed) return;
+        _dirty = true;
+        UpdateFooterState();
+    }
+
+    private void UpdateFooterState()
+    {
+        if (_closed) return;
+        SettingsFooterHelper.UpdateFooterState(
+            OkButton,
+            ApplyButton,
+            CancelButton,
+            ApplyStatusText,
+            isBusy: false,
+            isDirty: _dirty,
+            hasApplied: _hasAppliedChanges,
+            cancelText: Strings.Dialog_Cancel,
+            closeText: Strings.Dialog_Close,
+            appliedText: Strings.Settings_Status_Applied);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _closed = true;
+        base.OnClosed(e);
+    }
+
+    private void OnApplyClick(object sender, RoutedEventArgs e)
+    {
+        ApplyChanges();
+        _dirty = false;
+        _hasAppliedChanges = true;
+        UpdateFooterState();
+    }
 
     private void OnOkClick(object sender, RoutedEventArgs e)
     {
         ApplyChanges();
+        _dirty = false;
+        _hasAppliedChanges = true;
         DialogResult = true;
     }
 
@@ -262,6 +329,62 @@ public partial class SettingsWindow : Window
             Strings.License_Dialog_MissingPathFormat,
             Strings.License_Dialog_CopyAll,
             Strings.License_Dialog_Copied);
+
+    private UpdaterAboutUiTargets CreateUpdateTargets() => new(
+        AboutUpdateBanner,
+        AboutUpdateAvailableText,
+        AboutUpdateStatusText,
+        AboutLastCheckedText,
+        CheckUpdateNowButton);
+
+    private static UpdaterAboutUiLabels CreateUpdateLabels() => new(
+        Strings.Settings_About_Checking,
+        Strings.Settings_About_CheckFailedFormat,
+        Strings.Settings_About_LaunchUpdaterFailedFormat,
+        Strings.Settings_About_LastCheckedFormat,
+        Strings.Settings_About_UpdateAvailableFormat,
+        Strings.Settings_About_UpToDateFormat);
+
+    private void UpdateSyncedState(UpdaterStateSnapshot state)
+    {
+        _latestUpdateState = state;
+        _onUpdateStateChanged?.Invoke(state);
+    }
+
+    private Task RefreshUpdateStateFromDaemonAsync()
+        => UpdaterAboutUiHelper.RefreshStateAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            UpdateSyncedState);
+
+    private async void OnCheckUpdateNowClick(object sender, RoutedEventArgs e)
+        => await UpdaterAboutUiHelper.CheckNowAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            UpdateSyncedState);
+
+    private async void OnOpenUpdaterSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var current = _vm.Settings;
+        await UpdaterAboutUiHelper.OpenUpdaterSettingsAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            language: UiLanguage.NormalizeSetting(current.Language),
+            themeStyle: current.ThemeStyle,
+            colorMode: current.ColorMode);
+    }
+
+    private async void OnOpenReleasePageClick(object sender, RoutedEventArgs e)
+        => await UpdaterAboutUiHelper.OpenReleasePageAsync(
+            CreateUpdateTargets(),
+            () => !_closed,
+            _latestUpdateState);
+
+    private void ApplyUpdateStateToUi(UpdaterStateSnapshot? state)
+        => UpdaterAboutUiHelper.ApplyState(CreateUpdateTargets(), CreateUpdateLabels(), state);
 
     private static void SelectComboTag(ComboBox combo, string tag)
     {

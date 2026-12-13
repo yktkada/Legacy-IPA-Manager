@@ -308,16 +308,39 @@ internal sealed class DeviceQueueViewModel : ObservableObject
         for (var i = 0; i < order.Length; i++)
             desired[i] = Jobs[order[i]];
 
+        Dictionary<JobViewModel, int>? posByJob = null;
+        if (desired.Length > 8)
+        {
+            posByJob = new Dictionary<JobViewModel, int>(Jobs.Count);
+            for (var i = 0; i < Jobs.Count; i++)
+                posByJob[Jobs[i]] = i;
+        }
+
         for (var target = 0; target < desired.Length; target++)
         {
             var item = desired[target];
             if (ReferenceEquals(Jobs[target], item)) continue;
-            var current = -1;
-            for (var j = target + 1; j < Jobs.Count; j++)
+            int current;
+            if (posByJob is not null)
             {
-                if (ReferenceEquals(Jobs[j], item)) { current = j; break; }
+                current = posByJob.TryGetValue(item, out var idx) ? idx : -1;
+                if (current > target)
+                {
+                    Jobs.Move(current, target);
+                    for (var k = target; k < current; k++)
+                        posByJob[Jobs[k + 1]] = k + 1;
+                    posByJob[item] = target;
+                }
             }
-            if (current > target) Jobs.Move(current, target);
+            else
+            {
+                current = -1;
+                for (var j = target + 1; j < Jobs.Count; j++)
+                {
+                    if (ReferenceEquals(Jobs[j], item)) { current = j; break; }
+                }
+                if (current > target) Jobs.Move(current, target);
+            }
         }
 
         RecomputeProgress();

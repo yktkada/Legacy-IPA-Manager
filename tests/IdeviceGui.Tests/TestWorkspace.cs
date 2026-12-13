@@ -195,6 +195,7 @@ internal sealed class TestWorkspace : IDisposable
     {
         try
         {
+            IdeviceGui.Services.Imaging.IconBlobStore.CloseUnderPrefix(Root);
             if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
         }
         catch

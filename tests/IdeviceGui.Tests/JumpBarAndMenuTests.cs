@@ -22,6 +22,7 @@ using IndexWindow = IdeviceIndex.MainWindow;
 namespace IdeviceGui.Tests;
 
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class JumpBarAndMenuTests
 {
     private static void RunOnSta(Action action)
@@ -504,5 +505,104 @@ public sealed class JumpBarAndMenuTests
 
         Console.WriteLine(
             $"[PERF] Index200k query={swQuery.ElapsedMilliseconds}ms sort+bucket={swSort.ElapsedMilliseconds}ms bulkBind={swBind.ElapsedMilliseconds}ms uiWindowLoad={swUi200k.ElapsedMilliseconds}ms | Main50k build+bucket={sw50kBuild.ElapsedMilliseconds}ms");
+    }
+
+    [Fact]
+    public void P2_16_LibraryModeButton_FirstContextMenuOpening_BuildsAndOpensMenuImmediately()
+    {
+        using var ws = new TestWorkspace("p2-16-libmode-menu");
+        var prevAllow = AppPaths.AllowDataDirectoryOverride;
+        var prevEnv = Environment.GetEnvironmentVariable(AppPaths.DataDirectoryEnvVar);
+        AppPaths.AllowDataDirectoryOverride = true;
+        Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, ws.Root);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var win = new IdeviceGui.Views.MainWindow(new FakeCliRunner(), new FakeAfcHelper(), scanRootOverride: ws.Root, pipeNameOverride: "")
+                {
+                    Left = -32000,
+                    Top = -32000,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                };
+                try
+                {
+                    var btn = Assert.IsType<Button>(win.FindName("LibraryModeButton"));
+                    Assert.Null(btn.ContextMenu); // 懒构建：未右键前为空
+
+                    var handler = typeof(IdeviceGui.Views.MainWindow).GetMethod(
+                        "OnLibraryModeContextMenuOpening",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                    var args = (ContextMenuEventArgs)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(ContextMenuEventArgs));
+                    args.RoutedEvent = ContextMenuService.ContextMenuOpeningEvent;
+                    handler.Invoke(win, new object[] { btn, args });
+
+                    Assert.NotNull(btn.ContextMenu);
+                    Assert.Equal(3, btn.ContextMenu!.Items.Count);
+                    Assert.True(args.Handled);
+                    Assert.True(btn.ContextMenu.IsOpen);
+                    Assert.Same(btn, btn.ContextMenu.PlacementTarget);
+                    btn.ContextMenu.IsOpen = false;
+                }
+                finally
+                {
+                    win.Close();
+                }
+            });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevEnv);
+            AppPaths.AllowDataDirectoryOverride = prevAllow;
+        }
+    }
+
+    [Fact]
+    public void P2_18_FluentDarkTheme_SelfContainedTemplatesAndDarkBrushesHaveNoLightResiduals()
+    {
+        RunOnSta(() =>
+        {
+            var dict = new ResourceDictionary();
+            var darkConfig = new IdeviceGui.Views.ThemeConfig(
+                IdeviceGui.Views.ThemeConfig.StyleFluent,
+                IdeviceGui.Views.ThemeConfig.ColorDark,
+                MicaEnabled: true,
+                ClickSpringEnabled: true);
+            Assert.True(IdeviceGui.Views.AppTheme.ResolveDarkMode(darkConfig));
+            IdeviceGui.Views.AppTheme.ApplyThemeDictionary(dict, isFluent: true);
+            IdeviceGui.Views.AppTheme.ApplySemanticBrushes(dict, isDark: true, isFluent: true);
+
+            // 验证暗色核心表面/边框/文本画刷均处于暗色区间（无浅色残留）
+            var surfaceKeys = new[]
+            {
+                IdeviceGui.Views.AppTheme.WindowCanvasBrushKey,
+                IdeviceGui.Views.AppTheme.SurfaceCardBrushKey,
+                IdeviceGui.Views.AppTheme.SurfaceSubtleBrushKey,
+                IdeviceGui.Views.AppTheme.ToolbarControlBgBrushKey,
+            };
+            foreach (var key in surfaceKeys)
+            {
+                var brush = Assert.IsType<System.Windows.Media.SolidColorBrush>(dict[key]);
+                var lum = (0.2126 * brush.Color.R + 0.7152 * brush.Color.G + 0.0722 * brush.Color.B) / 255.0;
+                Assert.True(lum < 0.30, $"Expected dark brush for {key}, got {brush.Color} (lum={lum:F2})");
+            }
+
+            // 验证 6 类关键控件（ScrollBar / ComboBox / ToolTip / TextBox / DataGridColumnHeader / ContextMenu）均在自包含字典中有显式暗色模板/样式
+            var controlTypes = new[]
+            {
+                typeof(System.Windows.Controls.Primitives.ScrollBar),
+                typeof(ComboBox),
+                typeof(ToolTip),
+                typeof(TextBox),
+                typeof(System.Windows.Controls.Primitives.DataGridColumnHeader),
+                typeof(ContextMenu),
+            };
+            foreach (var type in controlTypes)
+            {
+                var style = dict[type] as Style;
+                Assert.True(style is not null, $"Theme.Fluent.xaml 缺少 {type.Name} 自包含样式，移除 app.ThemeMode 后暗色将失去兜底");
+            }
+        });
     }
 }

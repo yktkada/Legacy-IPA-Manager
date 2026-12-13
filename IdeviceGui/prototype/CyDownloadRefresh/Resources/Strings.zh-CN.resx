@@ -249,6 +249,7 @@
   <data name="Settings_Appearance_ThemeHeader" xml:space="preserve"><value>主题与外观（实时生效）</value></data>
   <data name="Settings_Button_Apply" xml:space="preserve"><value>应用</value></data>
   <data name="Settings_Button_Ok" xml:space="preserve"><value>确定</value></data>
+  <data name="Settings_Status_Applied" xml:space="preserve"><value>设置已应用。</value></data>
   <data name="Settings_Layout_Language_ZhCn" xml:space="preserve"><value>简体中文</value></data>
   <data name="Settings_Library_ArchiveDir" xml:space="preserve"><value>存档与池目录：</value></data>
   <data name="Settings_Library_Header" xml:space="preserve"><value>资料库与源显示</value></data>
@@ -305,4 +306,19 @@
   <data name="Tab_Queue" xml:space="preserve"><value>下载队列</value></data>
   <data name="Target_CustomLabel" xml:space="preserve"><value>自定义...</value></data>
   <data name="Window_Title" xml:space="preserve"><value>CyDownload Refresh - Legacy IPA Manager</value></data>
+  <data name="Settings_About_CheckNow" xml:space="preserve"><value>立即检查</value></data>
+  <data name="Settings_About_Checking" xml:space="preserve"><value>正在检查更新…</value></data>
+  <data name="Settings_About_UpToDateFormat" xml:space="preserve"><value>当前已是最新版本（{0}）。</value></data>
+  <data name="Settings_About_UpdateAvailableFormat" xml:space="preserve"><value>更新可用：version {0}</value></data>
+  <data name="Settings_About_CheckFailedFormat" xml:space="preserve"><value>检查更新失败：{0}</value></data>
+  <data name="Settings_About_OpenReleasePage" xml:space="preserve"><value>打开发布页</value></data>
+  <data name="Settings_About_OpenUpdaterSettings" xml:space="preserve"><value>更新设置…</value></data>
+  <data name="Settings_About_LaunchUpdaterFailedFormat" xml:space="preserve"><value>打开更新设置失败：{0}</value></data>
+  <data name="Settings_About_LastCheckedFormat" xml:space="preserve"><value>上次检查：{0}</value></data>
+  <data name="Settings_About_StoreManagedUpdates" xml:space="preserve"><value>此 Microsoft Store 版本的应用更新由 Microsoft Store 自动管理。</value></data>
+  <data name="Update_Dialog_Title" xml:space="preserve"><value>发现新版本</value></data>
+  <data name="Update_Dialog_MessageFormat" xml:space="preserve"><value>更新可用：version {0}
+当前版本：{1}
+
+是否立即打开发布页面查看更新？</value></data>
 </root>

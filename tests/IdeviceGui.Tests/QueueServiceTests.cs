@@ -1457,4 +1457,99 @@ public sealed class QueueServiceTests : IDisposable
         Assert.DoesNotContain(logs.Snapshot(), l => l.Text.Contains("Object reference", StringComparison.OrdinalIgnoreCase));
         await service.ShutdownAsync(TimeSpan.FromSeconds(2));
     }
+
+    // ── P2-1：泵兜底 catch 异常时将当前条目落地为 Failed，避免永久卡在非终态 ──
+    [Fact]
+    public async Task 泵循环兜底捕获未预期异常时_当前条目落地为Failed且队列恢复空闲()
+    {
+        var cli = new FakeCliRunner { Udids = new[] { Harness.Udid } };
+        var afc = new FakeAfcHelper();
+        var readback = new FakeReadbackService();
+        var recorded = new RecordingProgress<QueueEvent>();
+        var threwOnce = 0;
+        var events = new DelegatingProgress<QueueEvent>(ev =>
+        {
+            if (ev is JobStatusEvent { Status: QueueStatus.Cleaning }
+                && Interlocked.Exchange(ref threwOnce, 1) == 0)
+            {
+                throw new InvalidOperationException("mock sink boom");
+            }
+            recorded.Report(ev);
+        });
+        var logs = new RecordingProgress<LogLine>();
+        var service = new QueueService(cli, afc, readback, events, logs) { AutoRetryAttempts = 0 };
+
+        using var ws = new TestWorkspace("queue-pump-catch-terminal");
+        var ipa = ws.Full("boom.ipa");
+        File.WriteAllBytes(ipa, new byte[64]);
+        var item = service.Enqueue(Harness.Udid, JobKind.Install, "com.example.boom", ipa, "Boom", "1.0").Item;
+        service.StartPump(Harness.Udid);
+
+        await WaitUntilAsync(
+            () => item.Status == QueueStatus.Failed && !service.IsRunning(Harness.Udid),
+            () => $"Status={item.Status} Note={item.Note} Running={service.IsRunning(Harness.Udid)}");
+
+        Assert.Null(item.ItemCts);
+        Assert.Contains("mock sink boom", item.Note, StringComparison.Ordinal);
+        Assert.Contains(recorded.Snapshot().OfType<JobStatusEvent>(), e => e.JobId == item.Id && e.Status == QueueStatus.Failed);
+        Assert.Contains(recorded.Snapshot().OfType<DeviceRunStateEvent>(), e => e.State == QueueRunState.Idle && (e.Note?.Contains("mock sink boom") == true));
+        await service.ShutdownAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task EnqueueMany_一次锁内批量入队并按PeakBytes降序重排()
+    {
+        var cli = new FakeCliRunner();
+        var service = new QueueService(cli, new FakeAfcHelper(), new FakeReadbackService(), new RecordingProgress<QueueEvent>(), new RecordingProgress<LogLine>());
+        using var ws = new TestWorkspace("queue-enqueue-many");
+
+        var smallIpa = ws.Full("small.ipa");
+        var largeIpa = ws.Full("large.ipa");
+        File.WriteAllBytes(smallIpa, new byte[128]);
+        File.WriteAllBytes(largeIpa, new byte[4096]);
+
+        var results = service.EnqueueMany(Harness.Udid, new[]
+        {
+            new QueueService.EnqueueRequest(JobKind.Install, "com.example.small", smallIpa, smallIpa, ExpectedUncompressedBytes: 1000),
+            new QueueService.EnqueueRequest(JobKind.Install, "com.example.large", largeIpa, largeIpa, ExpectedUncompressedBytes: 50000),
+        });
+
+        Assert.Equal(2, results.Count);
+        Assert.All(results, r => Assert.Equal(EnqueueDisposition.Added, r.Disposition));
+        var indexes = service.GetOrderIndexes(Harness.Udid);
+        Assert.True(indexes[results[1].Item.Id] < indexes[results[0].Item.Id], "大包应一次重排后靠前");
+        await service.ShutdownAsync(TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public void DeviceInfo_BeginUpdate合并派生属性通知并缓存ColorBrush()
+    {
+        var device = new DeviceInfo { Udid = "test-udid-0001" };
+        var notifications = new List<string?>();
+        device.PropertyChanged += (_, e) => notifications.Add(e.PropertyName);
+
+        device.BeginUpdate();
+        device.Name = "iPhone";
+        device.Product = "iPhone6,1";
+        device.Version = "7.1.2";
+        device.Build = "11D257";
+        device.Color = "#e1e4e3";
+        device.Ecid = "123456";
+        device.Serial = "C39TEST";
+        device.HardwareModel = "N51AP";
+        // BeginUpdate 期间只应有 8 个直属属性变更，不应发 InfoLine 派生风暴
+        Assert.DoesNotContain(nameof(DeviceInfo.InfoLine), notifications);
+
+        device.EndUpdate();
+        Assert.Equal(1, notifications.Count(n => n == nameof(DeviceInfo.InfoLine)));
+        var brush1 = device.ColorBrush;
+        var brush2 = device.ColorBrush;
+        Assert.NotNull(brush1);
+        Assert.Same(brush1, brush2);
+    }
+
+    private sealed class DelegatingProgress<T>(Action<T> onReport) : IProgress<T>
+    {
+        public void Report(T value) => onReport(value);
+    }
 }

@@ -72,6 +72,12 @@ internal sealed class ProcessRunOptions
 
     /// <summary>是否豁免全局 <see cref="ProcessRunner.KillAll"/>（仅供并发单测隔离，防止其它用例关窗清理误杀本用例子进程）。</summary>
     internal bool ExcludeFromKillAll { get; init; }
+
+    /// <summary>单流保留的最大行数上限（供单测验证截断行为）。</summary>
+    internal int MaxCapturedLines { get; init; } = ProcessRunner.MaxCapturedLines;
+
+    /// <summary>单流保留的最大字符数上限（供单测验证截断行为）。</summary>
+    internal int MaxCapturedChars { get; init; } = ProcessRunner.MaxCapturedChars;
 }
 
 /// <summary>子进程运行结果。超时 / 取消都走这里返回，调用方不接异常。</summary>
@@ -124,6 +130,11 @@ internal sealed class ProcessRunResult
 /// </summary>
 internal static class ProcessRunner
 {
+    /// <summary>单进程 stdout/stderr 各自保留的最大行数与字符数（防异常子进程无限刷屏导致 OOM，P3-4）。</summary>
+    internal const int MaxCapturedLines = 100_000;
+    internal const int MaxCapturedChars = 16 * 1024 * 1024;
+    internal const string TruncatedMarkerLine = "[ProcessRunner] output buffer limit reached; further lines discarded from memory buffer";
+
     /// <summary>活动进程注册表：kill 后从 finally 移除。键是 PID（仅在进程存活期间使用）。</summary>
     private static readonly ConcurrentDictionary<int, (Process Process, bool ExcludeFromKillAll)> Running = new();
 
@@ -159,6 +170,10 @@ internal static class ProcessRunner
         var clock = Stopwatch.StartNew();
         var stdout = new List<string>();
         var stderr = new List<string>();
+        var stdoutChars = 0;
+        var stderrChars = 0;
+        var stdoutTruncated = false;
+        var stderrTruncated = false;
         // 输出事件在 ThreadPool 线程上触发：行列表与"最后活动时间"都要加锁 / 原子读写
         var bufferGate = new object();
         var lastActivityTicks = Stopwatch.GetTimestamp();
@@ -219,6 +234,22 @@ internal static class ProcessRunner
             }
         }
 
+        var maxLines = Math.Max(1, options.MaxCapturedLines);
+        var maxChars = Math.Max(1, options.MaxCapturedChars);
+        void AppendBounded(List<string> target, ref int chars, ref bool truncated, string line)
+        {
+            if (truncated) return;
+            if (target.Count >= maxLines || chars + line.Length > maxChars)
+            {
+                truncated = true;
+                target.Add(TruncatedMarkerLine);
+                return;
+            }
+
+            target.Add(line);
+            chars += line.Length;
+        }
+
         DataReceivedEventHandler onStdout = (_, e) =>
         {
             if (e.Data is null)
@@ -230,7 +261,7 @@ internal static class ProcessRunner
             Interlocked.Exchange(ref lastActivityTicks, Stopwatch.GetTimestamp());
             lock (bufferGate)
             {
-                stdout.Add(e.Data);
+                AppendBounded(stdout, ref stdoutChars, ref stdoutTruncated, e.Data);
             }
 
             InvokeCallback(options.OnStdOutLine, e.Data);
@@ -247,7 +278,7 @@ internal static class ProcessRunner
             Interlocked.Exchange(ref lastActivityTicks, Stopwatch.GetTimestamp());
             lock (bufferGate)
             {
-                stderr.Add(e.Data);
+                AppendBounded(stderr, ref stderrChars, ref stderrTruncated, e.Data);
             }
 
             InvokeCallback(options.OnStdErrLine, e.Data);

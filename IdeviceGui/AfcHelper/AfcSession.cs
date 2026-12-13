@@ -292,15 +292,20 @@ internal sealed class AfcSession : IDisposable
         return true;
     }
 
-    /// <summary>只允许 /PublicStaging 本身及其子项（正斜杠、逐级路径，不含 ".."）。</summary>
-    private static bool IsInsideStaging(string path)
+    /// <summary>只允许 /PublicStaging 本身及其子项（正斜杠、逐级路径，不含 ".." 或 "."）。</summary>
+    internal static bool IsInsideStaging(string path)
     {
         if (!path.StartsWith(StagingPrefix, StringComparison.Ordinal)) return false;
-        var segments = path.Split('/');
-        foreach (var segment in segments)
+        var span = path.AsSpan(StagingPrefix.Length);
+        while (!span.IsEmpty)
         {
+            var slash = span.IndexOf('/');
+            var segment = slash >= 0 ? span[..slash] : span;
             if (segment is ".." or ".") return false;
+            if (slash < 0) break;
+            span = span[(slash + 1)..];
         }
+
         return true;
     }
 
@@ -372,9 +377,17 @@ internal sealed class AfcSession : IDisposable
     private static Dictionary<string, string> ReadPairs(IntPtr array)
     {
         var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var flat = ReadStrings(array);
-        for (var i = 0; i + 1 < flat.Count; i += 2)
-            dict[flat[i]] = flat[i + 1];
+        if (array == IntPtr.Zero) return dict;
+
+        for (var i = 0; i + 1 < MaxArrayEntries; i += 2)
+        {
+            var keyPtr = Marshal.ReadIntPtr(array, i * IntPtr.Size);
+            if (keyPtr == IntPtr.Zero) break;
+            var valPtr = Marshal.ReadIntPtr(array, (i + 1) * IntPtr.Size);
+            if (valPtr == IntPtr.Zero) break;
+            dict[Marshal.PtrToStringUTF8(keyPtr) ?? ""] = Marshal.PtrToStringUTF8(valPtr) ?? "";
+        }
+
         return dict;
     }
 

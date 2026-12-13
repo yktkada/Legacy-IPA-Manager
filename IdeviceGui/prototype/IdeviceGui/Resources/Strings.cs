@@ -226,6 +226,8 @@ public static class Strings
     public static string Settings_Button_Ok => Get(nameof(Settings_Button_Ok));
     public static string Settings_Button_Apply => Get(nameof(Settings_Button_Apply));
     public static string Settings_Button_Cancel => Get(nameof(Settings_Button_Cancel));
+    public static string Settings_Button_Close => Get(nameof(Settings_Button_Close));
+    public static string Settings_Status_Applied => Get(nameof(Settings_Status_Applied));
     public static string Settings_Button_MoveUp => Get(nameof(Settings_Button_MoveUp));
     public static string Settings_Button_MoveDown => Get(nameof(Settings_Button_MoveDown));
     public static string Settings_Tab_Library => Get(nameof(Settings_Tab_Library));
@@ -276,6 +278,13 @@ public static class Strings
     public static string Settings_Icons_DownscaleCache => Get(nameof(Settings_Icons_DownscaleCache));
     public static string Settings_Icons_LoadWhileDragging => Get(nameof(Settings_Icons_LoadWhileDragging));
     public static string Settings_Icons_BucketHint => Get(nameof(Settings_Icons_BucketHint));
+    public static string Settings_Icons_MemoryCacheLimit => Get(nameof(Settings_Icons_MemoryCacheLimit));
+    public static string Settings_Icons_MemoryCacheLimitToolTip => Get(nameof(Settings_Icons_MemoryCacheLimitToolTip));
+    public static string Settings_Icons_EvictButton => Get(nameof(Settings_Icons_EvictButton));
+    public static string Settings_Icons_DiskStatsFormat => Get(nameof(Settings_Icons_DiskStatsFormat));
+    public static string Settings_Icons_EvictConfirmFormat => Get(nameof(Settings_Icons_EvictConfirmFormat));
+    public static string Settings_Icons_EvictDoneFormat => Get(nameof(Settings_Icons_EvictDoneFormat));
+    public static string Settings_Icons_EvictNone => Get(nameof(Settings_Icons_EvictNone));
     public static string Settings_Log_ToFile => Get(nameof(Settings_Log_ToFile));
     public static string Settings_Log_DetailMode => Get(nameof(Settings_Log_DetailMode));
     public static string Settings_Layout_HideLog => Get(nameof(Settings_Layout_HideLog));
@@ -414,6 +423,7 @@ public static class Strings
     public static string App_Paths_WriteDataDirFailedFormat => Get(nameof(App_Paths_WriteDataDirFailedFormat));
     public static string App_Paths_ReasonFormat => Get(nameof(App_Paths_ReasonFormat));
     public static string App_Paths_CopyRetryHint => Get(nameof(App_Paths_CopyRetryHint));
+    public static string App_Paths_ProbeDeleteFailedFormat => Get(nameof(App_Paths_ProbeDeleteFailedFormat));
     public static string Device_Product_China => Get(nameof(Device_Product_China));
     public static string Device_Product_Gen1 => Get(nameof(Device_Product_Gen1));
     public static string Device_Product_Gen2 => Get(nameof(Device_Product_Gen2));
@@ -591,4 +601,17 @@ public static class Strings
     public static string Main_IdeviceWeb_DialogTitle => Get(nameof(Main_IdeviceWeb_DialogTitle));
     public static string Main_IdeviceWeb_MissingExe => Get(nameof(Main_IdeviceWeb_MissingExe));
     public static string Main_IdeviceWeb_LaunchFailedFormat => Get(nameof(Main_IdeviceWeb_LaunchFailedFormat));
+    public static string Settings_Status_SaveFailedRevertedFormat => Get(nameof(Settings_Status_SaveFailedRevertedFormat));
+    public static string Settings_About_CheckNow => Get(nameof(Settings_About_CheckNow));
+    public static string Settings_About_Checking => Get(nameof(Settings_About_Checking));
+    public static string Settings_About_UpToDateFormat => Get(nameof(Settings_About_UpToDateFormat));
+    public static string Settings_About_UpdateAvailableFormat => Get(nameof(Settings_About_UpdateAvailableFormat));
+    public static string Settings_About_CheckFailedFormat => Get(nameof(Settings_About_CheckFailedFormat));
+    public static string Settings_About_OpenReleasePage => Get(nameof(Settings_About_OpenReleasePage));
+    public static string Settings_About_OpenUpdaterSettings => Get(nameof(Settings_About_OpenUpdaterSettings));
+    public static string Settings_About_LaunchUpdaterFailedFormat => Get(nameof(Settings_About_LaunchUpdaterFailedFormat));
+    public static string Settings_About_LastCheckedFormat => Get(nameof(Settings_About_LastCheckedFormat));
+    public static string Settings_About_StoreManagedUpdates => Get(nameof(Settings_About_StoreManagedUpdates));
+    public static string Update_Dialog_Title => Get(nameof(Update_Dialog_Title));
+    public static string Update_Dialog_MessageFormat => Get(nameof(Update_Dialog_MessageFormat));
 }

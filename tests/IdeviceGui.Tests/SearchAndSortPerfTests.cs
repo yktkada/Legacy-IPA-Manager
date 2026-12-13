@@ -17,6 +17,7 @@ using IndexMainWindow = IdeviceIndex.MainWindow;
 namespace IdeviceGui.Tests;
 
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class SearchAndSortPerfTests(ITestOutputHelper output)
 {
     private static readonly string[] SampleTitles =

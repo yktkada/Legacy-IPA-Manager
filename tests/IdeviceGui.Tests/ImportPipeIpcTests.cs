@@ -17,28 +17,10 @@ using IndexStrings = IdeviceIndex.Resources.Strings;
 
 namespace IdeviceGui.Tests;
 
-[Collection("WpfUiSmoke")]
-public sealed class ImportPipeIpcTests
+/// <summary>纯命名管道单元测试（每条用例独立 GUID 管道名与 TestWorkspace，无需 WPF 串行）。</summary>
+public sealed partial class ImportPipeIpcTests
 {
-    private static string ToolkitDir { get; } = ResolveToolkitDir();
-
-    private static string ResolveToolkitDir()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null)
-        {
-            foreach (var name in new[] { "idevice-toolkit", "toolkit" })
-            {
-                var candidate = Path.Combine(dir.FullName, name);
-                if (File.Exists(Path.Combine(candidate, "aria2c.exe")))
-                    return candidate;
-            }
-            dir = dir.Parent;
-        }
-        return AppContext.BaseDirectory;
-    }
-
-    private static string UniquePipeName() => $"IdeviceGui.Import.Test.{Guid.NewGuid():N}";
+    internal static string UniquePipeName() => $"IdeviceGui.Import.Test.{Guid.NewGuid():N}";
 
     [Fact]
     public async Task Hello_RoundTrip_ReturnsProtocolLibraryAndEnabledRoots()
@@ -255,8 +237,52 @@ public sealed class ImportPipeIpcTests
         Assert.Equal("扫描完成：新增 3", res.Summary);
     }
 
+    internal sealed class StubPipeHandler(
+        Func<PipeHelloInfo> hello,
+        Func<CancellationToken, Task<PipeRefreshInfo>> refresh,
+        Func<string, CancellationToken, Task<ImportFileResult>> import) : IImportPipeHandler
+    {
+        public PipeHelloInfo GetHelloInfo() => hello();
+        public Task<PipeRefreshInfo> RefreshAsync(CancellationToken ct) => refresh(ct);
+        public Task<ImportFileResult> ImportFileAsync(string path, CancellationToken ct) => import(path, ct);
+    }
+}
+
+[Collection("WpfUiSmoke")]
+[Trait("Category", "Integration")]
+public sealed class ImportPipeIpcIntegrationTests
+{
+    private static string ToolkitDir { get; } = ResolveToolkitDir();
+
+    private static string ResolveToolkitDir()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            foreach (var name in new[] { "idevice-toolkit", "toolkit" })
+            {
+                var candidate = Path.Combine(dir.FullName, name);
+                if (File.Exists(Path.Combine(candidate, "aria2c.exe")))
+                    return candidate;
+            }
+            dir = dir.Parent;
+        }
+        return AppContext.BaseDirectory;
+    }
+
+    private static string UniquePipeName() => ImportPipeIpcTests.UniquePipeName();
+
+    private sealed class StubPipeHandler(
+        Func<PipeHelloInfo> hello,
+        Func<CancellationToken, Task<PipeRefreshInfo>> refresh,
+        Func<string, CancellationToken, Task<ImportFileResult>> import) : IImportPipeHandler
+    {
+        public PipeHelloInfo GetHelloInfo() => hello();
+        public Task<PipeRefreshInfo> RefreshAsync(CancellationToken ct) => refresh(ct);
+        public Task<ImportFileResult> ImportFileAsync(string path, CancellationToken ct) => import(path, ct);
+    }
+
     [Fact]
-    [Trait("Category", "Integration")]
     public async Task ResolvePostDownloadImportNote_CoversStandaloneNonRootAndRefreshFallback()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -313,7 +339,6 @@ public sealed class ImportPipeIpcTests
     }
 
     [Fact]
-    [Trait("Category", "Integration")]
     public async Task EndToEnd_LocalHttp_Aria2_DownloadEngine_PipeImport_PersistsIntoLibraryDb()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -427,49 +452,6 @@ public sealed class ImportPipeIpcTests
         }
     }
 
-    private static async Task<JsonObject?> SendRawFrameAsync(string pipeName, byte[] utf8Json, CancellationToken ct)
-    {
-        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        await client.ConnectAsync(2000, ct);
-
-        var reqFrame = new byte[4 + utf8Json.Length];
-        BinaryPrimitives.WriteInt32LittleEndian(reqFrame.AsSpan(0, 4), utf8Json.Length);
-        Buffer.BlockCopy(utf8Json, 0, reqFrame, 4, utf8Json.Length);
-        await client.WriteAsync(reqFrame, ct);
-        await client.FlushAsync(ct);
-
-        var hdr = new byte[4];
-        if (!await ReadExactAsync(client, hdr, ct)) return null;
-        var len = BinaryPrimitives.ReadInt32LittleEndian(hdr);
-        if (len <= 0 || len > ImportPipeServer.MaxFrameBytes) return null;
-
-        var body = new byte[len];
-        if (!await ReadExactAsync(client, body, ct)) return null;
-        return JsonNode.Parse(body) as JsonObject;
-    }
-
-    private static async Task<bool> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
-    {
-        var offset = 0;
-        while (offset < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(offset, buffer.Length - offset), ct);
-            if (read == 0) return false;
-            offset += read;
-        }
-        return true;
-    }
-
-    private sealed class StubPipeHandler(
-        Func<PipeHelloInfo> hello,
-        Func<CancellationToken, Task<PipeRefreshInfo>> refresh,
-        Func<string, CancellationToken, Task<ImportFileResult>> import) : IImportPipeHandler
-    {
-        public PipeHelloInfo GetHelloInfo() => hello();
-        public Task<PipeRefreshInfo> RefreshAsync(CancellationToken ct) => refresh(ct);
-        public Task<ImportFileResult> ImportFileAsync(string path, CancellationToken ct) => import(path, ct);
-    }
-
     private sealed class InlineProgress(Action<DownloadProgressSnapshot> handler) : IProgress<DownloadProgressSnapshot>
     {
         public void Report(DownloadProgressSnapshot value) => handler(value);
@@ -525,5 +507,41 @@ public sealed class ImportPipeIpcTests
             try { await _loop.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
             _cts.Dispose();
         }
+    }
+}
+
+public sealed partial class ImportPipeIpcTests
+{
+    private static async Task<JsonObject?> SendRawFrameAsync(string pipeName, byte[] utf8Json, CancellationToken ct)
+    {
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await client.ConnectAsync(2000, ct);
+
+        var reqFrame = new byte[4 + utf8Json.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(reqFrame.AsSpan(0, 4), utf8Json.Length);
+        Buffer.BlockCopy(utf8Json, 0, reqFrame, 4, utf8Json.Length);
+        await client.WriteAsync(reqFrame, ct);
+        await client.FlushAsync(ct);
+
+        var hdr = new byte[4];
+        if (!await ReadExactAsync(client, hdr, ct)) return null;
+        var len = BinaryPrimitives.ReadInt32LittleEndian(hdr);
+        if (len <= 0 || len > ImportPipeServer.MaxFrameBytes) return null;
+
+        var body = new byte[len];
+        if (!await ReadExactAsync(client, body, ct)) return null;
+        return JsonNode.Parse(body) as JsonObject;
+    }
+
+    private static async Task<bool> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
+    {
+        var offset = 0;
+        while (offset < buffer.Length)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(offset, buffer.Length - offset), ct);
+            if (read == 0) return false;
+            offset += read;
+        }
+        return true;
     }
 }

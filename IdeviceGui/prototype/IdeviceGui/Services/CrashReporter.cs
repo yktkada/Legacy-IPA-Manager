@@ -17,14 +17,17 @@ internal static class CrashReporter
 
     /// <summary>把一条崩溃写进 crash.log（覆盖上一次）。任何 IO 异常都被吞掉——记录崩溃时不能再抛。</summary>
     public static void Write(string source, Exception? exception)
+        => WriteMessage(source, exception?.ToString() ?? "（无异常对象）");
+
+    /// <summary>把一条纯文本诊断写进 crash.log（覆盖上一次）。</summary>
+    public static void WriteMessage(string source, string detail)
     {
         try
         {
-            var text = BuildText(source, exception);
-
+            var text = BuildText(source, detail);
             Directory.CreateDirectory(AppPaths.LogsDirectory);
 
-            // 覆盖写：只留最后一次（08 §3.2）。写临时文件再替换，避免写一半被再次崩溃打断后留下残file。
+            // 覆盖写：只留最后一次（08 §3.2）。优先写临时文件再替换；若目录禁止删改覆盖则退化直写，不抛异常。
             var target = AppPaths.CrashLogPath;
             var temp = $"{target}.{Guid.NewGuid():N}.tmp";
             try
@@ -34,8 +37,8 @@ internal static class CrashReporter
             }
             catch
             {
-                try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best-effort: temp crash log cleanup before rethrow */ }
-                throw;
+                try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best-effort temp cleanup */ }
+                File.WriteAllText(target, text, Encoding.UTF8);
             }
         }
         catch
@@ -45,6 +48,9 @@ internal static class CrashReporter
     }
 
     internal static string BuildText(string source, Exception? exception)
+        => BuildText(source, exception?.ToString() ?? "（无异常对象）");
+
+    internal static string BuildText(string source, string detail)
     {
         var builder = new StringBuilder();
         builder.Append('[').Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")).Append("] ")
@@ -53,7 +59,7 @@ internal static class CrashReporter
             .Append(" · .NET ").Append(Environment.Version)
             .Append(" · ").Append(Environment.OSVersion)
             .AppendLine();
-        builder.AppendLine(exception?.ToString() ?? "（无异常对象）");
+        builder.AppendLine(string.IsNullOrWhiteSpace(detail) ? "（无详细内容）" : detail);
         builder.AppendLine(new string('-', 60));
         return builder.ToString();
     }

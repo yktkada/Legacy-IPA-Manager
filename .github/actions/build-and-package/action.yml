@@ -1,0 +1,88 @@
+name: Build and package Legacy IPA Manager
+description: Builds framework-dependent and self-contained Windows x64 archives (.tar.zst, zstd --ultra -22)
+
+inputs:
+  version:
+    description: Version string used in output archive filenames
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Build and package (.tar.zst, zstd -22)
+      shell: pwsh
+      env:
+        PKG_VERSION: ${{ inputs.version }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (-not (Get-Command zstd -ErrorAction SilentlyContinue)) {
+          $installed = $false
+          for ($attempt = 1; $attempt -le 2 -and -not $installed; $attempt++) {
+            choco install zstandard -y --no-progress | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+              $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+              if (Get-Command zstd -ErrorAction SilentlyContinue) { $installed = $true }
+            } elseif ($attempt -lt 2) {
+              Start-Sleep -Seconds 5
+            }
+          }
+          if (-not $installed) { throw "Failed to install zstd via choco (exit=$LASTEXITCODE)" }
+        }
+        $toolkit = if (Test-Path 'toolkit') { (Resolve-Path 'toolkit').Path } else { (Resolve-Path 'idevice-toolkit').Path }
+        $dist = Join-Path $PWD 'dist'
+        New-Item -ItemType Directory -Force -Path $dist | Out-Null
+        $proj = "IdeviceGui/prototype/IdeviceGui/IdeviceGui.csproj"
+        $ver = $env:PKG_VERSION.Trim()
+        if ([string]::IsNullOrWhiteSpace($ver)) { throw "Package version must not be empty." }
+
+        function New-ReleaseArchive([string]$OutDir, [string]$ArchiveName) {
+          $stage = Join-Path $dist "Legacy IPA Manager"
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "$OutDir\*" $stage -Recurse -Force
+          Get-ChildItem $stage -Recurse -File -Filter '*.pdb' | Remove-Item -Force
+          @('LICENSE','COPYRIGHT','THIRD_PARTY_NOTICES.md','CHANGELOG.md','README.md','README.zh-CN.md','USER-GUIDE.md','使用指南.md','ASSETS.md') | ForEach-Object {
+            if (Test-Path $_) { Copy-Item $_ $stage -Force }
+          }
+          if (Test-Path 'assets') { Copy-Item 'assets' (Join-Path $stage 'assets') -Recurse -Force }
+          Copy-Item "$toolkit\*" $stage -Recurse -Force
+          @(
+            'IdeviceGui.exe','IdeviceIndex.exe','CyDownloadRefresh.exe','SHSHChecker.exe','IdeviceWeb.exe','IdeviceUpdater.exe',
+            'AfcHelper.exe','IdeviceIconHelper.exe','e_sqlite3.dll','SharpCompress.dll',
+            'ideviceinstaller.exe','aria2c.exe','aria2.manifest.json','zh-CN\IdeviceGui.resources.dll',
+            'zh-CN\IdeviceIndex.resources.dll','zh-CN\CyDownloadRefresh.resources.dll',
+            'zh-CN\SHSHChecker.resources.dll','zh-CN\IdeviceWeb.resources.dll','zh-CN\IdeviceUpdater.resources.dll'
+          ) | ForEach-Object {
+            if (-not (Test-Path (Join-Path $stage $_))) { throw "Missing staged release file: $_" }
+          }
+          Get-ChildItem $stage -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($stage.Length).TrimStart('\')
+            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $rel"
+          } | Sort-Object | Set-Content (Join-Path $stage 'SHA256SUMS.txt') -Encoding ASCII
+          $tarFile = Join-Path $dist "$ArchiveName.tar"
+          $outFile = Join-Path $dist $ArchiveName
+          $verifyTar = Join-Path $dist "$ArchiveName.verify.tar"
+          python -c "import tarfile; tf = tarfile.open(r'$tarFile', 'w', format=tarfile.PAX_FORMAT); tf.add(r'$stage', arcname='Legacy IPA Manager'); tf.close()"
+          if ($LASTEXITCODE -ne 0) { throw "Failed creating tar for $ArchiveName" }
+          zstd --ultra -22 -T2 -f $tarFile -o $outFile
+          if ($LASTEXITCODE -ne 0) { throw "Failed creating $ArchiveName" }
+          Remove-Item $tarFile -Force
+          zstd -d -f $outFile -o $verifyTar
+          if ($LASTEXITCODE -ne 0) { throw "Failed zstd verify for $ArchiveName" }
+          python -c "import tarfile; tf = tarfile.open(r'$verifyTar', 'r:'); members = tf.getmembers(); tf.close(); print(f'Verified {len(members)} tar entries')"
+          if ($LASTEXITCODE -ne 0) { throw "Failed tar verify for $ArchiveName" }
+          Remove-Item $verifyTar -Force
+        }
+
+        # 1. Recommended (framework-dependent)
+        dotnet build $proj -c Release --nologo -p:ToolkitDir="$toolkit"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        New-ReleaseArchive "IdeviceGui/prototype/IdeviceGui/bin/Release/net10.0-windows" "Legacy-IPA-Manager-$ver.tar.zst"
+
+        # 2. Self-contained (.NET 10 runtime bundled)
+        $scOut = Join-Path $dist "_sc_out"
+        dotnet publish $proj -c Release -r win-x64 --self-contained true --nologo -p:ToolkitDir="$toolkit" -o $scOut
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        New-ReleaseArchive $scOut "Legacy-IPA-Manager-$ver--self-contained.tar.zst"
+        Remove-Item $scOut -Recurse -Force -ErrorAction SilentlyContinue

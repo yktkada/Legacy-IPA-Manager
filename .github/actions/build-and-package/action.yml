@@ -40,24 +40,31 @@ runs:
           Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item "$OutDir\*" $stage -Recurse -Force
+          @('data','logs','cydownload','web','library') | ForEach-Object {
+            Remove-Item (Join-Path $stage $_) -Recurse -Force -ErrorAction SilentlyContinue
+          }
           Get-ChildItem $stage -Recurse -File -Filter '*.pdb' | Remove-Item -Force
-          @('LICENSE','COPYRIGHT','THIRD_PARTY_NOTICES.md','CHANGELOG.md','README.md','README.zh-CN.md','USER-GUIDE.md','使用指南.md','ASSETS.md') | ForEach-Object {
+          Copy-Item "$toolkit\*" $stage -Recurse -Force
+          Remove-Item (Join-Path $stage 'README.md'), (Join-Path $stage 'SHA256SUMS.txt') -Force -ErrorAction SilentlyContinue
+          @('LICENSE','COPYRIGHT','THIRD_PARTY_NOTICES.md','CHANGELOG.md','README.md','README.en.md','USER-GUIDE.md','使用指南.md','ASSETS.md') | ForEach-Object {
             if (Test-Path $_) { Copy-Item $_ $stage -Force }
           }
           if (Test-Path 'assets') { Copy-Item 'assets' (Join-Path $stage 'assets') -Recurse -Force }
-          Copy-Item "$toolkit\*" $stage -Recurse -Force
           @(
             'IdeviceGui.exe','IdeviceIndex.exe','CyDownloadRefresh.exe','SHSHChecker.exe','IdeviceWeb.exe','IdeviceUpdater.exe',
             'IdeviceShared.Core.dll','IdeviceShared.Wpf.dll',
             'AfcHelper.exe','IdeviceIconHelper.exe','e_sqlite3.dll','SharpCompress.dll',
-            'ideviceinstaller.exe','aria2c.exe','aria2.manifest.json','zh-CN\IdeviceGui.resources.dll',
+            'ideviceinstaller.exe','aria2c.exe','aria2.manifest.json','README.md','zh-CN\IdeviceGui.resources.dll',
             'zh-CN\IdeviceIndex.resources.dll','zh-CN\CyDownloadRefresh.resources.dll',
             'zh-CN\SHSHChecker.resources.dll','zh-CN\IdeviceWeb.resources.dll','zh-CN\IdeviceUpdater.resources.dll'
           ) | ForEach-Object {
             if (-not (Test-Path (Join-Path $stage $_))) { throw "Missing staged release file: $_" }
           }
-          Get-ChildItem $stage -Recurse -File | ForEach-Object {
-            $rel = $_.FullName.Substring($stage.Length).TrimStart('\')
+          if ((Get-Content (Join-Path $stage 'README.md') -First 1 -Encoding UTF8) -match 'Bundled idevice toolkit') {
+            throw "Staged README.md was overwritten by toolkit/README.md"
+          }
+          Get-ChildItem $stage -Recurse -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | ForEach-Object {
+            $rel = $_.FullName.Substring($stage.Length).TrimStart('\').Replace('\', '/')
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $rel"
           } | Sort-Object | Set-Content (Join-Path $stage 'SHA256SUMS.txt') -Encoding UTF8

@@ -30,9 +30,9 @@
 - **三段式严格成功判定**：结合 CLI 退出码、`stderr` 扫描与最多 3 次 `ideviceinstaller list --xml` 回读，杜绝 iOS 6/7 假成功。
 - **断连自动恢复与安全取消**：USB 拔线自动暂停，重连稳定后恢复；上传阶段取消立即杀进程树，安装阶段取消等待完成并自动清理卸载。
 
-### 2. 超大规模资料库（50,000+ IPA）与离线深解析
-- **增量对账与深度解析**：SQLite (`WAL`) + NTFS `FileId`/体积/时间追踪；解析 `Info.plist`、解压体积、Mach-O 架构（`armv6`–`arm64`）、CgBI PNG 图标还原与来源分类（官方原版 / 重签名 / 砸壳）。
-- **快速定位与管理**：同 BundleId 三态显示（主程序默认「相邻」/ 折叠 / 关）、**0–9 / A–Z / #** 字母拼音跳转条、`Shift + 滚轮` 横向滚动、自定义用户分组（`data\groups.json`）、分设备滚动记忆、缺失文件自动识别置灰。
+### 2. 超大规模资料库（100,000+ IPA）与离线深解析
+- **增量对账与单文件图标库**：SQLite (`WAL`) + NTFS `FileId`/体积/时间追踪；解析 `Info.plist`、解压体积、Mach-O 架构（`armv6`–`arm64`）、来源分类（官方原版 / 重签名 / 砸壳），并将还原后的 CgBI PNG 图标统一存入单文件 SQLite `data\icons.db`（配合字节上限 LRU 内存缓存与视口外自动释放，告别海量散列小文件）。
+- **两阶段渐进上屏与快速定位**：超过 500 行时先快速渲染 200 行首屏，同时后台预构建全量行并以 3 ms 时间片渐进接管，消除全表 `Reset` 闪断；支持自适应搜索防抖、同 BundleId 三态显示（主程序默认「相邻」/ 折叠 / 关）、**0–9 / A–Z / #** 字母拼音跳转条、`Shift + 滚轮` 横向滚动、自定义用户分组（`data\groups.json`）、分设备滚动记忆、缺失文件自动识别置灰。
 
 ### 3. 硬件级兼容性分析与多维筛选
 - **纯离线屏幕适配识别**：从启动图、Storyboard 与图标尺寸提取最高支持设备族（`OG 3.5"` / `3.5"` / `4"` / `4.7"` / `iPad Retina`）。
@@ -47,12 +47,13 @@
 
 ## 配套组件套件
 
-程序目录随附以下 4 个独立伴生桌面程序，共享同一套 Fluent/经典实时换肤、中英双语界面与便携目录隔离机制，均可在主界面工具栏一键启动：
+程序目录随附以下独立伴生桌面程序，共用 `IdeviceShared.Core` / `IdeviceShared.Wpf` 基础设施、同一套 Fluent/经典实时换肤、中英双语界面与便携目录隔离机制，均可在主界面启动：
 
-- **`IdeviceIndex.exe`（离线 IPA 索引与下载器）**：支持 20 万行以上索引极速检索、同 ID 分组与 93 个历史 iOS 版本比较筛选；远程索引更新默认强制 HTTPS 与 `.db.sha256` 校验，`aria2c` RPC 密钥改由独立配置文件隔离，下载完成后通过本地命名管道直接导入主程序资料库，详见 [IdeviceIndex 说明](IdeviceGui/prototype/IdeviceIndex/README.md)。
+- **`IdeviceIndex.exe`（离线 IPA 索引与下载器）**：支持 30 万行以上索引极速检索、同 ID 分组与 93 个历史 iOS 版本比较筛选；远程索引更新默认强制 HTTPS 与 `.db.sha256` 校验，`aria2c` RPC 密钥改由独立配置文件隔离，下载完成后通过本地命名管道直接导入主程序资料库，详见 [IdeviceIndex 说明](IdeviceGui/prototype/IdeviceIndex/README.md)。
 - **`CyDownloadRefresh.exe`（离线 Cydia 源与 `.deb` 管理器）**：支持离线浏览 Cydia APT 软件源、Debian 依赖闭包求解、内容寻址 `.deb` 下载池、整源批量归档下载、自定义分组与 `AutoInstall` 拓扑导出。
 - **`SHSHChecker.exe`（SHSH 备份查询伴侣）**：支持带入当前选中设备的机型、架构与 ECID 自动查询 Cydia TSS 与爱思接口的 SHSH 记录，并提供无头 `--pipe` 单行 JSON 模式。
 - **`IdeviceWeb.exe`（局域网 Web 与 OTA 伴侣）**：在局域网提供只读资料库浏览与 `itms-services://` OTA 无线安装（带明文 HTTP 风险提示与可选只读 PIN 开关）、本地 Cydia APT 源 `/repo` 以及受 PIN + CSRF 保护的 `/remote` 远程索引下载触发，支持按目录隔离的局域网防火墙放行与关窗清理。
+- **`IdeviceUpdater.exe`（独立更新检查组件）**：为便携版/非商店版提供按需启动、空闲自退的 GitHub Releases 新版本检查与配置窗口（Microsoft Store MSIX 打包版自动禁用站外自更新）。
 
 | IdeviceIndex Fluent 深色 | IdeviceIndex Fluent 浅色 |
 |---|---|
@@ -70,11 +71,14 @@
 | **系统支持口径** | **iOS 4 / 6 / 7 / 8 + iPad** 真机验证；**iOS 9 / 10 目标支持但尚未实测** |
 
 ```powershell
-# Release 构建（自动打包 AfcHelper、IdeviceIconHelper、IdeviceIndex、CyDownloadRefresh、SHSHChecker、IdeviceWeb 与 toolkit/ 工具链）
+# Release 构建（自动打包 AfcHelper、IdeviceIconHelper、IdeviceIndex、CyDownloadRefresh、SHSHChecker、IdeviceWeb、IdeviceUpdater 与 toolkit/ 工具链）
 dotnet build .\IdeviceGui\prototype\IdeviceGui\IdeviceGui.csproj -c Release
 
-# 运行快速单元测试（排除依赖真实子进程/管道的集成用例）
-dotnet test .\tests\IdeviceGui.Tests\IdeviceGui.Tests.csproj -c Release -- --filter-not-trait Category=Integration
+# 运行快速单元测试（排除 Integration 与 WPF UI 窗口用例）
+dotnet test .\tests\IdeviceGui.Tests\IdeviceGui.Tests.csproj -c Release -- --filter-not-trait Category=Integration --filter-not-trait Category=Ui
+
+# 运行 WPF UI 冒烟测试（需桌面会话）
+dotnet test .\tests\IdeviceGui.Tests\IdeviceGui.Tests.csproj -c Release -- --filter-trait Category=Ui
 ```
 
 构建系统会自动回落使用仓库内 `toolkit/`（亦可通过 `-p:ToolkitDir=...` 覆盖），无需额外配置 MSYS2；工具链源码快照见 `third_party/`。

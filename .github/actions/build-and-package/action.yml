@@ -60,7 +60,7 @@ runs:
             $rel = $_.FullName.Substring($stage.Length).TrimStart('\')
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $rel"
-          } | Sort-Object | Set-Content (Join-Path $stage 'SHA256SUMS.txt') -Encoding ASCII
+          } | Sort-Object | Set-Content (Join-Path $stage 'SHA256SUMS.txt') -Encoding UTF8
           $tarFile = Join-Path $dist "$ArchiveName.tar"
           $outFile = Join-Path $dist $ArchiveName
           $verifyTar = Join-Path $dist "$ArchiveName.verify.tar"

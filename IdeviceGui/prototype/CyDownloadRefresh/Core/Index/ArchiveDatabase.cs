@@ -1,4 +1,5 @@
 using System.IO;
+using IdeviceShared;
 using Microsoft.Data.Sqlite;
 
 namespace CyDownloadRefresh.Core.Index;
@@ -169,11 +170,7 @@ public sealed class ArchiveDatabase : IDisposable
     }
 
     private static void SetBusyTimeout(SqliteConnection conn, int milliseconds)
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "PRAGMA busy_timeout=" + milliseconds + ";";
-        cmd.ExecuteNonQuery();
-    }
+        => SqlitePrimitives.SetBusyTimeout(conn, milliseconds);
 
     /// <summary>写锁等待上限；测试可临时改小以验证超时路径。</summary>
     internal static int WriteWaitMs = 15_000;
@@ -206,39 +203,13 @@ public sealed class ArchiveDatabase : IDisposable
     }
 
     /// <summary>把 WAL 合并回主库（关窗 / 测试里需要看 <c>-wal</c> 是否清掉时用）。</summary>
-    public void Checkpoint()
-    {
-        Write(conn =>
-        {
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
-            return cmd.ExecuteScalar();
-        });
-    }
+    public void Checkpoint() => Write(SqlitePrimitives.CheckpointTruncate);
 
     private static SqliteConnection NewConnection(string path, SqliteOpenMode mode)
-    {
-        var builder = new SqliteConnectionStringBuilder
-        {
-            DataSource = path,
-            Mode = mode,
-            Pooling = false,
-        };
-
-        var conn = new SqliteConnection(builder.ToString());
-        conn.Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "PRAGMA busy_timeout=" + BusyTimeoutMs + "; PRAGMA foreign_keys=ON;";
-        cmd.ExecuteNonQuery();
-        return conn;
-    }
+        => SqlitePrimitives.NewConnection(path, mode, BusyTimeoutMs);
 
     internal static object? Scalar(SqliteConnection conn, string sql)
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        return cmd.ExecuteScalar();
-    }
+        => SqlitePrimitives.Scalar(conn, sql);
 
     public void Dispose()
     {

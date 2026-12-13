@@ -1,11 +1,35 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using IdeviceGui.Services.Data;
+
 namespace IdeviceGui.Services.Scanning;
 
-/// <summary>扫描开关。全部来自 docs，不暴露到 UI。</summary>
+/// <summary>扫描根底层存储介质分类（判定不确定时一律归为 <see cref="Unknown"/> 走保守档）。</summary>
+internal enum StorageMediaKind
+{
+    Unknown = 0,
+    Hdd = 1,
+    Ssd = 2,
+    Network = 3,
+}
+
+/// <summary>单流水线三旋钮的有效执行档位（解析并发 + 顺序块大小）。</summary>
+internal readonly record struct ScanExecutionProfile(
+    StorageMediaKind Media,
+    int ParseConcurrency,
+    int ChunkSize);
+
+/// <summary>扫描开关。全部来自 docs / 设置库。</summary>
 internal sealed class ScanOptions
 {
+    /// <summary>解析阶段并发度：0 = 自动按存储介质与核数选档（默认）；1..8 = 手动固定并发。</summary>
+    public int ParseConcurrency { get; set; } = DefaultParseConcurrency;
 
-    /// <summary>解析阶段并发度。docs/03 §3.4 定为 2。</summary>
-    public int ParseConcurrency { get; set; } = 2;
+    /// <summary>解析阶段每 worker 连续处理的顺序块大小：0 = 自动按存储介质选档（HDD=8、SMB=2、SSD/未知=1）；1..32 = 手动固定。</summary>
+    public int ChunkSize { get; set; }
+
+    /// <summary>解析→落库提交队列有界背压容量（批次数），防止高并发解析下写库慢导致内存堆积。</summary>
+    public int MaxQueueBatches { get; set; } = DefaultMaxQueueBatches;
 
     /// <summary>解析阶段每攒够多少行就落库一次（M4-a；2026-11-08 用户拍板默认 1000，减少 SQLite 事务次数）。</summary>
     public int BatchSize { get; set; } = DefaultBatchSize;
@@ -16,10 +40,17 @@ internal sealed class ScanOptions
     /// </summary>
     public bool ForceReparse { get; set; }
 
+    public const int DefaultParseConcurrency = 0;
+    public const int MaxParseConcurrency = 8;
+    public const int MaxChunkSize = 32;
+    public const int DefaultMaxQueueBatches = 8;
     public const int DefaultBatchSize = 1000;
 
     /// <summary>设置键：分批大小。</summary>
     public const string BatchSizeKey = "Scan.BatchSize";
+
+    /// <summary>设置键：解析并发度（0 = 自动按介质选档，1..8 = 固定并发）。</summary>
+    public const string ParseConcurrencyKey = "Scan.ParseConcurrency";
 
     /// <summary>批次大小上限：防止设置被写成 2147483647 时直接 OOM（审核报告 P2-2）。</summary>
     public const int MaxBatchSize = 1000;
@@ -29,6 +60,171 @@ internal sealed class ScanOptions
         int.TryParse(raw?.Trim().Trim('"'), out var value) && value > 0
             ? Math.Min(value, MaxBatchSize)
             : fallback;
+
+    /// <summary>把设置里的文本解析成解析并发度；0 表示自动，1..8 表示手动固定，非法值回退默认。</summary>
+    public static int ResolveParseConcurrency(string? raw, int fallback = DefaultParseConcurrency) =>
+        int.TryParse(raw?.Trim().Trim('"'), out var value) && value >= 0
+            ? Math.Min(value, MaxParseConcurrency)
+            : fallback;
+
+    /// <summary>结合当前选项、扫描根介质与逻辑核数，计算有效执行档位。</summary>
+    public ScanExecutionProfile ResolveExecutionProfile(string? rootPath, int processorCount)
+    {
+        var media = string.IsNullOrWhiteSpace(rootPath)
+            ? StorageMediaKind.Unknown
+            : DetectMediaKind(rootPath);
+        return ResolveProfile(media, processorCount, ParseConcurrency, ChunkSize);
+    }
+
+    /// <summary>纯逻辑档位计算（单测可直接覆盖所有介质与核数组合）。</summary>
+    internal static ScanExecutionProfile ResolveProfile(
+        StorageMediaKind media,
+        int processorCount,
+        int configuredConcurrency,
+        int configuredChunkSize = 0)
+    {
+        var cores = Math.Max(1, processorCount);
+        var defaultChunk = media switch
+        {
+            StorageMediaKind.Hdd => 8,
+            StorageMediaKind.Network => 2,
+            _ => 1,
+        };
+        var chunk = configuredChunkSize > 0
+            ? Math.Clamp(configuredChunkSize, 1, MaxChunkSize)
+            : defaultChunk;
+
+        if (configuredConcurrency > 0)
+            return new ScanExecutionProfile(media, Math.Clamp(configuredConcurrency, 1, MaxParseConcurrency), chunk);
+
+        var dop = media switch
+        {
+            StorageMediaKind.Ssd => Math.Clamp(cores - 1, 2, MaxParseConcurrency),
+            StorageMediaKind.Network => Math.Clamp(cores - 1, 2, 6),
+            StorageMediaKind.Hdd => Math.Min(3, Math.Max(2, cores - 1)),
+            _ => 2, // 未知介质一律保守档
+        };
+        return new ScanExecutionProfile(media, dop, chunk);
+    }
+
+    /// <summary>判定路径底层存储介质（UNC/Network、SeekPenalty 判 SSD/HDD；失败一律 Unknown 走保守档）。</summary>
+    internal static StorageMediaKind DetectMediaKind(string rootPath)
+    {
+        try
+        {
+            if (rootPath.StartsWith(@"\\", StringComparison.Ordinal))
+                return StorageMediaKind.Network;
+
+            var root = Path.GetPathRoot(Path.GetFullPath(rootPath));
+            if (string.IsNullOrWhiteSpace(root)) return StorageMediaKind.Unknown;
+            if (root.StartsWith(@"\\", StringComparison.Ordinal)) return StorageMediaKind.Network;
+
+            var drive = new DriveInfo(root);
+            if (drive.DriveType == DriveType.Network) return StorageMediaKind.Network;
+            if (drive.DriveType != DriveType.Fixed) return StorageMediaKind.Unknown;
+
+            var letter = char.ToUpperInvariant(root[0]);
+            if (letter is < 'A' or > 'Z') return StorageMediaKind.Unknown;
+
+            var penalty = TryQuerySeekPenalty(letter);
+            return penalty switch
+            {
+                false => StorageMediaKind.Ssd,
+                true => StorageMediaKind.Hdd,
+                null => StorageMediaKind.Unknown,
+            };
+        }
+        catch
+        {
+            return StorageMediaKind.Unknown;
+        }
+    }
+
+    private static bool? TryQuerySeekPenalty(char driveLetter)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var volumePath = $@"\\.\{driveLetter}:";
+        var handle = CreateFile(
+            volumePath,
+            0, // 仅查元数据，无需管理员读写权限
+            FileShareReadWriteDelete,
+            IntPtr.Zero,
+            OpenExisting,
+            0,
+            IntPtr.Zero);
+        if (handle == InvalidHandleValue || handle == IntPtr.Zero) return null;
+        try
+        {
+            var query = new StoragePropertyQuery
+            {
+                PropertyId = StorageDeviceSeekPenaltyProperty,
+                QueryType = PropertyStandardQuery,
+            };
+            var ok = DeviceIoControl(
+                handle,
+                IoctlStorageQueryProperty,
+                ref query,
+                Marshal.SizeOf<StoragePropertyQuery>(),
+                out DeviceSeekPenaltyDescriptor descriptor,
+                Marshal.SizeOf<DeviceSeekPenaltyDescriptor>(),
+                out _,
+                IntPtr.Zero);
+            return ok ? descriptor.IncursSeekPenalty != 0 : null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    private const uint FileShareReadWriteDelete = 0x00000007;
+    private const uint OpenExisting = 3;
+    private const uint IoctlStorageQueryProperty = 0x002D1400;
+    private const uint StorageDeviceSeekPenaltyProperty = 7;
+    private const uint PropertyStandardQuery = 0;
+    private static readonly IntPtr InvalidHandleValue = new(-1);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StoragePropertyQuery
+    {
+        public uint PropertyId;
+        public uint QueryType;
+        public byte AdditionalParameters;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DeviceSeekPenaltyDescriptor
+    {
+        public uint Version;
+        public uint Size;
+        public byte IncursSeekPenalty;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CreateFile(
+        string lpFileName,
+        uint dwDesiredAccess,
+        uint dwShareMode,
+        IntPtr lpSecurityAttributes,
+        uint dwCreationDisposition,
+        uint dwFlagsAndAttributes,
+        IntPtr hTemplateFile);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeviceIoControl(
+        IntPtr hDevice,
+        uint dwIoControlCode,
+        ref StoragePropertyQuery lpInBuffer,
+        int nInBufferSize,
+        out DeviceSeekPenaltyDescriptor lpOutBuffer,
+        int nOutBufferSize,
+        out uint lpBytesReturned,
+        IntPtr lpOverlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr hObject);
 }
 
 /// <summary>扫描进度（枚举 / 解析两个阶段）。</summary>
@@ -62,6 +258,28 @@ internal sealed class ScanResult
     public int SaveAborted { get; set; }
     public int ParseOk { get; set; }
     public int ParseFailed { get; set; }
+
+    /// <summary>A2 增量合并：追踪本轮发生变更的行 Id（超 2048 置 <see cref="DeltaOverflow"/> 回退全量同步）。</summary>
+    public const int MaxTrackedDeltaIds = 2048;
+    public HashSet<long> ChangedPackageIds { get; } = new();
+    public bool DeltaOverflow { get; private set; }
+
+    internal void RecordChangedIds(IReadOnlyList<PackageRow> rows)
+    {
+        if (DeltaOverflow || rows.Count == 0) return;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var id = rows[i].Id;
+            if (id <= 0) continue;
+            if (ChangedPackageIds.Count >= MaxTrackedDeltaIds && !ChangedPackageIds.Contains(id))
+            {
+                DeltaOverflow = true;
+                ChangedPackageIds.Clear();
+                return;
+            }
+            ChangedPackageIds.Add(id);
+        }
+    }
 
     public long ListPhaseMs { get; set; }
     public long ParsePhaseMs { get; set; }

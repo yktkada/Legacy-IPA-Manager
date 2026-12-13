@@ -10,13 +10,14 @@ namespace IdeviceGui.Services;
 /// 这是自用程序，宁可少认一个参数，也不要因为多打一个开关起不来。
 /// </para>
 /// </summary>
-internal sealed record StartupOptions(string? ScanRoot)
+internal sealed record StartupOptions(string? ScanRoot, string? PipeName = null)
 {
     public static StartupOptions Parse(string[]? args)
     {
-        if (args is null || args.Length == 0) return new StartupOptions((string?)null);
+        if (args is null || args.Length == 0) return new StartupOptions((string?)null, null);
 
         string? root = null;
+        string? pipeName = null;
         for (var i = 0; i < args.Length; i++)
         {
             var arg = args[i];
@@ -36,11 +37,34 @@ internal sealed record StartupOptions(string? ScanRoot)
                     root = Normalize(args[i + 1]);
                     i++;
                 }
+                continue;
+            }
+
+            if (arg.StartsWith("--pipe-name=", StringComparison.OrdinalIgnoreCase))
+            {
+                pipeName = arg["--pipe-name=".Length..].Trim().Trim('"');
+                continue;
+            }
+
+            if (string.Equals(arg, "--pipe-name", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    pipeName = args[i + 1].Trim().Trim('"');
+                    i++;
+                }
             }
         }
 
-        return new StartupOptions(root);
+        return new StartupOptions(root, pipeName);
     }
+
+    internal static string? ResolveIsolatedTestPipeName(string? pipeName, bool allowTestDataDir) =>
+        allowTestDataDir
+        && !string.IsNullOrWhiteSpace(pipeName)
+        && pipeName.StartsWith("IdeviceGui.Test.", StringComparison.Ordinal)
+            ? pipeName
+            : null;
 
     private static string? Normalize(string value)
     {

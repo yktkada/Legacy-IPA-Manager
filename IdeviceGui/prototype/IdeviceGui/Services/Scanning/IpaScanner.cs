@@ -179,7 +179,10 @@ internal sealed class IpaScanner
         result.TotalFiles = files.Count;
 
         var rows = PackageStore.LoadByRoot(_db, scanRootId);
-        var otherRootFileIdRows = PackageStore.LoadOtherRootsFileId(_db, scanRootId);
+        var otherRootFileIdRows = PackageStore.LoadOtherRootsFileIdRefs(_db, scanRootId);
+        await Task.Run(
+            () => ResolveDeferredIdentities(files, rows, forceReparse, ct),
+            ct).ConfigureAwait(false);
         var changes = Reconcile(scanRootId, files, rows, otherRootFileIdRows, UtcText.Now(), result);
         _saveRetryDeadline = Environment.TickCount64 + SaveRetryBudgetMs;
         var listSave = SaveWithRetry(
@@ -206,6 +209,7 @@ internal sealed class IpaScanner
             result.TotalMs = sw.ElapsedMilliseconds;
             return result;
         }
+        result.RecordChangedIds(changes);
         // P2-10：对账期间被替换/身份翻转/下线的旧行通知上屏（非扫描状态或有观察者时保持一致）
         var deactivated = changes.Where(r => !r.ExistsFlag).ToList();
         if (deactivated.Count > 0)
@@ -249,7 +253,7 @@ internal sealed class IpaScanner
         _saveAbortedBatches = 0;
         _consecutiveSaveFailures = 0;
         _saveRetryDeadline = Environment.TickCount64 + SaveRetryBudgetMs;
-        ParsePending(pending, progress, ct, result, forceReparse, stopAndSaveCt);
+        ParsePending(pending, rootPath, progress, ct, result, forceReparse, stopAndSaveCt);
         result.SaveCount = _saveCount;
         result.SaveFailed = _saveFailed;
         result.SaveAborted = _saveAbortedBatches;
@@ -345,7 +349,6 @@ internal sealed class IpaScanner
             UtcText.FormatUtc(info.LastWriteTimeUtc));
 
         var now = UtcText.Now();
-        var rootRows = PackageStore.LoadByRoot(_db, matchedRoot.Id);
         PackageRow? byFileId = null;
         if (scanFile.Identity is { } fid)
         {
@@ -383,9 +386,7 @@ internal sealed class IpaScanner
                 byFileId);
         }
 
-        var pathRow = rootRows.FirstOrDefault(r =>
-            string.Equals(r.NormalizedPath ?? ScanPaths.Normalize(r.FilePath), scanFile.NormalizedPath,
-                StringComparison.OrdinalIgnoreCase));
+        var pathRow = PackageStore.FindByNormalizedPath(_db, matchedRoot.Id, scanFile.NormalizedPath);
 
         var toSave = new List<PackageRow>(2);
         var deactivatedOldRows = new List<PackageRow>(1);
@@ -461,9 +462,11 @@ internal sealed class IpaScanner
         _iconErrors.Clear();
 
         ct.ThrowIfCancellationRequested();
+        (string Key, byte[] PngBytes)? singleIcon = null;
         var ok = needsParse
-            ? ParseSingleRow(row)
+            ? ParseSingleRow(row, out singleIcon, out _)
             : string.Equals(row.ParseState, ParseStates.Ok, StringComparison.Ordinal);
+        if (singleIcon is { } ic) CommitIconBatch([ic]);
         if (needsParse) PackageStore.Save(_db, [row]);
 
         var reloaded = PackageStore.LoadById(_db, row.Id) ?? row;
@@ -571,12 +574,12 @@ internal sealed class IpaScanner
                 var path = entry.ToFullPath();
                 try
                 {
-                    var identity = FileIdentityReader.TryRead(path, out var id) ? id : (FileIdentity?)null;
+                    // P2-1：枚举阶段不再逐文件 CreateFile 取 FileId，延迟到对账前仅对新增/变更/恢复路径按需读取。
                     return new ScanFile(
                         path,
                         ScanPaths.Normalize(path),
                         entry.FileName.ToString(),
-                        identity,
+                        null,
                         entry.Length,
                         UtcText.FormatUtc(entry.LastWriteTimeUtc.UtcDateTime));
                 }
@@ -606,12 +609,74 @@ internal sealed class IpaScanner
         return list;
     }
 
+    /// <summary>
+    /// P2-1 延迟 FileId 补齐：稳态下同路径且大小/mtime 未变的已知 FileId 行直接复用库内身份（0 次 CreateFile）；
+    /// 仅对新增、改名/移动、删除恢复、大小或 mtime 变化、PathFallback 升级或全量重扫的文件调用 FileIdentityReader。
+    /// </summary>
+    internal static int ResolveDeferredIdentities(
+        List<ScanFile> files,
+        IReadOnlyList<PackageRow> rows,
+        bool forceReadAll,
+        CancellationToken ct = default)
+    {
+        Dictionary<string, PackageRow>? knownByPath = null;
+        if (!forceReadAll && rows.Count > 0)
+        {
+            knownByPath = new Dictionary<string, PackageRow>(rows.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows)
+            {
+                if (!row.ExistsFlag ||
+                    row.IdentityKind != IdentityKind.FileId ||
+                    row.VolumeSerial is null ||
+                    row.FileIdHigh is null ||
+                    row.FileIdLow is null)
+                {
+                    continue;
+                }
+
+                var norm = row.NormalizedPath ?? ScanPaths.Normalize(row.FilePath);
+                knownByPath.TryAdd(norm, row);
+            }
+        }
+
+        var diskReads = 0;
+        for (var i = 0; i < files.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = files[i];
+            if (file.Identity is not null) continue;
+
+            if (knownByPath is not null &&
+                knownByPath.TryGetValue(file.NormalizedPath, out var existing) &&
+                existing.FileSize == file.Size &&
+                string.Equals(existing.FileMtimeUtc, file.MtimeUtc, StringComparison.Ordinal))
+            {
+                files[i] = file with
+                {
+                    Identity = new FileIdentity(
+                        existing.VolumeSerial!.Value,
+                        existing.FileIdHigh!.Value,
+                        existing.FileIdLow!.Value)
+                };
+                continue;
+            }
+
+            diskReads++;
+            if (FileIdentityReader.TryRead(file.Path, out var id))
+            {
+                files[i] = file with { Identity = id };
+            }
+        }
+
+        return diskReads;
+    }
+
     /// <summary>对账（docs/03 §3.3 七步 + §3.3.1 恢复映射）。返回需要落库的行。</summary>
     private List<PackageRow> Reconcile(
         long rootId,
         List<ScanFile> files,
         List<PackageRow> rows,
-        IReadOnlyList<PackageRow> globalFileIdRows,
+        IReadOnlyList<PackageStore.OtherRootFileIdRef> globalFileIdRows,
         string now,
         ScanResult result)
     {
@@ -663,15 +728,11 @@ internal sealed class IpaScanner
 
         var filesByPath = new Dictionary<string, ScanFile>(StringComparer.OrdinalIgnoreCase);
         var filesByIdentity = new Dictionary<(ulong, ulong, ulong), ScanFile>();
-        var otherRootsByIdentity = new Dictionary<(ulong, ulong, ulong), PackageRow>();
+        var otherRootsByIdentity = new Dictionary<(ulong, ulong, ulong), PackageStore.OtherRootFileIdRef>();
         foreach (var row in globalFileIdRows)
         {
             if (rowsById.Contains(row.Id) || row.ScanRootId == rootId) continue;
-            if (row.IdentityKind == IdentityKind.FileId
-                && row.VolumeSerial is { } volume && row.FileIdHigh is { } high && row.FileIdLow is { } low)
-            {
-                otherRootsByIdentity.TryAdd((volume, high, low), row);
-            }
+            otherRootsByIdentity.TryAdd((row.VolumeSerial, row.FileIdHigh, row.FileIdLow), row);
         }
 
         foreach (var file in dedupedFiles)
@@ -737,7 +798,7 @@ internal sealed class IpaScanner
             {
                 // 若覆盖到本路径的文件带着另一扫描根的 FileId（跨根覆盖移动或跨根硬链接），不能直接改写本行 FileId
                 if (file.Identity is { } fid
-                    && otherRootsByIdentity.Remove((fid.VolumeSerial, fid.FileIdHigh, fid.FileIdLow), out var crossRow))
+                    && otherRootsByIdentity.Remove((fid.VolumeSerial, fid.FileIdHigh, fid.FileIdLow), out var crossRef))
                 {
                     if (row.ExistsFlag)
                     {
@@ -746,12 +807,13 @@ internal sealed class IpaScanner
                         toSave.Add(row);
                     }
 
-                    if (!string.Equals(crossRow.NormalizedPath, file.NormalizedPath, StringComparison.OrdinalIgnoreCase)
-                        && HasSameFileIdentityOnDisk(crossRow.FilePath, fid))
+                    var crossNorm = crossRef.NormalizedPath ?? ScanPaths.Normalize(crossRef.FilePath);
+                    if (!string.Equals(crossNorm, file.NormalizedPath, StringComparison.OrdinalIgnoreCase)
+                        && HasSameFileIdentityOnDisk(crossRef.FilePath, fid))
                     {
-                        _log?.Invoke($"跳过跨根硬链接重复文件：{file.Path}（与 {crossRow.FilePath} 共享文件身份）");
+                        _log?.Invoke($"跳过跨根硬链接重复文件：{file.Path}（与 {crossRef.FilePath} 共享文件身份）");
                     }
-                    else
+                    else if (PackageStore.LoadById(_db, crossRef.Id) is { } crossRow)
                     {
                         MigrateCrossRootRow(rootId, crossRow, file, now, result);
                         toSave.Add(crossRow);
@@ -829,20 +891,24 @@ internal sealed class IpaScanner
 
             // 跨扫描根移动或硬链接：全局按 FileId 查找（不限 ExistsFlag=0），避免先扫目标根撞 UX_Packages_FileId。
             if (file.Identity is { } id
-                && otherRootsByIdentity.Remove((id.VolumeSerial, id.FileIdHigh, id.FileIdLow), out var crossRow))
+                && otherRootsByIdentity.Remove((id.VolumeSerial, id.FileIdHigh, id.FileIdLow), out var crossRef))
             {
-                if (!string.Equals(crossRow.NormalizedPath, file.NormalizedPath, StringComparison.OrdinalIgnoreCase)
-                    && HasSameFileIdentityOnDisk(crossRow.FilePath, id))
+                var crossNorm = crossRef.NormalizedPath ?? ScanPaths.Normalize(crossRef.FilePath);
+                if (!string.Equals(crossNorm, file.NormalizedPath, StringComparison.OrdinalIgnoreCase)
+                    && HasSameFileIdentityOnDisk(crossRef.FilePath, id))
                 {
-                    _log?.Invoke($"跳过跨根硬链接重复文件：{file.Path}（与 {crossRow.FilePath} 共享文件身份）");
+                    _log?.Invoke($"跳过跨根硬链接重复文件：{file.Path}（与 {crossRef.FilePath} 共享文件身份）");
                     used.Add(file);
                     continue;
                 }
 
-                MigrateCrossRootRow(rootId, crossRow, file, now, result);
-                toSave.Add(crossRow);
-                used.Add(file);
-                continue;
+                if (PackageStore.LoadById(_db, crossRef.Id) is { } crossRow)
+                {
+                    MigrateCrossRootRow(rootId, crossRow, file, now, result);
+                    toSave.Add(crossRow);
+                    used.Add(file);
+                    continue;
+                }
             }
 
             toSave.Add(NewRow(rootId, file, now));
@@ -914,31 +980,10 @@ internal sealed class IpaScanner
 
     private static void MarkPending(PackageRow row)
     {
+        ClearParseFields(row);
         row.ParseState = ParseStates.Pending;
         row.ParseError = null;
-        row.DisplayName = null;
-        row.BundleId = null;
-        row.Version = null;
-        row.Build = null;
-        row.MinOs = null;
-        row.AppDirName = null;
         row.ContentHash = null;   // 内容变了，旧哈希不能再用
-
-        // M3 深解析列也要清：否则替换后解析失败的行会带着上一个包的 Arch / 体积 / 图标写回库（体检报告 P1-7）。
-        row.Sdk = null;
-        row.DeviceFamily = null;
-        row.RequiredCaps = null;
-        row.Arch = null;
-        row.CompressedSize = 0;
-        row.UncompressedSize = 0;
-        row.PayloadSize = 0;
-        row.AppSize = 0;
-        row.ExecutableSize = 0;
-        row.FrameworksSize = 0;
-        row.PlugInsSize = 0;
-        row.IconKey = null;
-        row.LaunchImageJson = null;
-        row.OriginKind = null;
     }
 
     private static PackageRow NewRow(long rootId, ScanFile file, string now) => new()
@@ -962,8 +1007,13 @@ internal sealed class IpaScanner
 
     // ── 解析阶段 ──────────────────────────────────────────────────────────────
 
-    private bool ParseSingleRow(PackageRow row)
+    private bool ParseSingleRow(
+        PackageRow row,
+        out (string Key, byte[] PngBytes)? pendingIcon,
+        out DeepParseTimings? timings)
     {
+        pendingIcon = null;
+        timings = null;
         row.ParseVersion++;
         try
         {
@@ -975,6 +1025,7 @@ internal sealed class IpaScanner
                 IsIconCachedOnDisk,
                 out var loadedIcon,
                 out var iconError);
+            timings = deep.Timings;
             if (deep.Error is not null)
             {
                 row.ParseState = ParseStates.Failed;
@@ -1006,7 +1057,7 @@ internal sealed class IpaScanner
             // 内容哈希已砍（用户 2026-10-30 拍板）：不再为恢复映射整包读一遍算 SHA1。
             row.LaunchImageJson = deep.LaunchImageJson;
             row.OriginKind = deep.OriginKind;
-            row.IconKey = SaveLoadedIcon(row.FilePath, deep, loadedIcon, iconError);
+            row.IconKey = PrepareLoadedIcon(row.FilePath, deep, loadedIcon, iconError, out pendingIcon);
 
             if (deep.Warning is { Length: > 0 }) _log?.Invoke(row.FileName + "：" + deep.Warning);
             return true;
@@ -1021,7 +1072,7 @@ internal sealed class IpaScanner
         }
     }
 
-    private void ParsePending(List<PackageRow> pending, IProgress<ScanProgress>? progress,
+    private void ParsePending(List<PackageRow> pending, string rootPath, IProgress<ScanProgress>? progress,
         CancellationToken ct, ScanResult result, bool forceReparse, CancellationToken stopAndSaveCt = default)
     {
         // 统计按"本轮"清零：否则手动刷新多轮后日志里的"新写/已缓存"是进程累计值（P2-1）。
@@ -1031,17 +1082,29 @@ internal sealed class IpaScanner
         _iconNoCandidate = 0;
         _iconErrors.Clear();
 
+        const long MaxIconBatchBytes = 16L * 1024 * 1024; // P2-13：单批图标字节预算 16 MB，8 批在途上限 128 MB，防 512 档暴涨至 GB 级
         var batchSize = Math.Max(1, _options.BatchSize);
         var batch = new List<PackageRow>(batchSize);
+        var iconBatch = new List<(string Key, byte[] PngBytes)>(batchSize);
+        long iconBatchBytes = 0;
         var batchGate = new object();
         var done = 0;
 
-        // 解析线程**只入队**；写库与回调都在这个提交者线程上做。
+        // D1 单包分段累计（仅 IDEVICEGUI_PERF=1 时写入）
+        var measureD1 = PerfProbeLog.IsEnabled;
+        long d1Count = 0, d1ZipUs = 0, d1PlistUs = 0, d1EntryUs = 0, d1HeadUs = 0, d1HeadCnt = 0, d1MachOUs = 0, d1IconUs = 0, d1TotalUs = 0;
+        long d1IconWriteUs = 0, d1DbSaveUs = 0;
+
+        // 解析线程**只入队**；写库与图标批量落盘都在这个提交者线程上做（P3-6：按批一次事务写入 icons.db）。
         // 原因（2026-10-30 实测）：在 Parallel.ForEach 的工作线程里直接写库会出现"第一批之后就停住"。
-        using var queue = new BlockingCollection<List<PackageRow>>(new ConcurrentQueue<List<PackageRow>>());
+        // P1-2 背压保护：采用有界容量，防止高并发解析下写库慢导致大量批次堆积。
+        var queueBound = Math.Max(2, _options.MaxQueueBatches);
+        using var queue = new BlockingCollection<(List<PackageRow> Rows, List<(string Key, byte[] PngBytes)> Icons)>(
+            new ConcurrentQueue<(List<PackageRow> Rows, List<(string Key, byte[] PngBytes)> Icons)>(),
+            queueBound);
         var committer = Task.Factory.StartNew(() =>
         {
-            foreach (var rows in queue.GetConsumingEnumerable())
+            foreach (var item in queue.GetConsumingEnumerable())
             {
                 // 连续写不进去就不再尝试：库被外部永久锁住时，一轮 15 批 × 3 次 × (15 s + 0.8 s)
                 // 会拖十几分钟（审核 P2-2）。没落库的行还是 Pending，下次扫描重来。
@@ -1051,7 +1114,17 @@ internal sealed class IpaScanner
                     continue;
                 }
 
-                SaveAndPublish(rows, ct);
+                if (item.Icons.Count > 0 && _dataDirectory is not null)
+                {
+                    var tIconW = measureD1 ? Stopwatch.GetTimestamp() : 0L;
+                    CommitIconBatch(item.Icons);
+                    if (measureD1) Interlocked.Add(ref d1IconWriteUs, PerfProbeLog.ElapsedUs(tIconW, Stopwatch.GetTimestamp()));
+                }
+
+                var tDbW = measureD1 ? Stopwatch.GetTimestamp() : 0L;
+                SaveAndPublish(item.Rows, ct);
+                result.RecordChangedIds(item.Rows);
+                if (measureD1) Interlocked.Add(ref d1DbSaveUs, PerfProbeLog.ElapsedUs(tDbW, Stopwatch.GetTimestamp()));
             }
         }, TaskCreationOptions.LongRunning);
         var parseOk = 0;
@@ -1059,39 +1132,81 @@ internal sealed class IpaScanner
         var parsed = 0;
         using var parseCts = CancellationTokenSource.CreateLinkedTokenSource(ct, stopAndSaveCt);
         var parseToken = parseCts.Token;
+        var profile = _options.ResolveExecutionProfile(rootPath, Environment.ProcessorCount);
         var parseOptions = new ParallelOptions
         {
-            MaxDegreeOfParallelism = Math.Max(1, _options.ParseConcurrency),
+            MaxDegreeOfParallelism = profile.ParseConcurrency,
             CancellationToken = parseToken,
         };
 
-        try
-        {
-        try
-        {
-        Parallel.ForEach(pending, parseOptions, row =>
+        void ProcessOne(PackageRow row)
         {
             parseToken.ThrowIfCancellationRequested();
-            if (ParseSingleRow(row)) Interlocked.Increment(ref parseOk);
+            if (ParseSingleRow(row, out var pendingIcon, out var timings)) Interlocked.Increment(ref parseOk);
             else Interlocked.Increment(ref parseFailed);
+
+            if (measureD1 && timings is { } t)
+            {
+                Interlocked.Increment(ref d1Count);
+                Interlocked.Add(ref d1ZipUs, t.ZipOpenUs);
+                Interlocked.Add(ref d1PlistUs, t.PlistUs);
+                Interlocked.Add(ref d1EntryUs, t.EntryScanUs);
+                Interlocked.Add(ref d1HeadUs, t.ImageHeadUs);
+                Interlocked.Add(ref d1HeadCnt, t.ImageHeadCount);
+                Interlocked.Add(ref d1MachOUs, t.MachOUs);
+                Interlocked.Add(ref d1IconUs, t.IconDecodeUs);
+                Interlocked.Add(ref d1TotalUs, t.TotalUs);
+            }
 
             Interlocked.Increment(ref parsed);
             var finished = Interlocked.Increment(ref done);
 
-            List<PackageRow>? flush = null;
+            List<PackageRow>? flushRows = null;
+            List<(string Key, byte[] PngBytes)>? flushIcons = null;
             lock (batchGate)
             {
                 batch.Add(row);
-                if (batch.Count >= batchSize)
+                if (pendingIcon is { } ic)
                 {
-                    flush = new List<PackageRow>(batch);
+                    iconBatch.Add(ic);
+                    iconBatchBytes += ic.PngBytes.Length;
+                }
+                if (batch.Count >= batchSize || iconBatchBytes >= MaxIconBatchBytes)
+                {
+                    flushRows = new List<PackageRow>(batch);
+                    flushIcons = iconBatch.Count > 0 ? new List<(string Key, byte[] PngBytes)>(iconBatch) : new List<(string Key, byte[] PngBytes)>(0);
                     batch.Clear();
+                    iconBatch.Clear();
+                    iconBatchBytes = 0;
                 }
             }
 
-            if (flush is not null) Enqueue(flush);
+            if (flushRows is not null) Enqueue((flushRows, flushIcons!), parseToken);
             if (finished % 50 == 0) progress?.Report(new ScanProgress("解析", finished, pending.Count));
-        });
+        }
+
+        try
+        {
+        try
+        {
+        if (pending.Count > 0)
+        {
+            if (profile.ChunkSize > 1)
+            {
+                var partitioner = Partitioner.Create(0, pending.Count, profile.ChunkSize);
+                Parallel.ForEach(partitioner, parseOptions, range =>
+                {
+                    for (var i = range.Item1; i < range.Item2; i++)
+                    {
+                        ProcessOne(pending[i]);
+                    }
+                });
+            }
+            else
+            {
+                Parallel.ForEach(pending, parseOptions, ProcessOne);
+            }
+        }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && stopAndSaveCt.IsCancellationRequested)
         {
@@ -1099,17 +1214,20 @@ internal sealed class IpaScanner
         }
 
         // 尾批 + 收尾（含「保存更改并中止」路径：把已解析完的尾批冲入提交队列）
-        List<PackageRow>? tail = null;
+        List<PackageRow>? tailRows = null;
+        List<(string Key, byte[] PngBytes)>? tailIcons = null;
         lock (batchGate)
         {
-            if (batch.Count > 0)
+            if (batch.Count > 0 || iconBatch.Count > 0)
             {
-                tail = new List<PackageRow>(batch);
+                tailRows = new List<PackageRow>(batch);
+                tailIcons = iconBatch.Count > 0 ? new List<(string Key, byte[] PngBytes)>(iconBatch) : new List<(string Key, byte[] PngBytes)>(0);
                 batch.Clear();
+                iconBatch.Clear();
             }
         }
 
-        if (tail is not null) Enqueue(tail);
+        if (tailRows is not null) Enqueue((tailRows, tailIcons!), ct);
         }
         finally
         {
@@ -1125,47 +1243,36 @@ internal sealed class IpaScanner
             }
         }
 
+        if (measureD1 && d1Count > 0)
+        {
+            PerfProbeLog.WritePhase(
+                "D1-Parse",
+                $"pkgs={d1Count} dop={profile.ParseConcurrency} " +
+                $"zip_avg_us={d1ZipUs / d1Count} plist_avg_us={d1PlistUs / d1Count} " +
+                $"entry_avg_us={d1EntryUs / d1Count} imgHead_avg_us={d1HeadUs / d1Count} imgHeads={d1HeadCnt} " +
+                $"macho_avg_us={d1MachOUs / d1Count} iconDec_avg_us={d1IconUs / d1Count} " +
+                $"pkgTotal_avg_us={d1TotalUs / d1Count} iconBatchWrite_us={d1IconWriteUs} dbSave_us={d1DbSaveUs}");
+        }
+
         if (!ct.IsCancellationRequested && stopAndSaveCt.IsCancellationRequested)
             result.StoppedAndSaved = true;
 
-        void Enqueue(List<PackageRow> rows)
+        void Enqueue((List<PackageRow> Rows, List<(string Key, byte[] PngBytes)> Icons) item, CancellationToken enqueueCt)
         {
-            try { queue.Add(rows); }
+            try { queue.Add(item, enqueueCt); }
             catch (InvalidOperationException) { /* 已完成（取消路径），忽略 */ }
+            catch (OperationCanceledException) { /* 取消/中止时不再阻塞在有界队列上 */ }
         }
 
-        // 扫描结束：先按"引用计数"清掉没人引用的旧图标（包被删 / 被替换 / 换了档位），
-        // 再按上限做 LRU 兜底（容量保护）。只删缓存目录里的 png。
-        // 当本轮无文件/解析变更、无新图标且非强制重扫时，跳过 4 遍目录遍历与全表清键（仍打印统计行）。
+        // A11（2026-12-13 拍板）：图标磁盘全量保存，扫描收尾不再自动 Trim 裁掉图标；
+        // 仅统计存活键集合并清理已失效的死链 IconKey，淘汰统一由设置页「淘汰未引用图标」手动触发。
         if (!result.StoppedAndSaved && _dataDirectory is not null && _iconOptions is not null &&
             (forceReparse || _iconNewFiles > 0 || result.HasLibraryChange || parseOk > 0 || parseFailed > 0))
         {
-            // 只把"仍存在"的行算作引用（P3-1：轻量只查 IconKey 列，不装载全表）。
-            var referenced = PackageStore.LoadLiveIconKeys(_db);
-
-            var (orphans, orphanBytes) = IconCachePaths.CollectOrphans(_dataDirectory, referenced);
-            if (orphans > 0)
-                _log?.Invoke($"图标缓存清理：删除 {orphans} 个无人引用的旧文件，释放 {orphanBytes / 1024.0 / 1024.0:F1} MB");
-
-            var (removedIconFiles, freedBytes) = IconCachePaths.Trim(
-                _dataDirectory, _iconOptions.CacheMaxMb, referenced);
-            if (removedIconFiles > 0)
-                _log?.Invoke($"图标缓存超上限：LRU 删除 {removedIconFiles} 个文件，释放 {freedBytes / 1024.0 / 1024.0:F1} MB");
-
-            var (_, stillBytes) = IconCachePaths.Measure(_dataDirectory);
-            if (stillBytes > _iconOptions.CacheMaxMb * 1024L * 1024L)
-                _log?.Invoke($"图标缓存仍超上限（{stillBytes / 1024.0 / 1024.0:F1} MB > {_iconOptions.CacheMaxMb} MB）："
-                             + "其余文件仍被包引用，按引用优先保留");
-
-            // LRU 只按容量淘汰、可能删掉仍被引用的 png；把指向已不存在文件的 IconKey 置空，
-            // 避免 M4 列表读到死链（体检报告 P1-8）。
-            var iconDir = IconCachePaths.CacheDirectory(_dataDirectory);
-            if (Directory.Exists(iconDir))
+            var cleanup = IconCachePaths.MeasureAndCollectSurvivingKeys(_dataDirectory);
+            if (cleanup.DirectoryExists)
             {
-                var live = new HashSet<string>(
-                    Directory.EnumerateFiles(iconDir, "*.png").Select(Path.GetFileNameWithoutExtension)!,
-                    StringComparer.OrdinalIgnoreCase);
-                var cleared = PackageStore.ClearMissingIconKeys(_db, live);
+                var cleared = PackageStore.ClearMissingIconKeys(_db, cleanup.SurvivingKeys);
                 if (cleared > 0)
                 {
                     _log?.Invoke($"图标引用清理：{cleared} 行指向已不存在的缓存文件，IconKey 已置空");
@@ -1321,7 +1428,7 @@ internal sealed class IpaScanner
     private bool IsIconCachedOnDisk(string iconKey, int bucketPx)
     {
         if (_iconOptions is null || _dataDirectory is null || bucketPx <= 0) return false;
-        return File.Exists(IconCachePaths.FilePath(_dataDirectory, iconKey, bucketPx));
+        return IconBlobStore.ForDirectory(_dataDirectory).Exists(IconCachePaths.CacheKey(iconKey, bucketPx));
     }
 
     private (IpaIconEntry Entry, int Bucket)? SelectIconCandidate(DeepParseResult deep)
@@ -1343,11 +1450,18 @@ internal sealed class IpaScanner
     }
 
     /// <summary>
-    /// 把已解码的图标写进 <c>data\icons\&lt;sha1&gt;-&lt;档位&gt;.png</c>。
+    /// 整理已解码的图标：若已命中磁盘缓存则仅更新时间戳并返回键；
+    /// 若为新解码 PNG 则交由提交者线程按批次 <see cref="IconBlobStore.PutBatchIfAbsent"/> 落盘（P3-6）。
     /// **失败不算解析失败**（docs/04 §4：用默认图标，行仍是 Ok），只返回 null 并记日志。
     /// </summary>
-    private string? SaveLoadedIcon(string ipaPath, DeepParseResult deep, IconLoadResult? loaded, string? error)
+    private string? PrepareLoadedIcon(
+        string ipaPath,
+        DeepParseResult deep,
+        IconLoadResult? loaded,
+        string? error,
+        out (string Key, byte[] PngBytes)? pendingIcon)
     {
+        pendingIcon = null;
         if (_iconOptions is null || _dataDirectory is null) return null;
         if (deep.IconCandidates.Count == 0)
         {
@@ -1373,41 +1487,41 @@ internal sealed class IpaScanner
         if (bucket <= 0) return null;
         var key = loaded.IconKey + "-" + bucket;
 
-        var directory = IconCachePaths.CacheDirectory(_dataDirectory);
-        var filePath = Path.Combine(directory, key + ".png");
         try
         {
-            Directory.CreateDirectory(directory);
-            if (loaded.PngBytes.Length == 0 || File.Exists(filePath))
+            if (loaded.PngBytes.Length == 0)
             {
-                if (!File.Exists(filePath)) return null;
+                var store = IconBlobStore.ForDirectory(_dataDirectory);
+                if (!store.Exists(key)) return null;
                 Interlocked.Increment(ref _iconCacheHits);
-                try { File.SetLastWriteTimeUtc(filePath, DateTime.UtcNow); } catch (IOException) { /* best-effort: touch icon mtime for LRU without failing scan */ }
-                catch (UnauthorizedAccessException) { /* best-effort: icon file access restricted for mtime update */ }
-            }
-            else
-            {
-                // 原子写：不同包可能共享同一张图标（同 sha1），并行解析会同时写同一个文件；
-                // 先写临时文件再改名，避免读到写了一半的 PNG。
-                var temp = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                File.WriteAllBytes(temp, loaded.PngBytes);
-                try
-                {
-                    File.Move(temp, filePath);          // 目标已存在会抛 IOException → 别人写好了，删临时文件
-                    Interlocked.Increment(ref _iconNewFiles);
-                }
-                catch (IOException)
-                {
-                    File.Delete(temp);
-                }
+                store.TouchIfStale(key, TimeSpan.FromHours(12));
+                return key;
             }
 
+            pendingIcon = (key, loaded.PngBytes);
             return key;
         }
         catch (Exception ex)
         {
-            _log?.Invoke(Path.GetFileName(ipaPath) + "：图标落盘失败（" + ex.GetType().Name + "），用默认图标");
+            _log?.Invoke(Path.GetFileName(ipaPath) + "：图标准备失败（" + ex.GetType().Name + "），用默认图标");
             return null;
+        }
+    }
+
+    private void CommitIconBatch(List<(string Key, byte[] PngBytes)> icons)
+    {
+        if (icons.Count == 0 || _dataDirectory is null) return;
+        try
+        {
+            var store = IconBlobStore.ForDirectory(_dataDirectory);
+            var inserted = store.PutBatchIfAbsent(icons);
+            if (inserted > 0) Interlocked.Add(ref _iconNewFiles, inserted);
+            var hits = icons.Count - inserted;
+            if (hits > 0) Interlocked.Add(ref _iconCacheHits, hits);
+        }
+        catch (Exception ex)
+        {
+            _log?.Invoke($"图标批量落盘失败（{icons.Count} 条，{ex.GetType().Name}）：{ex.Message}");
         }
     }
 }

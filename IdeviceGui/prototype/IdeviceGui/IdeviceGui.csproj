@@ -25,6 +25,7 @@
     <CyDownloadOutputDir Condition="'$(CyDownloadOutputDir)' == ''">$(MSBuildThisFileDirectory)..\CyDownloadRefresh\bin\$(Configuration)\net10.0-windows\</CyDownloadOutputDir>
     <ShshCheckerOutputDir Condition="'$(ShshCheckerOutputDir)' == ''">$(MSBuildThisFileDirectory)..\SHSHCheckerWin\bin\$(Configuration)\net10.0-windows\</ShshCheckerOutputDir>
     <IdeviceWebOutputDir Condition="'$(IdeviceWebOutputDir)' == ''">$(MSBuildThisFileDirectory)..\IdeviceWeb\bin\$(Configuration)\net10.0-windows\</IdeviceWebOutputDir>
+    <IdeviceUpdaterOutputDir Condition="'$(IdeviceUpdaterOutputDir)' == ''">$(MSBuildThisFileDirectory)..\IdeviceUpdater\bin\$(Configuration)\net10.0-windows\</IdeviceUpdaterOutputDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -72,22 +73,16 @@
     <Compile Include="..\Shared\AlphabetJumpBar.cs" Link="Views\AlphabetJumpBar.cs" />
     <Compile Include="..\Shared\AppDialog.cs" Link="Views\AppDialog.cs" />
     <Compile Include="..\Shared\AppTheme.cs" Link="Views\AppTheme.cs" />
-    <Compile Include="..\Shared\FluentScrollTrack.cs" Link="Views\FluentScrollTrack.cs" />
     <Compile Include="..\Shared\LicenseDialogWindow.xaml.cs" Link="Views\LicenseDialogWindow.xaml.cs">
       <DependentUpon>LicenseDialogWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="..\Shared\MenuShortcutIcons.cs" Link="Views\MenuShortcutIcons.cs" />
     <Compile Include="..\Shared\MsixRuntime.cs" Link="Services\MsixRuntime.cs" />
-    <Compile Include="..\Shared\QueueProgressHelper.cs" Link="ViewModels\QueueProgressHelper.cs" />
     <Compile Include="..\Shared\ResponsiveToolbarWrapPanel.cs" Link="Views\ResponsiveToolbarWrapPanel.cs" />
     <Compile Include="..\Shared\ShellFolderOpener.cs" Link="Services\ShellFolderOpener.cs" />
+    <Compile Include="..\Shared\UpdaterAboutUiHelper.cs" Link="Services\UpdaterAboutUiHelper.cs" />
+    <Compile Include="..\Shared\UpdaterClient.cs" Link="Services\UpdaterClient.cs" />
     <Page Include="..\Shared\LicenseDialogWindow.xaml" Link="Views\LicenseDialogWindow.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
-    <Page Include="..\Shared\Themes\Theme.Legacy.xaml" Link="Themes\Theme.Legacy.xaml">
-      <Generator>MSBuild:Compile</Generator>
-    </Page>
-    <Page Include="..\Shared\Themes\Theme.Fluent.xaml" Link="Themes\Theme.Fluent.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
   </ItemGroup>
@@ -130,6 +125,9 @@
     <ProjectReference Include="..\IdeviceWeb\IdeviceWeb.csproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
+    <ProjectReference Include="..\IdeviceUpdater\IdeviceUpdater.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
   </ItemGroup>
 
   <Target Name="PrepareBundledToolFiles">
@@ -167,6 +165,13 @@
     <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(IdeviceWebOutputDir)IdeviceWeb.exe')"
              Text="IdeviceWeb.exe 未找到（$(IdeviceWebOutputDir)）：Debug 允许缺失，但局域网 Web 功能不可用。" />
 
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(IdeviceUpdaterOutputDir)IdeviceUpdater.exe')"
+           Text="Release 缺少 IdeviceUpdater.exe（$(IdeviceUpdaterOutputDir)）：更新服务组件是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(IdeviceUpdaterOutputDir)zh-CN\IdeviceUpdater.resources.dll')"
+           Text="Release 缺少 zh-CN\IdeviceUpdater.resources.dll（$(IdeviceUpdaterOutputDir)zh-CN\）：IdeviceUpdater 中文资源卫星程序集是必需依赖。" />
+    <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(IdeviceUpdaterOutputDir)IdeviceUpdater.exe')"
+             Text="IdeviceUpdater.exe 未找到（$(IdeviceUpdaterOutputDir)）：Debug 允许缺失，但更新检查功能不可用。" />
+
     <ItemGroup>
       <BundledToolRootFiles Include="$(IconHelperOutputDir)IdeviceIconHelper.exe;$(IconHelperOutputDir)IdeviceIconHelper.dll;$(IconHelperOutputDir)IdeviceIconHelper.runtimeconfig.json;$(IconHelperOutputDir)IdeviceIconHelper.deps.json"
                             Condition="Exists('$(IconHelperOutputDir)IdeviceIconHelper.exe')" />
@@ -180,6 +185,8 @@
                             Condition="Exists('$(ShshCheckerOutputDir)SHSHChecker.exe')" />
       <BundledToolRootFiles Include="$(IdeviceWebOutputDir)IdeviceWeb.exe;$(IdeviceWebOutputDir)IdeviceWeb.dll;$(IdeviceWebOutputDir)IdeviceWeb.runtimeconfig.json;$(IdeviceWebOutputDir)IdeviceWeb.deps.json"
                             Condition="Exists('$(IdeviceWebOutputDir)IdeviceWeb.exe')" />
+      <BundledToolRootFiles Include="$(IdeviceUpdaterOutputDir)IdeviceUpdater.exe;$(IdeviceUpdaterOutputDir)IdeviceUpdater.dll;$(IdeviceUpdaterOutputDir)IdeviceUpdater.runtimeconfig.json;$(IdeviceUpdaterOutputDir)IdeviceUpdater.deps.json"
+                            Condition="Exists('$(IdeviceUpdaterOutputDir)IdeviceUpdater.exe')" />
       <!-- IdeviceGui 仅声明 UseWPF，输出默认不含 WinForms 框架 DLL；把 SHSHChecker 依赖的 WinForms 程序集随包补齐。 -->
       <BundledToolRootFiles Include="$(ShshCheckerOutputDir)System.Windows.Forms.dll;$(ShshCheckerOutputDir)System.Windows.Forms.Primitives.dll;$(ShshCheckerOutputDir)System.Windows.Forms.Design.dll;$(ShshCheckerOutputDir)System.Windows.Forms.Design.Editors.dll;$(ShshCheckerOutputDir)System.Design.dll;$(ShshCheckerOutputDir)System.Drawing.Design.dll;$(ShshCheckerOutputDir)Microsoft.VisualBasic.Forms.dll"
                             Condition="Exists('$(ShshCheckerOutputDir)System.Windows.Forms.dll')" />
@@ -192,6 +199,8 @@
                             Condition="Exists('$(ShshCheckerOutputDir)zh-CN\SHSHChecker.resources.dll')" />
       <BundledToolZhCnFiles Include="$(IdeviceWebOutputDir)zh-CN\IdeviceWeb.resources.dll"
                             Condition="Exists('$(IdeviceWebOutputDir)zh-CN\IdeviceWeb.resources.dll')" />
+      <BundledToolZhCnFiles Include="$(IdeviceUpdaterOutputDir)zh-CN\IdeviceUpdater.resources.dll"
+                            Condition="Exists('$(IdeviceUpdaterOutputDir)zh-CN\IdeviceUpdater.resources.dll')" />
     </ItemGroup>
   </Target>
 
@@ -218,4 +227,8 @@
     <Copy SourceFiles="@(BundledToolZhCnFiles)" DestinationFolder="$(PublishDir)zh-CN"
           SkipUnchangedFiles="true" Condition="'@(BundledToolZhCnFiles)' != ''" />
   </Target>
+  <ItemGroup>
+    <ProjectReference Include="..\IdeviceShared.Wpf\IdeviceShared.Wpf.csproj" />
+  </ItemGroup>
+
 </Project>

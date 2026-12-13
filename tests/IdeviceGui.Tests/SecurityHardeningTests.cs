@@ -212,15 +212,17 @@ public sealed class SecurityHardeningTests
 
             var security = new LanSecurityService();
             var libraryStore = new LibraryReadStore(dbPath, iconsDir);
+            var repoStore = new RepoReadStore(Path.Combine(root, "archive.db"), Path.Combine(root, "pool"));
             using var certs = new CertManager(Path.Combine(root, "certs"));
             await using var host = new KestrelServerHost(
                 certs,
                 security,
                 _ => { },
-                libraryStore: libraryStore);
+                libraryStore: libraryStore,
+                repoStore: repoStore);
 
             var start = await host.StartAsync(
-                new WebSettings(HttpPort: PickFreeLoopbackPort(), EnableLibrary: true, EnableRepo: false, EnableOta: false, EnableRemote: false, RequirePinForRead: true),
+                new WebSettings(HttpPort: PickFreeLoopbackPort(), EnableLibrary: true, EnableRepo: true, EnableOta: false, EnableRemote: false, RequirePinForRead: true),
                 "127.0.0.1",
                 ct);
             Assert.True(start.Ok, start.ErrorMessage);
@@ -232,6 +234,12 @@ public sealed class SecurityHardeningTests
             // SEC-3: /library rejected with 401 before login when RequirePinForRead is enabled
             var unauthedLib = await client.GetAsync("/library", ct);
             Assert.Equal(HttpStatusCode.Unauthorized, unauthedLib.StatusCode);
+
+            // P2-1: Cydia APT /repo routes stay anonymously accessible for Cydia clients even with RequirePinForRead
+            var unauthedRepo = await client.GetAsync("/repo", ct);
+            Assert.Equal(HttpStatusCode.OK, unauthedRepo.StatusCode);
+            var unauthedRelease = await client.GetAsync("/repo/Release", ct);
+            Assert.Equal(HttpStatusCode.OK, unauthedRelease.StatusCode);
 
             // Home / returns PIN unlock form containing hidden login CSRF token
             var homeHtml = await client.GetStringAsync("/", ct);
@@ -391,6 +399,21 @@ public sealed class SecurityHardeningTests
             Assert.Equal(Path.GetFullPath(allowedIpa), resolved);
             Assert.False(store.TryGetDownloadFile(2, out _, out _));
             Assert.False(store.TryGetDownloadFile(3, out _, out _));
+            // P3-4: Repeated Range/download checks reuse cached ScanRoots snapshot when DB is unchanged
+            Assert.Equal(1, store.ScanRootsQueryCount);
+
+            // Modifying ScanRoots invalidates cache via DB/-wal file stamp immediately
+            using (var conn = new SqliteConnection($"Data Source={dbPath}"))
+            {
+                conn.Open();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText = "UPDATE ScanRoots SET Enabled = 1 WHERE Id = 2;";
+                cmd.ExecuteNonQuery();
+            }
+            SqliteConnection.ClearAllPools();
+            Assert.True(store.TryGetDownloadFile(2, out var disabledNowAllowed, out _));
+            Assert.Equal(Path.GetFullPath(disabledIpa), disabledNowAllowed);
+            Assert.Equal(2, store.ScanRootsQueryCount);
         }
         finally
         {

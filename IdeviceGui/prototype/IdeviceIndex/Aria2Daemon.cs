@@ -64,7 +64,7 @@ internal sealed class Aria2Daemon : IAsyncDisposable
             CleanupStaleSessionFile(defaultSessionFile);
 
         const int maxAttempts = 3;
-        var tmpDir = Path.Combine(Path.GetDirectoryName(sessionFile) ?? Path.Combine(Path.GetFullPath(programDir), "data"), "tmp");
+        var tmpDir = ResolveRpcTmpDirectory(sessionFile, programDir);
         Directory.CreateDirectory(tmpDir);
         CleanupStaleRpcConfFiles(tmpDir);
 
@@ -232,18 +232,101 @@ internal sealed class Aria2Daemon : IAsyncDisposable
         return args;
     }
 
-    private static void CleanupStaleRpcConfFiles(string tmpDir)
+    internal static string ResolveRpcTmpDirectory(string? sessionFile, string programDir)
     {
+        var fallbackDataDir = Path.Combine(Path.GetFullPath(programDir), "data");
+        string? sessionDir = null;
+        if (!string.IsNullOrWhiteSpace(sessionFile))
+        {
+            var trimmed = sessionFile.Trim();
+            // Treat bare file names (no directory component) as invalid/unrooted so temp files stay under programDir\data\tmp.
+            if (Path.IsPathRooted(trimmed) || trimmed.Contains(Path.DirectorySeparatorChar) || trimmed.Contains(Path.AltDirectorySeparatorChar))
+            {
+                var candidate = Path.GetDirectoryName(Path.GetFullPath(trimmed));
+                if (!string.IsNullOrWhiteSpace(candidate))
+                    sessionDir = candidate;
+            }
+        }
+
+        return Path.Combine(sessionDir ?? fallbackDataDir, "tmp");
+    }
+
+    internal static void CleanupStaleRpcConfFiles(
+        string tmpDir,
+        TimeSpan? staleMaxAge = null,
+        Func<int, bool>? isProcessAlive = null)
+    {
+        var maxAge = staleMaxAge ?? TimeSpan.FromMinutes(2);
+        var aliveCheck = isProcessAlive ?? IsProcessAlive;
+        var nowUtc = DateTime.UtcNow;
+        var currentPid = Environment.ProcessId;
+
         try
         {
             foreach (var file in Directory.EnumerateFiles(tmpDir, "aria2-rpc-*.conf"))
             {
+                if (!ShouldDeleteStaleRpcConfFile(file, nowUtc, maxAge, currentPid, aliveCheck))
+                    continue;
                 CleanupStaleSessionFile(file);
             }
         }
         catch
         {
             // best-effort: ignore inaccessible temp directory when pruning stale aria2 RPC conf files
+        }
+    }
+
+    private static bool ShouldDeleteStaleRpcConfFile(
+        string filePath,
+        DateTime nowUtc,
+        TimeSpan maxAge,
+        int currentPid,
+        Func<int, bool> isProcessAlive)
+    {
+        try
+        {
+            var age = nowUtc - File.GetLastWriteTimeUtc(filePath);
+            if (age >= maxAge)
+                return true;
+
+            var name = Path.GetFileName(filePath);
+            const string prefix = "aria2-rpc-";
+            if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                var rest = name.AsSpan(prefix.Length);
+                var dash = rest.IndexOf('-');
+                if (dash > 0 && int.TryParse(rest[..dash], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) && pid > 0)
+                {
+                    if (pid == currentPid)
+                        return false;
+                    return !isProcessAlive(pid);
+                }
+            }
+
+            return false;
+        }
+        catch
+        {
+            // best-effort: keep unknown file under age limit if metadata inspection fails
+            return false;
+        }
+    }
+
+    private static bool IsProcessAlive(int pid)
+    {
+        try
+        {
+            using var proc = Process.GetProcessById(pid);
+            return !proc.HasExited;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        catch
+        {
+            // best-effort: treat inaccessible/protected process as potentially alive so age-based pruning handles orphans
+            return true;
         }
     }
 

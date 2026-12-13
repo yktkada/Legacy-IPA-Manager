@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:res="clr-namespace:IdeviceWeb.Resources"
         Title="{x:Static res:Strings.About_Title}"
-        Width="440" SizeToContent="Height"
+        Width="480" SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
@@ -15,11 +15,12 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
-            <Image Width="40" Height="40" Margin="0,0,12,0"
-                   Source="pack://application:,,,/IdeviceWeb;component/app.ico" />
+            <Image x:Name="AboutAppIconImage" Width="40" Height="40" Margin="0,0,12,0"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{x:Static res:Strings.App_Title}" FontSize="15" FontWeight="SemiBold"
                            Foreground="{DynamicResource Theme_TextPrimaryBrush}" />
@@ -32,7 +33,7 @@
                    Text="{x:Static res:Strings.About_Description}"
                    Foreground="{DynamicResource Theme_TextPrimaryBrush}" />
 
-        <Border Grid.Row="2" Padding="10,8" Margin="0,0,0,14" CornerRadius="6"
+        <Border Grid.Row="2" Padding="10,8" Margin="0,0,0,12" CornerRadius="6"
                 Background="{DynamicResource Theme_SurfaceSubtleBrush}"
                 BorderBrush="{DynamicResource Theme_CardBorderBrush}"
                 BorderThickness="1">
@@ -46,7 +47,54 @@
             </StackPanel>
         </Border>
 
-        <Grid Grid.Row="3">
+        <StackPanel Grid.Row="3" Margin="0,0,0,14">
+            <Border x:Name="UpdateBanner"
+                    Visibility="Collapsed"
+                    Background="{DynamicResource Theme_InfoBgBrush}"
+                    BorderBrush="{DynamicResource Theme_InfoBorderBrush}"
+                    BorderThickness="1" CornerRadius="{DynamicResource Theme_ListCornerRadius}"
+                    Padding="10,6" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="UpdateAvailableText"
+                               Foreground="{DynamicResource Theme_InfoFgBrush}"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap" />
+                    <Button Grid.Column="1" Margin="10,0,0,0" Padding="10,3"
+                            Style="{DynamicResource Theme_SecondaryButtonStyle}"
+                            Content="{x:Static res:Strings.About_OpenReleasePage}"
+                            Click="OpenReleasePage_Click" />
+                </Grid>
+            </Border>
+
+            <TextBlock x:Name="StoreUpdatesText"
+                       Text="{x:Static res:Strings.About_StoreManagedUpdates}"
+                       Foreground="{DynamicResource Theme_TextSecondaryBrush}"
+                       TextWrapping="Wrap" Visibility="Collapsed" />
+
+            <StackPanel x:Name="UpdateActionsPanel">
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="CheckNowButton" Padding="12,5"
+                            Style="{DynamicResource Theme_SecondaryButtonStyle}"
+                            Content="{x:Static res:Strings.About_CheckNow}"
+                            Click="CheckNow_Click" />
+                    <Button x:Name="OpenUpdaterSettingsButton" Margin="8,0,0,0" Padding="12,5"
+                            Style="{DynamicResource Theme_SecondaryButtonStyle}"
+                            Content="{x:Static res:Strings.About_OpenUpdaterSettings}"
+                            Click="OpenUpdaterSettings_Click" />
+                </StackPanel>
+                <TextBlock x:Name="UpdateStatusText" Margin="0,6,0,0" FontSize="11.5"
+                           Foreground="{DynamicResource Theme_TextSecondaryBrush}" TextWrapping="Wrap" />
+                <TextBlock x:Name="LastCheckedText" Margin="0,2,0,0" FontSize="11.5"
+                           Foreground="{DynamicResource Theme_TextSecondaryBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
+
+        <Grid Grid.Row="4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />

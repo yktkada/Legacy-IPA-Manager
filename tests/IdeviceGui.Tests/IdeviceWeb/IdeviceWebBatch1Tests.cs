@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
+using System.Text.RegularExpressions;
 using IdeviceWeb.Configuration;
 using IdeviceWeb.Resources;
 using IdeviceWeb.Security;
@@ -221,10 +222,27 @@ public sealed class IdeviceWebBatch1Tests
             var rebindResp = await client.SendAsync(rebindReq, ct);
             Assert.Equal(HttpStatusCode.BadRequest, rebindResp.StatusCode);
 
-            // Login with valid PIN sets HttpOnly session cookie.
-            var loginResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            // Login POST without csrf or with invalid csrf is rejected with 403 Forbidden.
+            var missingCsrfResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["pin"] = security.CurrentPin
+            }), ct);
+            Assert.Equal(HttpStatusCode.Forbidden, missingCsrfResp.StatusCode);
+
+            var invalidCsrfResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["pin"] = security.CurrentPin,
+                ["csrf"] = "forged-token"
+            }), ct);
+            Assert.Equal(HttpStatusCode.Forbidden, invalidCsrfResp.StatusCode);
+
+            var loginCsrf = security.CreateLoginCsrfToken();
+
+            // Login with valid PIN and CSRF sets HttpOnly session cookie.
+            var loginResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["pin"] = security.CurrentPin,
+                ["csrf"] = loginCsrf
             }), ct);
             Assert.Equal(HttpStatusCode.Redirect, loginResp.StatusCode);
             Assert.True(loginResp.Headers.TryGetValues("Set-Cookie", out var cookies));
@@ -236,6 +254,7 @@ public sealed class IdeviceWebBatch1Tests
                 var badResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
                 {
                     ["pin"] = security.CurrentPin,
+                    ["csrf"] = loginCsrf,
                     ["returnUrl"] = badReturn
                 }), ct);
                 Assert.Equal(HttpStatusCode.Redirect, badResp.StatusCode);
@@ -246,6 +265,7 @@ public sealed class IdeviceWebBatch1Tests
             var okResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["pin"] = security.CurrentPin,
+                ["csrf"] = loginCsrf,
                 ["returnUrl"] = "/library"
             }), ct);
             Assert.Equal(HttpStatusCode.Redirect, okResp.StatusCode);

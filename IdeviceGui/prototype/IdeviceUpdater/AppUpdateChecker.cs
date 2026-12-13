@@ -2,78 +2,10 @@ using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace IdeviceIndex;
-
-internal sealed record AppUpdateSettings(
-    bool Enabled,
-    int IntervalDays,
-    string Url)
-{
-    public const string DefaultUrl = "https://github.com/yktkada/Legacy-IPA-Manager/releases/latest";
-    public const int DefaultIntervalDays = 7;
-    public const int MinIntervalDays = 1;
-    public const int MaxIntervalDays = 365;
-
-    public static AppUpdateSettings Default { get; } = new(true, DefaultIntervalDays, DefaultUrl);
-
-    public AppUpdateSettings Normalize()
-        => new(
-            Enabled,
-            ClampIntervalDays(IntervalDays),
-            NormalizeUrl(Url));
-
-    public static int ClampIntervalDays(int days)
-        => days <= 0 ? DefaultIntervalDays : Math.Clamp(days, MinIntervalDays, MaxIntervalDays);
-
-    public static int ParseIntervalDays(string? raw, int fallback = DefaultIntervalDays)
-        => int.TryParse(raw?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0
-            ? Math.Clamp(parsed, MinIntervalDays, MaxMax(MaxIntervalDays))
-            : ClampIntervalDays(fallback);
-
-    private static int MaxMax(int v) => v;
-
-    public static string NormalizeUrl(string? raw)
-    {
-        var trimmed = (raw ?? "").Trim();
-        if (trimmed.Length == 0)
-            return DefaultUrl;
-
-        if (!trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-            !trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = trimmed.TrimStart('/');
-            if (trimmed.StartsWith("://", StringComparison.Ordinal))
-                trimmed = trimmed[3..];
-            trimmed = "https://" + trimmed;
-        }
-
-        if (Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) &&
-            (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) &&
-            !string.IsNullOrWhiteSpace(uri.Host))
-        {
-            return uri.AbsoluteUri;
-        }
-
-        return DefaultUrl;
-    }
-}
-
-internal sealed record AppUpdateCheckResult(
-    bool Ok,
-    bool IsUpdateAvailable,
-    string CurrentVersion,
-    string? LatestVersion,
-    string? ReleaseUrl,
-    string? ErrorMessage)
-{
-    public static AppUpdateCheckResult Failed(string currentVersion, string error)
-        => new(false, false, currentVersion, null, null, error);
-}
+namespace IdeviceUpdater;
 
 internal static partial class AppUpdateChecker
 {
@@ -81,17 +13,14 @@ internal static partial class AppUpdateChecker
     private const long MaxResponseBytes = 512 * 1024;
 
     public static string GetCurrentAppVersion()
-    {
-        var version = Assembly.GetExecutingAssembly().GetName().Version;
-        return version is null ? "1.0.0" : version.ToString(3);
-    }
+        => UpdaterClient.GetCurrentAppVersion();
 
     public static bool ShouldAutoCheck(
-        AppUpdateSettings settings,
+        UpdaterConfig config,
         DateTimeOffset? lastCheckedUtc,
         DateTimeOffset nowUtc)
     {
-        var normalized = (settings ?? AppUpdateSettings.Default).Normalize();
+        var normalized = (config ?? UpdaterConfig.Default).Normalize();
         if (!normalized.Enabled)
             return false;
         if (lastCheckedUtc is null)
@@ -100,64 +29,68 @@ internal static partial class AppUpdateChecker
         return (nowUtc - lastCheckedUtc.Value).TotalDays >= normalized.IntervalDays;
     }
 
-    public static async Task<AppUpdateCheckResult> CheckForUpdatesAsync(
-        AppUpdateSettings settings,
-        DownloadSettings? downloadSettings = null,
+    public static async Task<UpdaterCheckResult> CheckForUpdatesAsync(
+        UpdaterConfig config,
         string? currentVersion = null,
         HttpMessageHandler? httpHandler = null,
         CancellationToken ct = default)
     {
-        var normalized = (settings ?? AppUpdateSettings.Default).Normalize();
+        var normalized = (config ?? UpdaterConfig.Default).Normalize();
         var current = string.IsNullOrWhiteSpace(currentVersion) ? GetCurrentAppVersion() : currentVersion.Trim();
+        var checkedAt = DateTimeOffset.UtcNow;
 
         try
         {
             if (!Uri.TryCreate(normalized.Url, UriKind.Absolute, out var targetUri))
-                return AppUpdateCheckResult.Failed(current, "Invalid update URL");
+                return UpdaterCheckResult.Failed(current, "Invalid update URL", checkedAt);
+
+            if (httpHandler is null &&
+                string.Equals(normalized.ProxyMode, UpdaterConfig.ProxyManual, StringComparison.Ordinal) &&
+                !UpdaterConfig.TryValidateProxyUrl(config?.ProxyUrl, out _, out var proxyError))
+            {
+                return UpdaterCheckResult.Failed(current, proxyError ?? "Invalid proxy URL", checkedAt);
+            }
 
             var ownsHandler = httpHandler is null;
-            var handler = httpHandler ?? CreateHttpHandler(downloadSettings);
+            var handler = httpHandler ?? CreateHttpHandler(normalized);
             using var http = new HttpClient(handler, disposeHandler: ownsHandler)
             {
                 Timeout = RequestTimeout,
                 MaxResponseContentBufferSize = MaxResponseBytes,
             };
 
-            var defaultUa = $"LegacyIPAManager/{current}";
-            var ua = string.IsNullOrWhiteSpace(downloadSettings?.UserAgent)
-                ? defaultUa
-                : downloadSettings!.UserAgent.Trim();
-            if (!http.DefaultRequestHeaders.UserAgent.TryParseAdd(ua))
-                http.DefaultRequestHeaders.UserAgent.ParseAdd(defaultUa);
+            var ua = $"LegacyIPAManager/{current}";
+            http.DefaultRequestHeaders.UserAgent.TryParseAdd(ua);
 
             if (TryBuildGitHubLatestApiUri(targetUri, out var apiUri) && apiUri is not null)
             {
-                var apiResult = await TryQueryEndpointAsync(http, apiUri, current, normalized.Url, ct).ConfigureAwait(false);
+                var apiResult = await TryQueryEndpointAsync(http, apiUri, current, normalized.Url, checkedAt, ct).ConfigureAwait(false);
                 if (apiResult is not null && apiResult.Ok)
                     return apiResult;
             }
 
-            var directResult = await TryQueryEndpointAsync(http, targetUri, current, normalized.Url, ct).ConfigureAwait(false);
+            var directResult = await TryQueryEndpointAsync(http, targetUri, current, normalized.Url, checkedAt, ct).ConfigureAwait(false);
             if (directResult is not null)
                 return directResult;
 
-            return AppUpdateCheckResult.Failed(current, "Unable to parse version from update endpoint");
+            return UpdaterCheckResult.Failed(current, "Unable to parse version from update endpoint", checkedAt);
         }
         catch (OperationCanceledException)
         {
-            return AppUpdateCheckResult.Failed(current, "Update check canceled");
+            return UpdaterCheckResult.Failed(current, "Update check canceled", checkedAt);
         }
         catch (Exception ex)
         {
-            return AppUpdateCheckResult.Failed(current, ex.Message);
+            return UpdaterCheckResult.Failed(current, ex.Message, checkedAt);
         }
     }
 
-    private static async Task<AppUpdateCheckResult?> TryQueryEndpointAsync(
+    private static async Task<UpdaterCheckResult?> TryQueryEndpointAsync(
         HttpClient http,
         Uri requestUri,
         string currentVersion,
         string fallbackReleaseUrl,
+        DateTimeOffset checkedAt,
         CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, requestUri);
@@ -165,7 +98,7 @@ internal static partial class AppUpdateChecker
 
         using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!resp.IsSuccessStatusCode)
-            return AppUpdateCheckResult.Failed(currentVersion, $"HTTP {(int)resp.StatusCode}");
+            return UpdaterCheckResult.Failed(currentVersion, $"HTTP {(int)resp.StatusCode}", checkedAt);
 
         var finalUri = resp.RequestMessage?.RequestUri;
         var resolvedPageUrl = fallbackReleaseUrl;
@@ -174,8 +107,9 @@ internal static partial class AppUpdateChecker
         if (finalUri is not null &&
             ExtractVersionFromTagUrl(finalUri.AbsolutePath) is { Length: > 0 } redirectTag)
         {
-            resolvedPageUrl = finalUri.AbsoluteUri;
-            return BuildResult(currentVersion, redirectTag, resolvedPageUrl);
+            if (IsTrustedReleasePageHost(requestUri, finalUri))
+                resolvedPageUrl = finalUri.AbsoluteUri;
+            return BuildResult(currentVersion, redirectTag, resolvedPageUrl, checkedAt);
         }
 
         await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
@@ -197,37 +131,43 @@ internal static partial class AppUpdateChecker
                           ?? ReadJsonString(root, "release_url")
                           ?? ReadJsonString(root, "url");
             if (!string.IsNullOrWhiteSpace(htmlUrl) &&
-                ExternalLinkOpener.TryCreateSafeHttpUri(htmlUrl, out var safePage) &&
-                safePage is not null)
+                UpdaterClient.TryCreateSafeHttpUri(htmlUrl, out var safePage) &&
+                safePage is not null &&
+                IsTrustedReleasePageHost(requestUri, safePage))
             {
                 resolvedPageUrl = safePage.AbsoluteUri;
             }
 
             if (!string.IsNullOrWhiteSpace(tag))
-                return BuildResult(currentVersion, tag, resolvedPageUrl);
+                return BuildResult(currentVersion, tag, resolvedPageUrl, checkedAt);
         }
 
         var tagMatch = ReleaseTagPathRegex().Match(trimmed);
         if (tagMatch.Success)
-            return BuildResult(currentVersion, tagMatch.Groups[1].Value, resolvedPageUrl);
+            return BuildResult(currentVersion, tagMatch.Groups[1].Value, resolvedPageUrl, checkedAt);
 
         if (trimmed.Length <= 64 && TryParseVersion(trimmed, out _, out _))
-            return BuildResult(currentVersion, trimmed, resolvedPageUrl);
+            return BuildResult(currentVersion, trimmed, resolvedPageUrl, checkedAt);
 
         return null;
     }
 
-    private static AppUpdateCheckResult BuildResult(string currentVersion, string rawRemoteVersion, string releaseUrl)
+    private static UpdaterCheckResult BuildResult(
+        string currentVersion,
+        string rawRemoteVersion,
+        string releaseUrl,
+        DateTimeOffset checkedAt)
     {
         var displayRemote = NormalizeDisplayVersion(rawRemoteVersion);
         var newer = IsNewerVersion(currentVersion, rawRemoteVersion);
-        return new AppUpdateCheckResult(
+        return new UpdaterCheckResult(
             Ok: true,
             IsUpdateAvailable: newer,
             CurrentVersion: NormalizeDisplayVersion(currentVersion),
             LatestVersion: displayRemote,
             ReleaseUrl: releaseUrl,
-            ErrorMessage: null);
+            ErrorMessage: null,
+            CheckedAtUtc: checkedAt);
     }
 
     private static async Task<string> ReadBoundedAsync(StreamReader reader, int maxChars, CancellationToken ct)
@@ -338,7 +278,7 @@ internal static partial class AppUpdateChecker
         return true;
     }
 
-    private static HttpMessageHandler CreateHttpHandler(DownloadSettings? settings)
+    internal static HttpMessageHandler CreateHttpHandler(UpdaterConfig config)
     {
         var handler = new SocketsHttpHandler
         {
@@ -347,22 +287,35 @@ internal static partial class AppUpdateChecker
             AllowAutoRedirect = true,
         };
 
-        var proxyMode = settings?.ProxyMode ?? DownloadSettings.ProxySystem;
-        if (string.Equals(proxyMode, DownloadSettings.ProxyNone, StringComparison.Ordinal))
+        var proxyMode = config.ProxyMode;
+        if (string.Equals(proxyMode, UpdaterConfig.ProxyNone, StringComparison.Ordinal))
         {
             handler.UseProxy = false;
         }
-        else if (string.Equals(proxyMode, DownloadSettings.ProxyManual, StringComparison.Ordinal) &&
-                 !string.IsNullOrWhiteSpace(settings?.ProxyUrl))
+        else if (string.Equals(proxyMode, UpdaterConfig.ProxyManual, StringComparison.Ordinal) &&
+                 !string.IsNullOrWhiteSpace(config.ProxyUrl))
         {
             handler.UseProxy = true;
-            var bypass = (settings!.ProxyBypass ?? "")
+            var bypass = (config.ProxyBypass ?? "")
                 .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries);
-            handler.Proxy = new WebProxy(settings.ProxyUrl, BypassOnLocal: true, bypass);
+            handler.Proxy = new WebProxy(config.ProxyUrl, BypassOnLocal: true, bypass);
         }
 
         return handler;
     }
+
+    private static bool IsTrustedReleasePageHost(Uri requestUri, Uri candidateUri)
+    {
+        if (string.Equals(requestUri.Host, candidateUri.Host, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return IsGitHubHost(requestUri.Host) && IsGitHubHost(candidateUri.Host);
+    }
+
+    private static bool IsGitHubHost(string host)
+        => string.Equals(host, "github.com", StringComparison.OrdinalIgnoreCase) ||
+           string.Equals(host, "api.github.com", StringComparison.OrdinalIgnoreCase) ||
+           host.EndsWith(".github.com", StringComparison.OrdinalIgnoreCase);
 
     [GeneratedRegex(@"(?<!\d)(?<core>\d+(?:\.\d+){1,3})(?:r(?<rev>\d+))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VersionRegex();

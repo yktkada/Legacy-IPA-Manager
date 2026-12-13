@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="App_Title" xml:space="preserve">
+    <value>Legacy IPA Manager - 更新设置</value>
+  </data>
+  <data name="App_WritableRootFailedFormat" xml:space="preserve">
+    <value>数据目录不可写：{0}</value>
+  </data>
+  <data name="Dialog_Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="Dialog_No" xml:space="preserve">
+    <value>否</value>
+  </data>
+  <data name="Dialog_OK" xml:space="preserve">
+    <value>确定</value>
+  </data>
+  <data name="Dialog_Yes" xml:space="preserve">
+    <value>是</value>
+  </data>
+  <data name="Settings_Title" xml:space="preserve">
+    <value>更新设置 - Legacy IPA Manager</value>
+  </data>
+  <data name="Settings_Subtitle" xml:space="preserve">
+    <value>全套件共享的版本检查与网络代理配置中心</value>
+  </data>
+  <data name="Settings_CurrentVersionFormat" xml:space="preserve">
+    <value>当前版本：{0}</value>
+  </data>
+  <data name="Settings_StoreManagedUpdates" xml:space="preserve">
+    <value>当前为 Microsoft Store 版本，更新由商店自动管理。</value>
+  </data>
+  <data name="Settings_UpdateAvailableFormat" xml:space="preserve">
+    <value>发现新版本：{0}</value>
+  </data>
+  <data name="Settings_OpenReleasePage" xml:space="preserve">
+    <value>打开下载页</value>
+  </data>
+  <data name="Settings_Section_Updates" xml:space="preserve">
+    <value>更新检查</value>
+  </data>
+  <data name="Settings_UpdateEnabled" xml:space="preserve">
+    <value>启动时自动检查更新</value>
+  </data>
+  <data name="Settings_IntervalDays" xml:space="preserve">
+    <value>检查间隔</value>
+  </data>
+  <data name="Settings_IntervalDaysUnit" xml:space="preserve">
+    <value>天（1–365）</value>
+  </data>
+  <data name="Settings_UpdateUrl" xml:space="preserve">
+    <value>检查更新链接</value>
+  </data>
+  <data name="Settings_Section_Proxy" xml:space="preserve">
+    <value>网络代理</value>
+  </data>
+  <data name="Settings_ProxyMode" xml:space="preserve">
+    <value>代理模式</value>
+  </data>
+  <data name="Settings_ProxySystem" xml:space="preserve">
+    <value>跟随系统代理</value>
+  </data>
+  <data name="Settings_ProxyNone" xml:space="preserve">
+    <value>不使用代理（直连）</value>
+  </data>
+  <data name="Settings_ProxyManual" xml:space="preserve">
+    <value>手动配置代理</value>
+  </data>
+  <data name="Settings_ProxyUrl" xml:space="preserve">
+    <value>代理地址</value>
+  </data>
+  <data name="Settings_ProxyUrlHint" xml:space="preserve">
+    <value>例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:1080</value>
+  </data>
+  <data name="Settings_ProxyBypass" xml:space="preserve">
+    <value>绕过列表</value>
+  </data>
+  <data name="Settings_ProxyBypassHint" xml:space="preserve">
+    <value>分号分隔的主机名，例如 localhost;127.0.0.1</value>
+  </data>
+  <data name="Settings_CheckNow" xml:space="preserve">
+    <value>立即检查</value>
+  </data>
+  <data name="Settings_Checking" xml:space="preserve">
+    <value>正在检查更新…</value>
+  </data>
+  <data name="Settings_UpToDateFormat" xml:space="preserve">
+    <value>当前已是最新版本（v{0}）。</value>
+  </data>
+  <data name="Settings_CheckFailedFormat" xml:space="preserve">
+    <value>检查更新失败：{0}</value>
+  </data>
+  <data name="Settings_LastCheckedFormat" xml:space="preserve">
+    <value>上次检查：{0}</value>
+  </data>
+  <data name="Settings_NeverChecked" xml:space="preserve">
+    <value>上次检查：从未</value>
+  </data>
+  <data name="Settings_SaveOk" xml:space="preserve">
+    <value>设置已保存并同步。</value>
+  </data>
+  <data name="Settings_SaveFailedFormat" xml:space="preserve">
+    <value>保存失败：{0}</value>
+  </data>
+  <data name="Settings_InvalidProxyUrl" xml:space="preserve">
+    <value>请输入合法的代理地址（例如 http://127.0.0.1:7890）。</value>
+  </data>
+  <data name="Settings_UnsavedClosePrompt" xml:space="preserve">
+    <value>有未保存的更改，确定放弃并关闭吗？</value>
+  </data>
+  <data name="Settings_LinkInvalid" xml:space="preserve">
+    <value>链接无效（仅允许 http/https 链接）。</value>
+  </data>
+  <data name="Settings_OpenLinkFailedFormat" xml:space="preserve">
+    <value>打开链接失败：{0}</value>
+  </data>
+  <data name="Settings_Button_Ok" xml:space="preserve">
+    <value>确定</value>
+  </data>
+  <data name="Settings_Button_Apply" xml:space="preserve">
+    <value>应用</value>
+  </data>
+  <data name="Settings_Button_Close" xml:space="preserve">
+    <value>取消</value>
+  </data>
+</root>

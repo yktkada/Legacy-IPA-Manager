@@ -5,6 +5,7 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using IdeviceShared;
 
 namespace IdeviceIndex;
 
@@ -118,11 +119,17 @@ internal sealed class WebDownloadPipeServer : IAsyncDisposable
 
         try
         {
-            var payload = await ReadFrameAsync(stream, reqCts.Token).ConfigureAwait(false);
+            var payload = await PipeFrameIO.ReadFrameAsync(stream, MaxFrameBytes, reqCts.Token).ConfigureAwait(false);
             if (payload is null) return;
 
             var response = await ProcessRequestAsync(payload, reqCts.Token).ConfigureAwait(false);
-            await WriteFrameAsync(stream, response, reqCts.Token).ConfigureAwait(false);
+            await PipeFrameIO.WriteJsonFrameAsync(
+                stream,
+                response,
+                MaxFrameBytes,
+                static () => ErrorObject("response_too_large"),
+                flush: true,
+                reqCts.Token).ConfigureAwait(false);
         }
         catch
         {
@@ -202,48 +209,6 @@ internal sealed class WebDownloadPipeServer : IAsyncDisposable
         ["ok"] = false,
         ["error"] = error,
     };
-
-    private static async Task<byte[]?> ReadFrameAsync(Stream stream, CancellationToken ct)
-    {
-        var header = new byte[4];
-        if (!await TryReadExactAsync(stream, header, ct).ConfigureAwait(false))
-            return null;
-
-        var length = BinaryPrimitives.ReadInt32LittleEndian(header);
-        if (length <= 0 || length > MaxFrameBytes)
-            return null;
-
-        var buffer = new byte[length];
-        if (!await TryReadExactAsync(stream, buffer, ct).ConfigureAwait(false))
-            return null;
-
-        return buffer;
-    }
-
-    private static async Task<bool> TryReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
-    {
-        var offset = 0;
-        while (offset < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(offset, buffer.Length - offset), ct).ConfigureAwait(false);
-            if (read == 0) return false;
-            offset += read;
-        }
-        return true;
-    }
-
-    private static async Task WriteFrameAsync(Stream stream, JsonObject obj, CancellationToken ct)
-    {
-        var jsonBytes = Encoding.UTF8.GetBytes(obj.ToJsonString());
-        if (jsonBytes.Length > MaxFrameBytes)
-            jsonBytes = Encoding.UTF8.GetBytes(ErrorObject("response_too_large").ToJsonString());
-
-        var frame = new byte[4 + jsonBytes.Length];
-        BinaryPrimitives.WriteInt32LittleEndian(frame.AsSpan(0, 4), jsonBytes.Length);
-        Buffer.BlockCopy(jsonBytes, 0, frame, 4, jsonBytes.Length);
-        await stream.WriteAsync(frame, ct).ConfigureAwait(false);
-        await stream.FlushAsync(ct).ConfigureAwait(false);
-    }
 
     public async ValueTask DisposeAsync()
     {

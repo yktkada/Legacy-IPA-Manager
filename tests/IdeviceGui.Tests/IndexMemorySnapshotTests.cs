@@ -11,10 +11,9 @@ using IndexStrings = IdeviceIndex.Resources.Strings;
 
 namespace IdeviceGui.Tests;
 
-[Collection("WpfUiSmoke")]
 public sealed class IndexMemorySnapshotTests
 {
-    private sealed record SeedRow(
+    internal sealed record SeedRow(
         string Id,
         string BundleId,
         string Title,
@@ -32,7 +31,7 @@ public sealed class IndexMemorySnapshotTests
         string SourceId,
         string SourceUrl);
 
-    private static string CreateRichIndexDb(TestWorkspace ws, IReadOnlyList<SeedRow> rows)
+    internal static string CreateRichIndexDb(TestWorkspace ws, IReadOnlyList<SeedRow> rows)
     {
         var dbPath = Path.Combine(ws.Root, "index.db");
         using var conn = new SqliteConnection($"Data Source={dbPath};Pooling=False");
@@ -135,7 +134,7 @@ public sealed class IndexMemorySnapshotTests
         return dbPath;
     }
 
-    private static List<SeedRow> SampleDataset() =>
+    internal static List<SeedRow> SampleDataset() =>
     [
         new("e1", "com.alpha.app", "Alpha", "1.0", "5.1", 50100, 10_000_000, 1, 2, "a.png", "Utilities", "Tools", "DevA", "fast utility", "src-1", "https://cdn.example/a1.ipa"),
         new("e2", "com.alpha.app", "Alpha", "2.0", "6.1", 60100, 20_000_000, 1, 6, "", "Utilities", "Productivity", "DevA", "newer alpha", "src-2", "https://cdn.example/a2.ipa"),
@@ -383,12 +382,68 @@ public sealed class IndexMemorySnapshotTests
     }
 
     [Fact]
+    public void IndexDatabase_QueryFullSnapshot_InvalidatesWhenWalSidecarChangesWithoutCheckpoint()
+    {
+        using var ws = new TestWorkspace("index-wal-stamp");
+        var dbPath = CreateRichIndexDb(ws, [
+            new SeedRow("id-1", "com.wal.one", "WalOne", "1.0", "6.0", 60000, 1024, 1, 2, "", "Games", "", "Dev", "Desc", "src1", "https://example.invalid/1.ipa")
+        ]);
+
+        try
+        {
+            using var writer = new SqliteConnection($"Data Source={dbPath};Pooling=False");
+            writer.Open();
+            using (var setup = writer.CreateCommand())
+            {
+                setup.CommandText = "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA wal_checkpoint(TRUNCATE);";
+                setup.ExecuteNonQuery();
+            }
+
+            var mainBefore = new FileInfo(dbPath);
+            var mainLenBefore = mainBefore.Length;
+            var mainTicksBefore = mainBefore.LastWriteTimeUtc.Ticks;
+
+            var db = new IndexDatabase(dbPath);
+            var q = new IndexQuery("", 0, int.MaxValue, IndexSort.Title, false);
+            var first = db.QueryFullSnapshotWithCancellation(q, IndexBundleDisplayMode.Off, TestContext.Current.CancellationToken);
+            Assert.Equal(1, first.TotalEntries);
+
+            using (var ins = writer.CreateCommand())
+            {
+                ins.CommandText = """
+                    INSERT INTO entries VALUES ('id-2','com.wal.two','com.wal.two','WalTwo','2.0','6.0',60000,1,2048,1,2,'public','','Games','','Dev');
+                    """;
+                ins.ExecuteNonQuery();
+            }
+
+            var walInfo = new FileInfo(dbPath + "-wal");
+            Assert.True(walInfo.Exists && walInfo.Length > 0);
+            var mainAfter = new FileInfo(dbPath);
+            Assert.Equal(mainLenBefore, mainAfter.Length);
+            Assert.Equal(mainTicksBefore, mainAfter.LastWriteTimeUtc.Ticks);
+
+            var second = db.QueryFullSnapshotWithCancellation(q, IndexBundleDisplayMode.Off, TestContext.Current.CancellationToken);
+            Assert.Equal(2, second.TotalEntries);
+            Assert.Contains(second.Rows, r => r.Id == "id-2");
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+        }
+    }
+}
+
+[Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
+public sealed class IndexMemorySnapshotUiTests
+{
+    [Fact]
     public void MainWindow_SearchDebounceIs60ms_AndImeCompositionSkipsIntermediateReload()
     {
         Assert.Equal(60, IdeviceIndex.MainWindow.SearchDebounceMs);
 
         using var ws = new TestWorkspace("index-ime-debounce");
-        var dbPath = CreateRichIndexDb(ws, SampleDataset());
+        var dbPath = IndexMemorySnapshotTests.CreateRichIndexDb(ws, IndexMemorySnapshotTests.SampleDataset());
         var prevData = Environment.GetEnvironmentVariable("IDEVICEINDEX_DATA");
         Environment.SetEnvironmentVariable("IDEVICEINDEX_DATA", ws.Root);
 
@@ -481,57 +536,6 @@ public sealed class IndexMemorySnapshotTests
             Thread.Sleep(5);
         }
         Assert.True(condition(), $"Timed out waiting for condition within {timeout}.");
-    }
-
-    [Fact]
-    public void IndexDatabase_QueryFullSnapshot_InvalidatesWhenWalSidecarChangesWithoutCheckpoint()
-    {
-        using var ws = new TestWorkspace("index-wal-stamp");
-        var dbPath = CreateRichIndexDb(ws, [
-            new SeedRow("id-1", "com.wal.one", "WalOne", "1.0", "6.0", 60000, 1024, 1, 2, "", "Games", "", "Dev", "Desc", "src1", "https://example.invalid/1.ipa")
-        ]);
-
-        try
-        {
-            using var writer = new SqliteConnection($"Data Source={dbPath};Pooling=False");
-            writer.Open();
-            using (var setup = writer.CreateCommand())
-            {
-                setup.CommandText = "PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA wal_checkpoint(TRUNCATE);";
-                setup.ExecuteNonQuery();
-            }
-
-            var mainBefore = new FileInfo(dbPath);
-            var mainLenBefore = mainBefore.Length;
-            var mainTicksBefore = mainBefore.LastWriteTimeUtc.Ticks;
-
-            var db = new IndexDatabase(dbPath);
-            var q = new IndexQuery("", 0, int.MaxValue, IndexSort.Title, false);
-            var first = db.QueryFullSnapshotWithCancellation(q, IndexBundleDisplayMode.Off, TestContext.Current.CancellationToken);
-            Assert.Equal(1, first.TotalEntries);
-
-            using (var ins = writer.CreateCommand())
-            {
-                ins.CommandText = """
-                    INSERT INTO entries VALUES ('id-2','com.wal.two','com.wal.two','WalTwo','2.0','6.0',60000,1,2048,1,2,'public','','Games','','Dev');
-                    """;
-                ins.ExecuteNonQuery();
-            }
-
-            var walInfo = new FileInfo(dbPath + "-wal");
-            Assert.True(walInfo.Exists && walInfo.Length > 0);
-            var mainAfter = new FileInfo(dbPath);
-            Assert.Equal(mainLenBefore, mainAfter.Length);
-            Assert.Equal(mainTicksBefore, mainAfter.LastWriteTimeUtc.Ticks);
-
-            var second = db.QueryFullSnapshotWithCancellation(q, IndexBundleDisplayMode.Off, TestContext.Current.CancellationToken);
-            Assert.Equal(2, second.TotalEntries);
-            Assert.Contains(second.Rows, r => r.Id == "id-2");
-        }
-        finally
-        {
-            SqliteConnection.ClearAllPools();
-        }
     }
 
     private static void PumpFor(TimeSpan duration)

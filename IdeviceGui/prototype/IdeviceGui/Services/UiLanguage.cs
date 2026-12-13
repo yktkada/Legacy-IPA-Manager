@@ -56,41 +56,16 @@ internal static class UiLanguage
     }
 
     /// <summary>
-    /// 启动期建窗前以只读短连接预读 `Ui.Language`；库不存在、未建表或损坏时静默回落 `system`。
+    /// 启动期建窗前预读语言与外观主题 5 个键：优先读同目录轻量缓存 <c>startup-prefs.ini</c>（时间戳严格新于
+    /// <c>library.db</c>/<c>-wal</c> 时免去在 UI 线程冷加载 <c>e_sqlite3.dll</c>），否则回落单条只读 SQLite 并回写缓存。
     /// </summary>
-    public static string PeekSettingFromDatabase(string databasePath)
+    public static (string Language, IdeviceGui.Views.ThemeConfig Theme) PeekStartupSettings(string databasePath)
     {
         if (string.IsNullOrWhiteSpace(databasePath) || !File.Exists(databasePath))
-            return SystemSetting;
+            return (SystemSetting, IdeviceGui.Views.ThemeConfig.Default);
 
-        try
-        {
-            var connStr = new SqliteConnectionStringBuilder
-            {
-                DataSource = databasePath,
-                Mode = SqliteOpenMode.ReadOnly,
-                Pooling = false,
-            }.ToString();
-            using var conn = new SqliteConnection(connStr);
-            conn.Open();
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT Value FROM Settings WHERE Key = $key;";
-            cmd.Parameters.AddWithValue("$key", SettingKey);
-            return NormalizeSetting(cmd.ExecuteScalar() as string);
-        }
-        catch
-        {
-            return SystemSetting;
-        }
-    }
-
-    /// <summary>
-    /// 启动期建窗前以只读短连接预读外观主题配置；库不存在、未建表或损坏时静默回落默认 Fluent + 跟随系统。
-    /// </summary>
-    public static IdeviceGui.Views.ThemeConfig PeekThemeConfigFromDatabase(string databasePath)
-    {
-        if (string.IsNullOrWhiteSpace(databasePath) || !File.Exists(databasePath))
-            return IdeviceGui.Views.ThemeConfig.Default;
+        if (TryReadStartupCache(databasePath, out var cached))
+            return cached;
 
         try
         {
@@ -104,7 +79,8 @@ internal static class UiLanguage
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText =
-                "SELECT Key, Value FROM Settings WHERE Key IN ($k1, $k2, $k3, $k4);";
+                "SELECT Key, Value FROM Settings WHERE Key IN ($k0, $k1, $k2, $k3, $k4);";
+            cmd.Parameters.AddWithValue("$k0", SettingKey);
             cmd.Parameters.AddWithValue("$k1", IdeviceGui.Views.ThemeConfig.StyleKey);
             cmd.Parameters.AddWithValue("$k2", IdeviceGui.Views.ThemeConfig.ColorModeKey);
             cmd.Parameters.AddWithValue("$k3", IdeviceGui.Views.ThemeConfig.MicaKey);
@@ -118,6 +94,7 @@ internal static class UiLanguage
                     values[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
             }
 
+            var language = NormalizeSetting(values.GetValueOrDefault(SettingKey));
             var style = values.TryGetValue(IdeviceGui.Views.ThemeConfig.StyleKey, out var rawStyle)
                 ? IdeviceGui.Views.ThemeConfig.NormalizeStyle(rawStyle)
                 : IdeviceGui.Views.ThemeConfig.StyleFluent;
@@ -126,13 +103,89 @@ internal static class UiLanguage
                 : IdeviceGui.Views.ThemeConfig.ColorSystem;
             var mica = ParseBool(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.MicaKey), fallback: true);
             var spring = ParseBool(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.ClickSpringKey), fallback: false);
-            return new IdeviceGui.Views.ThemeConfig(style, colorMode, mica, spring).Normalize();
+            var result = (language, new IdeviceGui.Views.ThemeConfig(style, colorMode, mica, spring).Normalize());
+            TryWriteStartupCache(databasePath, result.language, result.Item2);
+            return result;
         }
         catch
         {
-            return IdeviceGui.Views.ThemeConfig.Default;
+            return (SystemSetting, IdeviceGui.Views.ThemeConfig.Default);
         }
     }
+
+    internal static void TryWriteStartupCache(string databasePath, string language, IdeviceGui.Views.ThemeConfig theme)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(databasePath);
+            if (string.IsNullOrEmpty(dir)) return;
+            var cachePath = Path.Combine(dir, "startup-prefs.ini");
+            var normalized = theme.Normalize();
+            var content =
+                $"{SettingKey}={NormalizeSetting(language)}\n" +
+                $"{IdeviceGui.Views.ThemeConfig.StyleKey}={normalized.Style}\n" +
+                $"{IdeviceGui.Views.ThemeConfig.ColorModeKey}={normalized.ColorMode}\n" +
+                $"{IdeviceGui.Views.ThemeConfig.MicaKey}={(normalized.MicaEnabled ? "1" : "0")}\n" +
+                $"{IdeviceGui.Views.ThemeConfig.ClickSpringKey}={(normalized.ClickSpringEnabled ? "1" : "0")}\n";
+            File.WriteAllText(cachePath, content, System.Text.Encoding.UTF8);
+        }
+        catch
+        {
+            // best-effort startup prefs cache
+        }
+    }
+
+    private static bool TryReadStartupCache(string databasePath, out (string Language, IdeviceGui.Views.ThemeConfig Theme) result)
+    {
+        result = default;
+        try
+        {
+            var dir = Path.GetDirectoryName(databasePath);
+            if (string.IsNullOrEmpty(dir)) return false;
+            var cachePath = Path.Combine(dir, "startup-prefs.ini");
+            if (!File.Exists(cachePath)) return false;
+
+            // 要求缓存时间戳严格新于 DB/-wal，防止 Windows 15.6 ms 时钟粒度下同滴答写库误命中旧缓存
+            var cacheMtime = File.GetLastWriteTimeUtc(cachePath);
+            if (cacheMtime <= File.GetLastWriteTimeUtc(databasePath)) return false;
+            var walPath = databasePath + "-wal";
+            if (File.Exists(walPath) && cacheMtime <= File.GetLastWriteTimeUtc(walPath)) return false;
+
+            var values = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (var raw in File.ReadAllLines(cachePath, System.Text.Encoding.UTF8))
+            {
+                var eq = raw.IndexOf('=');
+                if (eq <= 0) continue;
+                values[raw[..eq].Trim()] = raw[(eq + 1)..].Trim();
+            }
+            if (!values.ContainsKey(SettingKey) || !values.ContainsKey(IdeviceGui.Views.ThemeConfig.StyleKey))
+                return false;
+
+            var language = NormalizeSetting(values.GetValueOrDefault(SettingKey));
+            var style = IdeviceGui.Views.ThemeConfig.NormalizeStyle(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.StyleKey));
+            var colorMode = IdeviceGui.Views.ThemeConfig.NormalizeColorMode(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.ColorModeKey));
+            var mica = ParseBool(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.MicaKey), fallback: true);
+            var spring = ParseBool(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.ClickSpringKey), fallback: false);
+            result = (language, new IdeviceGui.Views.ThemeConfig(style, colorMode, mica, spring).Normalize());
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 启动期建窗前以只读短连接预读 `Ui.Language`；库不存在、未建表或损坏时静默回落 `system`。
+    /// </summary>
+    public static string PeekSettingFromDatabase(string databasePath)
+        => PeekStartupSettings(databasePath).Language;
+
+    /// <summary>
+    /// 启动期建窗前以只读短连接预读外观主题配置；库不存在、未建表或损坏时静默回落默认 Fluent + 跟随系统。
+    /// </summary>
+    public static IdeviceGui.Views.ThemeConfig PeekThemeConfigFromDatabase(string databasePath)
+        => PeekStartupSettings(databasePath).Theme;
 
     private static bool ParseBool(string? raw, bool fallback)
     {

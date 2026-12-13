@@ -31,10 +31,6 @@ internal static class IndexerSettings
     public const string SearchMatchModeKey = "Search.MatchMode";
     public const string SearchAdvancedFilterKey = "Search.AdvancedFilter";
     public const string LinksOpenProgramKey = "Links.OpenProgram";
-    public const string UpdateEnabledKey = "Update.Enabled";
-    public const string UpdateIntervalDaysKey = "Update.IntervalDays";
-    public const string UpdateUrlKey = "Update.Url";
-    public const string UpdateLastCheckedUtcKey = "Update.LastCheckedUtc";
     public const string DataDirectoryEnvVar = "IDEVICEINDEX_DATA";
     public const string AllowTestDataDirArg = "--allow-test-data-dir";
 
@@ -162,9 +158,6 @@ internal static class IndexerSettings
         }
         return IndexGridColumns.RowHeightMedium;
     }
-
-    public static void SaveGridRowHeight(double height, string? path = null) =>
-        UpdateObject(path, obj => obj[IndexGridColumns.GridRowHeightKey] = IndexGridColumns.ClampRowHeight(height));
 
     public static IReadOnlyList<IndexGridColumnState> LoadGridColumns(string? path = null)
     {
@@ -311,41 +304,6 @@ internal static class IndexerSettings
 
     public static void SaveOpenLinkProgram(string? programPath, string? path = null) =>
         UpdateObject(path, obj => obj[LinksOpenProgramKey] = (programPath ?? "").Trim());
-
-    public static AppUpdateSettings LoadAppUpdateSettings(string? path = null)
-    {
-        var obj = TryReadObject(path);
-        if (obj is null) return AppUpdateSettings.Default;
-
-        var enabled = ReadBool(obj[UpdateEnabledKey], AppUpdateSettings.Default.Enabled);
-        var interval = ReadInt(obj[UpdateIntervalDaysKey], AppUpdateSettings.DefaultIntervalDays);
-        var url = ReadString(obj[UpdateUrlKey], AppUpdateSettings.DefaultUrl);
-        return new AppUpdateSettings(enabled, interval, url).Normalize();
-    }
-
-    public static void SaveAppUpdateSettings(AppUpdateSettings settings, string? path = null)
-    {
-        var normalized = (settings ?? AppUpdateSettings.Default).Normalize();
-        UpdateObject(path, obj =>
-        {
-            obj[UpdateEnabledKey] = normalized.Enabled;
-            obj[UpdateIntervalDaysKey] = normalized.IntervalDays;
-            obj[UpdateUrlKey] = normalized.Url;
-        });
-    }
-
-    public static DateTimeOffset? LoadLastUpdateCheckUtc(string? path = null)
-    {
-        var obj = TryReadObject(path);
-        if (obj is null) return null;
-        var raw = ReadStringAllowEmpty(obj[UpdateLastCheckedUtcKey], "").Trim();
-        return DateTimeOffset.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
-            ? parsed
-            : null;
-    }
-
-    public static void SaveLastUpdateCheckUtc(DateTimeOffset checkedUtc, string? path = null) =>
-        UpdateObject(path, obj => obj[UpdateLastCheckedUtcKey] = checkedUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture));
 
     public static DownloadSettings LoadDownloadSettings(string? path = null, string? programDir = null)
     {

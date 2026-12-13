@@ -106,8 +106,11 @@ public sealed class IndexDatabase
                 return _snapshot;
             }
             _snapshot = built;
-            return built;
         }
+
+        // P3-9：快照建好后立即在后台预热倒排索引，避免首次 300k 搜索按键卡顿
+        built.StartTextIndexWarmup();
+        return built;
     }
 
     private IndexFileStamp ReadFileStamp()

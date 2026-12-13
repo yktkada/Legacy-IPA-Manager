@@ -18,6 +18,7 @@ namespace IdeviceGui.Tests;
 /// UI/VM 审计修复回归测试（2026-11-23）：覆盖 P1-5..P1-7, P2-8, P2-10, P2-12, P2-13, P3-3..P3-5。
 /// </summary>
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class UiAuditFixTests
 {
     private static PackageRow MakePackage(

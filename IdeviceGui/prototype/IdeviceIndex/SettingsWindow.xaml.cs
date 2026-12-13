@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using IdeviceIndex.Resources;
+using IdeviceShared;
 using Microsoft.Win32;
 
 namespace IdeviceIndex;
@@ -15,7 +16,7 @@ public partial class SettingsWindow : Window
 {
     private readonly Action<IndexSettingsDraft>? _onApplied;
     private readonly Action<string>? _onIndexImported;
-    private readonly Action<AppUpdateCheckResult>? _onUpdateChecked;
+    private readonly Action<UpdaterStateSnapshot>? _onUpdateStateChanged;
     private readonly string _programDir;
     private readonly string? _settingsPath;
     private readonly ObservableCollection<SectionItem> _sectionItems = [];
@@ -23,9 +24,11 @@ public partial class SettingsWindow : Window
     private string? _currentDbPath;
     private IndexSettingsDraft _draft;
     private string _savedFluentColorMode = ThemeConfig.ColorSystem;
-    private AppUpdateCheckResult? _latestUpdateResult;
+    private UpdaterStateSnapshot? _latestUpdateState;
     private bool _loading;
     private bool _applying;
+    private bool _dirty;
+    private bool _hasAppliedChanges;
     private bool _closed;
 
     internal SettingsWindow(
@@ -34,30 +37,37 @@ public partial class SettingsWindow : Window
         Action<string>? onIndexImported = null,
         string? settingsPath = null,
         string? programDir = null,
-        AppUpdateCheckResult? initialUpdateResult = null,
-        Action<AppUpdateCheckResult>? onUpdateChecked = null)
+        UpdaterStateSnapshot? initialUpdateState = null,
+        Action<UpdaterStateSnapshot>? onUpdateStateChanged = null)
     {
         AppTheme.EnsureForWindow(this);
         InitializeComponent();
         _onApplied = onApplied;
         _currentDbPath = string.IsNullOrWhiteSpace(currentDbPath) ? null : currentDbPath;
         _onIndexImported = onIndexImported;
-        _onUpdateChecked = onUpdateChecked;
+        _onUpdateStateChanged = onUpdateStateChanged;
         _settingsPath = settingsPath;
         _programDir = string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir;
         _draft = IndexSettingsDraft.Load(_settingsPath, _programDir);
-        _latestUpdateResult = initialUpdateResult;
+        _latestUpdateState = initialUpdateState;
 
         RightSectionsList.ItemsSource = _sectionItems;
         QueueColumnsList.ItemsSource = _queueColumnItems;
-        AboutVersionText.Text = Strings.Format(nameof(Strings.Settings_About_CurrentVersionFormat), AppUpdateChecker.GetCurrentAppVersion());
+        AboutVersionText.Text = Strings.Format(nameof(Strings.Settings_About_CurrentVersionFormat), UpdaterClient.GetCurrentAppVersion());
         AboutAppIconImage.Source = AppTheme.LoadLargeAppIcon(typeof(SettingsWindow).Assembly);
 
         var isStore = MsixRuntime.IsStoreMode;
         UpdateSettingsPanel.Visibility = isStore ? Visibility.Collapsed : Visibility.Visible;
         AboutStoreUpdatesText.Visibility = isStore ? Visibility.Visible : Visibility.Collapsed;
         LoadDraftToControls();
-        ApplyUpdateCheckResultToUi(_latestUpdateResult);
+        ApplyUpdateStateToUi(_latestUpdateState);
+        SettingsFooterHelper.AttachInputDirtyTracking(
+            Tabs,
+            src => _loading || _closed || ReferenceEquals(src, AllowOutsideWriteCheck) || (src is DependencyObject d && IsInsideListBox(d)),
+            MarkDirty);
+        UpdateFooterState();
+        Loaded += (_, _) => _ = RefreshUpdateStateFromDaemonAsync();
+        Activated += (_, _) => _ = RefreshUpdateStateFromDaemonAsync();
         Closing += OnWindowClosing;
         Closed += (_, _) => _closed = true;
     }
@@ -125,11 +135,6 @@ public partial class SettingsWindow : Window
             OpenFolderWhenDoneCheck.IsChecked = dl.OpenFolderWhenDone;
 
             AllowOutsideWriteCheck.IsChecked = _draft.AllowOutsideProgramDirWrite;
-
-            var update = (_draft.Update ?? AppUpdateSettings.Default).Normalize();
-            UpdateEnabledCheck.IsChecked = update.Enabled;
-            UpdateIntervalDaysBox.Text = update.IntervalDays.ToString(CultureInfo.InvariantCulture);
-            UpdateUrlBox.Text = update.Url;
         }
         finally
         {
@@ -195,10 +200,6 @@ public partial class SettingsWindow : Window
             openFolderWhenDone: OpenFolderWhenDoneCheck.IsChecked == true);
 
         _draft.AllowOutsideProgramDirWrite = AllowOutsideWriteCheck.IsChecked == true;
-        _draft.Update = new AppUpdateSettings(
-            Enabled: UpdateEnabledCheck.IsChecked == true,
-            IntervalDays: AppUpdateSettings.ParseIntervalDays(UpdateIntervalDaysBox.Text, _draft.Update.IntervalDays),
-            Url: AppUpdateSettings.NormalizeUrl(UpdateUrlBox.Text)).Normalize();
     }
 
     private void UpdateDependentControlsState()
@@ -264,8 +265,12 @@ public partial class SettingsWindow : Window
 
     private void OnAllowOutsideWriteClick(object sender, RoutedEventArgs e)
     {
-        if (_loading) return;
-        if (AllowOutsideWriteCheck.IsChecked != true) return;
+        if (_loading || _closed) return;
+        if (AllowOutsideWriteCheck.IsChecked != true)
+        {
+            MarkDirty();
+            return;
+        }
 
         var dialog = new ConfirmOutsideWriteWindow { Owner = this };
         if (dialog.ShowDialog() != true)
@@ -279,7 +284,10 @@ public partial class SettingsWindow : Window
             {
                 _loading = false;
             }
+            return;
         }
+
+        MarkDirty();
     }
 
     private void OnBrowseDownloadDirClick(object sender, RoutedEventArgs e)
@@ -357,93 +365,60 @@ public partial class SettingsWindow : Window
         dlg.ShowDialog();
     }
 
-    private void OnUpdateUrlLostFocus(object sender, RoutedEventArgs e)
+    private UpdaterAboutUiTargets CreateUpdateTargets() => new(
+        AboutUpdateBanner,
+        AboutUpdateAvailableText,
+        AboutUpdateStatusText,
+        AboutLastCheckedText,
+        CheckUpdateNowButton);
+
+    private static UpdaterAboutUiLabels CreateUpdateLabels() => new(
+        Strings.Settings_About_Checking,
+        Strings.Settings_About_CheckFailedFormat,
+        Strings.Settings_About_LaunchUpdaterFailedFormat,
+        Strings.Settings_About_LastCheckedFormat,
+        Strings.Settings_About_UpdateAvailableFormat,
+        Strings.Settings_About_UpToDateFormat);
+
+    private void UpdateSyncedState(UpdaterStateSnapshot state)
     {
-        if (_loading) return;
-        UpdateUrlBox.Text = AppUpdateSettings.NormalizeUrl(UpdateUrlBox.Text);
+        _latestUpdateState = state;
+        _onUpdateStateChanged?.Invoke(state);
     }
+
+    private Task RefreshUpdateStateFromDaemonAsync()
+        => UpdaterAboutUiHelper.RefreshStateAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            UpdateSyncedState);
 
     private async void OnCheckUpdateNowClick(object sender, RoutedEventArgs e)
+        => await UpdaterAboutUiHelper.CheckNowAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            UpdateSyncedState);
+
+    private async void OnOpenUpdaterSettingsClick(object sender, RoutedEventArgs e)
+        => await UpdaterAboutUiHelper.OpenUpdaterSettingsAsync(
+            CreateUpdateTargets(),
+            CreateUpdateLabels(),
+            () => !_closed,
+            language: UiLanguage.NormalizeSetting(_draft.UiLanguageSetting),
+            themeStyle: _draft.Theme.Style,
+            colorMode: _draft.Theme.ColorMode);
+
+    private void ApplyUpdateStateToUi(UpdaterStateSnapshot? state)
+        => UpdaterAboutUiHelper.ApplyState(CreateUpdateTargets(), CreateUpdateLabels(), state);
+
+    private async void OnOpenReleasePageClick(object sender, RoutedEventArgs e)
     {
-        if (_closed) return;
-        var normalizedUrl = AppUpdateSettings.NormalizeUrl(UpdateUrlBox.Text);
-        UpdateUrlBox.Text = normalizedUrl;
-        var settings = new AppUpdateSettings(
-            UpdateEnabledCheck.IsChecked == true,
-            AppUpdateSettings.ParseIntervalDays(UpdateIntervalDaysBox.Text, _draft.Update.IntervalDays),
-            normalizedUrl);
-        var download = DownloadSettings.CreateDefault(_programDir);
-        ReadControlsToDraft();
-        download = _draft.Download;
-
-        CheckUpdateNowButton.IsEnabled = false;
-        AboutUpdateStatusText.Text = Strings.Settings_About_Checking;
-        try
-        {
-            var result = await AppUpdateChecker.CheckForUpdatesAsync(settings, download);
-            if (_closed) return;
-
-            if (result.Ok)
-            {
-                await Task.Run(() => IndexerSettings.SaveLastUpdateCheckUtc(DateTimeOffset.UtcNow, _settingsPath));
-                if (_closed) return;
-            }
-
-            _latestUpdateResult = result;
-            _onUpdateChecked?.Invoke(result);
-            ApplyUpdateCheckResultToUi(result);
-        }
-        catch (Exception ex)
-        {
-            if (!_closed)
-                AboutUpdateStatusText.Text = Strings.Format(nameof(Strings.Settings_About_CheckFailedFormat), ex.Message);
-        }
-        finally
-        {
-            if (!_closed)
-                CheckUpdateNowButton.IsEnabled = true;
-        }
-    }
-
-    private void ApplyUpdateCheckResultToUi(AppUpdateCheckResult? result)
-    {
-        if (MsixRuntime.IsStoreMode)
-        {
-            AboutUpdateBanner.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        if (result is null)
-        {
-            AboutUpdateBanner.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        if (!result.Ok)
-        {
-            AboutUpdateBanner.Visibility = Visibility.Collapsed;
-            AboutUpdateStatusText.Text = Strings.Format(nameof(Strings.Settings_About_CheckFailedFormat), result.ErrorMessage ?? "");
-            return;
-        }
-
-        if (result.IsUpdateAvailable && !string.IsNullOrWhiteSpace(result.LatestVersion))
-        {
-            AboutUpdateAvailableText.Text = Strings.Format(nameof(Strings.Settings_About_UpdateAvailableFormat), result.LatestVersion);
-            AboutUpdateBanner.Visibility = Visibility.Visible;
-            AboutUpdateStatusText.Text = "";
-        }
-        else
-        {
-            AboutUpdateBanner.Visibility = Visibility.Collapsed;
-            AboutUpdateStatusText.Text = Strings.Format(nameof(Strings.Settings_About_UpToDateFormat), result.CurrentVersion);
-        }
-    }
-
-    private void OnOpenReleasePageClick(object sender, RoutedEventArgs e)
-    {
-        var url = _latestUpdateResult?.ReleaseUrl;
+        var url = _latestUpdateState?.LastResult?.ReleaseUrl;
         if (string.IsNullOrWhiteSpace(url))
-            url = AppUpdateSettings.NormalizeUrl(UpdateUrlBox.Text);
+            url = _latestUpdateState?.Config.Url;
+        if (string.IsNullOrWhiteSpace(url))
+            url = UpdaterConfig.DefaultUrl;
 
         var launch = ExternalLinkOpener.TryBuildStartInfo(url, OpenLinkProgramBox.Text);
         if (!launch.Ok || launch.StartInfo is null)
@@ -454,11 +429,12 @@ public partial class SettingsWindow : Window
 
         try
         {
-            Process.Start(launch.StartInfo);
+            await Task.Run(() => Process.Start(launch.StartInfo));
         }
         catch (Exception ex)
         {
-            AboutUpdateStatusText.Text = ex.Message;
+            if (!_closed)
+                AboutUpdateStatusText.Text = ex.Message;
         }
     }
 
@@ -489,6 +465,7 @@ public partial class SettingsWindow : Window
 
     private void OnListCheckBoxClick(object sender, RoutedEventArgs e)
     {
+        MarkDirty();
         var current = sender as DependencyObject;
         while (current is not null)
         {
@@ -501,6 +478,16 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private static bool IsInsideListBox(DependencyObject? node)
+    {
+        while (node is not null)
+        {
+            if (node is ListBox) return true;
+            node = VisualTreeHelper.GetParent(node);
+        }
+        return false;
+    }
+
     private void OnSectionMoveUpClick(object sender, RoutedEventArgs e) => MoveListItem(_sectionItems, RightSectionsList, -1);
 
     private void OnSectionMoveDownClick(object sender, RoutedEventArgs e) => MoveListItem(_sectionItems, RightSectionsList, 1);
@@ -509,7 +496,7 @@ public partial class SettingsWindow : Window
 
     private void OnQueueColumnMoveDownClick(object sender, RoutedEventArgs e) => MoveListItem(_queueColumnItems, QueueColumnsList, 1);
 
-    private static void MoveListItem<T>(ObservableCollection<T> items, ListBox listBox, int delta)
+    private void MoveListItem<T>(ObservableCollection<T> items, ListBox listBox, int delta)
     {
         var index = listBox.SelectedIndex;
         var target = index + delta;
@@ -517,6 +504,7 @@ public partial class SettingsWindow : Window
 
         items.Move(index, target);
         listBox.SelectedIndex = target;
+        MarkDirty();
     }
 
     private void OnResetAllSettingsClick(object sender, RoutedEventArgs e)
@@ -532,6 +520,7 @@ public partial class SettingsWindow : Window
         ReadControlsToDraft();
         _draft.ResetAll(_programDir);
         LoadDraftToControls();
+        MarkDirty();
     }
 
     private async void OnOkClick(object sender, RoutedEventArgs e)
@@ -589,13 +578,52 @@ public partial class SettingsWindow : Window
 
         _draft = snapshot;
         LoadDraftToControls();
-        _onApplied?.Invoke(snapshot.Clone());
+        var wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            _onApplied?.Invoke(snapshot.Clone());
+        }
+        finally
+        {
+            _loading = wasLoading;
+        }
+        _dirty = false;
+        _hasAppliedChanges = true;
+        UpdateFooterState();
+    }
+
+    private void MarkDirty()
+    {
+        if (_loading || _closed) return;
+        _dirty = true;
+        UpdateFooterState();
+    }
+
+    private void UpdateFooterState()
+    {
+        SettingsFooterHelper.UpdateFooterState(
+            OkButton,
+            ApplyButton,
+            CancelButton,
+            ApplyStatusText,
+            isBusy: _applying,
+            isDirty: _dirty,
+            hasApplied: _hasAppliedChanges,
+            cancelText: Strings.Settings_Button_Cancel,
+            closeText: Strings.Settings_Button_Close,
+            appliedText: Strings.Settings_Status_Applied);
     }
 
     private void SetButtonsEnabled(bool enabled)
     {
-        OkButton.IsEnabled = enabled;
-        ApplyButton.IsEnabled = enabled;
+        if (!enabled)
+        {
+            OkButton.IsEnabled = false;
+            ApplyButton.IsEnabled = false;
+            return;
+        }
+        UpdateFooterState();
     }
 
     private static void SelectComboTag(ComboBox combo, string tag)

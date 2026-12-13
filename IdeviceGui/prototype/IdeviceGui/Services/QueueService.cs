@@ -427,15 +427,6 @@ internal sealed class QueueService
     /// <summary>该设备是否已有一条在跑的泵（保证单 UDID 单泵）。</summary>
     public bool IsRunning(string udid) => _pumps.ContainsKey(udid);
 
-    public bool HasPending(string udid)
-    {
-        if (!_queues.TryGetValue(udid, out var list)) return false;
-        lock (GateFor(udid))
-        {
-            return list.Any(x => x.Status is QueueStatus.Pending);
-        }
-    }
-
     public IReadOnlyList<QueueItem> Snapshot(string udid)
     {
         if (!_queues.TryGetValue(udid, out var list)) return Array.Empty<QueueItem>();
@@ -517,6 +508,20 @@ internal sealed class QueueService
     /// <see cref="EnqueueDisposition.AlreadyRunning"/> 让调用方提示。
     /// </para>
     /// </summary>
+    internal sealed record EnqueueRequest(
+        JobKind Kind,
+        string BundleId,
+        string? FilePath,
+        string? PackageKey,
+        string? PackageVersion = null,
+        long? ExpectedUncompressedBytes = null,
+        string? PackageMinOs = null,
+        bool? HadInstalledBefore = null,
+        string? PackageDisplayName = null,
+        string? PackageOriginText = null,
+        string? PackageDeviceFamilyText = null,
+        bool ForceInstall = false);
+
     public EnqueueResult Enqueue(
         string udid,
         JobKind kind,
@@ -538,85 +543,154 @@ internal sealed class QueueService
         var list = _queues.GetOrAdd(udid, _ => new List<QueueItem>());
         lock (GateFor(udid))
         {
-            Interlocked.Increment(ref _version);
-            // 2026-11-02 用户定：**一个包（BundleId）在队列里只有一行**——
-            // 同 bundle 的安装/卸载互相复用同一行（卸载会覆盖原来的"安装成功"行，而不是新增）。
-            var existing = list.FirstOrDefault(x =>
-                string.Equals(x.BundleId, bundleId, StringComparison.OrdinalIgnoreCase));
-
-            if (existing is not null)
-            {
-                if (existing.Status.IsInFlight())
-                {
-                    // 在飞：一律不动（不改状态 / 不挪队列 / 不覆盖 WasInterrupted），交给调用方提示
-                    return new EnqueueResult(existing, EnqueueDisposition.AlreadyRunning, existing.Status);
-                }
-
-                // 审查 B2 修复（2026-11-03）：同一个包安装/卸载**互相覆盖**会造成语义突变
-                // （"待安装"被改成"卸载"，路径/版本被清空）。还没结束的异类任务一律不动，让调用方提示。
-                if (existing.Kind != kind && !existing.Status.IsFinished())
-                {
-                    return new EnqueueResult(existing, EnqueueDisposition.KindConflict, existing.Status);
-                }
-
-                // upsert：重置状态 + 排到队尾，不新增行（07 §3.5）；Kind/路径也一起换成这次要做的任务
-                existing.Kind = kind;
-                existing.FilePath = filePath;
-                existing.PackageKey = packageKey;
-                existing.AutoRetryCount = 1;
-                existing.Status = _suspended.ContainsKey(udid) ? QueueStatus.Suspended : QueueStatus.Pending;
-                existing.Note = existing.Status == QueueStatus.Suspended ? Strings.Queue_Note_Suspended : null;
-                existing.Percent = 0;
-                existing.InstallPercent = 0;
-                existing.WasInterrupted = false;
-                existing.SuspendedByDisconnect = false;
-                existing.AutoRetrySuppressed = false;
-                existing.ExpectedUncompressedBytes = expectedUncompressedBytes;   // 重新解析过就带上新值
-                existing.PeakBytes = peakBytes;
-                existing.FinalBytes = finalBytes;
-                // 审查 P1-1：这些"每次运行"的状态必须重置，否则二次取消上传会被当成"已进入安装段 → 装完再卸载"
-                existing.Uploading = true;
-                existing.CancelAfterInstall = false;
-                existing.ItemCts = null;
-                existing.HadInstalledBefore = hadInstalledBefore;
-                // 复审 B2：同路径重入队（比如包被换版本）必须刷新，否则泵内用旧 MinOs / 旧版本比对
-                existing.PackageVersion = packageVersion;
-                existing.PackageMinOs = packageMinOs;
-                existing.PackageDisplayName = packageDisplayName;
-                existing.PackageOriginText = packageOriginText;
-                existing.PackageDeviceFamilyText = packageDeviceFamilyText;
-                existing.ForceInstall = forceInstall;
-                existing.OrderIndex = NextOrderIndex(list, except: existing);
+            var isSuspended = _suspended.ContainsKey(udid);
+            var result = EnqueueCoreLocked(
+                udid, list, isSuspended,
+                kind, bundleId, filePath, packageKey, packageVersion,
+                expectedUncompressedBytes, peakBytes, finalBytes,
+                packageMinOs, hadInstalledBefore, packageDisplayName,
+                packageOriginText, packageDeviceFamilyText, forceInstall);
+            if (result.Disposition is EnqueueDisposition.Added or EnqueueDisposition.Reset)
                 ReorderPending(list);
-                return new EnqueueResult(existing, EnqueueDisposition.Reset, existing.Status);
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// 批量入队（6.4 P2-1）：在锁外统一算好文件尺寸，单锁内完成全部 add/upsert 后仅重排一次待执行区，
+    /// 避免 N 次入队触发 N 次全量排序（O(N² log N) → O(N log N)）。
+    /// </summary>
+    internal IReadOnlyList<EnqueueResult> EnqueueMany(string udid, IReadOnlyList<EnqueueRequest> requests)
+    {
+        if (requests.Count == 0) return Array.Empty<EnqueueResult>();
+
+        var sized = new (long Peak, long Final)[requests.Count];
+        for (var i = 0; i < requests.Count; i++)
+            sized[i] = ComputeSizes(requests[i].FilePath, requests[i].ExpectedUncompressedBytes);
+
+        var results = new EnqueueResult[requests.Count];
+        var list = _queues.GetOrAdd(udid, _ => new List<QueueItem>());
+        lock (GateFor(udid))
+        {
+            var isSuspended = _suspended.ContainsKey(udid);
+            var anyMutated = false;
+            for (var i = 0; i < requests.Count; i++)
+            {
+                var req = requests[i];
+                var (peakBytes, finalBytes) = sized[i];
+                var r = EnqueueCoreLocked(
+                    udid, list, isSuspended,
+                    req.Kind, req.BundleId, req.FilePath, req.PackageKey, req.PackageVersion,
+                    req.ExpectedUncompressedBytes, peakBytes, finalBytes,
+                    req.PackageMinOs, req.HadInstalledBefore, req.PackageDisplayName,
+                    req.PackageOriginText, req.PackageDeviceFamilyText, req.ForceInstall);
+                results[i] = r;
+                if (r.Disposition is EnqueueDisposition.Added or EnqueueDisposition.Reset)
+                    anyMutated = true;
             }
 
-            var item = new QueueItem
-            {
-                Udid = udid,
-                Kind = kind,
-                BundleId = bundleId,
-                FilePath = filePath,
-                PackageKey = packageKey,
-                PackageVersion = packageVersion,
-                ExpectedUncompressedBytes = expectedUncompressedBytes,
-                PackageMinOs = packageMinOs,
-                PackageDisplayName = packageDisplayName,
-                PackageOriginText = packageOriginText,
-                PackageDeviceFamilyText = packageDeviceFamilyText,
-                ForceInstall = forceInstall,
-                OrderIndex = NextOrderIndex(list),
-                PeakBytes = peakBytes,
-                FinalBytes = finalBytes,
-                HadInstalledBefore = hadInstalledBefore,
-                Status = _suspended.ContainsKey(udid) ? QueueStatus.Suspended : QueueStatus.Pending,
-                Note = _suspended.ContainsKey(udid) ? Strings.Queue_Note_Suspended : null,
-                AutoRetryCount = 1,
-            };
-            list.Add(item);
-            ReorderPending(list);
-            return new EnqueueResult(item, EnqueueDisposition.Added, item.Status);
+            if (anyMutated)
+                ReorderPending(list);
         }
+
+        return results;
+    }
+
+    private EnqueueResult EnqueueCoreLocked(
+        string udid,
+        List<QueueItem> list,
+        bool isSuspended,
+        JobKind kind,
+        string bundleId,
+        string? filePath,
+        string? packageKey,
+        string? packageVersion,
+        long? expectedUncompressedBytes,
+        long peakBytes,
+        long finalBytes,
+        string? packageMinOs,
+        bool? hadInstalledBefore,
+        string? packageDisplayName,
+        string? packageOriginText,
+        string? packageDeviceFamilyText,
+        bool forceInstall)
+    {
+        Interlocked.Increment(ref _version);
+        // 2026-11-02 用户定：**一个包（BundleId）在队列里只有一行**——
+        // 同 bundle 的安装/卸载互相复用同一行（卸载会覆盖原来的"安装成功"行，而不是新增）。
+        var existing = list.FirstOrDefault(x =>
+            string.Equals(x.BundleId, bundleId, StringComparison.OrdinalIgnoreCase));
+
+        if (existing is not null)
+        {
+            if (existing.Status.IsInFlight())
+            {
+                // 在飞：一律不动（不改状态 / 不挪队列 / 不覆盖 WasInterrupted），交给调用方提示
+                return new EnqueueResult(existing, EnqueueDisposition.AlreadyRunning, existing.Status);
+            }
+
+            // 审查 B2 修复（2026-11-03）：同一个包安装/卸载**互相覆盖**会造成语义突变
+            // （"待安装"被改成"卸载"，路径/版本被清空）。还没结束的异类任务一律不动，让调用方提示。
+            if (existing.Kind != kind && !existing.Status.IsFinished())
+            {
+                return new EnqueueResult(existing, EnqueueDisposition.KindConflict, existing.Status);
+            }
+
+            // upsert：重置状态 + 排到队尾，不新增行（07 §3.5）；Kind/路径也一起换成这次要做的任务
+            existing.Kind = kind;
+            existing.FilePath = filePath;
+            existing.PackageKey = packageKey;
+            existing.AutoRetryCount = 1;
+            existing.Status = isSuspended ? QueueStatus.Suspended : QueueStatus.Pending;
+            existing.Note = isSuspended ? Strings.Queue_Note_Suspended : null;
+            existing.Percent = 0;
+            existing.InstallPercent = 0;
+            existing.WasInterrupted = false;
+            existing.SuspendedByDisconnect = false;
+            existing.AutoRetrySuppressed = false;
+            existing.ExpectedUncompressedBytes = expectedUncompressedBytes;   // 重新解析过就带上新值
+            existing.PeakBytes = peakBytes;
+            existing.FinalBytes = finalBytes;
+            // 审查 P1-1：这些"每次运行"的状态必须重置，否则二次取消上传会被当成"已进入安装段 → 装完再卸载"
+            existing.Uploading = true;
+            existing.CancelAfterInstall = false;
+            existing.ItemCts = null;
+            existing.HadInstalledBefore = hadInstalledBefore;
+            // 复审 B2：同路径重入队（比如包被换版本）必须刷新，否则泵内用旧 MinOs / 旧版本比对
+            existing.PackageVersion = packageVersion;
+            existing.PackageMinOs = packageMinOs;
+            existing.PackageDisplayName = packageDisplayName;
+            existing.PackageOriginText = packageOriginText;
+            existing.PackageDeviceFamilyText = packageDeviceFamilyText;
+            existing.ForceInstall = forceInstall;
+            existing.OrderIndex = NextOrderIndex(list, except: existing);
+            return new EnqueueResult(existing, EnqueueDisposition.Reset, existing.Status);
+        }
+
+        var item = new QueueItem
+        {
+            Udid = udid,
+            Kind = kind,
+            BundleId = bundleId,
+            FilePath = filePath,
+            PackageKey = packageKey,
+            PackageVersion = packageVersion,
+            ExpectedUncompressedBytes = expectedUncompressedBytes,
+            PackageMinOs = packageMinOs,
+            PackageDisplayName = packageDisplayName,
+            PackageOriginText = packageOriginText,
+            PackageDeviceFamilyText = packageDeviceFamilyText,
+            ForceInstall = forceInstall,
+            OrderIndex = NextOrderIndex(list),
+            PeakBytes = peakBytes,
+            FinalBytes = finalBytes,
+            HadInstalledBefore = hadInstalledBefore,
+            Status = isSuspended ? QueueStatus.Suspended : QueueStatus.Pending,
+            Note = isSuspended ? Strings.Queue_Note_Suspended : null,
+            AutoRetryCount = 1,
+        };
+        list.Add(item);
+        return new EnqueueResult(item, EnqueueDisposition.Added, item.Status);
     }
 
     /// <summary>
@@ -1339,9 +1413,36 @@ internal sealed class QueueService
         }
         catch (Exception ex)
         {
-            // 单设备异常只影响该设备（硬约束 #3）
+            // 单设备异常只影响该设备（硬约束 #3）；若当前条目尚未进入终态，必须落地为 Failed，避免永久卡在执行中状态。
+            var errorNote = Strings.Format(nameof(Strings.Queue_Note_ErrorFormat), ex.Message);
+            if (current is not null)
+            {
+                JobKind failedKind = default;
+                string failedBundleId = "";
+                var transitioned = false;
+                lock (GateFor(udid))
+                {
+                    if (!current.Status.IsFinished())
+                    {
+                        current.Status = QueueStatus.Failed;
+                        current.Note = errorNote;
+                        current.WasInterrupted = false;
+                        current.ItemCts = null;
+                        failedKind = current.Kind;
+                        failedBundleId = current.BundleId;
+                        Interlocked.Increment(ref _version);
+                        transitioned = true;
+                    }
+                }
+
+                if (transitioned)
+                {
+                    _events.Report(new JobStatusEvent(udid, current.Id, QueueStatus.Failed, errorNote, failedBundleId, failedKind));
+                }
+            }
+
             LogError(udid, $"队列出现问题：{ex.Message}");
-            RaiseRunState(udid, QueueRunState.Idle, Strings.Format(nameof(Strings.Queue_Note_ErrorFormat), ex.Message));
+            RaiseRunState(udid, QueueRunState.Idle, errorNote);
         }
         finally
         {
@@ -1391,8 +1492,7 @@ internal sealed class QueueService
             isSuspended = false;
             next = list
                 .Where(x => x.Status == QueueStatus.Pending)
-                .OrderBy(x => x.OrderIndex)
-                .FirstOrDefault();
+                .MinBy(x => x.OrderIndex);
             if (next is null) return false;
 
             next.Status = QueueStatus.VerifyDevice;
@@ -2291,24 +2391,23 @@ internal sealed class QueueService
     private void RaiseRunState(string udid, QueueRunState state, string? note)
         => _events.Report(new DeviceRunStateEvent(udid, state, note));
 
+    private static readonly string[] ByteUnits = ["B", "KB", "MB", "GB"];
+
     private static string DisplayName(QueueItem item)
         => item.Kind == JobKind.Install
             ? Path.GetFileName(item.FilePath ?? item.BundleId)
             : item.BundleId;
 
-    private static string Short(string udid) => udid[..Math.Min(8, udid.Length)];
-
-    private static string FormatBytes(long bytes)
+    internal static string FormatBytes(long bytes)
     {
-        string[] units = { "B", "KB", "MB", "GB" };
         double value = bytes;
         var unit = 0;
-        while (value >= 1024 && unit < units.Length - 1)
+        while (value >= 1024 && unit < ByteUnits.Length - 1)
         {
             value /= 1024;
             unit++;
         }
-        return $"{value:0.#} {units[unit]}";
+        return $"{value:0.#} {ByteUnits[unit]}";
     }
 }
 
@@ -2316,22 +2415,22 @@ internal sealed class QueueService
 internal sealed class ThrottledProgress<T> : IProgress<T>
 {
     private readonly Action<T> _sink;
-    private readonly long _intervalTicks;
+    private readonly long _intervalStopwatchTicks;
     private long _lastTicks = -1;
     private readonly object _gate = new();
 
     public ThrottledProgress(Action<T> sink, int intervalMs = 100)
     {
         _sink = sink;
-        _intervalTicks = intervalMs * TimeSpan.TicksPerMillisecond;
+        _intervalStopwatchTicks = Math.Max(0L, (long)(intervalMs * (System.Diagnostics.Stopwatch.Frequency / 1000.0)));
     }
 
     public void Report(T value)
     {
         lock (_gate)
         {
-            var now = DateTime.UtcNow.Ticks;
-            if (_lastTicks >= 0 && now - _lastTicks < _intervalTicks) return;
+            var now = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (_lastTicks >= 0 && now - _lastTicks < _intervalStopwatchTicks) return;
             _lastTicks = now;
         }
         _sink(value);

@@ -1,0 +1,56 @@
+name: ui
+
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ui-tests:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/Directory.Build.props') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: UI Tier Gate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toolkitDir = if (Test-Path 'toolkit') { (Resolve-Path 'toolkit').Path } else { (Resolve-Path 'idevice-toolkit').Path }
+          if (Test-Path 'probe/test_gate.py') {
+            python probe/test_gate.py ui --toolkit-dir "$toolkitDir" --output Detailed
+          } else {
+            dotnet test tests/IdeviceGui.Tests/IdeviceGui.Tests.csproj -c Release --nologo -p:ToolkitDir="$toolkitDir" -- --filter-trait Category=Ui --filter-not-trait Category=Integration --parallel none --output Detailed
+          }
+          if ($LASTEXITCODE -ne 0) {
+            Get-ChildItem 'tests/IdeviceGui.Tests/bin/Release/net10.0-windows/TestResults' -Filter '*.log' -ErrorAction SilentlyContinue | ForEach-Object {
+              Write-Host "=== $($_.Name) ==="
+              Get-Content $_.FullName
+            }
+            exit $LASTEXITCODE
+          }
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ui-test-results
+          path: tests/IdeviceGui.Tests/bin/Release/net10.0-windows/TestResults/
+          if-no-files-found: ignore

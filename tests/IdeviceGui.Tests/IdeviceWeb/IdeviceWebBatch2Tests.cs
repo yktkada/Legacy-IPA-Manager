@@ -170,10 +170,16 @@ public sealed class IdeviceWebBatch2Tests
             }), ct);
             Assert.Equal(HttpStatusCode.Unauthorized, unauthOta.StatusCode);
 
-            // 6. Login via PIN -> open detail -> extract CSRF -> request OTA -> validate manifest.plist + app.ipa.
+            // 6. Fetch login CSRF token from detail login form, then login via PIN -> extract CSRF -> request OTA -> validate manifest.plist + app.ipa.
+            var loginFormHtml = await client.GetStringAsync("/library/10", ct);
+            var loginCsrfMatch = Regex.Match(loginFormHtml, "name=\"csrf\" value=\"([^\"]+)\"");
+            Assert.True(loginCsrfMatch.Success);
+            var loginCsrf = WebUtility.HtmlDecode(loginCsrfMatch.Groups[1].Value);
+
             var loginResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["pin"] = security.CurrentPin,
+                ["csrf"] = loginCsrf,
                 ["returnUrl"] = "/library/10"
             }), ct);
             Assert.Equal(HttpStatusCode.Redirect, loginResp.StatusCode);

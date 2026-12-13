@@ -39,7 +39,7 @@ public enum LibraryBundleDisplayMode
 /// </summary>
 internal sealed partial class LibraryView
 {
-    private readonly List<LibraryRow> _rows = new();        // 库行（Packages）
+    private List<LibraryRow> _rows = new();        // 库行（Packages）
     private readonly List<LibraryRow> _transient = new();   // 「添加 IPA…」的临时行（未入库，见进度 §5.1 1.1）
     private readonly HashSet<string> _collapsed = new(StringComparer.OrdinalIgnoreCase);
 
@@ -53,14 +53,14 @@ internal sealed partial class LibraryView
     /// 组行状态要按成员聚合（2026-11-02），但组**收起时成员不在网格行序列里**，
     /// 只看界面行会让收起的组永远算不出状态（踩坑 C34）——所以 Build 时把成员记下来复用。
     /// </summary>
-    private readonly Dictionary<string, List<LibraryRow>> _groupMembers = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<long, LibraryRow> _byId = new();
+    private Dictionary<string, List<LibraryRow>> _groupMembers = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<long, LibraryRow> _byId = new();
     private long _groupRowSeq;
 
     // ── B1 三段缓存（2026-11-04）────────────────────────────────────────────
     // ① filter+sort 缓存；② group 快照缓存；③ assemble 只拼引用。
     // 展开/收起走 ToggleGroupFast，不经过 Build。
-    private readonly List<LibraryRow> _sortedMaster = new();      // B2：全量已排序主序列（搜索只过滤、不重排）
+    private List<LibraryRow> _sortedMaster = new();      // B2：全量已排序主序列（搜索只过滤、不重排）
 
     // C-全量预热（2026-11-04）：8 个排序字段 × 2 方向的行下标索引；扫描完成且数据变化时后台重建。
     // 不含 State：状态文本随队列/已装标记变化，不是纯库字段，索引会频繁失效。
@@ -79,11 +79,11 @@ internal sealed partial class LibraryView
 
     /// <summary>当前数据版本下是否有可用的预热索引。</summary>
     internal bool HasValidPrefetch => _prefetchVersion == _dataVersion && _prefetchIndexes.Count > 0;
-    private readonly HashSet<LibraryRow> _filteredSet = new();
-    private readonly List<LibraryRow> _filteredSorted = new();    // 主序列按过滤集合收窄后的结果
-    private readonly Dictionary<string, GroupSnapshot> _groupSnapshots = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, LibraryRow> _groupRows = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, int> _groupIndex = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<LibraryRow> _filteredSet = new();
+    private List<LibraryRow> _filteredSorted = new();    // 主序列按过滤集合收窄后的结果
+    private Dictionary<string, GroupSnapshot> _groupSnapshots = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, LibraryRow> _groupRows = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, int> _groupIndex = new(StringComparer.OrdinalIgnoreCase);
     private List<LibraryRow> _lastAssembled = new();
     private string _sigFilter = "";
     private HashSet<long>? _groupRowIds;
@@ -94,6 +94,7 @@ internal sealed partial class LibraryView
     private string _sigGroup = "";
     private long _dataVersion;
     private long _stage1Version;
+    private long _lastFilteredSortedStage1Version = -1;
     private long _filterVersion;
     private long _lastGroupFilterVersion = -1;
     private long _lastGroupDataVersion = -1;
@@ -101,7 +102,7 @@ internal sealed partial class LibraryView
     private long _groupRowsVersion = -1;
 
     /// <summary>组的派生内容快照：成员引用没变、数据版本没变时直接复用，避免每轮重算版本范围/架构并集。</summary>
-    private sealed class GroupSnapshot
+    internal sealed class GroupSnapshot
     {
         public List<LibraryRow> Members = new();
         public string Name = "";
@@ -257,6 +258,135 @@ internal sealed partial class LibraryView
     internal IReadOnlyList<LibraryRow> GroupMembers(string bundleId)
         => _groupMembers.TryGetValue(bundleId, out var members) ? members : Array.Empty<LibraryRow>();
 
+    /// <summary>后台线程预构造结果（首次空表装载用，避免 UI 线程构造十万个 LibraryRow 假死，P1-1）。</summary>
+    internal sealed record PreparedRows(
+        List<LibraryRow> Rows,
+        Dictionary<long, LibraryRow> ById,
+        LibraryBundleDisplayMode BundleMode);
+
+    /// <summary>纯后台线程安全构造库行集合（不触碰任何已绑定 UI 对象）。</summary>
+    internal static PreparedRows PrepareRowsForEmptyView(
+        IReadOnlyList<PackageRow> rows,
+        LibraryBundleDisplayMode bundleMode)
+    {
+        var showOther = bundleMode == LibraryBundleDisplayMode.Off;
+        var list = new List<LibraryRow>(rows.Count);
+        var byId = new Dictionary<long, LibraryRow>(rows.Count);
+        foreach (var row in rows)
+        {
+            if (byId.TryGetValue(row.Id, out var existing))
+            {
+                existing.UpdateFrom(row);
+                continue;
+            }
+
+            var created = new LibraryRow
+            {
+                Id = row.Id,
+                FilePath = row.FilePath,
+                FileName = row.FileName,
+                ShowOtherVersionTick = showOther,
+            };
+            created.UpdateFrom(row);
+            byId[row.Id] = created;
+            list.Add(created);
+        }
+
+        return new PreparedRows(list, byId, bundleMode);
+    }
+
+    /// <summary>
+    /// UI 线程 O(1) 接管后台预构造的行集合（默认仅在视图当前无库行时直接接管；
+    /// <paramref name="allowReplacePreview"/> 为 true 时允许替换阶段 1 预览行并迁移其勾选/已解码图标；
+    /// 否则安全回退到 <see cref="ReplaceAll"/>）。
+    /// </summary>
+    internal bool TryAdoptPreparedRows(
+        PreparedRows prepared,
+        IReadOnlyList<PackageRow> sourceRows,
+        bool allowReplacePreview = false)
+    {
+        if (_rows.Count != 0 && !allowReplacePreview) return false;
+        BumpDataVersion();
+        DropTransientFor(sourceRows);
+
+        if (_rows.Count != 0)
+        {
+            foreach (var prev in _rows)
+            {
+                if (!prepared.ById.TryGetValue(prev.Id, out var next)) continue;
+                if (prev.IsMultiSelected) next.IsMultiSelected = true;
+                if (prev.Icon is not null && string.Equals(prev.IconKey, next.IconKey, StringComparison.Ordinal))
+                    next.Icon = prev.Icon;
+            }
+        }
+
+        var showOther = _bundleMode == LibraryBundleDisplayMode.Off;
+        if (prepared.BundleMode != _bundleMode)
+        {
+            foreach (var item in prepared.Rows) item.ShowOtherVersionTick = showOther;
+        }
+        // 真正 O(1) 引用接管，避免 100k 行在 UI 线程逐条 AddRange + Dictionary 扩容拷贝（P2-14）。
+        _rows = prepared.Rows;
+        _byId = prepared.ById;
+        return true;
+    }
+
+    /// <summary>
+    /// A2 增量合并（P2-11）：仅按 <c>Id</c> 原地更新/追加/删除变更行，不重扫全库，保留选中、多选与已解码图标。
+    /// </summary>
+    public bool ApplyDelta(IReadOnlyList<PackageRow> upserted, IReadOnlyCollection<long>? deletedIds = null)
+    {
+        var changed = false;
+        if (upserted.Count > 0)
+        {
+            DropTransientFor(upserted);
+            var showOther = _bundleMode == LibraryBundleDisplayMode.Off;
+            for (var i = 0; i < upserted.Count; i++)
+            {
+                var row = upserted[i];
+                if (_byId.TryGetValue(row.Id, out var existing))
+                {
+                    existing.UpdateFrom(row);
+                    changed = true;
+                    continue;
+                }
+
+                var created = new LibraryRow
+                {
+                    Id = row.Id,
+                    FilePath = row.FilePath,
+                    FileName = row.FileName,
+                    ShowOtherVersionTick = showOther,
+                };
+                created.UpdateFrom(row);
+                _byId[row.Id] = created;
+                _rows.Add(created);
+                changed = true;
+            }
+        }
+
+        if (deletedIds is { Count: > 0 })
+        {
+            HashSet<long>? removeSet = null;
+            foreach (var id in deletedIds)
+            {
+                if (_byId.Remove(id))
+                {
+                    removeSet ??= new HashSet<long>();
+                    removeSet.Add(id);
+                }
+            }
+            if (removeSet is not null)
+            {
+                _rows.RemoveAll(r => removeSet.Contains(r.Id));
+                changed = true;
+            }
+        }
+
+        if (changed) BumpDataVersion();
+        return changed;
+    }
+
     /// <summary>库行原地同步：按 `Packages.Id` 复用对象，**不整表重建**（硬约束 #8）。</summary>
     public void ReplaceAll(IReadOnlyList<PackageRow> rows)
     {
@@ -364,10 +494,6 @@ internal sealed partial class LibraryView
         if (paths.Count == 0) return;
         _transient.RemoveAll(row => paths.Contains(row.FilePath));
     }
-
-    public bool ContainsPath(string path) =>
-        _rows.Any(r => string.Equals(r.FilePath, path, StringComparison.OrdinalIgnoreCase)) ||
-        _transient.Any(r => string.Equals(r.FilePath, path, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>移除文件已不存在的临时行（清理缺失记录时同步清理）。</summary>
     internal IReadOnlyList<string> GetTransientFilePaths() =>
@@ -496,11 +622,16 @@ internal sealed partial class LibraryView
             _stage1Version++;
         }
 
-        // 主序列按过滤集合收窄（保持已排序顺序）：50k 行只是 n 次 HashSet 查询 + 引用追加。
-        _filteredSorted.Clear();
-        foreach (var row in _sortedMaster)
+        // 主序列按过滤集合收窄（保持已排序顺序）：50k 行只是 n 次 HashSet 查询 + 引用追加；仅 stage1 变化时重建。
+        if (_lastFilteredSortedStage1Version != _stage1Version)
         {
-            if (_filteredSet.Contains(row)) _filteredSorted.Add(row);
+            _filteredSorted.Clear();
+            foreach (var row in _sortedMaster)
+            {
+                if (_filteredSet.Contains(row)) _filteredSorted.Add(row);
+            }
+
+            _lastFilteredSortedStage1Version = _stage1Version;
         }
     }
 
@@ -574,18 +705,6 @@ internal sealed partial class LibraryView
         _lastGroupBundleMode = _bundleMode;
         _lastGroupFilterVersion = _filterVersion;
         _lastGroupDataVersion = _dataVersion;
-    }
-
-    private static bool MembersEqual(List<LibraryRow> left, List<LibraryRow> right)
-    {
-        if (ReferenceEquals(left, right)) return true;
-        if (left.Count != right.Count) return false;
-        for (var i = 0; i < left.Count; i++)
-        {
-            if (!ReferenceEquals(left[i], right[i])) return false;
-        }
-
-        return true;
     }
 
     /// <summary>B1 第③段：拼装。永远执行，只做引用拷贝 + 标记位赋值，不做字符串计算。</summary>
@@ -958,32 +1077,7 @@ internal sealed partial class LibraryView
     private void SortFiles(List<LibraryRow> files)
         => SortRowListFast(files, Sort, GetPrefetchNameAscIfValid(), CancellationToken.None);
 
-    /// <summary>
-    /// 快照比较器（后台预热用）：与 <see cref="CompareRows"/> **必须逐条保持一致**（同一 switch/同值 fallback），
-    /// 由 <c>LibraryViewPrefetchTests</c> 对 8 字段 × 2 方向做逐行等价校验兜底。
-    /// </summary>
-    private static int ComparePrefetchRows(PrefetchRow left, PrefetchRow right, LibrarySortField field, bool descending)
-    {
-        var direction = descending ? -1 : 1;
-        var primary = field switch
-        {
-            LibrarySortField.AppSize => left.AppSize.CompareTo(right.AppSize),
-            LibrarySortField.FileSize => left.FileSize.CompareTo(right.FileSize),
-            LibrarySortField.Name => AlphabetBuckets.CompareNames(left.Name, right.Name),
-            LibrarySortField.Version => CompareVersion(left.Version, right.Version),
-            LibrarySortField.MinOs => CompareVersion(left.MinOs, right.MinOs),
-            LibrarySortField.DeviceFamily => string.Compare(left.DeviceFamilyText, right.DeviceFamilyText, StringComparison.Ordinal),
-            LibrarySortField.BundleId => string.Compare(left.BundleId, right.BundleId, StringComparison.OrdinalIgnoreCase),
-            LibrarySortField.Arch => string.Compare(left.Arch, right.Arch, StringComparison.Ordinal),
-            _ => 0,
-        };
-
-        if (primary != 0) return primary * direction;
-        var byName = AlphabetBuckets.CompareNames(left.Name, right.Name);
-        return byName != 0 ? byName : left.Id.CompareTo(right.Id);
-    }
-
-    /// <summary>排序比较器（SortFiles 与后台索引共用，保证语义完全一致）。</summary>
+    /// <summary>排序比较器（SortFiles 与后台索引共用，预取排序与 UI 排序等价性由 LibraryViewPrefetchTests 校验）。</summary>
     private static int CompareRows(LibraryRow left, LibraryRow right, LibrarySortField field, bool descending)
     {
         var direction = descending ? -1 : 1;

@@ -3,12 +3,43 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:IdeviceGui.Views"
         xmlns:res="clr-namespace:IdeviceGui.Resources"
-        xmlns:theme="clr-namespace:IdeviceShared"
+        xmlns:theme="clr-namespace:IdeviceShared;assembly=IdeviceShared.Wpf"
         Title="Legacy IPA Manager" Height="760" Width="1180" MinHeight="720"
         Icon="pack://application:,,,/IdeviceGui;component/app.ico"
         WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+
+        <DataTemplate x:Key="StatusHistoryPopupContentTemplate">
+            <ContentControl Style="{DynamicResource Theme_StatusPopupBorderStyle}" MinWidth="340" MaxWidth="660" MaxHeight="280">
+                <StackPanel>
+                    <TextBlock Text="{x:Static res:Strings.Main_Status_HistoryTitle}"
+                               FontWeight="Bold" FontSize="12" Margin="0,0,0,6" />
+                    <ScrollViewer x:Name="StatusHistoryScrollViewer" VerticalScrollBarVisibility="Auto" MaxHeight="225">
+                        <ItemsControl ItemsSource="{Binding StatusHistory}"
+                                      Focusable="False" IsHitTestVisible="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayText}"
+                                               TextWrapping="Wrap" Margin="0,2" FontSize="12">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource Theme_SuccessTextBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsErrorNotice}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource Theme_ErrorTextBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </StackPanel>
+            </ContentControl>
+        </DataTemplate>
 
         <Style x:Key="LibraryRowStyle" TargetType="DataGridRow">
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -293,31 +324,13 @@
                     Height="{DynamicResource Theme_ToolbarControlHeight}" Padding="12,0" Margin="8,0,0,0"
                     ToolTip="{x:Static res:Strings.Main_Toolbar_SettingsToolTip}" />
 
-            <!-- 「更多 ▾」紧跟按钮（留更大间距、不贴最右）；无在线/选中设备时隐藏 -->
+            <!-- 「更多 ▾」紧跟按钮（留更大间距、不贴最右）；无在线/选中设备时隐藏；右键菜单首次点击时懒构建 -->
             <Button x:Name="MoreDeviceButton" Content="▾" Padding="8,2" Margin="24,0,0,0"
                     VerticalAlignment="Center" FontSize="12"
                     Visibility="{Binding HasSelectedDevice, Converter={StaticResource BoolToVisibility}}"
                     AutomationProperties.AutomationId="MoreDeviceButton"
                     Click="OnMoreDeviceInfoClick"
-                    ToolTip="{x:Static res:Strings.Main_Device_MoreInfoToolTip}">
-                <Button.ContextMenu>
-                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
-                                 Placement="Bottom">
-                        <!-- 菜单 = 单列「值 + 点击复制」：信息行只读，其余点一下写剪贴板（2026-11-01 用户定；复制不提示） -->
-                        <MenuItem Header="{Binding SelectedDevice.Device.UsageMenuText}" IsEnabled="False" />
-                        <MenuItem Header="{Binding SelectedDevice.Device.HealthMenuText}" IsEnabled="False" />
-                        <MenuItem Header="{Binding SelectedDevice.Device.ManufacturerMenuText}" IsEnabled="False" />
-                        <MenuItem Header="{Binding SelectedDevice.Device.BatterySerialMenuText}" IsEnabled="False" />
-                        <Separator />
-                        <MenuItem Header="{Binding SelectedDevice.Device.EcidHexMenuText}" Click="OnCopyDeviceEcidHex" />
-                        <MenuItem Header="{Binding SelectedDevice.Device.EcidDecimalMenuText}" Click="OnCopyDeviceEcidDecimal" />
-                        <MenuItem Header="{Binding SelectedDevice.Device.SerialMenuText}" Click="OnCopyDeviceSerial" />
-                        <MenuItem Header="{Binding SelectedDevice.Device.UdidMenuText}" Click="OnCopyDeviceUdid" />
-                        <MenuItem Header="{Binding SelectedDevice.Device.ModelNumberMenuText}" Click="OnCopyDeviceModelNumber" />
-                        <MenuItem Header="{Binding SelectedDevice.Device.HardwareModelMenuText}" Click="OnCopyDeviceHardwareModel" />
-                    </ContextMenu>
-                </Button.ContextMenu>
-            </Button>
+                    ToolTip="{x:Static res:Strings.Main_Device_MoreInfoToolTip}" />
 
             <!-- 颜色色块（只有 hex 时显示） + 设备信息文本 -->
             <Border Width="12" Height="12" CornerRadius="2" Margin="10,0,0,0" VerticalAlignment="Center"
@@ -480,34 +493,7 @@
                    theme:ThemeEffects.PopupPassThrough="True"
                    IsOpen="{Binding Path=IsChecked, ElementName=StatusHistoryButton, Mode=TwoWay}"
                    AllowsTransparency="True">
-                <ContentControl Style="{DynamicResource Theme_StatusPopupBorderStyle}" MinWidth="340" MaxWidth="660" MaxHeight="280">
-                    <StackPanel>
-                        <TextBlock Text="{x:Static res:Strings.Main_Status_HistoryTitle}"
-                                   FontWeight="Bold" FontSize="12" Margin="0,0,0,6" />
-                        <ScrollViewer x:Name="StatusHistoryScrollViewer" VerticalScrollBarVisibility="Auto" MaxHeight="225">
-                            <ItemsControl ItemsSource="{Binding StatusHistory}"
-                                          Focusable="False" IsHitTestVisible="False">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding DisplayText}"
-                                                   TextWrapping="Wrap" Margin="0,2" FontSize="12">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="{DynamicResource Theme_SuccessTextBrush}" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsErrorNotice}" Value="True">
-                                                            <Setter Property="Foreground" Value="{DynamicResource Theme_ErrorTextBrush}" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
-                    </StackPanel>
-                </ContentControl>
+                <ContentPresenter x:Name="StatusHistoryPopupHost" Content="{Binding}" />
             </Popup>
             <TextBlock x:Name="StatusText"
                        Grid.Column="1"
@@ -561,15 +547,8 @@
                                         Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
                                         theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Library}"
                                         Tag="Active" Click="OnLibraryModeClick"
-                                        ToolTip="{x:Static res:Strings.Main_Library_ModeTitle}">
-                                    <Button.ContextMenu>
-                                        <ContextMenu>
-                                            <MenuItem Header="{x:Static res:Strings.Main_Library_RowHeightSmall}" Click="OnRowHeightSmall" />
-                                            <MenuItem Header="{x:Static res:Strings.Main_Library_RowHeightMedium}" Click="OnRowHeightMedium" />
-                                            <MenuItem Header="{x:Static res:Strings.Main_Library_RowHeightLarge}" Click="OnRowHeightLarge" />
-                                        </ContextMenu>
-                                    </Button.ContextMenu>
-                                </Button>
+                                        ContextMenuOpening="OnLibraryModeContextMenuOpening"
+                                        ToolTip="{x:Static res:Strings.Main_Library_ModeTitle}" />
                                 <Button Grid.Column="1" x:Name="DeviceAppsModeButton" Content="{x:Static res:Strings.Main_DeviceApps_ModeTitle}"
                                         Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
                                         theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.DeviceApps}"
@@ -669,44 +648,7 @@
                                         Style="{DynamicResource Theme_SubtleButtonStyle}"
                                         Content="▾" Width="20" Height="22" Padding="0"
                                         VerticalAlignment="Center" FontSize="10"
-                                        Click="OnSearchOptionsClick" ToolTip="{x:Static res:Strings.Main_Library_SearchOptionsToolTip}">
-                                    <Button.ContextMenu>
-                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                    <MenuItem Header="{x:Static res:Strings.Main_Column_Name}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsName, Mode=TwoWay}" />
-                                    <MenuItem Header="BundleId" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsBundleId, Mode=TwoWay}" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Library_SearchFieldFileName}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsFileName, Mode=TwoWay}" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Column_Version}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsVersion, Mode=TwoWay}" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Column_MinOs}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsMinOs, Mode=TwoWay}" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Column_DeviceFamily}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsDeviceFamily, Mode=TwoWay}" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Column_Origin}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsOrigin, Mode=TwoWay}" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Column_Arch}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsArch, Mode=TwoWay}" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Column_State}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsState, Mode=TwoWay}" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Column_AppSize}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsAppSize, Mode=TwoWay}" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Column_FileSize}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsFileSize, Mode=TwoWay}" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Column_FilePath}" IsCheckable="True" StaysOpenOnClick="True"
-                                              IsChecked="{Binding SearchScope.IsFilePath, Mode=TwoWay}" />
-                                    <Separator />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Search_MatchMode}" IsEnabled="False" />
-                                    <MenuItem x:Name="ModeContains" Header="{x:Static res:Strings.Main_Search_ModeContains}" IsCheckable="True" StaysOpenOnClick="True"
-                                              Click="OnSearchModeContains" />
-                                    <MenuItem x:Name="ModePrefix" Header="{x:Static res:Strings.Main_Search_ModePrefix}" IsCheckable="True" StaysOpenOnClick="True"
-                                              Click="OnSearchModePrefix" />
-                                    <MenuItem x:Name="ModeExact" Header="{x:Static res:Strings.Main_Search_ModeExact}" IsCheckable="True" StaysOpenOnClick="True"
-                                              Click="OnSearchModeExact" />
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                                </Button>
+                                        Click="OnSearchOptionsClick" ToolTip="{x:Static res:Strings.Main_Library_SearchOptionsToolTip}" />
                             </Grid>
                         </ContentControl>
                         <Border x:Name="LibraryCountBadge" Style="{DynamicResource Theme_CountBadgeStyle}" Margin="{DynamicResource Theme_CountBadgeMargin}">
@@ -767,7 +709,7 @@
                               theme:ThemeEffects.SmartWheelScrolling="True"
                               UseLayoutRounding="True"
                               SnapsToDevicePixels="True"
-                              IsEnabled="{Binding IsLibraryInteractive}"
+                              IsEnabled="{Binding IsLibraryGridInteractive}"
                               ItemsSource="{Binding LibraryRows}"
                               SelectedItem="{Binding SelectedLibraryRow, Mode=TwoWay}"
                               AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
@@ -782,6 +724,8 @@
                               VirtualizingPanel.IsVirtualizing="True"
                               VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.ScrollUnit="Item"
+                              VirtualizingPanel.CacheLength="20,40"
+                              VirtualizingPanel.CacheLengthUnit="Item"
                               SelectionChanged="OnLibrarySelectionChanged"
                               Sorting="OnLibrarySorting"
                               ColumnReordering="OnLibraryColumnReordering"
@@ -917,7 +861,7 @@
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock Text="{Binding OverlayProgressText}" FontSize="14" Foreground="{DynamicResource Theme_TextSecondaryBrush}"
                                        HorizontalAlignment="Center" />
-                            <ProgressBar IsIndeterminate="True" Width="260" Height="4" Margin="0,12,0,0" />
+                            <ProgressBar IsIndeterminate="{Binding IsLibraryScanOverlayVisible}" Width="260" Height="4" Margin="0,12,0,0" />
                             <Button x:Name="StopAndSaveScanButton"
                                     Content="{x:Static res:Strings.Main_Scan_StopAndSave}"
                                     Style="{DynamicResource Theme_ToolbarButtonStyle}"

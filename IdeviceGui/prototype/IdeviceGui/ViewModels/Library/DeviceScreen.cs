@@ -215,9 +215,6 @@ internal static class DeviceScreen
             : null;
     }
 
-    public static bool IsIpadProduct(string? productType) =>
-        (productType ?? "").Trim().StartsWith("iPad", StringComparison.OrdinalIgnoreCase);
-
     public static int Rank(ScreenTier tier) => tier switch
     {
         ScreenTier.Og35 => 1,

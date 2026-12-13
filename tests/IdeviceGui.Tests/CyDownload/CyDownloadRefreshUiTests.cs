@@ -752,6 +752,7 @@ public sealed class CyDownloadRefreshNonUiTests
 }
 
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class CyDownloadRefreshUiSmokeTests
 {
     public static IEnumerable<object[]> ThemeAndCultureCombinations()
@@ -1072,6 +1073,128 @@ public sealed class CyDownloadRefreshUiSmokeTests
             threadDispatcher?.BeginInvokeShutdown(DispatcherPriority.Send);
             Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
             Assert.Fail("STA UI smoke timed out after 60 seconds.");
+        }
+
+        Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
+        if (captured is not null)
+            throw new Xunit.Sdk.XunitException($"STA UI smoke failed: {captured}");
+    }
+
+    [Fact]
+    public void SettingsWindow_ApplyButton_ShowsFeedback_TracksDirty_And_CancelPreservesAppliedSettings()
+    {
+        using var ws = new CyTestWorkspace("cyd-settings-apply-cancel");
+        var prevData = Environment.GetEnvironmentVariable(AppPaths.DataDirectoryEnvVar);
+        Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, ws.Full("cydownload"));
+
+        Exception? captured = null;
+        Dispatcher? threadDispatcher = null;
+        var thread = new Thread(() =>
+        {
+            threadDispatcher = Dispatcher.CurrentDispatcher;
+            try
+            {
+                using var _ = CyStrings.UseCultureScope(CultureInfo.GetCultureInfo("zh-CN"));
+                var cfg = new ThemeConfig(ThemeConfig.StyleFluent, ThemeConfig.ColorLight, false, false).Normalize();
+                var prevTheme = CyDownloadRefresh.Views.AppTheme.SetActiveConfigForTesting(cfg);
+                try
+                {
+                    using var db = ArchiveDatabase.Open(Path.Combine(ws.Root, "cydownload", "archive.db"));
+                    var repo = new PackageRepository(db);
+                    using var log = new FileLog(Path.Combine(ws.Root, "logs", "cydownload.log"));
+                    using var vm = new CyDownloadMainViewModel(db, repo, new AppSettings
+                    {
+                        ThemeStyle = ThemeConfig.StyleFluent,
+                        ColorMode = ThemeConfig.ColorLight,
+                        MicaEnabled = false,
+                        Language = "zh-CN",
+                    }, log);
+
+                    var settingsWin = new CyDownloadRefresh.Views.SettingsWindow(vm, initialTabIndex: 0)
+                    {
+                        Left = -32000,
+                        Top = -32000,
+                        ShowInTaskbar = false,
+                        ShowActivated = false,
+                    };
+                    CyDownloadRefresh.Views.AppTheme.EnsureForWindow(settingsWin, cfg);
+                    try
+                    {
+                        settingsWin.Show();
+                        PumpDispatcher(TimeSpan.FromMilliseconds(40));
+
+                        Assert.False(settingsWin.ApplyButton.IsEnabled);
+                        Assert.Equal(Visibility.Collapsed, settingsWin.ApplyStatusText.Visibility);
+                        Assert.Equal(CyStrings.Dialog_Cancel, settingsWin.CancelButton.Content);
+
+                        settingsWin.ProductTypeBox.Text = "iPhone6,1";
+                        Assert.True(settingsWin.ApplyButton.IsEnabled);
+
+                        settingsWin.ApplyButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        PumpDispatcher(TimeSpan.FromMilliseconds(30));
+
+                        Assert.True(settingsWin.HasAppliedChanges);
+                        Assert.Equal(Visibility.Visible, settingsWin.ApplyStatusText.Visibility);
+                        Assert.Equal(CyStrings.Settings_Status_Applied, settingsWin.ApplyStatusText.Text);
+                        Assert.False(settingsWin.ApplyButton.IsEnabled);
+                        Assert.Equal(CyStrings.Dialog_Close, settingsWin.CancelButton.Content);
+                        Assert.Equal("iPhone6,1", vm.Settings.Target.ProductType);
+
+                        settingsWin.MaxParallelBox.Text = "5";
+                        Assert.Equal(Visibility.Collapsed, settingsWin.ApplyStatusText.Visibility);
+                        Assert.True(settingsWin.ApplyButton.IsEnabled);
+                        Assert.Equal(CyStrings.Dialog_Cancel, settingsWin.CancelButton.Content);
+
+                        settingsWin.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        PumpDispatcher(TimeSpan.FromMilliseconds(20));
+                        Assert.Equal("iPhone6,1", vm.Settings.Target.ProductType);
+
+                        // P3-6: 关闭干净的设置窗口后触发控件变更事件不应把 _dirty 置为 true
+                        var closedWin = new CyDownloadRefresh.Views.SettingsWindow(vm, initialTabIndex: 0)
+                        {
+                            Left = -32000,
+                            Top = -32000,
+                            ShowInTaskbar = false,
+                            ShowActivated = false,
+                        };
+                        CyDownloadRefresh.Views.AppTheme.EnsureForWindow(closedWin, cfg);
+                        closedWin.Show();
+                        PumpDispatcher(TimeSpan.FromMilliseconds(20));
+                        closedWin.Close();
+                        PumpDispatcher(TimeSpan.FromMilliseconds(20));
+                        closedWin.MergeSameGroupsCheck.IsChecked = !(closedWin.MergeSameGroupsCheck.IsChecked == true);
+                        var dirtyField = typeof(CyDownloadRefresh.Views.SettingsWindow)
+                            .GetField("_dirty", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                        Assert.False((bool)dirtyField.GetValue(closedWin)!);
+                        Assert.False(closedWin.ApplyButton.IsEnabled);
+                    }
+                    finally
+                    {
+                        if (settingsWin.IsVisible)
+                            settingsWin.Close();
+                    }
+                }
+                finally
+                {
+                    CyDownloadRefresh.Views.AppTheme.SetActiveConfigForTesting(prevTheme);
+                }
+            }
+            catch (Exception ex)
+            {
+                captured = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(TimeSpan.FromSeconds(30)))
+        {
+            threadDispatcher?.BeginInvokeShutdown(DispatcherPriority.Send);
+            Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
+            Assert.Fail("CyDownloadRefresh SettingsWindow Apply/Cancel smoke timed out.");
         }
 
         Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);

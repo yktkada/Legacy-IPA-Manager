@@ -1,81 +1,84 @@
 # Legacy IPA Manager for Windows
 
 <p>
-  <img src="assets/manager-icon.png" width="96" alt="Legacy IPA Manager icon" />
-  <img src="assets/index-icon.png" width="96" alt="IdeviceIndex icon" />
+  <img src="assets/manager-icon.png" width="92" alt="Legacy IPA Manager 图标" />
+  <img src="assets/index-icon.png" width="92" alt="IdeviceIndex 图标" />
 </p>
 
-**IPA Library, Compatibility Analyzer & Multi-Device Installer for Legacy iOS Devices**
+**适用于旧版 iOS 设备的离线 IPA 资料库、兼容性筛选与多设备安装工具**
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+**简体中文** | [English](README.en.md) · **v1.3.0** · **[下载 Releases](https://github.com/yktkada/Legacy-IPA-Manager/releases)**
 
-**Documentation:** [User Guide](USER-GUIDE.md) · [使用指南](使用指南.md) · [IdeviceIndex Component README](IdeviceGui/prototype/IdeviceIndex/README.md) · [Release Notes](RELEASE_NOTES.md)
+**文档：** [使用指南](使用指南.md) · [User Guide](USER-GUIDE.md) · [IdeviceIndex 说明](IdeviceGui/prototype/IdeviceIndex/README.md) · [更新日志](CHANGELOG.md) · [发布说明](RELEASE_NOTES.md)
 
-> A C# / WPF (.NET 10) Windows desktop tool built for managing large local `.ipa` collections and installing apps onto jailbroken legacy iOS devices (with AppSync Unified) over USB.
->
-> Unofficial third-party tool. Not affiliated with Apple Inc.
+> 基于 C# / WPF (.NET 10) 的 Windows 桌面工具，用于管理本地 `.ipa` 资料库并通过 USB 向已越狱的旧版 iOS 设备安装应用。非官方第三方工具，与 Apple Inc. 无关。
 
----
-
-## Core Strengths
-
-### 1. Intelligent Multi-Device Installation Queues
-- **True Per-Device Concurrency**: Each connected device runs an independent serial pump with zero cross-device locking — verified installing on 4 devices simultaneously.
-- **Instant Enqueue & Smart Scheduling**: Tasks enqueue instantaneously and sort automatically by **Uninstalls first -> largest `PeakBytes` (`compressed + uncompressed`) descending -> FIFO**.
-- **Pre-Flight Staging & Space Protection**: Uses an isolated `AfcHelper.exe` process to purge `/PublicStaging` and measure real free storage before upload; suspends safely on low space instead of failing mid-install.
-- **Strict 3-Part Verification**: Combines CLI exit code, `stderr` scan, and up to 3 `ideviceinstaller list --xml` readbacks to prevent false successes (including iOS 6/7 exit-code-0 uninstall quirks).
-- **Disconnect Auto-Resume & Safe Cancel**: Automatically pauses on USB disconnect and resumes after a configurable stability window; cancelling during transfer kills the process tree, while cancelling after installation begins waits for completion and automatically uninstalls cleanly.
-
-### 2. High-Scale Library (50,000+ IPAs) & Deep Offline Parsing
-- **Incremental Reconciliation**: SQLite (`WAL`) + NTFS `FileId` / size / mtime tracking; deep-parses `Info.plist`, ZIP uncompressed breakdown, Mach-O architectures (`armv6`-`arm64`), CgBI-restored PNG icons, and package origin (`SC_Info` Original / `embedded.mobileprovision` Re-signed / Decrypted).
-- **Fast Navigation**: Same-`BundleId` grouping, **0-9 / A-Z / #** quick jump bar (with Chinese Pinyin initials), `Shift + Mouse Wheel` horizontal scrolling, user custom groups (`data\groups.json`), per-device library scroll memory, and automatic missing-file detection/dimming.
-
-### 3. Hardware-Accurate Compatibility & Rule Filtering
-- **100% Offline Screen-Tier Analysis**: Extracts highest supported screen tier (`OG 3.5"`, `3.5"`, `4"`, `4.7"`, `iPad Retina`) directly from internal IPA launch images, storyboards, and icon dimensions.
-- **3-State Compatibility & Multi-Group Filter**: Instant switching between **Off / Installable / Adapted** for the active device (`HardwareModel` primary + `ProductType` fallback), plus composable AND/OR advanced filters by version, size, architecture, state, and origin.
-- **Live Installed Matching**: Highlights exact-version matches (green + check) and alternate-version matches (light blue) directly in the library grid.
-
-### 4. Keyboard-First Desktop UX & Portable Isolation
-- **Single-Key Menu & Global Shortcuts**: Left-gutter shortcut badges in context menus (`<Letter>` while open, or `Ctrl + Alt + <Letter>` directly on the grid: `C` copy submenu, `E` reveal in Explorer, `I` force install, `G/W/M/X` groups, `H/D` missing files, `Ctrl + L` toggle log).
-- **Bilingual UI (`Strings.resx`) & Dual Themes**: Seamless English and Simplified Chinese interface switching (`Settings -> Appearance`), Fluent (default, with Win11 Mica) & Classic Legacy visual styles, 3-state same-`BundleId` display (`Collapsed` / `Adjacent` / `Off`), plus live shutdown step progress in the window title bar.
-- **Zero User-Directory Footprint**: Stores databases, icons, and logs strictly inside `<program dir>\data` and `<program dir>\logs` without touching `%APPDATA%` or `%TEMP%`.
-
-> **Companion Suite**: Ships alongside four standalone helper apps in the program folder:
-> - `IdeviceIndex.exe` — offline IPA index browser & SHA-256-verified `aria2c` downloader (HTTPS + `.db.sha256` updates by default; feeds downloaded IPAs into the main library over a local named pipe; see [IdeviceIndex README](IdeviceGui/prototype/IdeviceIndex/README.md)).
-> - `CyDownloadRefresh.exe` — offline Cydia APT repository browser, Debian dependency resolver, content-addressed `.deb` archive pool, and `AutoInstall` exporter.
-> - `SHSHChecker.exe` — standalone SHSH blob lookup companion with headless `--pipe` JSON mode and prefilled GUI queries.
-> - `IdeviceWeb.exe` — LAN companion serving read-only library/OTA installs (with explicit HTTP plaintext notice & optional PIN read gate), local Cydia APT `/repo`, and PIN/CSRF-protected `/remote` index download triggers.
-
----
-
-## Supported Scope & Requirements
-
-| Item | Details |
+| Fluent 深色 | Fluent 浅色 |
 |---|---|
-| **OS** | Windows 10 / 11 (x64) |
-| **Runtime** | .NET 10 Desktop Runtime (users) / .NET 10 SDK (build) + Apple iTunes (for Apple Mobile Device Service; no Apple ID sign-in required) |
-| **Tested Devices** | iPhone 4 (iOS 4.1), iPad 2 (iOS 6.1.3), iPhone 4S (iOS 7.1.1), iPhone 5 (iOS 8.1.2), iPod touch 5 (iOS 8.4.1) |
-| **iOS Scope** | **iOS 4 / 6 / 7 / 8 + iPad** hardware-verified; **iOS 9 / 10 untested** |
+| ![Legacy IPA Manager Fluent 深色主界面](assets/screenshots/main-zh-dark.png) | ![Legacy IPA Manager Fluent 浅色主界面](assets/screenshots/main-zh-light.png) |
 
 ---
 
-## Build & Verify
+## 下载与运行前提
+
+- 从 [Releases](https://github.com/yktkada/Legacy-IPA-Manager/releases) 下载 `.tar.zst` 压缩包（**框架依赖版**需系统预装 .NET 10 桌面运行时；**自包含版**内置运行时，解压即用）。
+- 解压到可写目录后运行 `IdeviceGui.exe`；数据、图标库与日志均保存在程序目录内（不写入 `%APPDATA%` 或 `%TEMP%`）。
+- 电脑需安装 **Apple iTunes**（提供 Apple Mobile Device Service 驱动，无需登录 Apple ID）；目标设备需**已越狱并安装 AppSync Unified**。未签名程序首次启动可能触发 Windows SmartScreen，手动允许即可。
+
+---
+
+## 组件一览
+
+主程序与各辅助工具均作为独立进程运行，共享 Fluent / 经典主题、中英双语界面与便携数据目录；主程序自身不联网，联网功能均拆分在对应组件中：
+
+| 组件 | 功能简介 | 联网 |
+|---|---|---|
+| **`IdeviceGui.exe`** | 主程序：本地 IPA 资料库扫描、离线兼容性/屏幕适配筛选、多设备独立队列安装与卸载 | 不联网 |
+| **`IdeviceIndex.exe`** | 离线 IPA 索引浏览（支持 30 万+ 行）、内置 `aria2c` 校验下载并自动通知主程序入库 | 是（索引更新默认 HTTPS） |
+| **`CyDownloadRefresh.exe`** | Cydia APT 软件源同步、Debian 依赖闭包解析、`.deb` 去重缓存池与 `AutoInstall` 导出 | 是 |
+| **`SHSHChecker.exe`** | 爱思 + Cydia SHSH 备份查询、批量下载与无头 `--pipe` JSON 输出 | 是 |
+| **`IdeviceWeb.exe`** | 局域网 Web 服务：只读资料库浏览、OTA 无线安装、`/repo` 软件源与 `/remote` 远程下载 | 仅局域网（私网 IP） |
+| **`IdeviceUpdater.exe`** | 独立更新检查与设置窗口（空闲自动退出；Microsoft Store MSIX 版自动禁用） | 是（HTTPS） |
+
+| IdeviceIndex Fluent 深色 | IdeviceIndex Fluent 浅色 |
+|---|---|
+| ![IdeviceIndex Fluent 深色界面](assets/screenshots/index-zh-dark.png) | ![IdeviceIndex Fluent 浅色界面](assets/screenshots/index-zh-light.png) |
+
+---
+
+## 主要特性
+
+- **离线资料库与大列表优化**：增量扫描解析 `Info.plist`、解压体积、Mach-O 架构（`armv6`–`arm64`）与来源标识；图标还原后统一存入单文件 SQLite `data\icons.db`；面向 10 万行级资料库支持启动先出首屏、后台无缝加载与流畅虚拟化滚动。
+- **离线兼容性与屏幕适配筛选**：本地解析启动图、Storyboard 与图标尺寸，区分「可安装」与「已适配当前设备屏幕」，支持同 `BundleId` 三态展示（相邻 / 折叠 / 关）、拼音首字母跳转与多条件组合筛选。
+- **多设备独立安装队列**：每台设备独立队列并发执行；安装前通过子进程 `AfcHelper.exe` 清理 `/PublicStaging` 并检测剩余空间，安装/卸载后结合退出码与 `ideviceinstaller list --xml` 回读确认结果，支持断连自动恢复。
+- **双语、双主题与便携隔离**：内置中英双语、Fluent（含 Win11 Mica）与经典 Legacy 实时主题；所有状态隔离在程序目录内（MSIX 打包版隔离至商店 `LocalState`）。
+
+---
+
+## 支持范围与构建
+
+| 项目 | 说明 |
+|---|---|
+| **系统** | Windows 10 / 11 (x64) |
+| **运行与构建环境** | .NET 10 Desktop Runtime（运行）/ .NET 10 SDK（构建）+ Apple iTunes（Apple Mobile Device Service） |
+| **已实测设备** | iPhone 4 (iOS 4.1)、iPad 2 (iOS 6.1.3)、iPhone 4S (iOS 7.1.1)、iPhone 5 (iOS 8.1.2)、iPod touch 5 (iOS 8.4.1) |
+| **系统支持口径** | **iOS 4 / 6 / 7 / 8 + iPad** 真机验证；**iOS 9 / 10 目标支持，尚未实测** |
 
 ```powershell
-# Release build (bundles AfcHelper, IdeviceIconHelper, IdeviceIndex, CyDownloadRefresh, SHSHChecker, IdeviceWeb, and toolkit/)
-dotnet build .\IdeviceGui\prototype\IdeviceGui\IdeviceGui.csproj -c Release
+# Release 构建（自动打包主程序、各伴生组件与 toolkit/ 工具链，无需 MSYS2）
+dotnet build .\IdeviceGui\prototype\IdeviceGui\IdeviceGui.csproj -c Release --nologo
 
-# Fast unit test gate
-dotnet test .\tests\IdeviceGui.Tests\IdeviceGui.Tests.csproj -c Release -- --filter-not-trait Category=Integration
+# 快速单元测试门禁（排除 Integration 与 WPF UI 窗口测试）
+dotnet test .\tests\IdeviceGui.Tests\IdeviceGui.Tests.csproj -c Release --nologo -- --filter-not-trait Category=Integration --filter-not-trait Category=Ui
+
+# WPF UI 冒烟测试（需桌面会话）
+dotnet test .\tests\IdeviceGui.Tests\IdeviceGui.Tests.csproj -c Release --nologo -- --filter-trait Category=Ui
 ```
-
-`IdeviceGui.csproj` automatically falls back to `toolkit\` when present (and accepts `-p:ToolkitDir=...`), so builds require no external MSYS2 setup. Third-party toolchain source snapshots are under `third_party/` (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ---
 
-## License & Assets
+## 许可证与说明
 
-- Main application (`1.1.0+`): **PolyForm Noncommercial License 1.0.0** ([LICENSE](LICENSE), [COPYRIGHT](COPYRIGHT)). Prior versions (`v1.0.0` / `v1.0.1`) remain `GPL-3.0-only`.
-- Bundled `aria2c.exe` (1.37.0): **GPL-2.0** (`toolkit/aria2-LICENSE.txt`, `toolkit/aria2-SOURCE.txt`).
-- Bundled `libimobiledevice` / `ideviceinstaller` components: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `toolkit/LICENSES/`.
-- Custom application icons (`assets/` & `app.ico`) were created by the project owner with Gemini and ChatGPT.
+- 主程序及配套组件（`1.1.0+`）采用 **PolyForm Noncommercial License 1.0.0**（见 [LICENSE](LICENSE) 与 [COPYRIGHT](COPYRIGHT)）；`v1.0.0` / `v1.0.1` 保持 `GPL-3.0-only`。
+- 随附 `aria2c.exe` (1.37.0) 采用 **GPL-2.0**（`toolkit/aria2-LICENSE.txt`）；`libimobiledevice` / `ideviceinstaller` 及其他第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `toolkit/LICENSES/`。
+- 应用图标由项目作者使用 Gemini 与 ChatGPT 生成。

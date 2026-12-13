@@ -249,6 +249,7 @@ See THIRD_PARTY_NOTICES.md and LICENSES\ beside the executable for complete lice
   <data name="Settings_Appearance_ThemeHeader" xml:space="preserve"><value>Theme &amp; Visual Style (Applies Live)</value></data>
   <data name="Settings_Button_Apply" xml:space="preserve"><value>Apply</value></data>
   <data name="Settings_Button_Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="Settings_Status_Applied" xml:space="preserve"><value>Changes applied.</value></data>
   <data name="Settings_Layout_Language_ZhCn" xml:space="preserve"><value>简体中文</value></data>
   <data name="Settings_Library_ArchiveDir" xml:space="preserve"><value>Archive &amp; Pool:</value></data>
   <data name="Settings_Library_Header" xml:space="preserve"><value>Library Display &amp; Sources</value></data>
@@ -305,4 +306,19 @@ See THIRD_PARTY_NOTICES.md and LICENSES\ beside the executable for complete lice
   <data name="Tab_Queue" xml:space="preserve"><value>Download Queue</value></data>
   <data name="Target_CustomLabel" xml:space="preserve"><value>Custom...</value></data>
   <data name="Window_Title" xml:space="preserve"><value>CyDownload Refresh - Legacy IPA Manager</value></data>
+  <data name="Settings_About_CheckNow" xml:space="preserve"><value>Check Now</value></data>
+  <data name="Settings_About_Checking" xml:space="preserve"><value>Checking for updates...</value></data>
+  <data name="Settings_About_UpToDateFormat" xml:space="preserve"><value>You are up to date ({0}).</value></data>
+  <data name="Settings_About_UpdateAvailableFormat" xml:space="preserve"><value>Update available: version {0}</value></data>
+  <data name="Settings_About_CheckFailedFormat" xml:space="preserve"><value>Update check failed: {0}</value></data>
+  <data name="Settings_About_OpenReleasePage" xml:space="preserve"><value>Open Release</value></data>
+  <data name="Settings_About_OpenUpdaterSettings" xml:space="preserve"><value>Update Settings...</value></data>
+  <data name="Settings_About_LaunchUpdaterFailedFormat" xml:space="preserve"><value>Failed to open update settings: {0}</value></data>
+  <data name="Settings_About_LastCheckedFormat" xml:space="preserve"><value>Last checked: {0}</value></data>
+  <data name="Settings_About_StoreManagedUpdates" xml:space="preserve"><value>Updates for this Microsoft Store edition are managed automatically by Microsoft Store.</value></data>
+  <data name="Update_Dialog_Title" xml:space="preserve"><value>Update Available</value></data>
+  <data name="Update_Dialog_MessageFormat" xml:space="preserve"><value>Update available: version {0}
+Current version: {1}
+
+Open the release page now?</value></data>
 </root>

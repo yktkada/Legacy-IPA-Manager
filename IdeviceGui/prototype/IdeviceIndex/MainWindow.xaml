@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:IdeviceIndex"
         xmlns:res="clr-namespace:IdeviceIndex.Resources"
-        xmlns:theme="clr-namespace:IdeviceShared"
+        xmlns:theme="clr-namespace:IdeviceShared;assembly=IdeviceShared.Wpf"
         Title="{x:Static res:Strings.Window_Title}"
         Width="1280" Height="780"
         MinWidth="740" MinHeight="560"

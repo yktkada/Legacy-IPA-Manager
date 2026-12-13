@@ -120,9 +120,24 @@
   <data name="About_VersionFormat" xml:space="preserve"><value>版本 {0}</value></data>
   <data name="Main_Action_About" xml:space="preserve"><value>关于</value></data>
   <data name="Web_Repo_Title" xml:space="preserve"><value>局域网 Cydia 软件源</value></data>
-  <data name="Main_Feature_RequirePinForRead" xml:space="preserve"><value>只读浏览也要求验证 PIN（共享局域网推荐开启）</value></data>
+  <data name="Main_Feature_RequirePinForRead" xml:space="preserve"><value>资料库与 Remote 浏览也要求验证 PIN（Cydia 源仍开放给客户端）</value></data>
   <data name="Main_HttpSniffingHint" xml:space="preserve"><value>明文提示：未开启 OTA HTTPS 时，PIN 登录与会话 Cookie 走明文 HTTP；仅建议在可信局域网使用。</value></data>
   <data name="Web_Nav_HttpWarning" xml:space="preserve"><value>安全提示：当前为局域网明文 HTTP，PIN 与会话令牌存在同网段嗅探风险。</value></data>
   <data name="Web_Nav_PinSectionTitle" xml:space="preserve"><value>验证访问（PIN）</value></data>
-  <data name="Web_Nav_ReadProtectedHint" xml:space="preserve"><value>已启用只读访问保护，请输入电脑端 PIN 后查看。</value></data>
+  <data name="Web_Nav_ReadProtectedHint" xml:space="preserve"><value>已启用资料库与 Remote 只读保护，请输入电脑端 PIN 后查看（Cydia 源仍保持开放）。</value></data>
+  <data name="About_CheckNow" xml:space="preserve"><value>立即检查</value></data>
+  <data name="About_Checking" xml:space="preserve"><value>正在检查更新…</value></data>
+  <data name="About_UpToDateFormat" xml:space="preserve"><value>当前已是最新版本（{0}）。</value></data>
+  <data name="About_UpdateAvailableFormat" xml:space="preserve"><value>更新可用：version {0}</value></data>
+  <data name="About_CheckFailedFormat" xml:space="preserve"><value>检查更新失败：{0}</value></data>
+  <data name="About_OpenReleasePage" xml:space="preserve"><value>打开发布页</value></data>
+  <data name="About_OpenUpdaterSettings" xml:space="preserve"><value>更新设置…</value></data>
+  <data name="About_LaunchUpdaterFailedFormat" xml:space="preserve"><value>打开更新设置失败：{0}</value></data>
+  <data name="About_LastCheckedFormat" xml:space="preserve"><value>上次检查：{0}</value></data>
+  <data name="About_StoreManagedUpdates" xml:space="preserve"><value>此 Microsoft Store 版本的应用更新由 Microsoft Store 自动管理。</value></data>
+  <data name="Update_Dialog_Title" xml:space="preserve"><value>发现新版本</value></data>
+  <data name="Update_Dialog_MessageFormat" xml:space="preserve"><value>更新可用：version {0}
+当前版本：{1}
+
+是否立即打开发布页面查看更新？</value></data>
 </root>

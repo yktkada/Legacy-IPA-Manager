@@ -1,5 +1,6 @@
 using System.IO;
 using IdeviceGui.Resources;
+using IdeviceShared;
 
 namespace IdeviceGui.Services;
 
@@ -45,13 +46,23 @@ internal static class AppPaths
     /// </summary>
     public static string DataDirectory => ActiveDataDirectoryOverride ?? Path.Combine(WritableRootDirectory, "data");
 
+    private static readonly string[] DisallowedSpecialRoots = BuildDisallowedSpecialRoots();
+    private static readonly string? DisallowedUserProfileRoot = BuildUserProfileRoot();
+    private static (string? RawEnv, string? Resolved)? _cachedOverride;
+
     internal static string? ActiveDataDirectoryOverride
     {
         get
         {
             if (!AllowDataDirectoryOverride) return null;
             var overridden = Environment.GetEnvironmentVariable(DataDirectoryEnvVar);
-            return TryNormalizeOverridePath(overridden);
+            var cached = _cachedOverride;
+            if (cached is { } hit && string.Equals(hit.RawEnv, overridden, StringComparison.Ordinal))
+                return hit.Resolved;
+
+            var resolved = TryNormalizeOverridePath(overridden);
+            _cachedOverride = (overridden, resolved);
+            return resolved;
         }
     }
 
@@ -73,9 +84,9 @@ internal static class AppPaths
         }
     }
 
-    private static bool IsDisallowedOverridePath(string fullPath)
+    private static string[] BuildDisallowedSpecialRoots()
     {
-        var normalized = Path.TrimEndingDirectorySeparator(fullPath);
+        var list = new List<string>(5);
         foreach (var special in new[]
         {
             Environment.SpecialFolder.Windows,
@@ -86,24 +97,92 @@ internal static class AppPaths
         })
         {
             var folder = Environment.GetFolderPath(special);
-            if (string.IsNullOrWhiteSpace(folder)) continue;
-            var specialRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+            if (!string.IsNullOrWhiteSpace(folder))
+                list.Add(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)));
+        }
+
+        return list.ToArray();
+    }
+
+    private static string? BuildUserProfileRoot()
+    {
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return string.IsNullOrWhiteSpace(userProfile)
+            ? null
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(userProfile));
+    }
+
+    private static bool IsDisallowedOverridePath(string fullPath)
+    {
+        var normalized = Path.TrimEndingDirectorySeparator(fullPath);
+        foreach (var specialRoot in DisallowedSpecialRoots)
+        {
             if (normalized.Equals(specialRoot, StringComparison.OrdinalIgnoreCase)
-                || normalized.StartsWith(specialRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                || (normalized.Length > specialRoot.Length
+                    && normalized[specialRoot.Length] == Path.DirectorySeparatorChar
+                    && normalized.StartsWith(specialRoot, StringComparison.OrdinalIgnoreCase)))
             {
                 return true;
             }
         }
 
-        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        if (!string.IsNullOrWhiteSpace(userProfile))
+        if (DisallowedUserProfileRoot is { } userRoot
+            && normalized.Equals(userRoot, StringComparison.OrdinalIgnoreCase))
         {
-            var userRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(userProfile));
-            if (normalized.Equals(userRoot, StringComparison.OrdinalIgnoreCase))
-                return true;
+            return true;
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// 安全拼接单级子目录或文件名到受控根目录，防止 <c>..</c>、路径分隔符或重解析点越界。
+    /// </summary>
+    internal static string CombineWithin(string rootDirectory, string segment)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(rootDirectory);
+        if (string.IsNullOrWhiteSpace(segment))
+            throw new ArgumentException("路径段不能为空", nameof(segment));
+
+        if (segment is "." or ".."
+            || segment.IndexOfAny(['\\', '/', ':']) >= 0
+            || segment.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new ArgumentException($"非法单级路径段：{segment}", nameof(segment));
+        }
+
+        var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDirectory));
+        var rootWithSep = fullRoot + Path.DirectorySeparatorChar;
+        var candidate = Path.GetFullPath(Path.Combine(fullRoot, segment));
+        if (!candidate.StartsWith(rootWithSep, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"路径越界被拦截：{candidate}");
+
+        try
+        {
+            if (Directory.Exists(fullRoot))
+            {
+                var rootAttrs = File.GetAttributes(fullRoot);
+                if ((rootAttrs & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException($"根目录为重解析点：{fullRoot}");
+            }
+
+            if (Directory.Exists(candidate) || File.Exists(candidate))
+            {
+                var targetAttrs = File.GetAttributes(candidate);
+                if ((targetAttrs & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException($"目标路径为重解析点：{candidate}");
+            }
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // 并发判定期间目录/文件尚未创建或刚被删除时不误报；未越界由前置 StartsWith 保证
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            throw new InvalidOperationException($"无法验证路径重解析点：{ex.Message}", ex);
+        }
+
+        return candidate;
     }
 
     /// <summary>
@@ -126,36 +205,40 @@ internal static class AppPaths
     /// 调用时机：**打开数据库之前**（启动自检之后）。
     /// </para>
     /// </summary>
-    public static bool UseProgramTempDirectory(out string problem)
+    public static bool UseProgramTempDirectory(out string problem, bool runSqliteProbe = true)
     {
-        problem = "";
-        try
+        if (!TryEnsureWritableDirectory(
+                TempDirectory,
+                Strings.App_Paths_CreateTempDirFailedFormat,
+                Strings.App_Paths_WriteTempDirFailedFormat,
+                includeTypeInCreateReason: true,
+                directoryLine: null,
+                appendProgramDirNote: false,
+                out problem))
         {
-            Directory.CreateDirectory(TempDirectory);
-        }
-        catch (Exception ex)
-        {
-            problem =
-                Strings.Format(nameof(Strings.App_Paths_CreateTempDirFailedFormat), TempDirectory) + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), ex.GetType().Name + ": " + ex.Message) +
-                Environment.NewLine + Environment.NewLine +
-                Strings.App_Paths_CopyRetryHint;
             return false;
         }
 
-        if (!TryWriteProbe(TempDirectory, out var tempError))
-        {
-            problem =
-                Strings.Format(nameof(Strings.App_Paths_WriteTempDirFailedFormat), TempDirectory) + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), tempError) +
-                Environment.NewLine + Environment.NewLine +
-                Strings.App_Paths_CopyRetryHint;
-            return false;
-        }
-
+        var prevSqlite = Environment.GetEnvironmentVariable("SQLITE_TMPDIR");
+        var prevTmp = Environment.GetEnvironmentVariable("TMP");
+        var prevTemp = Environment.GetEnvironmentVariable("TEMP");
         Environment.SetEnvironmentVariable("SQLITE_TMPDIR", TempDirectory);
         Environment.SetEnvironmentVariable("TMP", TempDirectory);
         Environment.SetEnvironmentVariable("TEMP", TempDirectory);
+
+        if (runSqliteProbe && !TrySqliteRoundtripProbe(TempDirectory, out var sqliteError))
+        {
+            Environment.SetEnvironmentVariable("SQLITE_TMPDIR", prevSqlite);
+            Environment.SetEnvironmentVariable("TMP", prevTmp);
+            Environment.SetEnvironmentVariable("TEMP", prevTemp);
+            var header = string.Format(
+                Strings.Culture ?? System.Globalization.CultureInfo.CurrentUICulture,
+                Strings.App_Paths_WriteTempDirFailedFormat,
+                TempDirectory);
+            problem = BuildWriteProblem(header, directoryLine: null, sqliteError, appendProgramDirNote: false);
+            return false;
+        }
+
         return true;
     }
 
@@ -166,123 +249,139 @@ internal static class AppPaths
     /// </summary>
     public static bool EnsureWritable(out string problem)
     {
-        problem = "";
         var writableRoot = WritableRootDirectory;
-
-        try
+        if (!TryEnsureWritableDirectory(
+                writableRoot,
+                Strings.App_Paths_ProgramDirUnwritableHeader,
+                Strings.App_Paths_ProgramDirUnwritableHeader,
+                includeTypeInCreateReason: true,
+                directoryLine: Strings.Format(nameof(Strings.App_Paths_DirectoryFormat), writableRoot),
+                appendProgramDirNote: true,
+                out problem))
         {
-            Directory.CreateDirectory(writableRoot);
-        }
-        catch (Exception ex)
-        {
-            problem =
-                Strings.App_Paths_ProgramDirUnwritableHeader + Environment.NewLine + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_DirectoryFormat), writableRoot) + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), ex.GetType().Name + ": " + ex.Message) +
-                Environment.NewLine + Environment.NewLine +
-                Strings.App_Paths_CopyRetryHint +
-                Environment.NewLine + Strings.App_Paths_ProgramDirOnlyNote;
             return false;
         }
 
-        if (!TryWriteProbe(writableRoot, out var programError))
+        if (!TryEnsureWritableDirectory(
+                LogsDirectory,
+                Strings.App_Paths_CreateLogsDirFailedFormat,
+                Strings.App_Paths_WriteLogsDirFailedFormat,
+                includeTypeInCreateReason: false,
+                directoryLine: null,
+                appendProgramDirNote: false,
+                out problem))
         {
-            problem =
-                Strings.App_Paths_ProgramDirUnwritableHeader + Environment.NewLine + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_DirectoryFormat), writableRoot) + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), programError) +
-                Environment.NewLine + Environment.NewLine +
-                Strings.App_Paths_CopyRetryHint +
-                Environment.NewLine + Strings.App_Paths_ProgramDirOnlyNote;
-            return false;
-        }
-
-        try
-        {
-            Directory.CreateDirectory(LogsDirectory);
-        }
-        catch (Exception ex)
-        {
-            problem =
-                Strings.Format(nameof(Strings.App_Paths_CreateLogsDirFailedFormat), LogsDirectory) + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), ex.Message) +
-                Environment.NewLine + Environment.NewLine +
-                Strings.App_Paths_CopyRetryHint;
-            return false;
-        }
-
-        if (!TryWriteProbe(LogsDirectory, out var logError))
-        {
-            problem =
-                Strings.Format(nameof(Strings.App_Paths_WriteLogsDirFailedFormat), LogsDirectory) + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), logError) +
-                Environment.NewLine + Environment.NewLine +
-                Strings.App_Paths_CopyRetryHint;
             return false;
         }
 
         // 数据目录（含 --allow-test-data-dir 覆盖目标）也必须可建可写（M8-1 / 硬约束 #7）。
-        var dataDir = DataDirectory;
-        try
+        if (!TryEnsureWritableDirectory(
+                DataDirectory,
+                Strings.App_Paths_CreateDataDirFailedFormat,
+                Strings.App_Paths_WriteDataDirFailedFormat,
+                includeTypeInCreateReason: true,
+                directoryLine: null,
+                appendProgramDirNote: false,
+                out problem))
         {
-            Directory.CreateDirectory(dataDir);
-        }
-        catch (Exception ex)
-        {
-            problem =
-                Strings.Format(nameof(Strings.App_Paths_CreateDataDirFailedFormat), dataDir) + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), ex.GetType().Name + ": " + ex.Message) +
-                Environment.NewLine + Environment.NewLine +
-                Strings.App_Paths_CopyRetryHint;
             return false;
         }
 
-        if (!TryWriteProbe(dataDir, out var dataError))
-        {
-            problem =
-                Strings.Format(nameof(Strings.App_Paths_WriteDataDirFailedFormat), dataDir) + Environment.NewLine +
-                Strings.Format(nameof(Strings.App_Paths_ReasonFormat), dataError) +
-                Environment.NewLine + Environment.NewLine +
-                Strings.App_Paths_CopyRetryHint;
-            return false;
-        }
-
+        problem = "";
         return true;
     }
 
-    /// <summary>在目标目录里以创建即删除语义写入 1 字节探针，用真实 IO 判断可写（比读 ACL 可靠，避免删除被静默吞掉导致假阴性）。</summary>
-    internal static bool TryWriteProbe(string directory, out string error)
+    private static bool TryEnsureWritableDirectory(
+        string directory,
+        string createHeaderOrFormat,
+        string writeHeaderOrFormat,
+        bool includeTypeInCreateReason,
+        string? directoryLine,
+        bool appendProgramDirNote,
+        out string problem)
     {
-        error = "";
-        var probe = Path.Combine(directory, ".write-probe-" + Guid.NewGuid().ToString("N")[..8]);
         try
         {
-            using (var stream = new FileStream(
-                probe,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: 1,
-                FileOptions.DeleteOnClose))
-            {
-                stream.WriteByte(0x42);
-            }
-
-            return true;
+            Directory.CreateDirectory(directory);
         }
         catch (Exception ex)
         {
-            error = ex.GetType().Name + ": " + ex.Message;
-            try
-            {
-                if (File.Exists(probe)) File.Delete(probe);
-            }
-            catch
-            {
-                // 探针清理失败不影响主流程判断
-            }
-
+            var reason = includeTypeInCreateReason ? ex.GetType().Name + ": " + ex.Message : ex.Message;
+            var header = directoryLine is null
+                ? string.Format(Strings.Culture ?? System.Globalization.CultureInfo.CurrentUICulture, createHeaderOrFormat, directory)
+                : createHeaderOrFormat;
+            problem = BuildWriteProblem(header, directoryLine, reason, appendProgramDirNote);
             return false;
         }
+
+        if (!TryWriteProbe(directory, out var writeError, asyncStaleCleanup: true))
+        {
+            var header = directoryLine is null
+                ? string.Format(Strings.Culture ?? System.Globalization.CultureInfo.CurrentUICulture, writeHeaderOrFormat, directory)
+                : writeHeaderOrFormat;
+            problem = BuildWriteProblem(header, directoryLine, writeError, appendProgramDirNote);
+            return false;
+        }
+
+        problem = "";
+        return true;
+    }
+
+    private static string BuildWriteProblem(
+        string header,
+        string? directoryLine,
+        string reason,
+        bool appendProgramDirNote)
+    {
+        var nl = Environment.NewLine;
+        var text = directoryLine is null
+            ? header + nl
+            : header + nl + nl + directoryLine + nl;
+        text += Strings.Format(nameof(Strings.App_Paths_ReasonFormat), reason) + nl + nl + Strings.App_Paths_CopyRetryHint;
+        if (appendProgramDirNote)
+            text += nl + Strings.App_Paths_ProgramDirOnlyNote;
+        return text;
+    }
+
+    /// <summary>在目标目录里执行共享目录级写后删探测（建临时子目录 → 写/关文件 → 删文件 → 删子目录），覆盖仅继承目录 (CI) 的拒绝删除 ACL。</summary>
+    internal static bool TryWriteProbe(string directory, out string error, bool asyncStaleCleanup = false)
+    {
+        var result = DirectoryWriteProbe.ProbeDirectory(directory, asyncStaleCleanup);
+        if (result.Ok)
+        {
+            error = "";
+            return true;
+        }
+
+        error = FormatProbeFailure(directory, result);
+        return false;
+    }
+
+    /// <summary>用共享临时 SQLite WAL 库执行建表、写 user_version=2、提交与清理闭环探测，提前拦截目录禁止删除日志/库文件。</summary>
+    internal static bool TrySqliteRoundtripProbe(string directory, out string error)
+    {
+        var result = SqliteWriteProbe.ProbeWalRoundtrip(directory);
+        if (result.Ok)
+        {
+            error = "";
+            return true;
+        }
+
+        error = FormatProbeFailure(directory, result);
+        return false;
+    }
+
+    private static string FormatProbeFailure(string directory, WriteProbeResult result)
+    {
+        if (result.ErrorKind == WriteProbeErrorKind.DeleteFailed)
+        {
+            var target = Path.GetFileName(result.ResiduePath ?? directory);
+            return Strings.Format(
+                nameof(Strings.App_Paths_ProbeDeleteFailedFormat),
+                string.IsNullOrEmpty(target) ? directory : target,
+                result.FormatMessage());
+        }
+
+        return result.FormatMessage();
     }
 }

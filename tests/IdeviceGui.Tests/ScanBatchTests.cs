@@ -106,8 +106,7 @@ public sealed class ScanBatchTests
         harness.Ws.AddIpa("b.ipa", "com.example.beta");
 
         var dataDir = Path.Combine(harness.Ws.Root, "data");
-        var iconDir = Path.Combine(dataDir, "icons");
-        Directory.CreateDirectory(iconDir);
+        var iconStore = IconBlobStore.ForDirectory(dataDir);
 
         // 换成带图标缓存目录的扫描器（否则收尾清理块整段跳过）
         harness.ReplaceScannerInstance(new IpaScanner(harness.Db, new ScanOptions(), null, dataDir,
@@ -116,7 +115,7 @@ public sealed class ScanBatchTests
         // 第一轮扫描：只确认建行
         harness.Scan();
 
-        // 手工布置：两行各指向一个 png（key 形如 <sha1>-<档位>）
+        // 手工布置：两行各指向 icons.db 中的一条图标记录（key 形如 <sha1>-<档位>）
         var rows = harness.Rows();
         Assert.Equal(2, rows.Count);
         var keyA = "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111-32";
@@ -125,25 +124,28 @@ public sealed class ScanBatchTests
         rows[1].IconKey = keyB;
         PackageStore.Save(harness.Db, rows);
 
-        File.WriteAllBytes(Path.Combine(iconDir, keyA + ".png"), new byte[] { 1, 2, 3 });
-        File.WriteAllBytes(Path.Combine(iconDir, keyB + ".png"), new byte[] { 4, 5, 6 });
-        // 绕过 10 分钟保护期
-        foreach (var f in Directory.GetFiles(iconDir, "*.png"))
-            File.SetLastWriteTimeUtc(f, DateTime.UtcNow.AddMinutes(-30));
+        var old = DateTime.UtcNow.AddMinutes(-30);
+        iconStore.PutIfAbsent(keyA, new byte[] { 1, 2, 3 }, old);
+        iconStore.PutIfAbsent(keyB, new byte[] { 4, 5, 6 }, old);
 
-        // 删掉 b.ipa（它对应 rows[1]），再扫一轮 → 该行 ExistsFlag=0，其图标应被回收
+        // 删掉 b.ipa（它对应 rows[1]），再扫一轮 → 该行 ExistsFlag=0；
+        // 按 A11 口径（2026-12-13 拍板）：扫描收尾全量保留磁盘图标，手动淘汰才删除未引用图标。
         File.Delete(harness.Ws.Full("b.ipa"));
         harness.Scan();
 
         var after = harness.Rows();
-        var deleted = after.Single(r => !r.ExistsFlag);
         var kept = after.Single(r => r.ExistsFlag);
 
         Assert.Equal(keyA, kept.IconKey);                                  // 仍存在的包图标引用不动
-        Assert.False(File.Exists(Path.Combine(iconDir, keyB + ".png")), "已删包的图标应被回收");
-        Assert.True(File.Exists(Path.Combine(iconDir, keyA + ".png")), "仍存在包的图标不能被删");
-        // 回收后该行的 IconKey 被断链清理置空（指向已不存在的文件）
-        Assert.True(deleted.IconKey is null || deleted.IconKey == keyB);
+        Assert.True(iconStore.Exists(keyA), "仍存在包的图标不能被删");
+        Assert.True(iconStore.Exists(keyB), "A11：扫描收尾不再自动裁减磁盘图标");
+
+        // 手动淘汰未引用图标：只删 keyB，保留 keyA
+        var liveRefs = PackageStore.LoadLiveIconKeys(harness.Db);
+        var evicted = IconCachePaths.ManualEvictUnreferenced(dataDir, liveRefs, minAgeMinutes: 0);
+        Assert.Equal(1, evicted.RemovedCount);
+        Assert.False(iconStore.Exists(keyB), "手动淘汰后未引用图标应被清理");
+        Assert.True(iconStore.Exists(keyA), "仍在用图标不能被淘汰");
     }
 
     // ── P2-2：批次大小有上限 ───────────────────────────────────────────────

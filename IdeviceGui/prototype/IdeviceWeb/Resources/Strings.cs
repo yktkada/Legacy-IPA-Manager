@@ -17,6 +17,18 @@ public static class Strings
         set => s_culture = value;
     }
 
+    internal static IDisposable UseCultureScope(CultureInfo? culture)
+    {
+        var previous = s_asyncCulture.Value;
+        s_asyncCulture.Value = culture;
+        return new CultureScope(previous);
+    }
+
+    private sealed class CultureScope(CultureInfo? previous) : IDisposable
+    {
+        public void Dispose() => s_asyncCulture.Value = previous;
+    }
+
     internal static ResourceManager ResourceManager => s_resourceManager;
 
     internal static string Get(string key)
@@ -146,4 +158,16 @@ public static class Strings
     public static string Web_Repo_SourceHint => Get(nameof(Web_Repo_SourceHint));
     public static string Web_Repo_SummaryFormat => Get(nameof(Web_Repo_SummaryFormat));
     public static string Web_Repo_Title => Get(nameof(Web_Repo_Title));
+    public static string About_CheckNow => Get(nameof(About_CheckNow));
+    public static string About_Checking => Get(nameof(About_Checking));
+    public static string About_UpToDateFormat => Get(nameof(About_UpToDateFormat));
+    public static string About_UpdateAvailableFormat => Get(nameof(About_UpdateAvailableFormat));
+    public static string About_CheckFailedFormat => Get(nameof(About_CheckFailedFormat));
+    public static string About_OpenReleasePage => Get(nameof(About_OpenReleasePage));
+    public static string About_OpenUpdaterSettings => Get(nameof(About_OpenUpdaterSettings));
+    public static string About_LaunchUpdaterFailedFormat => Get(nameof(About_LaunchUpdaterFailedFormat));
+    public static string About_LastCheckedFormat => Get(nameof(About_LastCheckedFormat));
+    public static string About_StoreManagedUpdates => Get(nameof(About_StoreManagedUpdates));
+    public static string Update_Dialog_Title => Get(nameof(Update_Dialog_Title));
+    public static string Update_Dialog_MessageFormat => Get(nameof(Update_Dialog_MessageFormat));
 }

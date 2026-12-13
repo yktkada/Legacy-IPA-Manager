@@ -18,12 +18,12 @@ internal static class Plist
         {
             return ParseBinary(data);
         }
-        return ParseXml(Encoding.UTF8.GetString(data));
+        return ParseXmlText(Encoding.UTF8.GetString(data));
     }
 
     // ---------------- XML ----------------
 
-    private static object? ParseXml(string text)
+    internal static object? ParseXmlText(string text)
     {
         var doc = XDocument.Parse(text);
         var root = doc.Root;

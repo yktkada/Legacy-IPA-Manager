@@ -1,4 +1,5 @@
 using System.IO;
+using IdeviceShared;
 using Microsoft.Data.Sqlite;
 
 namespace IdeviceGui.Services.Data;
@@ -27,7 +28,9 @@ internal sealed class AppDatabase : IDisposable
     private const int BusyTimeoutMs = 15000;
 
     private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private readonly SemaphoreSlim _readGate = new(1, 1);
     private SqliteConnection? _writer;
+    private SqliteConnection? _reader;
     private bool _disposed;
 
     /// <summary>
@@ -59,27 +62,31 @@ internal sealed class AppDatabase : IDisposable
     }
 
     /// <summary>打开（必要时建库）并校验 schema 版本。若检测到坏库，自动重命名备份并重建新库。</summary>
-    public static AppDatabase Open(string databasePath, Action<string>? trace = null)
+    /// <param name="deferQuickCheck">
+    /// 为 true 时跳过启动期同步 <c>PRAGMA quick_check(1)</c>（约 80–110 ms/100k 库），由调用方在首屏后后台调用
+    /// <see cref="RunQuickCheck"/> 补做；库头损坏/非数据库/截断仍会在 <c>journal_mode</c>/<c>user_version</c> 阶段立即触发恢复。
+    /// </param>
+    public static AppDatabase Open(string databasePath, Action<string>? trace = null, bool deferQuickCheck = false)
     {
         var full = Path.GetFullPath(databasePath);
         var directory = Path.GetDirectoryName(full);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
         trace?.Invoke(
-            $"AppDatabase.Open path={full} existed={File.Exists(full)} " +
+            $"AppDatabase.Open path={full} existed={File.Exists(full)} deferQuickCheck={deferQuickCheck} " +
             $"TEMP={Environment.GetEnvironmentVariable("TEMP")} TMP={Environment.GetEnvironmentVariable("TMP")} " +
             $"SQLITE_TMPDIR={Environment.GetEnvironmentVariable("SQLITE_TMPDIR")}");
 
         try
         {
-            return OpenCore(full, recoveredBackupPath: null, trace);
+            return OpenCore(full, recoveredBackupPath: null, trace, deferQuickCheck);
         }
         catch (Exception ex) when (IsCorruptionFailure(ex) && File.Exists(full))
         {
             trace?.Invoke($"AppDatabase.Open corrupt recovery triggered: {ex.GetType().Name}: {ex.Message}");
             SqliteConnection.ClearAllPools();
             var backupPath = BackupCorruptDatabaseFiles(full);
-            return OpenCore(full, recoveredBackupPath: backupPath, trace);
+            return OpenCore(full, recoveredBackupPath: backupPath, trace, deferQuickCheck: false);
         }
         catch (Exception ex)
         {
@@ -89,7 +96,43 @@ internal sealed class AppDatabase : IDisposable
         }
     }
 
-    private static AppDatabase OpenCore(string full, string? recoveredBackupPath, Action<string>? trace = null)
+    /// <summary>后台补做 <c>PRAGMA quick_check(1)</c>（供启动期 <c>deferQuickCheck=true</c> 路径在首屏后调用）。</summary>
+    public bool RunQuickCheck(out string detail)
+    {
+        try
+        {
+            var quick = Read(conn => Convert.ToString(Scalar(conn, "PRAGMA quick_check(1);"))?.Trim() ?? "");
+            if (string.Equals(quick, "ok", StringComparison.OrdinalIgnoreCase))
+            {
+                detail = "ok";
+                return true;
+            }
+            detail = string.IsNullOrEmpty(quick) ? "quick_check failed" : quick;
+            return false;
+        }
+        catch (Exception ex)
+        {
+            detail = $"{ex.GetType().Name}: {ex.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// P2-17：延后 <c>quick_check</c> 发现坏库时的自动恢复链——
+    /// 与 <see cref="Open"/> 启动期恢复保持一致：关闭原库连接、清空连接池、备份 <c>.corrupt-&lt;时间&gt;</c> 并重建新库。
+    /// </summary>
+    public static AppDatabase BackupAndRebuildCorrupt(AppDatabase corruptDb, Action<string>? trace = null)
+    {
+        ArgumentNullException.ThrowIfNull(corruptDb);
+        var full = corruptDb.DatabasePath;
+        trace?.Invoke($"AppDatabase.BackupAndRebuildCorrupt path={full}");
+        corruptDb.Dispose();
+        SqliteConnection.ClearAllPools();
+        var backupPath = File.Exists(full) ? BackupCorruptDatabaseFiles(full) : null;
+        return OpenCore(full, recoveredBackupPath: backupPath, trace, deferQuickCheck: false);
+    }
+
+    private static AppDatabase OpenCore(string full, string? recoveredBackupPath, Action<string>? trace = null, bool deferQuickCheck = false)
     {
         using var conn = NewConnection(full, SqliteOpenMode.ReadWriteCreate);
         var journalMode = (Convert.ToString(Scalar(conn, "PRAGMA journal_mode=WAL;")) ?? "").ToLowerInvariant();
@@ -97,7 +140,7 @@ internal sealed class AppDatabase : IDisposable
         var userVersion = Convert.ToInt32(Scalar(conn, "PRAGMA user_version;"));
         trace?.Invoke($"AppDatabase.OpenCore opened journal_mode={journalMode} busy_timeout={busyTimeout} user_version={userVersion}");
 
-        if (userVersion > 0)
+        if (userVersion > 0 && !deferQuickCheck)
         {
             var quick = Convert.ToString(Scalar(conn, "PRAGMA quick_check(1);"))?.Trim() ?? "";
             if (!string.Equals(quick, "ok", StringComparison.OrdinalIgnoreCase))
@@ -172,11 +215,31 @@ internal sealed class AppDatabase : IDisposable
 
     private sealed class CorruptDatabaseException(string message) : Exception(message);
 
-    /// <summary>只读操作：独立连接，不占写锁（docs/09 §3.3）。</summary>
+    /// <summary>只读操作：复用长寿命只读连接（无争用路径免重建连接与 PRAGMA），并发/重入时回退独立短连接，不占写锁（docs/09 §3.3、P3-6）。</summary>
     public T Read<T>(Func<SqliteConnection, T> work)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        using var conn = NewConnection(DatabasePath, SqliteOpenMode.ReadWrite);
+        if (_readGate.Wait(0))
+        {
+            try
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                _reader ??= NewConnection(DatabasePath, SqliteOpenMode.ReadOnly);
+                return work(_reader);
+            }
+            catch
+            {
+                try { _reader?.Dispose(); } catch { /* best-effort reset broken pooled reader */ }
+                _reader = null;
+                throw;
+            }
+            finally
+            {
+                _readGate.Release();
+            }
+        }
+
+        using var conn = NewConnection(DatabasePath, SqliteOpenMode.ReadOnly);
         return work(conn);
     }
 
@@ -231,11 +294,7 @@ internal sealed class AppDatabase : IDisposable
     }
 
     private static void SetBusyTimeout(SqliteConnection conn, int milliseconds)
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "PRAGMA busy_timeout=" + milliseconds + ";";
-        cmd.ExecuteNonQuery();
-    }
+        => SqlitePrimitives.SetBusyTimeout(conn, milliseconds);
 
     /// <summary>写锁等待上限；测试可临时改小以验证超时路径。</summary>
     internal static int WriteWaitMs = 15_000;
@@ -270,15 +329,7 @@ internal sealed class AppDatabase : IDisposable
     }
 
     /// <summary>把 WAL 合并回主库（关窗 / 测试里需要看 <c>-wal</c> 是否清掉时用）。</summary>
-    public void Checkpoint()
-    {
-        Write(conn =>
-        {
-            using var cmd = conn.CreateCommand();
-            cmd.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
-            return cmd.ExecuteScalar();
-        });
-    }
+    public void Checkpoint() => Write(SqlitePrimitives.CheckpointTruncate);
 
     /// <summary>数据库快速完整性体检；失败时可降级补跑 <c>integrity_check</c> 采集细节。</summary>
     public (bool Ok, string Detail) QuickCheck(bool fullIntegrityOnFailure = true) => Read(conn =>
@@ -321,6 +372,19 @@ internal sealed class AppDatabase : IDisposable
         var freelistPages = 0L;
         var totalPages = 0L;
 
+        if (_readGate.Wait(0))
+        {
+            try
+            {
+                _reader?.Dispose();
+                _reader = null;
+            }
+            finally
+            {
+                _readGate.Release();
+            }
+        }
+
         Write(conn =>
         {
             if (isFullRepair)
@@ -360,11 +424,7 @@ internal sealed class AppDatabase : IDisposable
     }
 
     private static void ExecuteNonQuery(SqliteConnection conn, string sql)
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        cmd.ExecuteNonQuery();
-    }
+        => SqlitePrimitives.ExecuteNonQuery(conn, sql);
 
     private static bool HasEnoughSpaceForVacuum(string dbPath, long dbBytes)
     {
@@ -385,27 +445,10 @@ internal sealed class AppDatabase : IDisposable
     }
 
     private static SqliteConnection NewConnection(string path, SqliteOpenMode mode)
-    {
-        var builder = new SqliteConnectionStringBuilder
-        {
-            DataSource = path,
-            Mode = mode,
-            Pooling = false,
-        };
-        var conn = new SqliteConnection(builder.ToString());
-        conn.Open();
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = "PRAGMA busy_timeout=" + BusyTimeoutMs + "; PRAGMA foreign_keys=ON;";
-        cmd.ExecuteNonQuery();
-        return conn;
-    }
+        => SqlitePrimitives.NewConnection(path, mode, BusyTimeoutMs);
 
     internal static object? Scalar(SqliteConnection conn, string sql)
-    {
-        using var cmd = conn.CreateCommand();
-        cmd.CommandText = sql;
-        return cmd.ExecuteScalar();
-    }
+        => SqlitePrimitives.Scalar(conn, sql);
 
     public void Dispose()
     {
@@ -423,6 +466,18 @@ internal sealed class AppDatabase : IDisposable
         {
             ExitWrite();
             _writeGate.Dispose();
+        }
+
+        _readGate.Wait();
+        try
+        {
+            _reader?.Dispose();
+            _reader = null;
+        }
+        finally
+        {
+            _readGate.Release();
+            _readGate.Dispose();
         }
     }
 }

@@ -15,6 +15,7 @@ using Xunit;
 namespace IdeviceGui.Tests;
 
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class UiSmokeTests
 {
     private const double SmokeWidth = 1280;
@@ -270,6 +271,117 @@ public sealed class UiSmokeTests
         }));
     }
 
+    [Fact]
+    public void SettingsWindow_ApplyFeedback_And_CancelOnlyRevertsPostApplyEdits()
+    {
+        using var ws = new TestWorkspace("ui-smoke-settings-apply-cancel");
+        RunWithDataDirectory(ws.Root, () => RunOnStaAsync(async ct =>
+        {
+            using var _ = Strings.UseCultureScope(CultureInfo.GetCultureInfo("zh-CN"));
+            using var bindingGuard = new DataBindingErrorScope();
+
+            var cli = new FakeCliRunner();
+            var afc = new FakeAfcHelper();
+            var mainWindow = new MainWindow(cli, afc, scanRootOverride: ws.Root);
+            var vm = Assert.IsType<MainViewModel>(mainWindow.DataContext);
+            SettingsWindow? settingsWindow = null;
+
+            try
+            {
+                await vm.InitializeAsync();
+                await MeasureAndLayoutAsync(mainWindow);
+
+                settingsWindow = new SettingsWindow(vm, mainWindow)
+                {
+                    Left = -32000,
+                    Top = -32000,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                };
+                settingsWindow.Show();
+                await MeasureAndLayoutAsync(settingsWindow);
+
+                // 初始无改动：应用不可点、无已应用提示、取消显示“取消”
+                Assert.False(settingsWindow.ApplyButton.IsEnabled);
+                Assert.Equal(Visibility.Collapsed, settingsWindow.ApplyStatusText.Visibility);
+                Assert.Equal(Strings.Settings_Button_Cancel, settingsWindow.CancelButton.Content);
+
+                // P3-7：数值框等价写法（前导空格/前导零/非法回退）不误置 _dirty
+                settingsWindow.OverlayWidthBox.Text = $" {settingsWindow.OverlayWidthBox.Text} ";
+                settingsWindow.OverlayWidthBox.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.False(settingsWindow.ApplyButton.IsEnabled);
+
+                settingsWindow.OverlayWidthBox.Text = "abc";
+                settingsWindow.OverlayWidthBox.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+                Assert.False(settingsWindow.ApplyButton.IsEnabled);
+
+                // 修改设置 A（行高与主题）并点应用
+                settingsWindow.RowHeightBox.Text = "38";
+                settingsWindow.ThemeStyleCombo.SelectedIndex = 1; // legacy
+                Assert.True(settingsWindow.ApplyButton.IsEnabled);
+
+                var applyPeer = new System.Windows.Automation.Peers.ButtonAutomationPeer(settingsWindow.ApplyButton);
+                ((System.Windows.Automation.Provider.IInvokeProvider)applyPeer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)).Invoke();
+
+                for (var i = 0; i < 100 && settingsWindow.ApplyStatusText.Visibility != Visibility.Visible; i++)
+                    await Task.Delay(25, ct);
+
+                Assert.Equal(Visibility.Visible, settingsWindow.ApplyStatusText.Visibility);
+                Assert.Equal(Strings.Settings_Status_Applied, settingsWindow.ApplyStatusText.Text);
+                Assert.False(settingsWindow.ApplyButton.IsEnabled);
+                Assert.Equal(Strings.Settings_Button_Close, settingsWindow.CancelButton.Content);
+
+                // 应用后再通过 QueueFieldsList 内双向绑定复选框改动列可见性（P3-1）：恢复 Apply 可用、清空提示
+                var foundQueueFieldCheck = false;
+                var tabControl = FindDescendant<System.Windows.Controls.TabControl>(settingsWindow);
+                if (tabControl is not null)
+                {
+                    foreach (var tabObj in tabControl.Items)
+                    {
+                        if (tabObj is System.Windows.Controls.TabItem tab)
+                        {
+                            tabControl.SelectedItem = tab;
+                            await MeasureAndLayoutAsync(settingsWindow);
+                            if (FindDescendant<System.Windows.Controls.CheckBox>(settingsWindow.QueueFieldsList) is { } box)
+                            {
+                                box.IsChecked = !(box.IsChecked == true);
+                                box.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                                Assert.True(settingsWindow.ApplyButton.IsEnabled);
+                                foundQueueFieldCheck = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                Assert.True(foundQueueFieldCheck);
+
+                // 应用后再改设置 B（轮询间隔）：清空已应用提示、应用恢复可用、关闭切回取消
+                settingsWindow.PollSecondsBox.Text = "5";
+                Assert.Equal(Visibility.Collapsed, settingsWindow.ApplyStatusText.Visibility);
+                Assert.True(settingsWindow.ApplyButton.IsEnabled);
+                Assert.Equal(Strings.Settings_Button_Cancel, settingsWindow.CancelButton.Content);
+
+                // 点取消关闭：应保留已应用的设置 A，仅回滚未应用的设置 B
+                var cancelPeer = new System.Windows.Automation.Peers.ButtonAutomationPeer(settingsWindow.CancelButton);
+                ((System.Windows.Automation.Provider.IInvokeProvider)cancelPeer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)).Invoke();
+                await Task.Delay(50, ct);
+
+                Assert.False(settingsWindow.IsVisible);
+                Assert.Equal(38, vm.LibraryRowHeight);
+                Assert.Equal(ThemeConfig.StyleLegacy, vm.CaptureSettings().Theme.Style);
+                Assert.Equal(2, vm.DevicePollSeconds);
+            }
+            finally
+            {
+                if (settingsWindow is { IsVisible: true })
+                    settingsWindow.Close();
+                await CloseMainWindowCleanlyAsync(mainWindow, vm, ct);
+            }
+
+            bindingGuard.AssertNoErrors("SettingsWindow.ApplyCancel");
+        }));
+    }
+
     [Theory]
     [InlineData("zh-CN")]
     [InlineData("en")]
@@ -449,6 +561,22 @@ public sealed class UiSmokeTests
         {
             Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, previousDataDir);
         }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject? root) where T : DependencyObject
+    {
+        if (root is null) return null;
+        var count = System.Windows.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+                return match;
+            var nested = FindDescendant<T>(child);
+            if (nested is not null)
+                return nested;
+        }
+        return null;
     }
 
     private static void RunOnStaAsync(Func<CancellationToken, Task> bodyAsync)

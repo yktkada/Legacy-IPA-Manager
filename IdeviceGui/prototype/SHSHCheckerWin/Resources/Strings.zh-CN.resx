@@ -582,5 +582,65 @@
   <data name="K190" xml:space="preserve">
     <value>缺少 --product 参数，无法查询 i4 源</value>
   </data>
+  <data name="K191" xml:space="preserve">
+    <value>服务端发生跳转（HTTP {0}），已按安全策略拒绝，请反馈</value>
+  </data>
+  <data name="K192" xml:space="preserve">
+    <value>关于…</value>
+  </data>
+  <data name="K193" xml:space="preserve">
+    <value>关于 SHSHChecker</value>
+  </data>
+  <data name="K194" xml:space="preserve">
+    <value>版本 {0}</value>
+  </data>
+  <data name="K195" xml:space="preserve">
+    <value>面向老式 iOS 设备的 SHSH 备份查询、下载、校验与上传工具（支持 i4 与 Cydia 源）。</value>
+  </data>
+  <data name="K196" xml:space="preserve">
+    <value>许可协议：PolyForm Noncommercial 1.0.0（详见程序目录下的 LICENSE 与 THIRD_PARTY_NOTICES.md）。</value>
+  </data>
+  <data name="K197" xml:space="preserve">
+    <value>立即检查</value>
+  </data>
+  <data name="K198" xml:space="preserve">
+    <value>更新设置…</value>
+  </data>
+  <data name="K199" xml:space="preserve">
+    <value>正在检查更新…</value>
+  </data>
+  <data name="K200" xml:space="preserve">
+    <value>当前已是最新版本（{0}）。</value>
+  </data>
+  <data name="K201" xml:space="preserve">
+    <value>更新可用：version {0}</value>
+  </data>
+  <data name="K202" xml:space="preserve">
+    <value>检查更新失败：{0}</value>
+  </data>
+  <data name="K203" xml:space="preserve">
+    <value>打开发布页</value>
+  </data>
+  <data name="K204" xml:space="preserve">
+    <value>打开更新设置失败：{0}</value>
+  </data>
+  <data name="K205" xml:space="preserve">
+    <value>上次检查：{0}</value>
+  </data>
+  <data name="K206" xml:space="preserve">
+    <value>此 Microsoft Store 版本的应用更新由 Microsoft Store 自动管理。</value>
+  </data>
+  <data name="K207" xml:space="preserve">
+    <value>发现新版本</value>
+  </data>
+  <data name="K208" xml:space="preserve">
+    <value>更新可用：version {0}
+当前版本：{1}
+
+是否立即打开发布页面查看更新？</value>
+  </data>
+  <data name="K209" xml:space="preserve">
+    <value>关闭</value>
+  </data>
 </root>
 

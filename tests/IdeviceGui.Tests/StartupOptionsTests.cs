@@ -46,4 +46,19 @@ public sealed class StartupOptionsTests
         Assert.NotNull(options.ScanRoot);
         Assert.True(Path.IsPathRooted(options.ScanRoot!));
     }
+
+    [Fact]
+    public void 测试隔离管道名仅在允许覆盖数据目录且匹配测试前缀时生效()
+    {
+        var parsedEq = StartupOptions.Parse(new[] { "--pipe-name=IdeviceGui.Test.abc" });
+        Assert.Equal("IdeviceGui.Test.abc", parsedEq.PipeName);
+
+        var parsedSpace = StartupOptions.Parse(new[] { "--pipe-name", "\"IdeviceGui.Test.xyz\"" });
+        Assert.Equal("IdeviceGui.Test.xyz", parsedSpace.PipeName);
+
+        Assert.Null(StartupOptions.ResolveIsolatedTestPipeName("IdeviceGui.Test.abc", allowTestDataDir: false));
+        Assert.Null(StartupOptions.ResolveIsolatedTestPipeName("IdeviceGui.Import.v1", allowTestDataDir: true));
+        Assert.Null(StartupOptions.ResolveIsolatedTestPipeName("idevicegui.test.lower", allowTestDataDir: true));
+        Assert.Equal("IdeviceGui.Test.abc", StartupOptions.ResolveIsolatedTestPipeName("IdeviceGui.Test.abc", allowTestDataDir: true));
+    }
 }

@@ -135,21 +135,50 @@ internal sealed class CliRunner : ICliRunner
         IProgress<double>? percent,
         CancellationToken ct)
     {
-        var errorLines = new List<string>();
         percent?.Report(0);
+        var (exitCode, hasErrorLine, firstError, timedOut) = await RunInstallerOperationAsync(
+            new[] { "-u", udid, "install", ipaPath },
+            "安装",
+            log,
+            percent,
+            ct).ConfigureAwait(false);
+        return new InstallOutcome(exitCode, hasErrorLine, firstError, timedOut);
+    }
 
+    /// <inheritdoc />
+    public async Task<UninstallOutcome> UninstallAsync(
+        string udid,
+        string bundleId,
+        IProgress<string>? log,
+        CancellationToken ct)
+    {
+        var (exitCode, hasErrorLine, firstError, timedOut) = await RunInstallerOperationAsync(
+            new[] { "-u", udid, "uninstall", bundleId },
+            "卸载",
+            log,
+            percent: null,
+            ct).ConfigureAwait(false);
+        return new UninstallOutcome(exitCode, hasErrorLine, firstError, timedOut);
+    }
+
+    private async Task<(int ExitCode, bool HasErrorLine, string? FirstError, bool TimedOut)> RunInstallerOperationAsync(
+        string[] arguments,
+        string operationLabel,
+        IProgress<string>? log,
+        IProgress<double>? percent,
+        CancellationToken ct)
+    {
+        var errorLines = new List<string>();
         ProcessRunResult result;
         try
         {
             result = await ProcessRunner.RunAsync(new ProcessRunOptions
             {
                 FileName = Tool("ideviceinstaller.exe"),
-                Arguments = new[] { "-u", udid, "install", ipaPath },
+                Arguments = arguments,
                 WorkingDirectory = ToolkitDir,
-
                 // 只按"无新输出"判卡死，不设总时长（07 §3.3）
                 IdleTimeout = OperationIdleTimeout,
-
                 OnStdOutLine = line =>
                 {
                     log?.Report(line);
@@ -184,8 +213,8 @@ internal sealed class CliRunner : ICliRunner
         catch (Exception ex)
         {
             // ProcessRunner 本身不抛超时异常；这里只兜真正意外的故障（如磁盘/句柄问题）
-            log?.Report("安装进程出现问题：" + ex.Message);
-            return new InstallOutcome(-1, false, null, false);
+            log?.Report($"{operationLabel}进程出现问题：" + ex.Message);
+            return (-1, false, null, false);
         }
 
         if (result.Canceled)
@@ -195,14 +224,14 @@ internal sealed class CliRunner : ICliRunner
 
         if (result.TimedOut)
         {
-            log?.Report(result.TimeoutDetail ?? "安装超时，已结束安装进程");
-            return new InstallOutcome(-1, false, null, true);
+            log?.Report(result.TimeoutDetail ?? $"{operationLabel}超时，已结束{operationLabel}进程");
+            return (-1, false, null, true);
         }
 
         if (!result.Started)
         {
-            log?.Report("未能启动安装进程：" + result.StartError);
-            return new InstallOutcome(-1, false, null, false);
+            log?.Report($"未能启动{operationLabel}进程：" + result.StartError);
+            return (-1, false, null, false);
         }
 
         string? firstError;
@@ -211,80 +240,7 @@ internal sealed class CliRunner : ICliRunner
             firstError = errorLines.FirstOrDefault();
         }
 
-        return new InstallOutcome(result.ExitCode, firstError is not null, firstError, false);
-    }
-
-    /// <inheritdoc />
-    public async Task<UninstallOutcome> UninstallAsync(
-        string udid,
-        string bundleId,
-        IProgress<string>? log,
-        CancellationToken ct)
-    {
-        var errorLines = new List<string>();
-
-        ProcessRunResult result;
-        try
-        {
-            result = await ProcessRunner.RunAsync(new ProcessRunOptions
-            {
-                FileName = Tool("ideviceinstaller.exe"),
-                Arguments = new[] { "-u", udid, "uninstall", bundleId },
-                WorkingDirectory = ToolkitDir,
-                IdleTimeout = OperationIdleTimeout,
-                OnStdOutLine = line => log?.Report(line),
-                OnStdErrLine = line =>
-                {
-                    if (IsErrorLine(line))
-                    {
-                        lock (errorLines)
-                        {
-                            errorLines.Add(line);
-                        }
-
-                        log?.Report("[err] " + line);
-                    }
-                    else
-                    {
-                        log?.Report(line);
-                    }
-                },
-            }, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            log?.Report("卸载进程出现问题：" + ex.Message);
-            return new UninstallOutcome(-1, false, null, false);
-        }
-
-        if (result.Canceled)
-        {
-            ct.ThrowIfCancellationRequested();
-        }
-
-        if (result.TimedOut)
-        {
-            log?.Report(result.TimeoutDetail ?? "卸载超时，已结束卸载进程");
-            return new UninstallOutcome(-1, false, null, true);
-        }
-
-        if (!result.Started)
-        {
-            log?.Report("未能启动卸载进程：" + result.StartError);
-            return new UninstallOutcome(-1, false, null, false);
-        }
-
-        string? firstError;
-        lock (errorLines)
-        {
-            firstError = errorLines.FirstOrDefault();
-        }
-
-        return new UninstallOutcome(result.ExitCode, firstError is not null, firstError, false);
+        return (result.ExitCode, firstError is not null, firstError, false);
     }
 
     /// <inheritdoc />

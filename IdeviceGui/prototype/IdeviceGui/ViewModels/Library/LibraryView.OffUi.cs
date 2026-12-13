@@ -41,17 +41,18 @@ internal sealed partial class LibraryView
     internal sealed class BackgroundBuildResult
     {
         public required BackgroundBuildInput Input { get; init; }
-        public required LibraryRow[] SortedMaster { get; init; }
+        public required List<LibraryRow> SortedMaster { get; init; }
         public required HashSet<LibraryRow> FilteredSet { get; init; }
         public required List<LibraryRow> FilteredSorted { get; init; }
         public required Dictionary<string, List<LibraryRow>> GroupMembers { get; init; }
         public required Dictionary<string, LibraryRow> GroupRows { get; init; }
-        public required Dictionary<string, (string Name, string VersionText, string MinOs, string DeviceFamily, string OriginKind, string Arch, long AppSize, long FileSize, string ParseState, string RangeAppSizeText, string RangeMinOsText, string RangeFileSizeText, int Count)>? NewCollapsedSnapshotMeta { get; init; }
+        public required long MinGroupRowSeq { get; init; }
+        public required Dictionary<string, GroupSnapshot>? NewCollapsedSnapshots { get; init; }
         public required Dictionary<string, int> GroupIndex { get; init; }
         public required List<string>? NewlyDiscoveredGroups { get; init; }
         public required List<LibraryRow> AssembledRows { get; init; }
         public required List<LibraryRow> FinalRows { get; init; }
-        public required byte[] FinalRowBorderFlags { get; init; }
+        public required List<(LibraryRow Row, byte Flags)> ChangedBorderRows { get; init; }
         public required List<LibraryRow> VisibleFiltered { get; init; }
         public required Dictionary<LibraryRow, int> VisibleIndex { get; init; }
         public required (int Files, int Groups, int Missing) Counts { get; init; }
@@ -243,7 +244,8 @@ internal sealed partial class LibraryView
         var groupMembers = new Dictionary<string, List<LibraryRow>>(StringComparer.OrdinalIgnoreCase);
         var groupRows = new Dictionary<string, LibraryRow>(StringComparer.OrdinalIgnoreCase);
         List<string>? newlyDiscoveredGroups = null;
-        Dictionary<string, (string, string, string, string, string, string, long, long, string, string, string, string, int)>? newMeta = null;
+        Dictionary<string, GroupSnapshot>? newSnapshots = null;
+        long minGroupRowSeq = 0;
 
         if (input.BundleMode != LibraryBundleDisplayMode.Off)
         {
@@ -269,7 +271,7 @@ internal sealed partial class LibraryView
 
             if (input.BundleMode == LibraryBundleDisplayMode.Collapsed && groupMembers.Count > 0)
             {
-                newMeta = new Dictionary<string, (string, string, string, string, string, string, long, long, string, string, string, string, int)>(groupMembers.Count, StringComparer.OrdinalIgnoreCase);
+                newSnapshots = new Dictionary<string, GroupSnapshot>(groupMembers.Count, StringComparer.OrdinalIgnoreCase);
                 var collapsedSet = input.CollapsedSnapshot ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var knownSet = input.KnownGroupsSnapshot ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 long seq = 0;
@@ -305,9 +307,7 @@ internal sealed partial class LibraryView
                         snapshot = BuildGroupSnapshotStatic(members);
                     }
 
-                    newMeta[bundleId] = (snapshot.Name, snapshot.VersionText, snapshot.MinOs, snapshot.DeviceFamily,
-                        snapshot.OriginKind, snapshot.Arch, snapshot.AppSize, snapshot.FileSize, snapshot.ParseState,
-                        snapshot.RangeAppSizeText, snapshot.RangeMinOsText, snapshot.RangeFileSizeText, snapshot.Count);
+                    newSnapshots[bundleId] = snapshot;
 
                     var isNewGroup = knownSet.Add(bundleId);
                     var isCollapsed = collapsedSet.Contains(bundleId) || isNewGroup;
@@ -318,6 +318,7 @@ internal sealed partial class LibraryView
                     }
 
                     var groupRow = CreateDetachedGroupRow(--seq, bundleId, snapshot, isCollapsed);
+                    minGroupRowSeq = Math.Min(minGroupRowSeq, seq);
                     groupRows[bundleId] = groupRow;
                 }
             }
@@ -463,20 +464,35 @@ internal sealed partial class LibraryView
             jumpFirstIndices);
         var jumpIndexMs = Stopwatch.GetElapsedTime(tj0).TotalMilliseconds;
 
+        // 后台预筛真正需要更新组边界标记的行；无 UI 订阅者的行在后台直接静默写入，避免 UI 线程对 100k 行触发通知（P2-14）。
+        var changedBorderRows = new List<(LibraryRow Row, byte Flags)>();
+        for (var i = 0; i < finalRows.Count; i++)
+        {
+            var row = finalRows[i];
+            if (row.IsGroup || row.IsAppendedSeparator) continue;
+            var f = borderFlags[i];
+            var cur = (byte)((row.IsGroupMember ? 1 : 0) | (row.IsGroupStart ? 2 : 0) | (row.IsGroupEnd ? 4 : 0));
+            if (cur != f && !row.TrySetGroupFlagsSilent((f & 1) != 0, (f & 2) != 0, (f & 4) != 0))
+                changedBorderRows.Add((row, f));
+        }
+
+        var sortedMasterList = new List<LibraryRow>(sortedMaster);
+
         return new BackgroundBuildResult
         {
             Input = input,
-            SortedMaster = sortedMaster,
+            SortedMaster = sortedMasterList,
             FilteredSet = filteredSet,
             FilteredSorted = filteredSorted,
             GroupMembers = groupMembers,
             GroupRows = groupRows,
-            NewCollapsedSnapshotMeta = newMeta,
+            MinGroupRowSeq = minGroupRowSeq,
+            NewCollapsedSnapshots = newSnapshots,
             GroupIndex = groupIndex,
             NewlyDiscoveredGroups = newlyDiscoveredGroups,
             AssembledRows = assembled,
             FinalRows = finalRows,
-            FinalRowBorderFlags = borderFlags.ToArray(),
+            ChangedBorderRows = changedBorderRows,
             VisibleFiltered = visibleFiltered,
             VisibleIndex = visibleIndex,
             Counts = (
@@ -496,24 +512,19 @@ internal sealed partial class LibraryView
     internal void CommitBackgroundBuild(BackgroundBuildResult result)
     {
         var input = result.Input;
-        var finalRows = result.FinalRows;
-        var flags = result.FinalRowBorderFlags;
-        for (var i = 0; i < finalRows.Count; i++)
+        var changed = result.ChangedBorderRows;
+        for (var i = 0; i < changed.Count; i++)
         {
-            var row = finalRows[i];
-            if (row.IsGroup || row.IsAppendedSeparator) continue;
-            var f = flags[i];
+            var (row, f) = changed[i];
             row.SetGroupFlags((f & 1) != 0, (f & 2) != 0, (f & 4) != 0);
         }
 
-        _sortedMaster.Clear();
-        _sortedMaster.AddRange(result.SortedMaster);
+        // O(1) 整体引用交换后台新构集合，彻底消除 UI 线程 100k HashSet/Dictionary/List 拷贝阻塞（P2-14）。
+        _sortedMaster = result.SortedMaster;
         _sigMasterSort = input.ExpectedMasterSig;
 
-        _filteredSet.Clear();
-        foreach (var r in result.FilteredSet) _filteredSet.Add(r);
-        _filteredSorted.Clear();
-        _filteredSorted.AddRange(result.FilteredSorted);
+        _filteredSet = result.FilteredSet;
+        _filteredSorted = result.FilteredSorted;
 
         if (!string.Equals(_sigFilter, input.ExpectedFilterSig, StringComparison.Ordinal))
         {
@@ -522,39 +533,22 @@ internal sealed partial class LibraryView
         }
         _stage1Version++;
 
-        _groupMembers.Clear();
-        foreach (var (k, v) in result.GroupMembers) _groupMembers[k] = v;
-
-        _groupRows.Clear();
-        foreach (var (k, v) in result.GroupRows)
-        {
-            _groupRowSeq = Math.Min(_groupRowSeq, v.Id);
-            _groupRows[k] = v;
-        }
+        _groupMembers = result.GroupMembers;
+        _groupRows = result.GroupRows;
+        _groupRowSeq = Math.Min(_groupRowSeq, result.MinGroupRowSeq);
 
         if (_groupRowsVersion != input.DataVersion) _groupSnapshots.Clear();
         _groupRowsVersion = input.DataVersion;
-        if (result.NewCollapsedSnapshotMeta is not null)
+        if (result.NewCollapsedSnapshots is not null)
         {
-            foreach (var (k, m) in result.NewCollapsedSnapshotMeta)
+            if (_groupSnapshots.Count == 0)
             {
-                _groupSnapshots[k] = new GroupSnapshot
-                {
-                    Members = result.GroupMembers[k],
-                    Name = m.Name,
-                    VersionText = m.VersionText,
-                    MinOs = m.MinOs,
-                    DeviceFamily = m.DeviceFamily,
-                    OriginKind = m.OriginKind,
-                    Arch = m.Arch,
-                    AppSize = m.AppSize,
-                    FileSize = m.FileSize,
-                    ParseState = m.ParseState,
-                    RangeAppSizeText = m.RangeAppSizeText,
-                    RangeMinOsText = m.RangeMinOsText,
-                    RangeFileSizeText = m.RangeFileSizeText,
-                    Count = m.Count,
-                };
+                _groupSnapshots = result.NewCollapsedSnapshots;
+            }
+            else
+            {
+                foreach (var (k, s) in result.NewCollapsedSnapshots)
+                    _groupSnapshots[k] = s;
             }
         }
 
@@ -566,8 +560,7 @@ internal sealed partial class LibraryView
             }
         }
 
-        _groupIndex.Clear();
-        foreach (var (k, v) in result.GroupIndex) _groupIndex[k] = v;
+        _groupIndex = result.GroupIndex;
 
         _lastGroupBundleMode = input.BundleMode;
         _lastGroupFilterVersion = _filterVersion;

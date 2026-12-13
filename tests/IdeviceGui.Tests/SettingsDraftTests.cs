@@ -25,7 +25,7 @@ public sealed class SettingsDraftTests
         Assert.Equal(2048, draft.IconCacheMaxMb);
         Assert.True(draft.IconMatchDisplayScale);
         Assert.True(draft.IconDownscaleCache);
-        Assert.False(draft.LogToFile);
+        Assert.True(draft.LogToFile);
         Assert.False(draft.LogDetailMode);
         Assert.True(draft.LogHidden);
         Assert.Equal("system", draft.UiLanguage);
@@ -112,7 +112,7 @@ public sealed class SettingsDraftTests
         Assert.True(draft.IconDownscaleCache);
 
         draft.ResetGroup(SettingsGroup.Log);
-        Assert.False(draft.LogToFile);
+        Assert.True(draft.LogToFile);
         Assert.False(draft.LogDetailMode);
 
         draft.ResetGroup(SettingsGroup.Layout);

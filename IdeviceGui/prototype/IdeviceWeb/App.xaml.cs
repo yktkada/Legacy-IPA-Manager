@@ -151,7 +151,8 @@ public partial class App : Application
 
         _mainWindow = new Views.MainWindow(
             viewModel,
-            onExitRequested: () => _ = ExitApplicationAsync());
+            onExitRequested: () => _ = ExitApplicationAsync(),
+            autoCheckForUpdates: true);
         MainWindow = _mainWindow;
 
         RegisterActivationListener();

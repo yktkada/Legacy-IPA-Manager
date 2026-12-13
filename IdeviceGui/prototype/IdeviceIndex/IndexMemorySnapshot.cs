@@ -140,6 +140,10 @@ internal sealed class IndexMemorySnapshot
     private readonly Dictionary<string, int> _groupIdByKey;
     private readonly object _sortLock = new();
     private readonly Dictionary<(IndexSort Sort, bool Descending), int[]> _sortOrders = new();
+    private readonly object _textIndexLock = new();
+    private volatile IndexTextInvertedIndex? _textIndex;
+
+    internal const int InvertedIndexMinEntries = 2048;
 
     public IndexFileStamp Stamp { get; }
     public int EntryCount => _entries.Length;
@@ -267,10 +271,6 @@ internal sealed class IndexMemorySnapshot
         ct.ThrowIfCancellationRequested();
         var tStart = Stopwatch.GetTimestamp();
 
-        var sortOrder = GetOrBuildSortOrder(query.Sort, query.Descending, ct);
-        var tAfterSort = Stopwatch.GetTimestamp();
-        var sortMs = Stopwatch.GetElapsedTime(tStart, tAfterSort).TotalMilliseconds;
-
         var n = _entries.Length;
         var counts = new int[AlphabetBuckets.BucketCount];
         var firstIndices = new int[AlphabetBuckets.BucketCount];
@@ -278,7 +278,7 @@ internal sealed class IndexMemorySnapshot
 
         if (n == 0)
         {
-            return new IndexSnapshotQueryResult([], 0, 0, 0, counts, firstIndices, 0d, sortMs, 0d);
+            return new IndexSnapshotQueryResult([], 0, 0, 0, counts, firstIndices, 0d, 0d, 0d);
         }
 
         var hasTextFilter = !string.IsNullOrWhiteSpace(query.Text);
@@ -287,25 +287,29 @@ internal sealed class IndexMemorySnapshot
         var hasAdvancedFilter = HasAnyActiveAdvancedGroup(query.AdvancedFilter);
         var isUnfiltered = !hasTextFilter && !hasDeviceFilter && !hasMinOsFilter && !hasAdvancedFilter;
 
-        var tFilterGroupStart = Stopwatch.GetTimestamp();
-
         List<IndexRow> rows;
         long totalEntries;
         long totalGroups;
         int sqlGroupCount;
+        double sortMs;
+        double filterAndGroupMs;
 
         if (isUnfiltered)
         {
+            var sortOrder = GetOrBuildSortOrder(query.Sort, query.Descending, ct);
+            var tAfterSort = Stopwatch.GetTimestamp();
+            sortMs = Stopwatch.GetElapsedTime(tStart, tAfterSort).TotalMilliseconds;
+            var tFilterGroupStart = Stopwatch.GetTimestamp();
             (rows, totalEntries, totalGroups, sqlGroupCount) =
                 EmitUnfiltered(sortOrder, query, bundleMode, counts, firstIndices, ct);
+            filterAndGroupMs = Stopwatch.GetElapsedTime(tFilterGroupStart).TotalMilliseconds;
         }
         else
         {
-            (rows, totalEntries, totalGroups, sqlGroupCount) =
-                FilterAndEmit(db, sortOrder, query, bundleMode, counts, firstIndices, ct);
+            (rows, totalEntries, totalGroups, sqlGroupCount, sortMs, filterAndGroupMs) =
+                FilterAndEmit(db, query, bundleMode, counts, firstIndices, ct);
         }
 
-        var filterAndGroupMs = Stopwatch.GetElapsedTime(tFilterGroupStart).TotalMilliseconds;
         return new IndexSnapshotQueryResult(rows, totalEntries, totalGroups, sqlGroupCount, counts, firstIndices, filterAndGroupMs, sortMs, 0d);
     }
 
@@ -480,56 +484,164 @@ internal sealed class IndexMemorySnapshot
         }
     }
 
-    private (List<IndexRow> Rows, long TotalEntries, long TotalGroups, int SqlGroupCount) FilterAndEmit(
+    private int _textIndexWarmupStarted;
+
+    internal bool IsTextIndexReady => _textIndex is not null;
+
+    /// <summary>
+    /// P3-9：装载完成后在后台预热 3-gram/2-gram 倒排索引，避免 300k 首次搜索按键承担全部构建耗时。
+    /// </summary>
+    internal void StartTextIndexWarmup()
+    {
+        if (_entries.Length < InvertedIndexMinEntries) return;
+        if (_textIndex is not null) return;
+        if (Interlocked.Exchange(ref _textIndexWarmupStarted, 1) != 0) return;
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                _ = GetOrBuildTextIndex(CancellationToken.None);
+            }
+            catch
+            {
+                // 后台预热失败不影响查询（查询时可按需重建）
+            }
+        });
+    }
+
+    private IndexTextInvertedIndex GetOrBuildTextIndex(CancellationToken ct)
+    {
+        var existing = _textIndex;
+        if (existing is not null) return existing;
+
+        lock (_textIndexLock)
+        {
+            if (_textIndex is not null) return _textIndex;
+            var built = IndexTextInvertedIndex.Build(_entries, ct);
+            _textIndex = built;
+            return built;
+        }
+    }
+
+    private static bool CanUseTextInvertedIndex(IndexQuery query, int entryCount, out string trimmedText)
+    {
+        trimmedText = "";
+        if (entryCount < InvertedIndexMinEntries) return false;
+        if (string.IsNullOrWhiteSpace(query.Text)) return false;
+        // 若搜索范围包含外部 SQL 字段（描述/来源），OR 语义可能命中不在内存字段里的行，必须回退全表扫描
+        var scope = query.SearchScope is { IsEmpty: false } s ? s : new IndexSearchScope();
+        if (scope.IsDescription || scope.IsSource) return false;
+
+        trimmedText = query.Text.Trim();
+        if (trimmedText.Length >= 3) return true;
+        return trimmedText.Length == 2 && (trimmedText[0] >= 0x80 || trimmedText[1] >= 0x80);
+    }
+
+    private (List<IndexRow> Rows, long TotalEntries, long TotalGroups, int SqlGroupCount, double SortMs, double FilterAndGroupMs) FilterAndEmit(
         IndexDatabase db,
-        int[] sortOrder,
         IndexQuery query,
         IndexBundleDisplayMode bundleMode,
         int[] counts,
         int[] firstIndices,
         CancellationToken ct)
     {
+        var tFilterStart = Stopwatch.GetTimestamp();
         var n = _entries.Length;
         var matcher = PreparedFilter.Prepare(db, query, ct);
-        var matchedMask = new bool[n];
+
+        bool[]? matchedMask = null;
         var matchedCount = 0;
 
-        if (n >= 4096)
+        if (CanUseTextInvertedIndex(query, n, out var trimmedText))
         {
-            var entries = _entries;
-            Parallel.ForEach(
-                Partitioner.Create(0, n, 16384),
-                new ParallelOptions { CancellationToken = ct },
-                () => 0,
-                (range, _, localCount) =>
-                {
-                    for (var i = range.Item1; i < range.Item2; i++)
-                    {
-                        if (matcher.Matches(in entries[i]))
-                        {
-                            matchedMask[i] = true;
-                            localCount++;
-                        }
-                    }
-                    return localCount;
-                },
-                localCount => Interlocked.Add(ref matchedCount, localCount));
-        }
-        else
-        {
-            for (var i = 0; i < n; i++)
+            var textIndex = GetOrBuildTextIndex(ct);
+            if (textIndex.TryGetCandidates(trimmedText, out var candidates))
             {
-                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
-                if (matcher.Matches(in _entries[i]))
+                if (candidates.Length == 0)
                 {
-                    matchedMask[i] = true;
-                    matchedCount++;
+                    return ([], 0, 0, 0, 0d, Stopwatch.GetElapsedTime(tFilterStart).TotalMilliseconds);
+                }
+
+                var matchedIndices = new List<int>(Math.Min(candidates.Length, 1024));
+                for (var i = 0; i < candidates.Length; i++)
+                {
+                    if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                    var idx = candidates[i];
+                    if (matcher.Matches(in _entries[idx]))
+                        matchedIndices.Add(idx);
+                }
+
+                matchedCount = matchedIndices.Count;
+                if (matchedCount == 0)
+                {
+                    return ([], 0, 0, 0, 0d, Stopwatch.GetElapsedTime(tFilterStart).TotalMilliseconds);
+                }
+
+                // 稀疏命中直出：直接排序命中项，免去 300k sortOrder 构建/遍历与 bool[300k] 分配
+                if (matchedCount <= 4096)
+                {
+                    var tSortSparse = Stopwatch.GetTimestamp();
+                    if (matchedCount > 1)
+                        matchedIndices.Sort((a, b) => CompareSqlOrder(in _entries[a], in _entries[b], query.Sort, query.Descending));
+                    var sparseSortMs = Stopwatch.GetElapsedTime(tSortSparse).TotalMilliseconds;
+
+                    var (sparseRows, sparseEntries, sparseGroups, sparseSqlGroups) =
+                        EmitSparseMatched(matchedIndices, query, bundleMode, counts, firstIndices, ct);
+                    var totalFilterMs = Stopwatch.GetElapsedTime(tFilterStart).TotalMilliseconds - sparseSortMs;
+                    return (sparseRows, sparseEntries, sparseGroups, sparseSqlGroups, sparseSortMs, Math.Max(0d, totalFilterMs));
+                }
+
+                matchedMask = new bool[n];
+                for (var i = 0; i < matchedIndices.Count; i++)
+                    matchedMask[matchedIndices[i]] = true;
+            }
+        }
+
+        if (matchedMask is null)
+        {
+            matchedMask = new bool[n];
+            if (n >= 4096)
+            {
+                var entries = _entries;
+                Parallel.ForEach(
+                    Partitioner.Create(0, n, 16384),
+                    new ParallelOptions { CancellationToken = ct },
+                    () => 0,
+                    (range, _, localCount) =>
+                    {
+                        for (var i = range.Item1; i < range.Item2; i++)
+                        {
+                            if (matcher.Matches(in entries[i]))
+                            {
+                                matchedMask[i] = true;
+                                localCount++;
+                            }
+                        }
+                        return localCount;
+                    },
+                    localCount => Interlocked.Add(ref matchedCount, localCount));
+            }
+            else
+            {
+                for (var i = 0; i < n; i++)
+                {
+                    if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                    if (matcher.Matches(in _entries[i]))
+                    {
+                        matchedMask[i] = true;
+                        matchedCount++;
+                    }
                 }
             }
         }
 
         if (matchedCount == 0)
-            return ([], 0, 0, 0);
+            return ([], 0, 0, 0, 0d, Stopwatch.GetElapsedTime(tFilterStart).TotalMilliseconds);
+
+        var tSortStart = Stopwatch.GetTimestamp();
+        var sortOrder = GetOrBuildSortOrder(query.Sort, query.Descending, ct);
+        var sortMs = Stopwatch.GetElapsedTime(tSortStart).TotalMilliseconds;
 
         if (bundleMode == IndexBundleDisplayMode.Off)
         {
@@ -544,7 +656,8 @@ internal sealed class IndexMemorySnapshot
                 RecordBucket(entry.Bucket, rows.Count, counts, firstIndices);
                 rows.Add(entry.ToIndexRow());
             }
-            return (rows, matchedCount, matchedCount, matchedCount);
+            return (rows, matchedCount, matchedCount, matchedCount, sortMs,
+                Math.Max(0d, Stopwatch.GetElapsedTime(tFilterStart).TotalMilliseconds - sortMs));
         }
 
         // Fast sparse path when matches are small (e.g., CJK or selective keyword): avoids allocating
@@ -552,87 +665,15 @@ internal sealed class IndexMemorySnapshot
         if (matchedCount <= 4096)
         {
             var sparseOrdered = new List<int>(matchedCount);
-            var sparseGroups = new Dictionary<int, (int RepIdx, int Count, List<int>? Members, int FirstIdx)>(matchedCount);
             for (var i = 0; i < n; i++)
             {
                 var idx = sortOrder[i];
-                if (!matchedMask[idx]) continue;
-
-                sparseOrdered.Add(idx);
-                var gid = _entries[idx].GroupId;
-                if (!sparseGroups.TryGetValue(gid, out var state))
-                {
-                    sparseGroups[gid] = (idx, 1, null, idx);
-                }
-                else
-                {
-                    var repIdx = IsBetterRepresentative(in _entries[idx], in _entries[state.RepIdx]) ? idx : state.RepIdx;
-                    List<int>? members = state.Members;
-                    if (bundleMode == IndexBundleDisplayMode.Adjacent)
-                    {
-                        if (members is null)
-                        {
-                            members = new List<int>(Math.Max(2, _groupEntryIndices[gid].Length)) { state.FirstIdx };
-                        }
-                        members.Add(idx);
-                    }
-                    sparseGroups[gid] = (repIdx, state.Count + 1, members, state.FirstIdx);
-                }
+                if (matchedMask[idx]) sparseOrdered.Add(idx);
             }
-
-            var sparseCapacity = bundleMode == IndexBundleDisplayMode.Adjacent ? matchedCount : sparseGroups.Count;
-            var sparseResult = new List<IndexRow>(sparseCapacity);
-            for (var i = 0; i < sparseOrdered.Count; i++)
-            {
-                var idx = sparseOrdered[i];
-                var gid = _entries[idx].GroupId;
-                var state = sparseGroups[gid];
-                if (idx != state.RepIdx) continue;
-
-                if (bundleMode == IndexBundleDisplayMode.Collapsed)
-                {
-                    RecordBucket(_entries[idx].Bucket, sparseResult.Count, counts, firstIndices);
-                    if (state.Count == _unfilteredGroups[gid].Count)
-                    {
-                        sparseResult.Add(CreateRowFromSummary(gid, in _unfilteredGroups[gid], isCollapsible: true));
-                    }
-                    else
-                    {
-                        var groupEntries = _groupEntryIndices[gid];
-                        var subset = new List<int>(state.Count);
-                        for (var j = 0; j < groupEntries.Length; j++)
-                        {
-                            var candidateIdx = groupEntries[j];
-                            if (matchedMask[candidateIdx]) subset.Add(candidateIdx);
-                        }
-                        var summary = BuildGroupSummary(_entries, subset);
-                        sparseResult.Add(CreateRowFromSummary(gid, in summary, isCollapsible: true));
-                    }
-                }
-                else if (state.Members is null)
-                {
-                    RecordBucket(_entries[idx].Bucket, sparseResult.Count, counts, firstIndices);
-                    sparseResult.Add(_entries[idx].ToIndexRow());
-                }
-                else
-                {
-                    var members = state.Members;
-                    if (query.Sort == IndexSort.Title)
-                        members.Sort((a, b) => CompareSqlOrder(in _entries[a], in _entries[b], IndexSort.Title, query.Descending));
-
-                    var key = _groupKeys[gid];
-                    for (var m = 0; m < members.Count; m++)
-                    {
-                        ref readonly var memberEntry = ref _entries[members[m]];
-                        RecordBucket(memberEntry.Bucket, sparseResult.Count, counts, firstIndices);
-                        var row = memberEntry.ToIndexRow(isGroupMember: true, groupKey: key);
-                        row.IsGroupStart = m == 0;
-                        row.IsGroupEnd = m == members.Count - 1;
-                        sparseResult.Add(row);
-                    }
-                }
-            }
-            return (sparseResult, matchedCount, sparseGroups.Count, sparseGroups.Count);
+            var (sparseRows, sparseEntries, sparseGroups, sparseSqlGroups) =
+                EmitSparseMatched(sparseOrdered, query, bundleMode, counts, firstIndices, ct);
+            return (sparseRows, sparseEntries, sparseGroups, sparseSqlGroups, sortMs,
+                Math.Max(0d, Stopwatch.GetElapsedTime(tFilterStart).TotalMilliseconds - sortMs));
         }
 
         var groupCount = _groupKeys.Length;
@@ -714,7 +755,8 @@ internal sealed class IndexMemorySnapshot
                     result.Add(CreateRowFromSummary(gid, in summary, isCollapsible: true));
                 }
             }
-            return (result, matchedCount, activeGroupCount, activeGroupCount);
+            return (result, matchedCount, activeGroupCount, activeGroupCount, sortMs,
+                Math.Max(0d, Stopwatch.GetElapsedTime(tFilterStart).TotalMilliseconds - sortMs));
         }
         else
         {
@@ -750,8 +792,107 @@ internal sealed class IndexMemorySnapshot
                     }
                 }
             }
-            return (result, matchedCount, activeGroupCount, activeGroupCount);
+            return (result, matchedCount, activeGroupCount, activeGroupCount, sortMs,
+                Math.Max(0d, Stopwatch.GetElapsedTime(tFilterStart).TotalMilliseconds - sortMs));
         }
+    }
+
+    private (List<IndexRow> Rows, long TotalEntries, long TotalGroups, int SqlGroupCount) EmitSparseMatched(
+        List<int> sparseOrdered,
+        IndexQuery query,
+        IndexBundleDisplayMode bundleMode,
+        int[] counts,
+        int[] firstIndices,
+        CancellationToken ct)
+    {
+        var matchedCount = sparseOrdered.Count;
+        if (bundleMode == IndexBundleDisplayMode.Off)
+        {
+            var flatRows = new List<IndexRow>(matchedCount);
+            for (var i = 0; i < matchedCount; i++)
+            {
+                if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                ref readonly var entry = ref _entries[sparseOrdered[i]];
+                RecordBucket(entry.Bucket, flatRows.Count, counts, firstIndices);
+                flatRows.Add(entry.ToIndexRow());
+            }
+            return (flatRows, matchedCount, matchedCount, matchedCount);
+        }
+
+        var sparseGroups = new Dictionary<int, (int RepIdx, int Count, List<int>? Members, int FirstIdx)>(matchedCount);
+        for (var i = 0; i < matchedCount; i++)
+        {
+            var idx = sparseOrdered[i];
+            var gid = _entries[idx].GroupId;
+            if (!sparseGroups.TryGetValue(gid, out var state))
+            {
+                sparseGroups[gid] = (idx, 1, null, idx);
+            }
+            else
+            {
+                var repIdx = IsBetterRepresentative(in _entries[idx], in _entries[state.RepIdx]) ? idx : state.RepIdx;
+                var members = state.Members;
+                if (members is null)
+                {
+                    members = new List<int>(Math.Max(2, _groupEntryIndices[gid].Length)) { state.FirstIdx };
+                }
+                members.Add(idx);
+                sparseGroups[gid] = (repIdx, state.Count + 1, members, state.FirstIdx);
+            }
+        }
+
+        var sparseCapacity = bundleMode == IndexBundleDisplayMode.Adjacent ? matchedCount : sparseGroups.Count;
+        var sparseResult = new List<IndexRow>(sparseCapacity);
+        for (var i = 0; i < matchedCount; i++)
+        {
+            if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+            var idx = sparseOrdered[i];
+            var gid = _entries[idx].GroupId;
+            var state = sparseGroups[gid];
+            if (idx != state.RepIdx) continue;
+
+            if (bundleMode == IndexBundleDisplayMode.Collapsed)
+            {
+                RecordBucket(_entries[idx].Bucket, sparseResult.Count, counts, firstIndices);
+                if (state.Count == _unfilteredGroups[gid].Count)
+                {
+                    sparseResult.Add(CreateRowFromSummary(gid, in _unfilteredGroups[gid], isCollapsible: true));
+                }
+                else if (state.Members is null)
+                {
+                    sparseResult.Add(_entries[idx].ToIndexRow());
+                }
+                else
+                {
+                    var summary = BuildGroupSummary(_entries, state.Members);
+                    sparseResult.Add(CreateRowFromSummary(gid, in summary, isCollapsible: true));
+                }
+            }
+            else if (state.Members is null)
+            {
+                RecordBucket(_entries[idx].Bucket, sparseResult.Count, counts, firstIndices);
+                sparseResult.Add(_entries[idx].ToIndexRow());
+            }
+            else
+            {
+                var members = state.Members;
+                if (query.Sort == IndexSort.Title)
+                    members.Sort((a, b) => CompareSqlOrder(in _entries[a], in _entries[b], IndexSort.Title, query.Descending));
+
+                var key = _groupKeys[gid];
+                for (var m = 0; m < members.Count; m++)
+                {
+                    ref readonly var memberEntry = ref _entries[members[m]];
+                    RecordBucket(memberEntry.Bucket, sparseResult.Count, counts, firstIndices);
+                    var row = memberEntry.ToIndexRow(isGroupMember: true, groupKey: key);
+                    row.IsGroupStart = m == 0;
+                    row.IsGroupEnd = m == members.Count - 1;
+                    sparseResult.Add(row);
+                }
+            }
+        }
+
+        return (sparseResult, matchedCount, sparseGroups.Count, sparseGroups.Count);
     }
 
     private IndexRow CreateRowFromSummary(int gid, in UnfilteredGroupSummary summary, bool isCollapsible)

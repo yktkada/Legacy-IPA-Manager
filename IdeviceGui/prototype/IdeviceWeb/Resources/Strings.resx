@@ -120,9 +120,24 @@
   <data name="About_VersionFormat" xml:space="preserve"><value>Version {0}</value></data>
   <data name="Main_Action_About" xml:space="preserve"><value>About</value></data>
   <data name="Web_Repo_Title" xml:space="preserve"><value>LAN Cydia APT Repo</value></data>
-  <data name="Main_Feature_RequirePinForRead" xml:space="preserve"><value>Require PIN for read-only browsing (shared LAN protection)</value></data>
+  <data name="Main_Feature_RequirePinForRead" xml:space="preserve"><value>Require PIN for library &amp; remote browsing (keeps Cydia repo open)</value></data>
   <data name="Main_HttpSniffingHint" xml:space="preserve"><value>HTTP note: When OTA (HTTPS) is off, PIN and write session cookies use plain HTTP; use only on trusted LANs.</value></data>
   <data name="Web_Nav_HttpWarning" xml:space="preserve"><value>Note: Plain HTTP on LAN; PIN/cookies are not encrypted unless HTTPS OTA is used.</value></data>
   <data name="Web_Nav_PinSectionTitle" xml:space="preserve"><value>Unlock Access (PIN)</value></data>
-  <data name="Web_Nav_ReadProtectedHint" xml:space="preserve"><value>Read-only browsing requires the PC PIN.</value></data>
+  <data name="Web_Nav_ReadProtectedHint" xml:space="preserve"><value>Library and remote browsing require the PC PIN (Cydia APT repo remains accessible to clients).</value></data>
+  <data name="About_CheckNow" xml:space="preserve"><value>Check Now</value></data>
+  <data name="About_Checking" xml:space="preserve"><value>Checking for updates...</value></data>
+  <data name="About_UpToDateFormat" xml:space="preserve"><value>You are up to date ({0}).</value></data>
+  <data name="About_UpdateAvailableFormat" xml:space="preserve"><value>Update available: version {0}</value></data>
+  <data name="About_CheckFailedFormat" xml:space="preserve"><value>Update check failed: {0}</value></data>
+  <data name="About_OpenReleasePage" xml:space="preserve"><value>Open Release</value></data>
+  <data name="About_OpenUpdaterSettings" xml:space="preserve"><value>Update Settings...</value></data>
+  <data name="About_LaunchUpdaterFailedFormat" xml:space="preserve"><value>Failed to open update settings: {0}</value></data>
+  <data name="About_LastCheckedFormat" xml:space="preserve"><value>Last checked: {0}</value></data>
+  <data name="About_StoreManagedUpdates" xml:space="preserve"><value>Updates for this Microsoft Store edition are managed automatically by Microsoft Store.</value></data>
+  <data name="Update_Dialog_Title" xml:space="preserve"><value>Update Available</value></data>
+  <data name="Update_Dialog_MessageFormat" xml:space="preserve"><value>Update available: version {0}
+Current version: {1}
+
+Open the release page now?</value></data>
 </root>

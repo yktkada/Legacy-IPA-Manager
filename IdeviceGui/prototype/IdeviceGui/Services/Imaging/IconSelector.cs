@@ -68,6 +68,8 @@ internal sealed class IconCacheOptions
 
     /// <summary>设置键：缓存上限（MB），默认 2048（用户 2026-10-30 拍板：默认 2 GB，可手动限制）。</summary>
     public const string CacheMaxMbKey = "Icons.CacheMaxMB";
+    public const string MemoryCacheMaxMbKey = "Icons.MemoryCacheMaxMB";
+    public const int DefaultMemoryCacheMaxMb = IconMemoryCache.DefaultMaxMb;
 
     /// <summary>设置键：缓存档位倍数（相对 <see cref="DisplaySizes"/> 出来的目标）——留给 UI 微调用。</summary>
     public const string BucketRoundKey = "Icons.BucketRound";

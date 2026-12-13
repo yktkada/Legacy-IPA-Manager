@@ -200,22 +200,6 @@ internal static class LibraryColumns
         return int.MaxValue;
     }
 
-    /// <summary>把一组列状态按当前默认顺序重排（保留宽度/可见性；认不出的 key 丢弃）。</summary>
-    internal static IReadOnlyList<GridColumnState> CanonicalOrder(IReadOnlyList<GridColumnState> states)
-    {
-        var byKey = states
-            .GroupBy(s => s.Key, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-
-        var ordered = new List<GridColumnState>(Defaults.Count);
-        foreach (var spec in Defaults)
-        {
-            if (byKey.TryGetValue(spec.Key, out var state)) ordered.Add(state);
-        }
-
-        return ordered;
-    }
-
     private static int ReadVersion(AppDatabase db)
     {
         var raw = SettingsStore.GetString(db, GridColumnsVersionKey);
@@ -227,21 +211,25 @@ internal static class LibraryColumns
         Task.Run(() => Load(db));
 
     /// <summary>后台线程写配置，避免 UI 线程同步阻塞 SQLite。</summary>
-    public static Task SaveAsync(AppDatabase? db, IReadOnlyList<GridColumnState> states, Action<string>? log = null) =>
-        Task.Run(() => Save(db, states, log));
+    public static Task SaveAsync(AppDatabase? db, IReadOnlyList<GridColumnState> states, Action<string>? log = null, bool throwOnError = false) =>
+        Task.Run(() => Save(db, states, log, throwOnError));
 
-    /// <summary>写配置（关窗时存一次）。失败只记文件日志，不影响关窗。</summary>
-    public static void Save(AppDatabase? db, IReadOnlyList<GridColumnState> states, Action<string>? log = null)
+    /// <summary>写配置（关窗时存一次）。默认失败只记文件日志以免阻塞关窗；设置窗口应用时可要求抛回。</summary>
+    public static void Save(AppDatabase? db, IReadOnlyList<GridColumnState> states, Action<string>? log = null, bool throwOnError = false)
     {
         if (db is null) return;
         try
         {
-            SettingsStore.SetString(db, GridColumnsKey, Serialize(states));
-            SettingsStore.SetString(db, GridColumnsVersionKey, LayoutVersion.ToString(CultureInfo.InvariantCulture));
+            SettingsStore.SetMany(db, new[]
+            {
+                new KeyValuePair<string, string>(GridColumnsKey, Serialize(states)),
+                new KeyValuePair<string, string>(GridColumnsVersionKey, LayoutVersion.ToString(CultureInfo.InvariantCulture)),
+            });
         }
         catch (Exception ex)
         {
             try { log?.Invoke($"未能保存列配置：{ex.GetType().Name}: {ex.Message}"); } catch { /* best-effort: ignore secondary log failure during column save */ }
+            if (throwOnError) throw;
         }
     }
 

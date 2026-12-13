@@ -3,6 +3,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using IdeviceIndex.Resources;
+using IdeviceShared;
 
 namespace IdeviceIndex;
 
@@ -105,9 +106,12 @@ internal static class DownloadPathPolicy
                     Strings.Format(nameof(Strings.Policy_Error_ReparsePointFormat), reparsePath));
             }
 
-            var probe = Path.Combine(boundary.NormalizedPath, $".__write_probe_{Guid.NewGuid():N}.tmp");
-            File.WriteAllBytes(probe, []);
-            TryDeleteSingleFile(probe);
+            var probeResult = DirectoryWriteProbe.ProbeDirectory(boundary.NormalizedPath);
+            if (!probeResult.Ok)
+            {
+                return new WriteBoundaryCheckResult(false, boundary.NormalizedPath,
+                    Strings.Format(nameof(Strings.Policy_Error_DirNotWritableFormat), boundary.NormalizedPath, probeResult.FormatMessage()));
+            }
             return boundary;
         }
         catch (Exception ex)

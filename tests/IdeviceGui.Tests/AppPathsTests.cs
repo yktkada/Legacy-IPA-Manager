@@ -149,6 +149,195 @@ public sealed class AppPathsTests
         Assert.True(ok, error);
         Assert.Equal("", error);
         Assert.Empty(Directory.GetFiles(ws.Root, ".write-probe-*"));
+        Assert.Empty(Directory.GetDirectories(ws.Root, ".write-probe-*"));
+    }
+
+    [Fact]
+    public void TrySqliteRoundtripProbe_可写目录建WAL库写版本号并零残留()
+    {
+        using var ws = new TestWorkspace("apppaths-sqlite-probe");
+        var ok = AppPaths.TrySqliteRoundtripProbe(ws.Root, out var error);
+        Assert.True(ok, error);
+        Assert.Equal("", error);
+        Assert.Empty(Directory.GetFiles(ws.Root, ".sqlite-probe-*"));
+    }
+
+    [Fact]
+    public void TryWriteProbe_禁止删除文件时返回false并给出明确错误()
+    {
+        RunWithDenyAcl(
+            "apppaths-deny-delete",
+            System.Security.AccessControl.FileSystemRights.Delete
+            | System.Security.AccessControl.FileSystemRights.DeleteSubdirectoriesAndFiles,
+            System.Security.AccessControl.InheritanceFlags.ContainerInherit
+            | System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+            dir =>
+            {
+                var probeCheck = Path.Combine(dir, ".acl-probe-check");
+                File.WriteAllText(probeCheck, "x");
+                var deleteBlocked = false;
+                try { File.Delete(probeCheck); }
+                catch (UnauthorizedAccessException) { deleteBlocked = true; }
+
+                Assert.True(deleteBlocked, "Expected explicit OI+CI Deny ACE on current user to block File.Delete.");
+
+                var ok = AppPaths.TryWriteProbe(dir, out var error);
+                Assert.False(ok);
+                Assert.False(string.IsNullOrWhiteSpace(error));
+            });
+    }
+
+    [Fact]
+    public void TryWriteProbe_仅目录CI禁止删除子项时仍能拦截并报错()
+    {
+        RunWithDenyAcl(
+            "apppaths-ci-only-deny",
+            System.Security.AccessControl.FileSystemRights.Delete
+            | System.Security.AccessControl.FileSystemRights.DeleteSubdirectoriesAndFiles,
+            System.Security.AccessControl.InheritanceFlags.ContainerInherit,
+            dir =>
+            {
+                // 仅 ContainerInherit（不继承普通文件 ObjectInherit）：直接写删普通文件仍可通过，但目录级删除子目录受阻。
+                var plainFile = Path.Combine(dir, ".plain-file-check");
+                File.WriteAllBytes(plainFile, [0x42]);
+                File.Delete(plainFile);
+                Assert.False(File.Exists(plainFile));
+
+                var ok = AppPaths.TryWriteProbe(dir, out var error);
+                Assert.False(ok);
+                Assert.False(string.IsNullOrWhiteSpace(error));
+            });
+    }
+
+    [Fact]
+    public void TryWriteProbe_只读禁止写入目录时返回false且零残留()
+    {
+        RunWithDenyAcl(
+            "apppaths-readonly-deny",
+            System.Security.AccessControl.FileSystemRights.WriteData
+            | System.Security.AccessControl.FileSystemRights.CreateFiles
+            | System.Security.AccessControl.FileSystemRights.CreateDirectories,
+            System.Security.AccessControl.InheritanceFlags.ContainerInherit
+            | System.Security.AccessControl.InheritanceFlags.ObjectInherit,
+            dir =>
+            {
+                var ok = AppPaths.TryWriteProbe(dir, out var error);
+                Assert.False(ok);
+                Assert.False(string.IsNullOrWhiteSpace(error));
+                Assert.Empty(Directory.GetFileSystemEntries(dir));
+            });
+    }
+
+    [Fact]
+    public void SharedProbe_Gui_Updater_Index_对正常与三类受限目录结论一致()
+    {
+        using var cleanWs = new TestWorkspace("shared-probe-clean");
+        var cleanSub = Directory.CreateDirectory(cleanWs.Full("target")).FullName;
+        AssertConsistentVerdict(cleanWs.Root, cleanSub, expectedOk: true);
+
+        foreach (var (tag, rights, inheritance) in new[]
+        {
+            (
+                "shared-ci-only",
+                System.Security.AccessControl.FileSystemRights.Delete
+                | System.Security.AccessControl.FileSystemRights.DeleteSubdirectoriesAndFiles,
+                System.Security.AccessControl.InheritanceFlags.ContainerInherit),
+            (
+                "shared-oi-ci",
+                System.Security.AccessControl.FileSystemRights.Delete
+                | System.Security.AccessControl.FileSystemRights.DeleteSubdirectoriesAndFiles,
+                System.Security.AccessControl.InheritanceFlags.ContainerInherit
+                | System.Security.AccessControl.InheritanceFlags.ObjectInherit),
+            (
+                "shared-readonly",
+                System.Security.AccessControl.FileSystemRights.WriteData
+                | System.Security.AccessControl.FileSystemRights.CreateFiles
+                | System.Security.AccessControl.FileSystemRights.CreateDirectories,
+                System.Security.AccessControl.InheritanceFlags.ContainerInherit
+                | System.Security.AccessControl.InheritanceFlags.ObjectInherit),
+        })
+        {
+            RunWithDenyAcl(tag, rights, inheritance, (root, restrictedDir) =>
+                AssertConsistentVerdict(root, restrictedDir, expectedOk: false));
+        }
+    }
+
+    private static void AssertConsistentVerdict(string programRoot, string targetDir, bool expectedOk)
+    {
+        var guiOk = AppPaths.TryWriteProbe(targetDir, out var guiErr);
+        var idxResult = IdeviceIndex.DownloadPathPolicy.EnsureWritableDirectory(targetDir, programDir: programRoot);
+
+        var prevOverride = IdeviceUpdater.UpdaterSettings.AllowDataDirectoryOverride;
+        var prevEnv = Environment.GetEnvironmentVariable(IdeviceUpdater.UpdaterSettings.DataDirectoryEnvVar);
+        bool updaterOk;
+        string? updaterErr;
+        try
+        {
+            IdeviceUpdater.UpdaterSettings.AllowDataDirectoryOverride = true;
+            Environment.SetEnvironmentVariable(IdeviceUpdater.UpdaterSettings.DataDirectoryEnvVar, targetDir);
+            updaterOk = IdeviceUpdater.UpdaterSettings.EnsureWritableLayout(null, out updaterErr);
+        }
+        finally
+        {
+            IdeviceUpdater.UpdaterSettings.AllowDataDirectoryOverride = prevOverride;
+            Environment.SetEnvironmentVariable(IdeviceUpdater.UpdaterSettings.DataDirectoryEnvVar, prevEnv);
+        }
+
+        Assert.Equal(expectedOk, guiOk);
+        Assert.Equal(expectedOk, idxResult.Ok);
+        Assert.Equal(expectedOk, updaterOk);
+        if (!expectedOk)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(guiErr));
+            Assert.False(string.IsNullOrWhiteSpace(idxResult.ErrorMessage));
+            Assert.False(string.IsNullOrWhiteSpace(updaterErr));
+        }
+    }
+
+    private static void RunWithDenyAcl(
+        string tag,
+        System.Security.AccessControl.FileSystemRights rights,
+        System.Security.AccessControl.InheritanceFlags inheritance,
+        Action<string> body)
+        => RunWithDenyAcl(tag, rights, inheritance, (_, dir) => body(dir));
+
+    private static void RunWithDenyAcl(
+        string tag,
+        System.Security.AccessControl.FileSystemRights rights,
+        System.Security.AccessControl.InheritanceFlags inheritance,
+        Action<string, string> body)
+    {
+        using var ws = new TestWorkspace(tag);
+        var dir = Directory.CreateDirectory(ws.Full("acl-target"));
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var denyRule = new System.Security.AccessControl.FileSystemAccessRule(
+            user,
+            rights,
+            inheritance,
+            System.Security.AccessControl.PropagationFlags.None,
+            System.Security.AccessControl.AccessControlType.Deny);
+
+        var sec = dir.GetAccessControl();
+        sec.AddAccessRule(denyRule);
+        dir.SetAccessControl(sec);
+        try
+        {
+            body(ws.Root, dir.FullName);
+        }
+        finally
+        {
+            var restore = dir.GetAccessControl();
+            restore.RemoveAccessRule(denyRule);
+            dir.SetAccessControl(restore);
+            foreach (var leftover in Directory.GetFiles(dir.FullName))
+            {
+                try { File.Delete(leftover); } catch { }
+            }
+            foreach (var sub in Directory.GetDirectories(dir.FullName))
+            {
+                try { Directory.Delete(sub, recursive: true); } catch { }
+            }
+        }
     }
 
     [Fact]
@@ -181,6 +370,70 @@ public sealed class AppPathsTests
             firstStream?.Dispose();
             if (!string.IsNullOrEmpty(firstPath) && File.Exists(firstPath))
                 File.Delete(firstPath);
+        }
+    }
+
+    [Fact]
+    public void CombineWithin_接受合法单级段并拦截越界与分隔符()
+    {
+        using var ws = new TestWorkspace("combine-within");
+        var valid = AppPaths.CombineWithin(ws.Root, "00008020-001234567890002E");
+        Assert.StartsWith(Path.GetFullPath(ws.Root) + Path.DirectorySeparatorChar, valid, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Throws<ArgumentException>(() => AppPaths.CombineWithin(ws.Root, ".."));
+        Assert.Throws<ArgumentException>(() => AppPaths.CombineWithin(ws.Root, "."));
+        Assert.Throws<ArgumentException>(() => AppPaths.CombineWithin(ws.Root, @"..\escape"));
+        Assert.Throws<ArgumentException>(() => AppPaths.CombineWithin(ws.Root, "a/b"));
+        Assert.Throws<ArgumentException>(() => AppPaths.CombineWithin(ws.Root, "   "));
+    }
+
+    [Fact]
+    public void DeviceIconService_CacheDirectory_净化恶意UDID且始终落在deviceicons内()
+    {
+        var iconsRoot = Path.GetFullPath(Path.Combine(AppPaths.DataDirectory, "deviceicons")) + Path.DirectorySeparatorChar;
+        var normal = IdeviceGui.Services.Imaging.DeviceIconService.CacheDirectory("00008020-001234567890002E");
+        Assert.Equal(Path.Combine(Path.Combine(AppPaths.DataDirectory, "deviceicons"), "00008020-001234567890002E"), normal);
+
+        foreach (var unsafeUdid in new[] { @"..\..\outside", "../evil", "a/b:c", "..", ".", "" })
+        {
+            var resolved = IdeviceGui.Services.Imaging.DeviceIconService.CacheDirectory(unsafeUdid);
+            Assert.StartsWith(iconsRoot, Path.GetFullPath(resolved), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("..", Path.GetRelativePath(iconsRoot, resolved), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void CombineWithin_拒绝无法查询属性的目录_不跳过重解析点校验()
+    {
+        using var ws = new TestWorkspace("combine-acl");
+        var locked = Directory.CreateDirectory(ws.Full("locked-child"));
+        var user = System.Security.Principal.WindowsIdentity.GetCurrent().User!;
+        var denyRule = new System.Security.AccessControl.FileSystemAccessRule(
+            user,
+            System.Security.AccessControl.FileSystemRights.ReadAttributes,
+            System.Security.AccessControl.AccessControlType.Deny);
+
+        var sec = locked.GetAccessControl();
+        sec.AddAccessRule(denyRule);
+        locked.SetAccessControl(sec);
+        try
+        {
+            // 若底层 File.GetAttributes 因 ACL 拒绝抛出 UnauthorizedAccessException，应拦截而非放行
+            try
+            {
+                _ = File.GetAttributes(locked.FullName);
+                // 某些特权进程（如 Administrators 忽略 ReadAttributes Deny）下 GetAttributes 仍可能成功，此时跳过异常断言
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Assert.Throws<InvalidOperationException>(() => AppPaths.CombineWithin(ws.Root, "locked-child"));
+            }
+        }
+        finally
+        {
+            var restore = locked.GetAccessControl();
+            restore.RemoveAccessRule(denyRule);
+            locked.SetAccessControl(restore);
         }
     }
 }

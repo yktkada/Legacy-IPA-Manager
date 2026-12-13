@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -58,7 +59,20 @@ internal sealed class DeepParseResult
 
     /// <summary>IPA 来源（PackageOrigin 常量；2026-11-05）。</summary>
     public string OriginKind { get; set; } = "";
+
+    /// <summary>D1 单包分段计时（仅 <c>IDEVICEGUI_PERF=1</c> 时填充，平时为 null）。</summary>
+    public DeepParseTimings? Timings { get; set; }
 }
+
+internal readonly record struct DeepParseTimings(
+    long ZipOpenUs,
+    long PlistUs,
+    long EntryScanUs,
+    long ImageHeadUs,
+    int ImageHeadCount,
+    long MachOUs,
+    long IconDecodeUs,
+    long TotalUs);
 
 /// <summary>图标解码结果（已还原成标准 PNG 字节 + 缓存键）。</summary>
 internal sealed record IconLoadResult(
@@ -119,9 +133,16 @@ internal static class IpaDeepReader
         loadedIcon = null;
         iconError = null;
         var result = new DeepParseResult();
+        var measure = PerfProbeLog.IsEnabled;
+        var t0 = measure ? Stopwatch.GetTimestamp() : 0L;
+        long tZipOpenUs = 0, tPlistUs = 0, tEntryScanUs = 0, tImageHeadUs = 0, tMachOUs = 0, tIconDecodeUs = 0;
+        var imageHeadCount = 0;
         try
         {
             using var zip = ZipFile.OpenRead(path);
+            var tAfterZip = measure ? Stopwatch.GetTimestamp() : 0L;
+            if (measure) tZipOpenUs = PerfProbeLog.ElapsedUs(t0, tAfterZip);
+
             if (zip.Entries.Count > MaxZipEntries)
             {
                 result.Error = $"条目超出上限：zip 条目数 {zip.Entries.Count} 超过 {MaxZipEntries}";
@@ -145,8 +166,10 @@ internal static class IpaDeepReader
             var appPrefix = "Payload/" + appDir + "/";
             result.AppDirectory = appDir;
 
+            var tBeforePlist = measure ? Stopwatch.GetTimestamp() : 0L;
             var plistBytes = ReadEntry(infoEntry, MaxPlistBytes);
             var dict = Plist.Parse(plistBytes) as Dictionary<string, object?>;
+            if (measure) tPlistUs = PerfProbeLog.ElapsedUs(tBeforePlist, Stopwatch.GetTimestamp());
 
             result.BundleId = Str(dict, "CFBundleIdentifier");
             result.Build = Str(dict, "CFBundleVersion");
@@ -166,10 +189,16 @@ internal static class IpaDeepReader
             var iconSides = new HashSet<int>();
             AddPlistLaunchSizes(dict, launchSizes);
             var exeFullName = result.Executable.Length > 0 ? appPrefix + result.Executable : null;
+            var frameworksPrefix = appPrefix + "Frameworks/";
+            var plugInsPrefix = appPrefix + "PlugIns/";
+            var embeddedProvisionName = appPrefix + "embedded.mobileprovision";
+            var scInfoPrefix = appPrefix + "SC_Info/";
+            var iconEntries = iconPicker is not null ? new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal) : null;
             var hasEmbeddedProvision = false;
             var hasScInfo = false;
             ZipArchiveEntry? exeEntry = null;
 
+            var tBeforeEntries = measure ? Stopwatch.GetTimestamp() : 0L;
             // 一次遍历：体积累加 + 收集图标候选 + 捕获主可执行条目
             foreach (var entry in zip.Entries)
             {
@@ -183,18 +212,18 @@ internal static class IpaDeepReader
                     if (name.StartsWith(appPrefix, StringComparison.OrdinalIgnoreCase))
                     {
                         result.AppSize += entry.Length;
-                        if (name.StartsWith(appPrefix + "Frameworks/", StringComparison.OrdinalIgnoreCase))
+                        if (name.StartsWith(frameworksPrefix, StringComparison.OrdinalIgnoreCase))
                             result.FrameworksSize += entry.Length;
-                        if (name.StartsWith(appPrefix + "PlugIns/", StringComparison.OrdinalIgnoreCase))
+                        if (name.StartsWith(plugInsPrefix, StringComparison.OrdinalIgnoreCase))
                             result.PlugInsSize += entry.Length;
                         if (exeFullName is not null && name.Equals(exeFullName, StringComparison.OrdinalIgnoreCase))
                         {
                             result.ExecutableSize = entry.Length;
                             exeEntry = entry;
                         }
-                        if (name.Equals(appPrefix + "embedded.mobileprovision", StringComparison.OrdinalIgnoreCase))
+                        if (name.Equals(embeddedProvisionName, StringComparison.OrdinalIgnoreCase))
                             hasEmbeddedProvision = true;
-                        if (name.StartsWith(appPrefix + "SC_Info/", StringComparison.OrdinalIgnoreCase))
+                        if (name.StartsWith(scInfoPrefix, StringComparison.OrdinalIgnoreCase))
                             hasScInfo = true;
                     }
                 }
@@ -209,7 +238,13 @@ internal static class IpaDeepReader
                 bool isCgbi, isJpeg;
                 try
                 {
+                    var tHeadStart = measure ? Stopwatch.GetTimestamp() : 0L;
                     (width, height, isCgbi, isJpeg) = ReadImageHead(entry);
+                    if (measure)
+                    {
+                        tImageHeadUs += PerfProbeLog.ElapsedUs(tHeadStart, Stopwatch.GetTimestamp());
+                        imageHeadCount++;
+                    }
                 }
                 catch
                 {
@@ -228,14 +263,18 @@ internal static class IpaDeepReader
 
                 result.IconCandidates.Add(new IpaIconEntry(name, width, height, isCgbi, isJpeg, entry.Length,
                     isArtwork ? IconSource.StoreArtwork : source.Value));
+                iconEntries?.TryAdd(name, entry);
             }
+            if (measure) tEntryScanUs = PerfProbeLog.ElapsedUs(tBeforeEntries, Stopwatch.GetTimestamp());
 
             // 架构：按 CFBundleExecutable 定位可执行文件，读前 4 KB
             if (exeFullName is not null)
             {
                 if (exeEntry is not null)
                 {
+                    var tMachOStart = measure ? Stopwatch.GetTimestamp() : 0L;
                     result.Arch = MachO.ReadArch(ReadHead(exeEntry, 4096));
+                    if (measure) tMachOUs = PerfProbeLog.ElapsedUs(tMachOStart, Stopwatch.GetTimestamp());
                     if (string.IsNullOrEmpty(result.Arch))
                         result.Warning ??= "无法识别可执行文件：" + result.Executable;
                 }
@@ -249,7 +288,16 @@ internal static class IpaDeepReader
 
             if (iconPicker is not null && iconPicker(result) is { } picked)
             {
-                loadedIcon = LoadIconFromZip(zip, picked.Entry, picked.Bucket, fallbackDecoder, isIconCached, out iconError);
+                var tIconStart = measure ? Stopwatch.GetTimestamp() : 0L;
+                loadedIcon = LoadIconFromZip(zip, picked.Entry, picked.Bucket, fallbackDecoder, isIconCached, out iconError, iconEntries);
+                if (measure) tIconDecodeUs = PerfProbeLog.ElapsedUs(tIconStart, Stopwatch.GetTimestamp());
+            }
+
+            if (measure)
+            {
+                var totalUs = PerfProbeLog.ElapsedUs(t0, Stopwatch.GetTimestamp());
+                result.Timings = new DeepParseTimings(
+                    tZipOpenUs, tPlistUs, tEntryScanUs, tImageHeadUs, imageHeadCount, tMachOUs, tIconDecodeUs, totalUs);
             }
 
             return result;
@@ -294,12 +342,15 @@ internal static class IpaDeepReader
     }
 
     private static IconLoadResult? LoadIconFromZip(ZipArchive zip, IpaIconEntry candidate, int bucketPx,
-        Func<byte[], PngCodec.DecodedPng?>? fallbackDecoder, Func<string, int, bool>? isIconCached, out string? error)
+        Func<byte[], PngCodec.DecodedPng?>? fallbackDecoder, Func<string, int, bool>? isIconCached, out string? error,
+        IReadOnlyDictionary<string, ZipArchiveEntry>? iconEntries = null)
     {
         error = null;
         try
         {
-            var entry = zip.Entries.FirstOrDefault(e => EntryName(e) == candidate.EntryName);
+            ZipArchiveEntry? entry = null;
+            if (iconEntries is null || !iconEntries.TryGetValue(candidate.EntryName, out entry))
+                entry = zip.Entries.FirstOrDefault(e => EntryName(e) == candidate.EntryName);
             if (entry is null)
             {
                 error = "图标条目不存在：" + candidate.EntryName;
@@ -610,30 +661,11 @@ internal static class ImageProbe
 
     public static (int Width, int Height, bool IsCgbi, bool IsJpeg) Probe(ReadOnlySpan<byte> head)
     {
-        if (head.Length >= 24 && head[0] == 0x89 && head[1] == 0x50)
+        if (PngCodec.IsPng(head))
         {
-            var isCgbi = head.Length >= 16 &&
-                         head[12] == (byte)'C' && head[13] == (byte)'g' && head[14] == (byte)'B' && head[15] == (byte)'I';
-            var offset = 8;
-            while (offset <= head.Length - 12)
-            {
-                var length = BinaryPrimitives.ReadUInt32BigEndian(head.Slice(offset, 4));
-                var t = head.Slice(offset + 4, 4);
-                if (t[0] == (byte)'I' && t[1] == (byte)'H' && t[2] == (byte)'D' && t[3] == (byte)'R')
-                {
-                    if (length < 13 || offset + 16 > head.Length) break;
-                    var width = BinaryPrimitives.ReadUInt32BigEndian(head.Slice(offset + 8, 4));
-                    var height = BinaryPrimitives.ReadUInt32BigEndian(head.Slice(offset + 12, 4));
-                    if (width == 0 || height == 0 || width > int.MaxValue || height > int.MaxValue)
-                        return (0, 0, isCgbi, false);
-                    return ((int)width, (int)height, isCgbi, false);
-                }
-
-                if (length > (uint)(head.Length - offset - 12)) break;
-                offset += 12 + (int)length;
-            }
-
-            return (0, 0, isCgbi, false);
+            return PngCodec.TryReadIhdrDimensions(head, out var width, out var height, out var isCgbi)
+                ? (width, height, isCgbi, false)
+                : (0, 0, PngCodec.IsCgbi(head), false);
         }
 
         if (head.Length >= 4 && head[0] == 0xFF && head[1] == 0xD8)

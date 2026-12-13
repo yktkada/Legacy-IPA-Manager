@@ -19,6 +19,7 @@ using IndexThemeConfig = IdeviceIndex.ThemeConfig;
 namespace IdeviceGui.Tests;
 
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class UiRenderContrastTests
 {
     public static IEnumerable<object[]> AllThemeModes()

@@ -580,6 +580,12 @@
   <data name="Settings_Button_Cancel" xml:space="preserve">
     <value>取消</value>
   </data>
+  <data name="Settings_Button_Close" xml:space="preserve">
+    <value>关闭</value>
+  </data>
+  <data name="Settings_Status_Applied" xml:space="preserve">
+    <value>设置已应用。</value>
+  </data>
   <data name="Settings_General_Language" xml:space="preserve">
     <value>界面语言</value>
   </data>
@@ -1092,23 +1098,17 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
   <data name="License_Dialog_OpenFileFailedFormat" xml:space="preserve">
     <value>无法启动记事本（{1}），请使用默认文本编辑器打开 {0}。</value>
   </data>
-  <data name="Settings_About_UpdatesSection" xml:space="preserve">
-    <value>版本更新</value>
-  </data>
-  <data name="Settings_About_UpdateEnabled" xml:space="preserve">
-    <value>启动时在后台自动检查更新</value>
-  </data>
-  <data name="Settings_About_IntervalDays" xml:space="preserve">
-    <value>检查间隔</value>
-  </data>
-  <data name="Settings_About_IntervalDaysUnit" xml:space="preserve">
-    <value>天</value>
-  </data>
-  <data name="Settings_About_UpdateUrl" xml:space="preserve">
-    <value>检查更新链接</value>
-  </data>
   <data name="Settings_About_CheckNow" xml:space="preserve">
     <value>立即检查</value>
+  </data>
+  <data name="Settings_About_OpenUpdaterSettings" xml:space="preserve">
+    <value>更新设置…</value>
+  </data>
+  <data name="Settings_About_LaunchUpdaterFailedFormat" xml:space="preserve">
+    <value>打开更新设置失败：{0}</value>
+  </data>
+  <data name="Settings_About_LastCheckedFormat" xml:space="preserve">
+    <value>上次检查：{0}</value>
   </data>
   <data name="Settings_About_Checking" xml:space="preserve">
     <value>正在检查更新…</value>

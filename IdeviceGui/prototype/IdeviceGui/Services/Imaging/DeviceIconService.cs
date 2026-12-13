@@ -30,7 +30,10 @@ internal static class DeviceIconService
     private const int ImageCacheLimit = 1024;
 
     public static string CacheDirectory(string udid)
-        => Path.Combine(AppPaths.DataDirectory, "deviceicons", udid);
+    {
+        var iconsRoot = Path.Combine(AppPaths.DataDirectory, "deviceicons");
+        return AppPaths.CombineWithin(iconsRoot, SafeUdidSegment(udid));
+    }
 
     /// <summary>
     /// 确保指定 BundleId 的图标已落盘，返回 BundleId → PNG 路径。
@@ -68,8 +71,8 @@ internal static class DeviceIconService
         }
 
         var token = Guid.NewGuid().ToString("N");
-        var listPath = Path.Combine(AppPaths.TempDirectory, $"deviceicons-{ShortId(udid)}-{token}.txt");
-        var jsonPath = Path.Combine(AppPaths.TempDirectory, $"deviceicons-{ShortId(udid)}-{token}.json");
+        var listPath = AppPaths.CombineWithin(AppPaths.TempDirectory, $"deviceicons-{ShortId(udid)}-{token}.txt");
+        var jsonPath = AppPaths.CombineWithin(AppPaths.TempDirectory, $"deviceicons-{ShortId(udid)}-{token}.json");
         try
         {
             await Task.Run(() => Directory.CreateDirectory(AppPaths.TempDirectory), ct).ConfigureAwait(false);
@@ -252,30 +255,44 @@ internal static class DeviceIconService
         }
     }
 
-    internal static string SafeName(string bundleId)
+    internal static string SafeName(string bundleId) => IdeviceShared.SafeIconFileName.Build(bundleId);
+
+    internal static string SafeUdidSegment(string? udid)
     {
-        var raw = bundleId ?? string.Empty;
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..8];
-        const int maxTotalLength = 120;
-        const int maxPrefixLength = maxTotalLength - 1 - 8;
-        var cleaned = "icon";
-        if (!string.IsNullOrWhiteSpace(raw))
+        var raw = udid ?? string.Empty;
+        if (raw.Length is > 0 and <= 64 && raw != "." && raw != "..")
         {
-            Span<char> buf = stackalloc char[Math.Min(raw.Length, maxPrefixLength)];
-            var len = 0;
+            var clean = true;
             foreach (var ch in raw)
             {
-                if (len >= maxPrefixLength) break;
-                buf[len++] = (ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_' or '-')
-                    ? ch
-                    : '_';
+                if (!(ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_'))
+                {
+                    clean = false;
+                    break;
+                }
             }
-            var trimmed = new string(buf[..len]).Trim('.');
-            if (trimmed.Length > 0) cleaned = trimmed;
+            if (clean) return raw;
         }
-        return $"{cleaned}-{hash}";
+
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(raw)))[..8];
+        const int maxPrefixLength = 48;
+        Span<char> buf = stackalloc char[Math.Min(raw.Length, maxPrefixLength)];
+        var len = 0;
+        foreach (var ch in raw)
+        {
+            if (len >= maxPrefixLength) break;
+            buf[len++] = (ch is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '-' or '_')
+                ? ch
+                : '_';
+        }
+        var prefix = len > 0 ? new string(buf[..len]).Trim('_', '-') : "udid";
+        if (string.IsNullOrEmpty(prefix)) prefix = "udid";
+        return $"{prefix}-{hash}";
     }
 
     private static string ShortId(string udid)
-        => udid.Length <= 12 ? udid : udid[..12];
+    {
+        var safe = SafeUdidSegment(udid);
+        return safe.Length <= 12 ? safe : safe[..12];
+    }
 }

@@ -397,7 +397,7 @@ public sealed class DesktopE2ETests
         }
     }
 
-    private static string ResolveRepoRoot()
+    internal static string ResolveRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
@@ -412,7 +412,7 @@ public sealed class DesktopE2ETests
         throw new DirectoryNotFoundException($"Could not locate repository root above {AppContext.BaseDirectory}");
     }
 
-    private static string ResolveAppOutputDir(string repoRoot, string appName)
+    internal static string ResolveAppOutputDir(string repoRoot, string appName)
     {
         var preferredConfig = AppContext.BaseDirectory.Contains("\\Debug\\", StringComparison.OrdinalIgnoreCase)
             ? "Debug"
@@ -466,7 +466,7 @@ public sealed class DesktopE2ETests
         throw new TimeoutException(failureMessage);
     }
 
-    private static void WriteMinimalIpa(string ipaPath, string bundleId, string displayName, string version)
+    internal static void WriteMinimalIpa(string ipaPath, string bundleId, string displayName, string version)
     {
         var plist = $"""
             <?xml version="1.0" encoding="UTF-8"?>
@@ -563,7 +563,7 @@ public sealed class DesktopE2ETests
         cmd.ExecuteNonQuery();
     }
 
-    private static void AssertNoResidualChildProcesses(int rootPid, IReadOnlyList<string> processNames)
+    internal static void AssertNoResidualChildProcesses(int rootPid, IReadOnlyList<string> processNames)
     {
         // Give OS process table a short moment to finalize handles after main process exits.
         Thread.Sleep(250);
@@ -656,7 +656,7 @@ public sealed class DesktopE2ETests
         public IntPtr InheritedFromUniqueProcessId;
     }
 
-    private sealed class OutOfProcessAppHost : IDisposable
+    internal sealed class OutOfProcessAppHost : IDisposable
     {
         private readonly Process _process;
 
@@ -706,16 +706,17 @@ public sealed class DesktopE2ETests
             string binDir,
             string appName,
             IReadOnlyList<string> args,
-            IReadOnlyDictionary<string, string>? env)
+            IReadOnlyDictionary<string, string>? env,
+            bool redirectStdErr = false)
         {
             var exePath = Path.Combine(binDir, appName + ".exe");
-            var psi = CreateStartInfo(exePath, binDir, args, env);
+            var psi = CreateStartInfo(exePath, binDir, args, env, redirectStdErr);
             var proc = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to start {exePath}");
             // Fast check for immediate Low-IL sandbox DLL init failure (-1073741502).
             if (proc.WaitForExit(350) && proc.ExitCode == StatusDllInitFailed)
             {
                 proc.Dispose();
-                return StartViaDotnetExec(binDir, appName + ".dll", args, env);
+                return StartViaDotnetExec(binDir, appName + ".dll", args, env, redirectStdErr);
             }
             return (proc, false);
         }
@@ -724,10 +725,11 @@ public sealed class DesktopE2ETests
             string binDir,
             string dllName,
             IReadOnlyList<string> args,
-            IReadOnlyDictionary<string, string>? env)
+            IReadOnlyDictionary<string, string>? env,
+            bool redirectStdErr = false)
         {
             var dllPath = Path.Combine(binDir, dllName);
-            var psi = CreateStartInfo("dotnet", binDir, new[] { "exec", dllPath }.Concat(args).ToList(), env);
+            var psi = CreateStartInfo("dotnet", binDir, new[] { "exec", dllPath }.Concat(args).ToList(), env, redirectStdErr);
             var proc = Process.Start(psi) ?? throw new InvalidOperationException($"Failed to start dotnet exec {dllPath}");
             return (proc, true);
         }
@@ -736,7 +738,8 @@ public sealed class DesktopE2ETests
             string fileName,
             string workingDir,
             IReadOnlyList<string> args,
-            IReadOnlyDictionary<string, string>? env)
+            IReadOnlyDictionary<string, string>? env,
+            bool redirectStdErr = false)
         {
             var psi = new ProcessStartInfo
             {
@@ -744,6 +747,7 @@ public sealed class DesktopE2ETests
                 WorkingDirectory = workingDir,
                 UseShellExecute = false,
                 CreateNoWindow = true,
+                RedirectStandardError = redirectStdErr,
             };
             foreach (var arg in args)
                 psi.ArgumentList.Add(arg);

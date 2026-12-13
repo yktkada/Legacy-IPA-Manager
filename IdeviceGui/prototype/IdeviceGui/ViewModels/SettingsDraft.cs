@@ -38,13 +38,14 @@ internal sealed class SettingsDraft
 
     // ── 图标 ──
     public int IconCacheMaxMb { get; set; } = 2048;
+    public int IconMemoryCacheMaxMb { get; set; } = Services.Imaging.IconMemoryCache.DefaultMaxMb;
     public bool IconMatchDisplayScale { get; set; } = true;
     public bool IconDownscaleCache { get; set; } = true;
     public bool IconLoadWhileDragging { get; set; } = true;
     public int IconBucketRound { get; set; } = 16;
 
-    // ── 日志 ──
-    public bool LogToFile { get; set; }
+    // ── 日志（2026-12-13 拍板：默认开 + 7 天轮转）──
+    public bool LogToFile { get; set; } = true;
     public bool LogDetailMode { get; set; }
 
     // ── 布局（三栏比例由窗口上的按钮即时复位，不进草稿）──
@@ -87,6 +88,7 @@ internal sealed class SettingsDraft
         ChangesSkippedRoots = new HashSet<string>(ChangesSkippedRoots, StringComparer.OrdinalIgnoreCase),
         HiddenLibraryRoots = new HashSet<string>(HiddenLibraryRoots, StringComparer.OrdinalIgnoreCase),
         IconCacheMaxMb = IconCacheMaxMb,
+        IconMemoryCacheMaxMb = IconMemoryCacheMaxMb,
         IconMatchDisplayScale = IconMatchDisplayScale,
         IconDownscaleCache = IconDownscaleCache,
         IconLoadWhileDragging = IconLoadWhileDragging,
@@ -138,13 +140,14 @@ internal sealed class SettingsDraft
                 break;
             case SettingsGroup.Icons:
                 IconCacheMaxMb = 2048;
+                IconMemoryCacheMaxMb = Services.Imaging.IconMemoryCache.DefaultMaxMb;
                 IconMatchDisplayScale = true;
                 IconDownscaleCache = true;
                 IconLoadWhileDragging = true;
                 IconBucketRound = 16;
                 break;
             case SettingsGroup.Log:
-                LogToFile = false;
+                LogToFile = true;
                 LogDetailMode = false;
                 break;
             case SettingsGroup.Layout:

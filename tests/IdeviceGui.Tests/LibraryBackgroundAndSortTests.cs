@@ -16,10 +16,9 @@ using Xunit;
 
 namespace IdeviceGui.Tests;
 
-[Collection("WpfUiSmoke")]
 public sealed class LibraryBackgroundAndSortTests
 {
-    private static List<PackageRow> BuildRichLibrary(int count = 48, long scanRootId = 1, string rootDir = @"C:\lib")
+    internal static List<PackageRow> BuildRichLibrary(int count = 48, long scanRootId = 1, string rootDir = @"C:\lib")
     {
         var names = new[] { "Alpha", "微信", "Beta", "1Password", "支付宝", "Gamma", "Zoom", "爱奇艺" };
         var versions = new[] { "1.0", "1.2.3", "1.10", "2.0.1.0", "v3.0", "65536.1", "1.2.3.4.5", "bad", "" };
@@ -125,6 +124,17 @@ public sealed class LibraryBackgroundAndSortTests
         Assert.True(expanded.Count > bgRes.FinalRows.Count);
     }
 
+    private static class AssertHelper
+    {
+        public static LibraryRow FirstGroupRow(IReadOnlyList<LibraryRow> rows)
+            => Assert.Single(rows.Where(r => r.IsGroup).Take(1));
+    }
+}
+
+[Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
+public sealed class LibraryBackgroundAndSortUiTests
+{
     [Fact]
     public void MainWindow_LargeLibrarySort_PreservesColumnSortDirectionArrow_AndImeSkipsIntermediate()
     {
@@ -137,7 +147,7 @@ public sealed class LibraryBackgroundAndSortTests
             var (root, err) = ScanRootStore.Add(db, scanDir);
             Assert.Null(err);
             SettingsStore.SetString(db, SettingsDraft.SkipStartupScanKey, "true");
-            PackageStore.Save(db, BuildRichLibrary(2500, root!.Id, scanDir));
+            PackageStore.Save(db, LibraryBackgroundAndSortTests.BuildRichLibrary(2500, root!.Id, scanDir));
         }
         SqliteConnection.ClearAllPools();
 
@@ -298,11 +308,5 @@ public sealed class LibraryBackgroundAndSortTests
         var frame = new DispatcherFrame();
         dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => frame.Continue = false);
         Dispatcher.PushFrame(frame);
-    }
-
-    private static class AssertHelper
-    {
-        public static LibraryRow FirstGroupRow(IReadOnlyList<LibraryRow> rows)
-            => Assert.Single(rows.Where(r => r.IsGroup).Take(1));
     }
 }

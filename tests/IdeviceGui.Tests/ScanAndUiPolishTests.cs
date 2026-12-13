@@ -17,6 +17,7 @@ using Xunit;
 namespace IdeviceGui.Tests;
 
 [Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
 public sealed class ScanAndUiPolishTests
 {
     [Fact]
@@ -1385,7 +1386,7 @@ public sealed class ScanAndUiPolishTests
                     Assert.False(vm.IsScanningLibrary);
                     Assert.Equal("操作中...", vm.OverlayProgressText);
 
-                    PumpDispatcher(TimeSpan.FromMilliseconds(120));
+                    PumpUntil(() => !vm.IsOperatingLibrary, maxMs: 5000);
                     Assert.False(vm.IsOperatingLibrary);
                     Assert.True(vm.IsLibraryInteractive);
                     Assert.False(vm.IsLibraryScanOverlayVisible);
@@ -1396,6 +1397,9 @@ public sealed class ScanAndUiPolishTests
                 }
 
                 // 测试懒加载 ToolTip 列（BuildColumn 不绑 ToolTipProperty 表达式，悬停 ToolTipOpening 时才写值）
+                var unhandledErrors = new List<string>();
+                void OnUnhandledError(string message) => unhandledErrors.Add(message);
+                App.UnhandledErrorReported += OnUnhandledError;
                 var guiWin = new MainWindow(cli, afc, scanRootOverride: ws.Root)
                 {
                     Left = -32000,
@@ -1406,7 +1410,11 @@ public sealed class ScanAndUiPolishTests
                 try
                 {
                     guiWin.Show();
-                    PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                    PumpUntil(
+                        () => unhandledErrors.Count > 0 ||
+                              guiWin.LibraryGrid.Columns.Any(c => Equals(c.SortMemberPath, LibraryColumns.FilePath)),
+                        maxMs: 8000);
+                    Assert.Empty(unhandledErrors);
                     var pathCol = Assert.IsType<DataGridTextColumn>(
                         guiWin.LibraryGrid.Columns.First(c => Equals(c.SortMemberPath, LibraryColumns.FilePath)));
                     var setter = pathCol.ElementStyle!.Setters.OfType<Setter>()
@@ -1419,9 +1427,23 @@ public sealed class ScanAndUiPolishTests
                     tipArgs.RoutedEvent = FrameworkElement.ToolTipOpeningEvent;
                     tb.RaiseEvent(tipArgs);
                     Assert.Equal(@"D:\RootA\Sub\game.ipa", tb.ToolTip);
+
+                    // P2-3: 列重建中途抛出异常时必须保持原有可用列，不能退化成 0 列空表
+                    var prevColumns = guiWin.LibraryGrid.Columns.ToArray();
+                    Assert.NotEmpty(prevColumns);
+                    guiWin.ApplyLibraryColumns(
+                        LibraryColumns.DefaultStates,
+                        static key => key == LibraryColumns.FilePath
+                            ? throw new InvalidOperationException("mock column build failure")
+                            : new DataGridTextColumn { Header = key, SortMemberPath = key });
+                    Assert.Single(unhandledErrors);
+                    Assert.Equal(prevColumns.Length, guiWin.LibraryGrid.Columns.Count);
+                    for (var i = 0; i < prevColumns.Length; i++)
+                        Assert.Same(prevColumns[i], guiWin.LibraryGrid.Columns[i]);
                 }
                 finally
                 {
+                    App.UnhandledErrorReported -= OnUnhandledError;
                     CloseWindowAndPump(guiWin);
                 }
             }
@@ -1447,13 +1469,15 @@ public sealed class ScanAndUiPolishTests
 
     private static T GetAttachedThemeValue<T>(DependencyObject target, System.Reflection.Assembly themeAsm, string propertyFieldName)
     {
-        var dp = (DependencyProperty)themeAsm.GetType("IdeviceShared.ThemeEffects")!.GetField(propertyFieldName)!.GetValue(null)!;
+        var type = themeAsm.GetType("IdeviceShared.ThemeEffects") ?? typeof(IdeviceShared.ThemeEffects);
+        var dp = (DependencyProperty)type.GetField(propertyFieldName)!.GetValue(null)!;
         return (T)target.GetValue(dp);
     }
 
     private static void SetAttachedThemeValue(DependencyObject target, System.Reflection.Assembly themeAsm, string propertyFieldName, object value)
     {
-        var dp = (DependencyProperty)themeAsm.GetType("IdeviceShared.ThemeEffects")!.GetField(propertyFieldName)!.GetValue(null)!;
+        var type = themeAsm.GetType("IdeviceShared.ThemeEffects") ?? typeof(IdeviceShared.ThemeEffects);
+        var dp = (DependencyProperty)type.GetField(propertyFieldName)!.GetValue(null)!;
         target.SetValue(dp, value);
     }
 
@@ -1677,6 +1701,8 @@ public sealed class ScanAndUiPolishTests
                     guiVm.PutCachedIcon("k-cached", sampleBmp);
                     Assert.True(guiVm.TryAssignCachedIcon(uncachedRow));
                     Assert.Same(sampleBmp, uncachedRow.Icon);
+                    Assert.Equal(2048, IdeviceGui.Services.Imaging.IconMemoryCache.DefaultMaxMb);
+                    Assert.Null(IdeviceGui.Services.Imaging.IconImageLoader.Load(ws.Full("missing-data"), "nonexistent-key"));
 
                     // Icons.LoadWhileDragging 默认开启，支持草稿克隆/重置与热更新
                     Assert.True(guiVm.IconLoadWhileDragging);
@@ -1706,7 +1732,13 @@ public sealed class ScanAndUiPolishTests
                     try
                     {
                         guiWin.Show();
-                        PumpDispatcher(TimeSpan.FromMilliseconds(150));
+                        PumpUntil(
+                            () => guiWin.LibraryGrid.Columns.Any(c => Equals(c.SortMemberPath, LibraryColumns.FilePath)),
+                            maxMs: 5000);
+                        var cacheLen = VirtualizingPanel.GetCacheLength(guiWin.LibraryGrid);
+                        Assert.Equal(20.0, cacheLen.CacheBeforeViewport);
+                        Assert.Equal(40.0, cacheLen.CacheAfterViewport);
+                        Assert.Equal(VirtualizationCacheLengthUnit.Item, VirtualizingPanel.GetCacheLengthUnit(guiWin.LibraryGrid));
                         var scrollBars = new List<System.Windows.Controls.Primitives.ScrollBar>();
                         CollectVisualDescendants(guiWin.LibraryGrid, scrollBars);
                         Assert.NotEmpty(scrollBars);
@@ -1844,7 +1876,7 @@ public sealed class ScanAndUiPolishTests
                         Assert.True(combo.IsEnabled);
 
                         combo.IsDropDownOpen = true;
-                        PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                        PumpUntil(() => combo.ItemContainerGenerator.ContainerFromIndex(1) is ComboBoxItem, 3000);
 
                         var emptyItem = Assert.IsType<ComboBoxItem>(combo.ItemContainerGenerator.ContainerFromIndex(1));
                         Assert.False(emptyItem.IsEnabled);
@@ -2025,8 +2057,11 @@ public sealed class ScanAndUiPolishTests
                         guiWin.Show();
                         PumpUntil(() => guiVm.LibraryRows.Any(r => !r.IsGroup && r.Name == "iPool HD Deluxe"), 4000);
                         guiWin.LibraryGrid.SelectedIndex = 0;
-                        PumpDispatcher(TimeSpan.FromMilliseconds(120));
-                        guiWin.LibraryGrid.UpdateLayout();
+                        PumpUntil(() =>
+                        {
+                            guiWin.LibraryGrid.UpdateLayout();
+                            return guiWin.LibraryGrid.ItemContainerGenerator.ContainerFromIndex(0) is DataGridRow;
+                        }, 3000);
 
                         var libRowContainer = Assert.IsType<DataGridRow>(
                             guiWin.LibraryGrid.ItemContainerGenerator.ContainerFromIndex(0));
@@ -2047,8 +2082,11 @@ public sealed class ScanAndUiPolishTests
                         idxWin.Show();
                         PumpUntil(() => idxWin.ResultsGrid.Items.Count > 0, 3000);
                         idxWin.ResultsGrid.SelectedIndex = 0;
-                        PumpDispatcher(TimeSpan.FromMilliseconds(120));
-                        idxWin.ResultsGrid.UpdateLayout();
+                        PumpUntil(() =>
+                        {
+                            idxWin.ResultsGrid.UpdateLayout();
+                            return idxWin.ResultsGrid.ItemContainerGenerator.ContainerFromIndex(0) is DataGridRow;
+                        }, 3000);
 
                         var idxRowContainer = Assert.IsType<DataGridRow>(
                             idxWin.ResultsGrid.ItemContainerGenerator.ContainerFromIndex(0));
@@ -2236,8 +2274,11 @@ public sealed class ScanAndUiPolishTests
                             System.Windows.Data.BindingOperations.ClearBinding(guiQueueBox, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
                             guiQueueBox.ItemsSource = new[] { transferJob };
                             guiQueueBox.SelectedIndex = 0;
-                            PumpDispatcher(TimeSpan.FromMilliseconds(120));
-                            guiQueueBox.UpdateLayout();
+                            PumpUntil(() =>
+                            {
+                                guiQueueBox.UpdateLayout();
+                                return guiQueueBox.ItemContainerGenerator.ContainerFromIndex(0) is ListBoxItem;
+                            }, 3000);
 
                             var guiContainer = Assert.IsType<ListBoxItem>(
                                 guiQueueBox.ItemContainerGenerator.ContainerFromIndex(0));
@@ -2257,7 +2298,7 @@ public sealed class ScanAndUiPolishTests
 
                             // Transfer Percent=40 => ProgressFill visible with ScaleX=0.4 while still Selected
                             transferJob.Percent = 40d;
-                            PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                            PumpUntil(() => fill.Visibility == Visibility.Visible, 3000);
                             Assert.Equal(Visibility.Visible, fill.Visibility);
                             Assert.Equal(Visibility.Collapsed, pulse.Visibility);
                             var scale = Assert.IsType<ScaleTransform>(fill.RenderTransform);

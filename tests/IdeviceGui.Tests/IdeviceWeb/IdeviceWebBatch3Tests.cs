@@ -195,10 +195,16 @@ public sealed class IdeviceWebBatch3Tests
             }), ct);
             Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
 
-            // Login via PIN.
+            // Fetch login CSRF token from detail login form and login via PIN.
+            var loginFormHtml = await client.GetStringAsync("/remote/app-101", ct);
+            var loginCsrfMatch = Regex.Match(loginFormHtml, "name=\"csrf\" value=\"([^\"]+)\"");
+            Assert.True(loginCsrfMatch.Success);
+            var loginCsrf = WebUtility.HtmlDecode(loginCsrfMatch.Groups[1].Value);
+
             var login = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["pin"] = security.CurrentPin,
+                ["csrf"] = loginCsrf,
                 ["returnUrl"] = "/remote/app-101"
             }), ct);
             Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);

@@ -196,16 +196,14 @@ public sealed class IconCacheTests
     {
         using var ws = new TestWorkspace("iconcache");
         var dataDir = ws.Full("data");
-        var directory = IconCachePaths.CacheDirectory(dataDir);
-        Directory.CreateDirectory(directory);
+        var store = IconBlobStore.ForDirectory(dataDir);
 
-        // 造 3 个 1 MB 文件，访问时间依次递增
+        // 造 3 个 1 MB 图标记录，访问时间依次递增
         var now = DateTime.UtcNow;
         for (var i = 0; i < 3; i++)
         {
-            var path = Path.Combine(directory, IconCachePaths.FileName($"hash{i}", 64));
-            File.WriteAllBytes(path, new byte[1024 * 1024]);
-            File.SetLastAccessTimeUtc(path, now.AddMinutes(-10 + i));
+            var key = IconCachePaths.CacheKey($"hash{i}", 64);
+            Assert.True(store.PutIfAbsent(key, new byte[1024 * 1024], now.AddMinutes(-10 + i)));
         }
 
         var (removed, freed) = IconCachePaths.Trim(dataDir, maxMb: 2);
@@ -215,7 +213,8 @@ public sealed class IconCacheTests
         var (files, bytes) = IconCachePaths.Measure(dataDir);
         Assert.Equal(2, files);
         Assert.True(bytes <= 2L * 1024 * 1024);
-        Assert.False(File.Exists(Path.Combine(directory, IconCachePaths.FileName("hash0", 64))));  // 最旧的被删
+        Assert.False(store.Exists(IconCachePaths.CacheKey("hash0", 64)));  // 最旧的被删
+        Assert.True(File.Exists(IconCachePaths.DatabasePath(dataDir)));
     }
 
     [Fact]
@@ -232,28 +231,24 @@ public sealed class IconCacheTests
     {
         using var ws = new TestWorkspace("iconcache");
         var dataDir = ws.Full("data");
-        var directory = IconCachePaths.CacheDirectory(dataDir);
-        Directory.CreateDirectory(directory);
+        var store = IconBlobStore.ForDirectory(dataDir);
 
-        // 3 个文件：a 仍被引用、b 已无人引用（包被删/替换）、c 刚写入（太新，本轮不删）
-        var referenced = Path.Combine(directory, IconCachePaths.FileName("shaA", 64));
-        var orphanOld = Path.Combine(directory, IconCachePaths.FileName("shaB", 64));
-        var orphanNew = Path.Combine(directory, IconCachePaths.FileName("shaC", 64));
-        File.WriteAllBytes(referenced, new byte[1000]);
-        File.WriteAllBytes(orphanOld, new byte[2000]);
-        File.WriteAllBytes(orphanNew, new byte[4000]);
+        // 3 条记录：a 仍被引用、b 已无人引用（包被删/替换）、c 刚写入（太新，本轮不删）
         var old = DateTime.UtcNow.AddHours(-2);
-        File.SetLastWriteTimeUtc(referenced, old);
-        File.SetLastWriteTimeUtc(orphanOld, old);
-        // orphanNew 保持"刚写入"
+        var referencedKey = IconCachePaths.CacheKey("shaA", 64);
+        var orphanOldKey = IconCachePaths.CacheKey("shaB", 64);
+        var orphanNewKey = IconCachePaths.CacheKey("shaC", 64);
+        store.PutIfAbsent(referencedKey, new byte[1000], old);
+        store.PutIfAbsent(orphanOldKey, new byte[2000], old);
+        store.PutIfAbsent(orphanNewKey, new byte[4000], DateTime.UtcNow);
 
-        var (removed, freed) = IconCachePaths.CollectOrphans(dataDir, new HashSet<string>(new[] { "shaA-64" }, StringComparer.OrdinalIgnoreCase));
+        var (removed, freed) = IconCachePaths.CollectOrphans(dataDir, new HashSet<string>(new[] { referencedKey }, StringComparer.OrdinalIgnoreCase));
 
         Assert.Equal(1, removed);          // 只有 shaB 该删
         Assert.Equal(2000, freed);
-        Assert.True(File.Exists(referenced), "被引用的不能删");
-        Assert.False(File.Exists(orphanOld), "无人引用的旧文件必须删");
-        Assert.True(File.Exists(orphanNew), "太新的留给下一轮，避免删掉别处刚写的");
+        Assert.True(store.Exists(referencedKey), "被引用的不能删");
+        Assert.False(store.Exists(orphanOldKey), "无人引用的旧记录必须删");
+        Assert.True(store.Exists(orphanNewKey), "太新的留给下一轮，避免删掉别处刚写的");
     }
 
     [Fact]
@@ -261,18 +256,47 @@ public sealed class IconCacheTests
     {
         using var ws = new TestWorkspace("iconcache");
         var dataDir = ws.Full("data");
-        var directory = IconCachePaths.CacheDirectory(dataDir);
-        Directory.CreateDirectory(directory);
+        var store = IconBlobStore.ForDirectory(dataDir);
+        var old = DateTime.UtcNow.AddHours(-1);
         for (var i = 0; i < 10; i++)
         {
-            var path = Path.Combine(directory, IconCachePaths.FileName($"dead{i}", 64));
-            File.WriteAllBytes(path, new byte[100]);
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(-1));
+            store.PutIfAbsent(IconCachePaths.CacheKey($"dead{i}", 64), new byte[100], old);
         }
 
         var (removed, _) = IconCachePaths.CollectOrphans(dataDir, new HashSet<string>(), minAgeMinutes: 10, budget: 3);
 
         Assert.Equal(3, removed);
         Assert.Equal(7, IconCachePaths.Measure(dataDir).Files);
+    }
+
+    [Fact]
+    public void 单次目录快照清理_同时完成孤儿回收LRU淘汰占用统计与存活键收集()
+    {
+        using var ws = new TestWorkspace("iconcache-snapshot");
+        var dataDir = ws.Full("data");
+        var store = IconBlobStore.ForDirectory(dataDir);
+
+        var orphanOldKey = IconCachePaths.CacheKey("orphanOld", 64);
+        var orphanNewKey = IconCachePaths.CacheKey("orphanNew", 64);
+        var liveKeepKey = IconCachePaths.CacheKey("liveKeep", 64);
+        var old = DateTime.UtcNow.AddHours(-2);
+        store.PutIfAbsent(orphanOldKey, new byte[2000], old);
+        store.PutIfAbsent(orphanNewKey, new byte[900 * 1024], DateTime.UtcNow);
+        store.PutIfAbsent(liveKeepKey, new byte[600 * 1024], old);
+
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { liveKeepKey };
+        var summary = IconCachePaths.CleanupAndMeasureSnapshot(dataDir, maxMb: 1, referenced);
+
+        Assert.True(summary.DirectoryExists);
+        Assert.Equal(1, summary.OrphanRemoved);
+        Assert.Equal(2000, summary.OrphanFreedBytes);
+        // 剩余 orphanNew(900KB) + liveKeep(600KB) > 1MB；LRU 删掉未被引用的 orphanNew
+        Assert.Equal(1, summary.TrimRemoved);
+        Assert.Equal(900 * 1024, summary.TrimFreedBytes);
+        Assert.Equal(600 * 1024, summary.RemainingBytes);
+        Assert.Single(summary.SurvivingKeys, liveKeepKey);
+        Assert.False(store.Exists(orphanOldKey));
+        Assert.False(store.Exists(orphanNewKey));
+        Assert.True(store.Exists(liveKeepKey));
     }
 }

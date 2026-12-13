@@ -20,7 +20,7 @@ internal static class LogExport
         var sb = new StringBuilder();
         sb.AppendLine(FileHeader);
         sb.AppendLine("导出时间：" + exportedAt.ToString("yyyy-MM-dd HH:mm:ss"));
-        sb.AppendLine($"行数：{lines.Count} / 2000");
+        sb.AppendLine($"行数：{lines.Count} / {IdeviceGui.ViewModels.MainViewModel.MaxLogLines}");
         sb.AppendLine(new string('-', 60));
 
         foreach (var line in lines)

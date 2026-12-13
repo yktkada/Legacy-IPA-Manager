@@ -10,9 +10,8 @@ using Xunit;
 namespace IdeviceGui.Tests;
 
 /// <summary>
-/// 日志导出（2026-11-01 用户要求）：全量缓冲 → txt，默认程序目录，UTF-8 带 BOM。
+/// 日志导出（2026-11-01 用户要求）：纯字符串格式化无需 WPF 串行，留在 Unit 层。
 /// </summary>
-[Collection("WpfUiSmoke")]
 public sealed class LogExportTests
 {
     [Fact]
@@ -64,7 +63,12 @@ public sealed class LogExportTests
     {
         Assert.Equal("日志-20261101-134500.txt", LogExport.DefaultFileName(new DateTime(2026, 11, 1, 13, 45, 0)));
     }
+}
 
+[Collection("WpfUiSmoke")]
+[Trait("Category", "Ui")]
+public sealed class LogExportUiTests
+{
     [Fact]
     public async Task ExportLogAsync_写UTF8带BOM_且包含全量日志()
     {

@@ -14,6 +14,8 @@
 > A C# / WPF (.NET 10) Windows desktop tool for organizing local `.ipa` libraries and installing apps onto jailbroken legacy iOS devices over USB. Unofficial third-party tool; not affiliated with Apple Inc.
 >
 > Disclaimer: `SHSHChecker` calls unofficial/private third-party i4 (Aisi) endpoints; this project is not affiliated with i4. Those endpoints may change or stop working at any time—please use them only for devices you own.
+>
+> Trademark notice: "Cydia" is a registered trademark of SaurikIT, LLC. This project is not affiliated with SaurikIT, LLC.
 
 | Fluent Dark | Fluent Light |
 |---|---|

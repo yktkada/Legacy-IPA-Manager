@@ -12,6 +12,8 @@
 **文档：** [使用指南](使用指南.md) · [User Guide](USER-GUIDE.md) · [IdeviceIndex 说明](IdeviceGui/prototype/IdeviceIndex/README.md) · [更新日志](CHANGELOG.md) · [发布说明](RELEASE_NOTES.md)
 
 > 基于 C# / WPF (.NET 10) 的 Windows 桌面工具，用于管理本地 `.ipa` 资料库并通过 USB 向已越狱的旧版 iOS 设备安装应用。非官方第三方工具，与 Apple Inc. 无关。
+>
+> 免责声明：`SHSHChecker` 调用的爱思助手（i4）接口为非公开第三方接口，本项目与爱思助手无关；接口可能随时变更或失效，请仅用于查询与备份本人设备的 SHSH 数据。
 
 | Fluent 深色 | Fluent 浅色 |
 |---|---|

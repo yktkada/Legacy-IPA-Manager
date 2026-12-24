@@ -7,7 +7,7 @@
 
 **Offline IPA Library, Compatibility Filter & Multi-Device Installer for Legacy iOS Devices**
 
-[简体中文](README.md) | **English** · **v1.3.0** · **[Download Releases](https://github.com/yktkada/Legacy-IPA-Manager/releases)**
+[简体中文](README.md) | **English** · **v1.3.0** · **[Download Releases](https://github.com/yktkada/Legacy-IPA-Manager/releases)** · **[CyDownload Web](https://yktkada.github.io/Legacy-IPA-Manager/)**
 
 **Documentation:** [User Guide](USER-GUIDE.md) · [使用指南](使用指南.md) · [IdeviceIndex README](IdeviceGui/prototype/IdeviceIndex/README.md) · [Changelog](CHANGELOG.md) · [Release Notes](RELEASE_NOTES.md)
 
@@ -35,7 +35,7 @@ Each tool runs as an independent process sharing Fluent/Legacy live themes, bili
 |---|---|---|
 | **`IdeviceGui.exe`** | Main app: local IPA library scan, offline compatibility/screen-fit filter, independent per-device install & uninstall queues | No |
 | **`IdeviceIndex.exe`** | Offline IPA catalog browser (300k+ rows), verified `aria2c` downloader, and automatic import into `IdeviceGui` | Yes (HTTPS enforced for index updates) |
-| **`CyDownloadRefresh.exe`** | Cydia APT repo sync, Debian dependency closure solver, content-addressed `.deb` pool, and `AutoInstall` export | Yes |
+| **`CyDownloadRefresh.exe`** | Cydia APT repo sync, Debian dependency closure solver, content-addressed `.deb` pool, and `AutoInstall` export; also available online as static [CyDownload Web](https://yktkada.github.io/Legacy-IPA-Manager/) | Yes |
 | **`SHSHChecker.exe`** | i4 + Cydia SHSH blob lookup, batch download, and headless `--pipe` JSON output | Yes |
 | **`IdeviceWeb.exe`** | LAN Web server: read-only library browse, `itms-services://` OTA install, local `/repo`, and `/remote` download trigger | Private LAN only |
 | **`IdeviceUpdater.exe`** | Standalone update checker & settings window (auto-exits when idle; disabled in Microsoft Store MSIX builds) | Yes (HTTPS) |

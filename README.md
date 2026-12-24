@@ -7,7 +7,7 @@
 
 **适用于旧版 iOS 设备的离线 IPA 资料库、兼容性筛选与多设备安装工具**
 
-**简体中文** | [English](README.en.md) · **v1.3.0** · **[下载 Releases](https://github.com/yktkada/Legacy-IPA-Manager/releases)**
+**简体中文** | [English](README.en.md) · **v1.3.0** · **[下载 Releases](https://github.com/yktkada/Legacy-IPA-Manager/releases)** · **[CyDownload Web 在线版](https://yktkada.github.io/Legacy-IPA-Manager/)**
 
 **文档：** [使用指南](使用指南.md) · [User Guide](USER-GUIDE.md) · [IdeviceIndex 说明](IdeviceGui/prototype/IdeviceIndex/README.md) · [更新日志](CHANGELOG.md) · [发布说明](RELEASE_NOTES.md)
 
@@ -35,7 +35,7 @@
 |---|---|---|
 | **`IdeviceGui.exe`** | 主程序：本地 IPA 资料库扫描、离线兼容性/屏幕适配筛选、多设备独立队列安装与卸载 | 不联网 |
 | **`IdeviceIndex.exe`** | 离线 IPA 索引浏览（支持 30 万+ 行）、内置 `aria2c` 校验下载并自动通知主程序入库 | 是（索引更新默认 HTTPS） |
-| **`CyDownloadRefresh.exe`** | Cydia APT 软件源同步、Debian 依赖闭包解析、`.deb` 去重缓存池与 `AutoInstall` 导出 | 是 |
+| **`CyDownloadRefresh.exe`** | Cydia APT 软件源同步、Debian 依赖闭包解析、`.deb` 去重缓存池与 `AutoInstall` 导出；另提供纯静态 [CyDownload Web 在线版](https://yktkada.github.io/Legacy-IPA-Manager/) | 是 |
 | **`SHSHChecker.exe`** | 爱思 + Cydia SHSH 备份查询、批量下载与无头 `--pipe` JSON 输出 | 是 |
 | **`IdeviceWeb.exe`** | 局域网 Web 服务：只读资料库浏览、OTA 无线安装、`/repo` 软件源与 `/remote` 远程下载 | 仅局域网（私网 IP） |
 | **`IdeviceUpdater.exe`** | 独立更新检查与设置窗口（空闲自动退出；Microsoft Store MSIX 版自动禁用） | 是（HTTPS） |

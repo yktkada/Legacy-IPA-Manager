@@ -1,18 +1,14 @@
 name: build
 
 on:
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'probe/verify/**'
   pull_request:
-    paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
-      - 'probe/verify/**'
+    paths:
+      - 'IdeviceGui/**'
+      - 'tests/**'
+      - 'toolkit/**'
+      - 'Directory.Build.props'
+      - '.github/workflows/build.yml'
+      - '.github/actions/build-and-package/**'
   workflow_dispatch:
 
 concurrency:

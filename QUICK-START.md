@@ -65,7 +65,7 @@ It corresponds to the toolbar's **`BundleId`** 3-state selector:
 
 ### Q2: Why is the `✓` column sometimes green, sometimes white, and sometimes blank?
 
-<p align="center"><img src="assets/screenshots/main-en-dark.png" width="760" alt="Same-BundleId Adjacent mode showing exact version green check vs alternate version blank on Angry Birds" /></p>
+<p align="center"><img src="assets/screenshots/main-en-dark.png" width="760" alt="Main library window showing installed green checkmarks and alternate versions with synthetic demo data" /></p>
 
 - **Green `✓`**: The **exact same version** is installed on the selected device (on a collapsed group row, at least one version inside is installed).
 - **White `✓`**: A **different version** of the same `BundleId` is installed—**shown only when `BundleId` mode is `Off`** so adjacent historical versions are not misread as installed.
@@ -145,11 +145,9 @@ Except for `SHSHChecker.exe` (WinForms), all apps share Fluent/Legacy themes, bi
 ![IdeviceIndex Window (Fluent Light, Collapsed Blue-Dot Groups)](assets/screenshots/index-en-light.png)
 
 <details>
-<summary>View IdeviceIndex Fluent Dark & Classic Legacy themes</summary>
+<summary>View IPA Browser Fluent Dark theme</summary>
 
-| Fluent Dark | Classic Legacy |
-|---|---|
-| ![IdeviceIndex Fluent Dark](assets/screenshots/index-en-dark.png) | ![IdeviceIndex Classic Legacy](assets/screenshots/index-en-legacy.png) |
+![IPA Browser Fluent Dark](assets/screenshots/index-en-dark.png)
 
 </details>
 

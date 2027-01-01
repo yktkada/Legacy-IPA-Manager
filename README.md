@@ -45,9 +45,13 @@
 | <img src="assets/manager-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`Update Checker.exe`** | 仅检查更新（内部 `bin\IdeviceUpdater.exe`） | 是 |
 | **`bin\lim.exe`** | 统一命令行工具与交互式 `shell`（设备/应用/资料库/插件/索引/备份/SHSH，支持 `--json`） | 按子命令 |
 
-| IdeviceIndex Fluent 深色 | IdeviceIndex Fluent 浅色 |
+| IPA Browser Fluent 深色 | IPA Browser Fluent 浅色 |
 |---|---|
-| ![IdeviceIndex Fluent 深色界面](assets/screenshots/index-zh-dark.png) | ![IdeviceIndex Fluent 浅色界面](assets/screenshots/index-zh-light.png) |
+| ![IPA Browser Fluent 深色界面](assets/screenshots/index-zh-dark.png) | ![IPA Browser Fluent 浅色界面](assets/screenshots/index-zh-light.png) |
+
+| CyDownload Fluent 深色 | CyDownload Fluent 浅色 |
+|---|---|
+| ![CyDownload Fluent 深色界面](assets/screenshots/cydownload-zh-dark.png) | ![CyDownload Fluent 浅色界面](assets/screenshots/cydownload-zh-light.png) |
 
 ---
 

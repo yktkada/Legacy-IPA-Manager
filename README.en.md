@@ -45,9 +45,13 @@ Each app runs as an independent process sharing the same program directory. To u
 | <img src="assets/manager-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`Update Checker.exe`** | On-demand GitHub Releases update checker (`bin\IdeviceUpdater.exe`) | Yes |
 | **`bin\lim.exe`** | Unified CLI and interactive `shell` (devices/apps/library/packages/index/backups/SHSH, `--json`, bilingual) | Per command |
 
-| IdeviceIndex Fluent Dark | IdeviceIndex Fluent Light |
+| IPA Browser Fluent Dark | IPA Browser Fluent Light |
 |---|---|
-| ![IdeviceIndex Fluent Dark](assets/screenshots/index-en-dark.png) | ![IdeviceIndex Fluent Light](assets/screenshots/index-en-light.png) |
+| ![IPA Browser Fluent Dark](assets/screenshots/index-en-dark.png) | ![IPA Browser Fluent Light](assets/screenshots/index-en-light.png) |
+
+| CyDownload Fluent Dark | CyDownload Fluent Light |
+|---|---|
+| ![CyDownload Fluent Dark](assets/screenshots/cydownload-en-dark.png) | ![CyDownload Fluent Light](assets/screenshots/cydownload-en-light.png) |
 
 ---
 

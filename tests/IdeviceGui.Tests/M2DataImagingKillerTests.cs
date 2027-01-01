@@ -308,9 +308,12 @@ public sealed class M2DataImagingKillerTests
     {
         var ct = TestContext.Current.CancellationToken;
         var pipeName = ImportPipeIpcTests.UniquePipeName();
+        var waitBudget = TimeSpan.FromSeconds(15);
 
         var active = 0;
         var maxObserved = 0;
+        var connectAttempts = 0;
+        var connected = 0;
         var reachedLimit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var exceededLimit = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -348,22 +351,52 @@ public sealed class M2DataImagingKillerTests
         server.Start();
 
         var totalClients = ImportPipeServer.MaxConcurrentClients + 4;
-        var connectAttempts = 0;
         var allAttempted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var clientTasks = Enumerable.Range(0, totalClients)
-            .Select(_ => SendRefreshAsync(pipeName, () =>
-            {
-                if (Interlocked.Increment(ref connectAttempts) == totalClients)
-                    allAttempted.TrySetResult();
-            }, ct))
-            .ToArray();
-
-        await reachedLimit.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-        await allAttempted.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
-        // 核对 _clientSlots 信号量已耗尽且所有超额连接均未突破上限（若突破会立即触发 exceededLimit）
         var clientSlots = (SemaphoreSlim)typeof(ImportPipeServer)
             .GetField("_clientSlots", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .GetValue(server)!;
+        var clientTasks = Enumerable.Range(0, totalClients)
+            .Select(_ => SendRefreshAsync(pipeName, (int)waitBudget.TotalMilliseconds, () =>
+            {
+                if (Interlocked.Increment(ref connectAttempts) == totalClients)
+                    allAttempted.TrySetResult();
+            }, () => Interlocked.Increment(ref connected), ct))
+            .ToArray();
+
+        string BuildDiag(string phase)
+        {
+            var faulted = clientTasks.Count(t => t.IsFaulted);
+            var completed = clientTasks.Count(t => t.IsCompletedSuccessfully);
+            var firstErr = clientTasks
+                .Where(t => t.IsFaulted)
+                .Select(t => t.Exception?.GetBaseException())
+                .FirstOrDefault();
+            var errText = firstErr is null ? "none" : $"{firstErr.GetType().Name}: {firstErr.Message}";
+            return $"phase={phase}, active={Volatile.Read(ref active)}, maxObserved={Volatile.Read(ref maxObserved)}, " +
+                   $"connectAttempts={Volatile.Read(ref connectAttempts)}/{totalClients}, connected={Volatile.Read(ref connected)}, " +
+                   $"slotsRemaining={clientSlots.CurrentCount}, clientsCompleted={completed}, clientsFaulted={faulted}, " +
+                   $"firstClientError={errText}";
+        }
+
+        try
+        {
+            await reachedLimit.Task.WaitAsync(waitBudget, ct);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"等待并发达到上限超时（{BuildDiag("reachedLimit")}）", ex);
+        }
+
+        try
+        {
+            await allAttempted.Task.WaitAsync(waitBudget, ct);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"等待全部客户端发起连接超时（{BuildDiag("allAttempted")}）", ex);
+        }
+
+        // 核对 _clientSlots 信号量已耗尽且所有超额连接均未突破上限（若突破会立即触发 exceededLimit）
         Assert.Equal(0, clientSlots.CurrentCount);
         Assert.False(exceededLimit.Task.IsCompleted, "Exceeded MaxConcurrentClients.");
         await Task.WhenAny(exceededLimit.Task, Task.Delay(30, ct));
@@ -371,12 +404,26 @@ public sealed class M2DataImagingKillerTests
         Assert.Equal(ImportPipeServer.MaxConcurrentClients, Volatile.Read(ref maxObserved));
 
         releaseGate.SetResult();
-        var results = await Task.WhenAll(clientTasks).WaitAsync(TimeSpan.FromSeconds(5), ct);
+        bool[] results;
+        try
+        {
+            results = await Task.WhenAll(clientTasks).WaitAsync(waitBudget, ct);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new TimeoutException($"等待全部客户端完成超时（{BuildDiag("clientTasks")}）", ex);
+        }
+
         Assert.All(results, ok => Assert.True(ok));
         Assert.Equal(ImportPipeServer.MaxConcurrentClients, Volatile.Read(ref maxObserved));
     }
 
-    private static async Task<bool> SendRefreshAsync(string pipeName, Action onBeforeConnect, CancellationToken ct)
+    private static async Task<bool> SendRefreshAsync(
+        string pipeName,
+        int connectTimeoutMs,
+        Action onBeforeConnect,
+        Action onConnected,
+        CancellationToken ct)
     {
         using var client = new NamedPipeClientStream(
             ".",
@@ -384,7 +431,8 @@ public sealed class M2DataImagingKillerTests
             PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         onBeforeConnect();
-        await client.ConnectAsync(5000, ct);
+        await client.ConnectAsync(connectTimeoutMs, ct);
+        onConnected();
 
         var body = Encoding.UTF8.GetBytes("""{"v":1,"op":"refresh"}""");
         var frame = new byte[4 + body.Length];

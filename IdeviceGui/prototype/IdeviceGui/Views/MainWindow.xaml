@@ -2,19 +2,31 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:IdeviceGui.Views"
+        xmlns:backups="clr-namespace:IdeviceGui.Views.Backups"
         xmlns:res="clr-namespace:IdeviceGui.Resources"
         xmlns:theme="clr-namespace:IdeviceShared;assembly=IdeviceShared.Wpf"
         Title="Legacy IPA Manager" Height="760" Width="1180" MinHeight="720"
         Icon="pack://application:,,,/IdeviceGui;component/app.ico"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        PreviewMouseLeftButtonDown="OnWindowPreviewMouseLeftButtonDown">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
 
         <DataTemplate x:Key="StatusHistoryPopupContentTemplate">
             <ContentControl Style="{DynamicResource Theme_StatusPopupBorderStyle}" MinWidth="340" MaxWidth="660" MaxHeight="280">
                 <StackPanel>
-                    <TextBlock Text="{x:Static res:Strings.Main_Status_HistoryTitle}"
-                               FontWeight="Bold" FontSize="12" Margin="0,0,0,6" />
+                    <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right"
+                                Content="{x:Static res:Strings.Main_Status_ClearHistory}"
+                                Style="{DynamicResource Theme_SubtleButtonStyle}"
+                                Padding="8,2"
+                                FontSize="{DynamicResource Theme_FontSize}"
+                                IsEnabled="{Binding HasStatusHistory}"
+                                Click="OnClearStatusHistoryClick" />
+                        <TextBlock Text="{x:Static res:Strings.Main_Status_HistoryTitle}"
+                                   FontWeight="Bold" FontSize="{DynamicResource Theme_FontSize}"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
                     <ScrollViewer x:Name="StatusHistoryScrollViewer" VerticalScrollBarVisibility="Auto" MaxHeight="225">
                         <ItemsControl ItemsSource="{Binding StatusHistory}"
                                       Focusable="False" IsHitTestVisible="False">
@@ -46,18 +58,16 @@
             <Setter Property="UseLayoutRounding" Value="True" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
-            <Setter Property="Foreground" Value="{Binding EffectiveRowForeground}" />
-            <Setter Property="Opacity" Value="{Binding EffectiveRowOpacity}" />
+            <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
             <Setter Property="BorderThickness" Value="{Binding EffectiveRowBorderThickness}" />
+            <Setter Property="Template" Value="{DynamicResource Theme_DataGridRowTemplate}" />
             <Style.Triggers>
-                <!-- 悬停轻高亮（仅默认空闲行；优先级低于缺失/选中/操作色） -->
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
-                </Trigger>
-                <!-- 文件已删除：灰底（低于选中与操作色） -->
+                <!-- 文件已删除：灰底 + 弱化前景（低于选中与操作色） -->
                 <DataTrigger Binding="{Binding IsMissing}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_MissingRowBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
+                    <Setter Property="Opacity" Value="0.62" />
                 </DataTrigger>
                 <!-- 选中：整行灰 -->
                 <Trigger Property="IsSelected" Value="True">
@@ -66,6 +76,8 @@
                 <!-- 文件行操作色 / 待确认 / 多选 / 分隔线：单触发器直绑预解析冻结画刷，消除 7 个 Enum MultiDataTrigger -->
                 <DataTrigger Binding="{Binding HasCustomRowBackground}" Value="True">
                     <Setter Property="Background" Value="{Binding EffectiveRowBackground}" />
+                    <Setter Property="Foreground" Value="{Binding EffectiveRowForeground}" />
+                    <Setter Property="Opacity" Value="{Binding EffectiveRowOpacity}" />
                 </DataTrigger>
                 <!-- 多选追加的「隐藏但已选」行上方分隔线 -->
                 <DataTrigger Binding="{Binding IsAppendedSeparator}" Value="True">
@@ -78,68 +90,36 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-        <Style x:Key="LibraryRowHeaderStyle" TargetType="DataGridRowHeader">
-            <Setter Property="Width" Value="7" />
-            <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="IsHitTestVisible" Value="False" />
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="DataGridRowHeader">
-                        <Grid Width="7" Background="{TemplateBinding Background}" SnapsToDevicePixels="True" UseLayoutRounding="True">
-                            <Border x:Name="ExpandedBar"
-                                    Width="3"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Stretch"
-                                    CornerRadius="{Binding RowHeaderBarCornerRadius}"
-                                    Margin="{Binding RowHeaderBarMargin}"
-                                    Background="{DynamicResource Theme_SelectedAccentPillBrush}"
-                                    Visibility="{Binding RowHeaderBarVisibility}"
-                                    SnapsToDevicePixels="True" />
-                            <Ellipse x:Name="CollapsedDot"
-                                     Width="4"
-                                     Height="4"
-                                     HorizontalAlignment="Center"
-                                     VerticalAlignment="Center"
-                                     Fill="{DynamicResource Theme_SelectedAccentPillBrush}"
-                                     Visibility="{Binding RowHeaderDotVisibility}" />
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <!-- 设备应用行样式 -->
         <Style x:Key="DeviceAppRowStyle" TargetType="DataGridRow">
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+            <Setter Property="Template" Value="{DynamicResource Theme_DataGridRowTemplate}" />
             <Style.Triggers>
                 <Trigger Property="IsSelected" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
                     <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
                 </Trigger>
-                <DataTrigger Binding="{Binding Visual}" Value="Failed">
+                <DataTrigger Binding="{Binding IsVisualFailed}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_FailedRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="UninstallActive">
+                <DataTrigger Binding="{Binding IsVisualUninstallActive}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_UninstallActiveRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="InstallActive">
+                <DataTrigger Binding="{Binding IsVisualInstallActive}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_InstallActiveRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="Paused">
+                <DataTrigger Binding="{Binding IsVisualPaused}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_PausedRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="UninstallWaiting">
+                <DataTrigger Binding="{Binding IsVisualUninstallWaiting}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_UninstallWaitingRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="InstallWaiting">
+                <DataTrigger Binding="{Binding IsVisualInstallWaiting}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_InstallWaitingRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="Succeeded">
+                <DataTrigger Binding="{Binding IsVisualSucceeded}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_InstalledRowBrush}" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsArmed}" Value="True">
@@ -160,6 +140,10 @@
             <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
             <Setter Property="BorderThickness" Value="{DynamicResource Theme_CellSeparatorThickness}" />
             <Setter Property="Padding" Value="{DynamicResource Theme_CellPadding}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template" Value="{DynamicResource Theme_DataGridCellTemplate}" />
+            <Setter Property="ToolTip" Value="" />
+            <EventSetter Event="ToolTipOpening" Handler="OnLibraryCellToolTipOpening" />
             <Style.Triggers>
                 <Trigger Property="IsSelected" Value="True">
                     <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
@@ -179,6 +163,15 @@
             <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="0" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style x:Key="DeviceAppInLibraryCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource DeviceAppCellStyle}">
+            <Setter Property="Background" Value="{Binding EffectiveInLibraryCellBrush}" />
+            <Setter Property="Foreground" Value="{Binding EffectiveInLibraryCellForeground}" />
+            <Setter Property="TextElement.Foreground" Value="{Binding EffectiveInLibraryCellForeground}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
         </Style>
         <Style x:Key="DeviceAppTextStyle" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
@@ -194,12 +187,19 @@
         <Style x:Key="LibraryCellStyle" TargetType="DataGridCell">
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{Binding EffectiveRowForeground}" />
-            <Setter Property="TextElement.Foreground" Value="{Binding EffectiveRowForeground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
             <Setter Property="BorderThickness" Value="{DynamicResource Theme_CellSeparatorThickness}" />
             <Setter Property="Padding" Value="{DynamicResource Theme_CellPadding}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template" Value="{DynamicResource Theme_DataGridCellTemplate}" />
+            <Setter Property="ToolTip" Value="" />
+            <EventSetter Event="ToolTipOpening" Handler="OnLibraryCellToolTipOpening" />
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <!-- 勾列 / 图标列不画竖向分割线（2026-11-02 用户定） -->
         <Style x:Key="LibraryCellStyleNoSeparator" TargetType="DataGridCell" BasedOn="{StaticResource LibraryCellStyle}">
@@ -211,11 +211,13 @@
             <Setter Property="Foreground" Value="{Binding EffectiveInstalledCellForeground}" />
             <Setter Property="TextElement.Foreground" Value="{Binding EffectiveInstalledCellForeground}" />
             <Setter Property="Padding" Value="0" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
         </Style>
         <!-- 图标列：默认卡片底；不受选中/待确认/多选染色影响；组行按 GroupVisual 聚合状态整格染色 -->
         <Style x:Key="LibraryIconCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource LibraryCellStyleNoSeparator}">
             <Setter Property="Background" Value="{Binding EffectiveIconCellBrush}" />
             <Setter Property="Padding" Value="0" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
         </Style>
         <!-- 图标列模板（2026-11-01）：文件行显示图标（居中正方形，靠固定列宽与行高约束，省掉 RelativeSource AncestorType）；组行显示个数。 -->
         <DataTemplate x:Key="IconCellTemplate">
@@ -252,35 +254,169 @@
             <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
             <Setter Property="Template" Value="{DynamicResource Theme_QueueItemTemplate}" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding Visual}" Value="Failed">
+                <DataTrigger Binding="{Binding IsVisualFailed}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_FailedRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="UninstallActive">
+                <DataTrigger Binding="{Binding IsVisualUninstallActive}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_UninstallActiveRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="InstallActive">
+                <DataTrigger Binding="{Binding IsVisualInstallActive}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_InstallActiveRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="Paused">
+                <DataTrigger Binding="{Binding IsVisualPaused}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_PausedRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="UninstallWaiting">
+                <DataTrigger Binding="{Binding IsVisualUninstallWaiting}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_UninstallWaitingRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="InstallWaiting">
+                <DataTrigger Binding="{Binding IsVisualInstallWaiting}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_InstallWaitingRowBrush}" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding Visual}" Value="Succeeded">
+                <DataTrigger Binding="{Binding IsVisualSucceeded}" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_InstalledRowBrush}" />
                 </DataTrigger>
                 <Trigger Property="IsSelected" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
                     <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <DataTemplate x:Key="DeviceAppsGridTemplate">
+                        <DataGrid x:Name="DeviceAppsGrid"
+                                  Background="{DynamicResource Theme_SurfaceCardBrush}"
+                                  MinColumnWidth="0"
+                                  theme:ThemeEffects.LockFixedColumnResizing="True"
+                                  theme:ThemeEffects.SmartWheelScrolling="True"
+                                  UseLayoutRounding="True"
+                                  SnapsToDevicePixels="True"
+                                  TextOptions.TextFormattingMode="Display"
+                                  ItemsSource="{Binding DeviceApps}"
+                                  AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                                  CanUserReorderColumns="True" CanUserResizeColumns="True" CanUserSortColumns="True"
+                                  SelectionMode="Single" SelectionUnit="FullRow"
+                                  HeadersVisibility="All" RowHeaderWidth="7" RowHeaderStyle="{DynamicResource Theme_BlankRowHeaderStyle}"
+                                  RowHeight="{Binding LibraryRowHeight}"
+                                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Theme_GridLineBrush}"
+                                  EnableRowVirtualization="True"
+                                  EnableColumnVirtualization="True"
+                                  VirtualizingPanel.IsVirtualizing="True"
+                                  VirtualizingPanel.VirtualizationMode="Recycling"
+                                  VirtualizingPanel.ScrollUnit="Item"
+                                  VirtualizingPanel.CacheLengthUnit="Item"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                  RowStyle="{StaticResource DeviceAppRowStyle}"
+                                  CellStyle="{StaticResource DeviceAppCellStyle}"
+                                  Sorting="OnDeviceAppsSorting"
+                                  ColumnReordering="OnDeviceAppsColumnReordering"
+                                  ColumnReordered="OnDeviceAppsColumnReordered"
+                                  PreviewMouseLeftButtonDown="OnDeviceAppsPreviewMouseLeftButtonDown"
+                                  PreviewMouseMove="OnDeviceAppsPreviewMouseMove"
+                                  PreviewMouseLeftButtonUp="OnDeviceAppsPreviewMouseLeftButtonUp"
+                                  LostMouseCapture="OnDeviceAppsLostMouseCapture"
+                                  PreviewMouseRightButtonDown="OnDeviceAppsPreviewMouseRightButtonDown">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="" Width="24" MinWidth="24" CanUserResize="False" CanUserReorder="False"
+                                                        SortMemberPath="InLibraryState"
+                                                        CellStyle="{StaticResource DeviceAppInLibraryCellStyle}">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="✓" FontSize="11" FontFamily="Segoe UI Symbol"
+                                                       Visibility="{Binding InLibraryTickVisibility}"
+                                                       ToolTip="{Binding InLibraryToolTip}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="" Width="32" MinWidth="32" CanUserSort="False" CanUserResize="False" CanUserReorder="False"
+                                                        CellStyle="{StaticResource DeviceAppIconCellStyle}">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Grid HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                                                <Image Source="{Binding Icon}" Stretch="Uniform"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       RenderOptions.BitmapScalingMode="HighQuality" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="{x:Static res:Strings.Main_Column_Name}" Width="170" MinWidth="120" SortMemberPath="Name">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Name}"
+                                                       Margin="4,0,4,0"
+                                                       Style="{StaticResource DeviceAppTextStyle}"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="{x:Static res:Strings.Main_Column_Version}" Width="70" SortMemberPath="VersionText">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding VersionText}"
+                                                       Margin="4,0,4,0"
+                                                       Style="{StaticResource DeviceAppTextStyle}"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="{x:Static res:Strings.Main_DeviceApps_ColCryptStatus}" Width="116" SortMemberPath="CryptStatusSortOrder">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <Border Background="Transparent" ToolTip="{Binding CryptStatusToolTip}">
+                                                <TextBlock Text="{Binding CryptStatusText}"
+                                                           Foreground="{Binding CryptStatusForegroundBrush}"
+                                                           Margin="4,0,4,0" HorizontalAlignment="Center"
+                                                           Style="{StaticResource DeviceAppTextStyle}"
+                                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            </Border>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="{x:Static res:Strings.Main_DeviceApps_ColTotalSize}" Width="84" SortMemberPath="TotalSizeBytes">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding TotalSizeText}"
+                                                       Margin="0,0,6,0" HorizontalAlignment="Right"
+                                                       Style="{StaticResource DeviceAppTextStyle}"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="{x:Static res:Strings.Main_DeviceApps_ColAppSize}" Width="84" SortMemberPath="AppSizeBytes">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding AppSizeText}"
+                                                       Margin="0,0,6,0" HorizontalAlignment="Right"
+                                                       Style="{StaticResource DeviceAppTextStyle}"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="{x:Static res:Strings.Main_DeviceApps_ColDataSize}" Width="84" SortMemberPath="DataSizeBytes">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding DataSizeText}"
+                                                       Margin="0,0,6,0" HorizontalAlignment="Right"
+                                                       Style="{StaticResource DeviceAppTextStyle}"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="BundleId" Width="150" SortMemberPath="BundleId">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding BundleId}"
+                                                       Margin="4,0,4,0"
+                                                       Style="{StaticResource DeviceAppTextStyle}"
+                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+        </DataTemplate>
     </Window.Resources>
-    <DockPanel Margin="{DynamicResource Theme_MainDockMargin}">
+    <Grid x:Name="RootLayoutGrid">
+        <DockPanel Margin="{DynamicResource Theme_MainDockMargin}">
 
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
             <Border Style="{DynamicResource Theme_SegmentedGroupBorderStyle}">
@@ -291,8 +427,7 @@
                             Click="OnAddRootClick"
                             AutomationProperties.Name="{x:Static res:Strings.Main_Toolbar_AddRoot}"
                             ToolTip="{x:Static res:Strings.Main_Toolbar_AddRootToolTip}" />
-                    <Border Width="1" Margin="0,5" Background="{DynamicResource Theme_BorderBrush}"
-                            Visibility="{DynamicResource Theme_FluentOnlyVisibility}" />
+                    <Border Width="1" Margin="0,5" Background="{DynamicResource Theme_BorderBrush}" />
                     <Button x:Name="IncrementalScanButton"
                             Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
                             IsEnabled="{Binding IsLibraryInteractive}"
@@ -315,7 +450,7 @@
                     Height="{DynamicResource Theme_ToolbarControlHeight}" Padding="12,0" Margin="8,0,0,0"
                     ToolTip="{x:Static res:Strings.Main_Toolbar_OpenShshCheckerToolTip}" />
             <Button x:Name="OpenIdeviceWebButton" Content="{x:Static res:Strings.Main_Toolbar_OpenIdeviceWeb}" Click="OnOpenIdeviceWebClick"
-                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Network}"
+                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.LanService}"
                     Height="{DynamicResource Theme_ToolbarControlHeight}" Padding="12,0" Margin="8,0,0,0"
                     ToolTip="{x:Static res:Strings.Main_Toolbar_OpenIdeviceWebToolTip}" />
             <!-- 设置入口（2026-11-02 用户定：工具条最右，独立窗口） -->
@@ -332,8 +467,9 @@
                     Click="OnMoreDeviceInfoClick"
                     ToolTip="{x:Static res:Strings.Main_Device_MoreInfoToolTip}" />
 
-            <!-- 颜色色块（只有 hex 时显示） + 设备信息文本 -->
+            <!-- 颜色色块（hex 或已识别命名/数字色码显示） + 设备信息文本 -->
             <Border Width="12" Height="12" CornerRadius="2" Margin="10,0,0,0" VerticalAlignment="Center"
+                    BorderThickness="1" BorderBrush="{DynamicResource Theme_CardBorderBrush}"
                     Background="{Binding SelectedDevice.Device.ColorBrush, TargetNullValue=Transparent}">
                 <Border.Style>
                     <Style TargetType="Border">
@@ -352,124 +488,73 @@
                        Text="{Binding SelectedDevice.Device.InfoLine}" />
         </StackPanel>
 
-        <!-- 设备行（M4-b4）：最左「刷新」+ TabControl 切换条（每台在线设备一个 TabItem） -->
-        <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <Button Grid.Column="0" x:Name="RefreshDevicesButton"
-                    Style="{DynamicResource Theme_RefreshIconButtonStyle}"
-                    Command="{Binding RefreshDevicesCommand}"
-                    VerticalAlignment="Top"
-                    AutomationProperties.Name="{x:Static res:Strings.Main_Device_Refresh}"
-                    ToolTip="{x:Static res:Strings.Main_Device_RefreshToolTip}" />
-            <TabControl Grid.Column="1" x:Name="DeviceTabs" Margin="8,0,0,0"
-                        ItemsSource="{Binding Devices}"
-                        SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
-                        AutomationProperties.AutomationId="DeviceTabs"
-                        PreviewMouseLeftButtonDown="OnDeviceTabClicked"
-                        VerticalAlignment="Top">
-                <TabControl.Style>
-                    <Style TargetType="TabControl">
-                        <Setter Property="Visibility" Value="Visible" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding Devices.Count}" Value="0">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </TabControl.Style>
-                <!-- 只用作切换条：模板里不渲染内容区，队列仍在中栏显示当前焦点设备 -->
-                <TabControl.Template>
-                    <ControlTemplate TargetType="TabControl">
-                        <TabPanel IsItemsHost="True" />
-                    </ControlTemplate>
-                </TabControl.Template>
-                <TabControl.ItemContainerStyle>
-                    <Style TargetType="TabItem">
-                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-                        <Setter Property="Template" Value="{DynamicResource Theme_DeviceTabTemplate}" />
-                        <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
-                        <Style.Triggers>
-                            <!-- 离线设备（2026-11-02 用户定；2026-11-27 改灰前景 + 斜体，保持 ClearType 可读性）：置灰并排到最后 -->
-                            <DataTrigger Binding="{Binding Device.Online}" Value="False">
-                                <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
-                                <Setter Property="FontStyle" Value="Italic" />
-                                <Setter Property="ToolTip" Value="{x:Static res:Strings.Main_Device_OfflineToolTip}" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </TabControl.ItemContainerStyle>
-                <TabControl.ItemTemplate>
-                    <DataTemplate>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Border Grid.Column="0" Width="11" Margin="0,2,7,2"
-                                    HorizontalAlignment="Center" VerticalAlignment="Stretch"
-                                    CornerRadius="4"
-                                    ToolTip="{x:Static res:Strings.Main_Device_CurrentJobStatusToolTip}">
-                                <Border.Style>
-                                    <Style TargetType="Border">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                        <Setter Property="Background" Value="Transparent" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding CurrentStatusVisible}" Value="False">
-                                                <Setter Property="Visibility" Value="Hidden" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="Failed">
-                                                <Setter Property="Background" Value="{DynamicResource Theme_FailedRowBrush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="UninstallActive">
-                                                <Setter Property="Background" Value="{DynamicResource Theme_UninstallActiveRowBrush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="InstallActive">
-                                                <Setter Property="Background" Value="{DynamicResource Theme_InstallActiveRowBrush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="Paused">
-                                                <Setter Property="Background" Value="{DynamicResource Theme_PausedRowBrush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="UninstallWaiting">
-                                                <Setter Property="Background" Value="{DynamicResource Theme_UninstallWaitingRowBrush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="InstallWaiting">
-                                                <Setter Property="Background" Value="{DynamicResource Theme_InstallWaitingRowBrush}" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding CurrentVisual}" Value="Succeeded">
-                                                <Setter Property="Background" Value="{DynamicResource Theme_InstalledRowBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Border.Style>
-                            </Border>
-                            <TextBlock Grid.Column="1"
-                                       Text="{Binding TabHeader}"
-                                       VerticalAlignment="Center"
-                                       Margin="{DynamicResource Theme_CjkOpticalOffset}"
-                                       Panel.ZIndex="1"
-                                       TextTrimming="CharacterEllipsis"
-                                       ToolTip="{Binding Display}" />
-                        </Grid>
-                    </DataTemplate>
-                </TabControl.ItemTemplate>
-            </TabControl>
-            <TextBlock Grid.Column="1" Text="{x:Static res:Strings.Main_Device_NoOnlineDevices}" Margin="8,0,0,0" VerticalAlignment="Center"
-                       Foreground="{DynamicResource Theme_TextMutedBrush}">
-                <TextBlock.Style>
-                    <Style TargetType="TextBlock">
-                        <Setter Property="Visibility" Value="Collapsed" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding Devices.Count}" Value="0">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </TextBlock.Style>
-            </TextBlock>
-        </Grid>
+        <!-- 设备行（M4-b4）：复用 IdeviceShared.Wpf 的 DeviceTabStrip -->
+        <theme:DeviceTabStrip DockPanel.Dock="Top" Margin="0,0,0,10"
+                              x:Name="DeviceTabs"
+                              ItemsSource="{Binding Devices}"
+                              SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
+                              RefreshCommand="{Binding RefreshDevicesCommand}"
+                              RefreshAutomationName="{x:Static res:Strings.Main_Device_Refresh}"
+                              RefreshToolTip="{x:Static res:Strings.Main_Device_RefreshToolTip}"
+                              EmptyText="{Binding DeviceStripEmptyText}"
+                              OfflineToolTip="{x:Static res:Strings.Main_Device_OfflineToolTip}"
+                              TabAutomationId="DeviceTabs"
+                              TabPreviewMouseLeftButtonDown="OnDeviceTabClicked">
+            <theme:DeviceTabStrip.ItemTemplate>
+                <DataTemplate>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Width="11" Margin="0,2,7,2"
+                                HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                                CornerRadius="4"
+                                ToolTip="{x:Static res:Strings.Main_Device_CurrentJobStatusToolTip}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding CurrentStatusVisible}" Value="False">
+                                            <Setter Property="Visibility" Value="Hidden" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCurrentVisualFailed}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Theme_FailedRowBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCurrentVisualUninstallActive}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Theme_UninstallActiveRowBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCurrentVisualInstallActive}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Theme_InstallActiveRowBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCurrentVisualPaused}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Theme_PausedRowBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCurrentVisualUninstallWaiting}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Theme_UninstallWaitingRowBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCurrentVisualInstallWaiting}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Theme_InstallWaitingRowBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCurrentVisualSucceeded}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource Theme_InstalledRowBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding TabHeader}"
+                                   VerticalAlignment="Center"
+                                   Margin="{DynamicResource Theme_CjkOpticalOffset}"
+                                   Panel.ZIndex="1"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding Display}" />
+                    </Grid>
+                </DataTemplate>
+            </theme:DeviceTabStrip.ItemTemplate>
+        </theme:DeviceTabStrip>
 
         <Grid DockPanel.Dock="Bottom" Margin="0,5,0,0"
               Visibility="{Binding ShowBottomStatusBar, Converter={StaticResource BoolToVisibility}}">
@@ -507,9 +592,15 @@
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Foreground" Value="{DynamicResource Theme_SuccessTextBrush}" />
+                        <Setter Property="FontWeight" Value="Bold" />
                         <Style.Triggers>
+                            <DataTrigger Binding="{Binding StatusIsRoutine}" Value="True">
+                                <Setter Property="Foreground" Value="{DynamicResource Theme_TextSecondaryBrush}" />
+                                <Setter Property="FontWeight" Value="Normal" />
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding StatusIsError}" Value="True">
                                 <Setter Property="Foreground" Value="{DynamicResource Theme_ErrorTextBrush}" />
+                                <Setter Property="FontWeight" Value="Bold" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -533,40 +624,46 @@
                     <views:ResponsiveToolbarWrapPanel x:Name="LibraryToolbar" DockPanel.Dock="Top" Orientation="Horizontal"
                                Margin="0,0,0,-2" HorizontalAlignment="Stretch"
                                SearchTarget="{Binding ElementName=LibrarySearchBorder}"
-                               SearchMinWidth="96" SearchMaxWidth="160"
-                               TextElement.FontSize="12" TextElement.FontFamily="{DynamicResource Theme_ToolbarFontFamily}">
+                               SearchMinWidth="82" SearchMaxWidth="160"
+                               TextElement.FontSize="{DynamicResource Theme_FontSize}" TextElement.FontFamily="{DynamicResource Theme_ToolbarFontFamily}">
                         <!-- 2026-11-07 用户定：资料库固定最左，设备应用切换紧随其后；
                              两个键用 SharedSizeGroup 按最长文字自动等宽，切换时位置不变。 -->
-                        <Border Style="{DynamicResource Theme_SegmentedGroupBorderStyle}" Margin="0,0,6,6">
+                        <Border Style="{DynamicResource Theme_SegmentedGroupBorderStyle}" Margin="0,0,4,6">
                             <Grid Grid.IsSharedSizeScope="True">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" SharedSizeGroup="LeftModeSwitch" />
                                     <ColumnDefinition Width="Auto" SharedSizeGroup="LeftModeSwitch" />
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="LeftModeSwitch" />
                                 </Grid.ColumnDefinitions>
                                 <Button Grid.Column="0" x:Name="LibraryModeButton" Content="{x:Static res:Strings.Main_Library_ModeTitle}"
-                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
+                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}" Padding="6,0"
                                         theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Library}"
                                         Tag="Active" Click="OnLibraryModeClick"
                                         ContextMenuOpening="OnLibraryModeContextMenuOpening"
-                                        ToolTip="{x:Static res:Strings.Main_Library_ModeTitle}" />
+                                        ToolTip="{x:Static res:Strings.Main_Library_ModeToolTip}" />
                                 <Button Grid.Column="1" x:Name="DeviceAppsModeButton" Content="{x:Static res:Strings.Main_DeviceApps_ModeTitle}"
-                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
+                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}" Padding="6,0"
                                         theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.DeviceApps}"
                                         IsEnabled="{Binding HasSelectedDevice}"
                                         Click="OnDeviceAppsModeClick"
                                         ToolTip="{x:Static res:Strings.Main_DeviceApps_ModeToolTip}" />
+                                <Button Grid.Column="2" x:Name="BackupsModeButton" Content="{x:Static res:Strings.Main_Backups_ModeTitle}"
+                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}" Padding="6,0"
+                                        theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.IndexBrowse}"
+                                        Click="OnBackupsModeClick"
+                                        ToolTip="{x:Static res:Strings.Main_Backups_ModeToolTip}" />
                             </Grid>
                         </Border>
                         <Button x:Name="MultiSelectButton"
                                 Style="{DynamicResource Theme_MultiSelectIconButtonStyle}"
                                 IsEnabled="{Binding IsLibraryFilterInteractive}"
                                 Click="OnToggleMultiSelectClick"
-                                Margin="0,0,6,6"
+                                Margin="0,0,4,6"
                                 AutomationProperties.Name="{x:Static res:Strings.Main_Library_MultiSelectAccessibleName}"
                                 ToolTip="{x:Static res:Strings.Main_Library_MultiSelectToolTip}" />
-                        <ComboBox x:Name="GroupFilterCombo" MinWidth="84"
+                        <ComboBox x:Name="GroupFilterCombo" MinWidth="70"
                                   Style="{DynamicResource Theme_ToolbarComboBoxStyle}"
-                                  Margin="0,0,6,6"
+                                  Margin="0,0,4,6"
                                   IsEnabled="{Binding IsLibraryFilterInteractive}"
                                   ItemsSource="{Binding GroupComboOptions}"
                                   DisplayMemberPath="Name"
@@ -584,14 +681,14 @@
                                 </Style>
                             </ComboBox.ItemContainerStyle>
                         </ComboBox>
-                        <ComboBox x:Name="CompatFilterCombo"
-                                  Style="{DynamicResource Theme_ToolbarComboBoxStyle}"
-                                  Margin="0,0,6,6"
-                                  IsEnabled="{Binding IsLibraryFilterInteractive}"
-                                  ItemsSource="{Binding CompatFilterOptions}" DisplayMemberPath="Label"
-                                  SelectedValuePath="Mode" SelectedValue="{Binding CompatFilterMode, Mode=TwoWay}"
-                                  ToolTip="{x:Static res:Strings.Main_Library_CompatFilterToolTip}" />
-                        <Border x:Name="AdvancedFilterGroupBorder" Style="{DynamicResource Theme_SegmentedGroupBorderStyle}" Margin="0,0,6,6">
+                        <Button x:Name="InstallActiveGroupButton"
+                                Content="{x:Static res:Strings.Main_Group_InstallAll}"
+                                Style="{DynamicResource Theme_ToolbarButtonStyle}" Margin="0,0,6,6"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.InstallTo}"
+                                Visibility="{Binding IsCustomGroupSelected, Converter={StaticResource BoolToVisibility}}"
+                                Click="OnInstallActiveGroupClick"
+                                ToolTip="{x:Static res:Strings.Main_Group_InstallAllToolTip}" />
+                        <Border x:Name="AdvancedFilterGroupBorder" Style="{DynamicResource Theme_SegmentedGroupBorderStyle}" Margin="0,0,4,6">
                             <StackPanel Orientation="Horizontal">
                                 <CheckBox x:Name="AdvancedFilterToggle"
                                           Style="{DynamicResource Theme_SegmentedInnerCheckStyle}"
@@ -599,26 +696,18 @@
                                           AutomationProperties.Name="{x:Static res:Strings.Main_Library_AdvancedFilterToggleName}"
                                           IsChecked="{Binding AdvancedFilterEnabled, Mode=TwoWay}"
                                           ToolTip="{x:Static res:Strings.Main_Library_AdvancedFilterToggleToolTip}" />
-                                <Border Width="1" Margin="0,5" Background="{DynamicResource Theme_BorderBrush}"
-                                        Visibility="{DynamicResource Theme_FluentOnlyVisibility}" />
+                                <Border Width="1" Margin="0,5" Background="{DynamicResource Theme_BorderBrush}" />
                                 <Button x:Name="AdvancedFilterButton" Content="{x:Static res:Strings.Main_Library_AdvancedFilterButton}"
-                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
+                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}" Padding="6,0"
                                         IsEnabled="{Binding IsLibraryFilterInteractive}"
                                         theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Filter}"
                                         Click="OnAdvancedFilterClick"
                                         ToolTip="{x:Static res:Strings.Main_Library_AdvancedFilterToolTip}" />
                             </StackPanel>
                         </Border>
-                        <ComboBox x:Name="BundleModeCombo"
-                                  Style="{DynamicResource Theme_ToolbarComboBoxStyle}"
-                                  Margin="0,0,6,6"
-                                  IsEnabled="{Binding IsLibraryFilterInteractive}"
-                                  ItemsSource="{Binding BundleDisplayOptions}" DisplayMemberPath="Label"
-                                  SelectedValuePath="Mode" SelectedValue="{Binding LibraryBundleDisplayMode, Mode=TwoWay}"
-                                  ToolTip="{x:Static res:Strings.Main_Library_BundleModeToolTip}" />
-                        <ContentControl x:Name="LibrarySearchBorder" MinWidth="96" MaxWidth="160"
+                        <ContentControl x:Name="LibrarySearchBorder" MinWidth="82" MaxWidth="160"
                                         Style="{DynamicResource Theme_SearchBoxBorderStyle}"
-                                        Margin="0,0,6,6"
+                                        Margin="0,0,4,6"
                                         ToolTip="{x:Static res:Strings.Main_Library_SearchToolTip}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -629,14 +718,14 @@
                                 <Grid Grid.Column="0" IsHitTestVisible="False">
                                     <TextBlock x:Name="SearchPlaceholder"
                                                Text="{x:Static res:Strings.Main_Search_Placeholder}"
-                                               Margin="7,0,2,0" FontSize="12" VerticalAlignment="Center"
+                                               Margin="8,0,2,0" FontSize="{DynamicResource Theme_FontSize}" VerticalAlignment="Center"
                                                Foreground="{DynamicResource Theme_TextMutedBrush}" />
                                 </Grid>
                                 <TextBox x:Name="SearchBox" Grid.Column="0"
                                          Style="{DynamicResource Theme_SearchTextBoxStyle}"
-                                         Margin="6,0,2,0" FontSize="12"
+                                         Margin="6,0,2,0" FontSize="{DynamicResource Theme_FontSize}"
                                          TextChanged="OnSearchTextChanged" />
-                                <Grid Grid.Column="1" Visibility="{DynamicResource Theme_FluentOnlyVisibility}">
+                                <Grid Grid.Column="1">
                                     <Button x:Name="SearchClearButton"
                                             Style="{DynamicResource Theme_SubtleButtonStyle}"
                                             Content="✕" Width="18" Height="22" Padding="0" FontSize="10"
@@ -662,6 +751,27 @@
                                        VerticalAlignment="Center" Foreground="{DynamicResource Theme_TextSecondaryBrush}"
                                        Text="{Binding MultiSelectedCountText}" />
                         </Border>
+                        <!-- 此设备子模式切换（应用 | 文件），仅在「此设备」模式下可见 -->
+                        <Border x:Name="DeviceSubModeGroupBorder"
+                                Style="{DynamicResource Theme_SegmentedGroupBorderStyle}"
+                                Margin="0,0,4,6" Visibility="Collapsed">
+                            <Grid Grid.IsSharedSizeScope="True">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="DeviceSubModeSwitch" />
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="DeviceSubModeSwitch" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" x:Name="DeviceAppsSubModeButton"
+                                        Content="{x:Static res:Strings.Main_DeviceSubMode_Apps}"
+                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}" Padding="6,0"
+                                        Tag="Active" Click="OnDeviceAppsSubModeClick"
+                                        ToolTip="{x:Static res:Strings.Main_DeviceSubMode_AppsToolTip}" />
+                                <Button Grid.Column="1" x:Name="DeviceFilesSubModeButton"
+                                        Content="{x:Static res:Strings.Main_DeviceSubMode_Files}"
+                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}" Padding="6,0"
+                                        Click="OnDeviceFilesSubModeClick"
+                                        ToolTip="{x:Static res:Strings.Main_DeviceSubMode_FilesToolTip}" />
+                            </Grid>
+                        </Border>
                         <!-- 设备应用模式控件并入同一 WrapPanel，未多选时隐藏「卸载选中」 -->
                         <Button x:Name="DeviceAppsMultiSelectButton"
                                 Style="{DynamicResource Theme_MultiSelectIconButtonStyle}" Margin="0,0,6,6"
@@ -669,6 +779,13 @@
                                 Click="OnToggleDeviceAppsMultiSelectClick"
                                 AutomationProperties.Name="{x:Static res:Strings.Main_Library_MultiSelectAccessibleName}"
                                 ToolTip="{x:Static res:Strings.Main_DeviceApps_MultiSelectToolTip}" />
+                        <Button x:Name="ExportDeviceAppsToGroupButton"
+                                Content="{x:Static res:Strings.Main_DeviceApps_ExportToGroup}"
+                                Style="{DynamicResource Theme_ToolbarButtonStyle}" Margin="0,0,6,6"
+                                theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Group}"
+                                Visibility="Collapsed"
+                                Click="OnExportDeviceAppsToGroupClick"
+                                ToolTip="{x:Static res:Strings.Main_DeviceApps_ExportToGroupToolTip}" />
                         <Button x:Name="DeviceAppsBatchUninstallButton"
                                 Content="{Binding DeviceAppsBatchUninstallText}"
                                 Style="{DynamicResource Theme_ToolbarButtonStyle}" Margin="0,0,6,6"
@@ -698,6 +815,88 @@
                                        VerticalAlignment="Center" Foreground="{DynamicResource Theme_TextSecondaryBrush}"
                                        Text="{Binding DeviceAppsSelectedCountText}" />
                         </Border>
+                        <!-- 备份模式控件并入同一单行 WrapPanel（刷新在右键菜单，全量备份在设备页签右键菜单） -->
+                        <Border x:Name="BackupsAdvancedFilterGroupBorder" Style="{DynamicResource Theme_SegmentedGroupBorderStyle}"
+                                Margin="0,0,4,6" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox x:Name="BackupsAdvancedFilterToggle"
+                                          Style="{DynamicResource Theme_SegmentedInnerCheckStyle}"
+                                          AutomationProperties.Name="{x:Static res:Strings.Main_Library_AdvancedFilterToggleName}"
+                                          IsChecked="{Binding Backups.AdvancedFilterEnabled, Mode=TwoWay}"
+                                          ToolTip="{x:Static res:Strings.Main_Library_AdvancedFilterToggleToolTip}" />
+                                <Border Width="1" Margin="0,5" Background="{DynamicResource Theme_BorderBrush}" />
+                                <Button x:Name="BackupsAdvancedFilterButton"
+                                        Content="{x:Static res:Strings.Main_Library_AdvancedFilterButton}"
+                                        Style="{DynamicResource Theme_SegmentedInnerButtonStyle}" Padding="6,0"
+                                        theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Filter}"
+                                        Click="OnBackupsAdvancedFilterClick"
+                                        ToolTip="{x:Static res:Strings.Main_Library_AdvancedFilterToolTip}" />
+                            </StackPanel>
+                        </Border>
+                        <ContentControl x:Name="BackupsSearchBorder" MinWidth="96" MaxWidth="180"
+                                        Style="{DynamicResource Theme_SearchBoxBorderStyle}"
+                                        Margin="0,0,4,6" Visibility="Collapsed">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0" IsHitTestVisible="False">
+                                    <TextBlock x:Name="BackupsSearchPlaceholder"
+                                               Text="{x:Static res:Strings.Main_Search_Placeholder}"
+                                               Margin="8,0,2,0" FontSize="{DynamicResource Theme_FontSize}"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Theme_TextMutedBrush}" />
+                                </Grid>
+                                <TextBox x:Name="BackupsSearchBox" Grid.Column="0"
+                                         Style="{DynamicResource Theme_SearchTextBoxStyle}"
+                                         Margin="6,0,2,0" FontSize="{DynamicResource Theme_FontSize}"
+                                         Text="{Binding Backups.SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         TextChanged="OnBackupsSearchTextChanged" />
+                                <Button x:Name="BackupsSearchClearButton" Grid.Column="1"
+                                        Style="{DynamicResource Theme_SubtleButtonStyle}"
+                                        Content="✕" Width="18" Height="22" Padding="0" FontSize="10"
+                                        VerticalAlignment="Center" Visibility="Collapsed"
+                                        Click="OnBackupsClearSearchClick"
+                                        ToolTip="{x:Static res:Strings.Main_Search_ClearToolTip}" />
+                                <Button x:Name="BackupsSearchOptionsButton" Grid.Column="2"
+                                        Style="{DynamicResource Theme_SubtleButtonStyle}"
+                                        Content="▾" Width="20" Height="22" Padding="0" FontSize="10"
+                                        VerticalAlignment="Center"
+                                        Click="OnBackupsSearchOptionsClick"
+                                        ToolTip="{x:Static res:Strings.Main_Library_SearchOptionsToolTip}">
+                                    <Button.ContextMenu>
+                                        <ContextMenu x:Name="BackupsSearchOptionsMenu"
+                                                     Opened="OnBackupsSearchOptionsMenuOpened">
+                                            <MenuItem Header="{x:Static res:Strings.Backups_Col_AppName}" IsCheckable="True" StaysOpenOnClick="True"
+                                                      IsChecked="{Binding Backups.SearchScope.IsAppName, Mode=TwoWay}" />
+                                            <MenuItem Header="BundleId" IsCheckable="True" StaysOpenOnClick="True"
+                                                      IsChecked="{Binding Backups.SearchScope.IsBundleId, Mode=TwoWay}" />
+                                            <MenuItem Header="{x:Static res:Strings.Backups_Col_Version}" IsCheckable="True" StaysOpenOnClick="True"
+                                                      IsChecked="{Binding Backups.SearchScope.IsVersion, Mode=TwoWay}" />
+                                            <MenuItem Header="{x:Static res:Strings.Backups_Col_SourceDevice}" IsCheckable="True" StaysOpenOnClick="True"
+                                                      IsChecked="{Binding Backups.SearchScope.IsSourceDevice, Mode=TwoWay}" />
+                                            <MenuItem Header="{x:Static res:Strings.Backups_Col_Channel}" IsCheckable="True" StaysOpenOnClick="True"
+                                                      IsChecked="{Binding Backups.SearchScope.IsChannel, Mode=TwoWay}" />
+                                            <Separator />
+                                            <MenuItem Header="{x:Static res:Strings.Main_Search_MatchMode}" IsEnabled="False" />
+                                            <MenuItem x:Name="BackupsModeContains" Header="{x:Static res:Strings.Main_Search_ModeContains}" IsCheckable="True" StaysOpenOnClick="True"
+                                                      Click="OnBackupsSearchModeContains" />
+                                            <MenuItem x:Name="BackupsModePrefix" Header="{x:Static res:Strings.Main_Search_ModePrefix}" IsCheckable="True" StaysOpenOnClick="True"
+                                                      Click="OnBackupsSearchModePrefix" />
+                                            <MenuItem x:Name="BackupsModeExact" Header="{x:Static res:Strings.Main_Search_ModeExact}" IsCheckable="True" StaysOpenOnClick="True"
+                                                      Click="OnBackupsSearchModeExact" />
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                            </Grid>
+                        </ContentControl>
+                        <Border x:Name="BackupsCountBadge" Style="{DynamicResource Theme_CountBadgeStyle}"
+                                Margin="{DynamicResource Theme_CountBadgeMargin}" Visibility="Collapsed">
+                            <TextBlock Text="{Binding Backups.CountText}" FontSize="{DynamicResource Theme_FontSize}"
+                                       VerticalAlignment="Center" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                        </Border>
                     </views:ResponsiveToolbarWrapPanel>
                     <views:AlphabetJumpBar x:Name="JumpBar" DockPanel.Dock="Top" Margin="0,2,0,6"
                                            IsEnabled="{Binding IsLibraryFilterInteractive}" />
@@ -709,13 +908,14 @@
                               theme:ThemeEffects.SmartWheelScrolling="True"
                               UseLayoutRounding="True"
                               SnapsToDevicePixels="True"
+                              TextOptions.TextFormattingMode="Display"
                               IsEnabled="{Binding IsLibraryGridInteractive}"
                               ItemsSource="{Binding LibraryRows}"
                               SelectedItem="{Binding SelectedLibraryRow, Mode=TwoWay}"
                               AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
                               CanUserReorderColumns="True" CanUserResizeColumns="True" CanUserSortColumns="True"
                               SelectionMode="Single" SelectionUnit="FullRow"
-                              HeadersVisibility="All" RowHeaderWidth="7" RowHeaderStyle="{StaticResource LibraryRowHeaderStyle}"
+                              HeadersVisibility="All" RowHeaderWidth="7" RowHeaderStyle="{DynamicResource Theme_GroupedRowHeaderStyle}"
                               RowHeight="{Binding LibraryRowHeight}" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Theme_GridLineBrush}"
                               RowStyle="{StaticResource LibraryRowStyle}"
                               CellStyle="{StaticResource LibraryCellStyle}"
@@ -724,7 +924,8 @@
                               VirtualizingPanel.IsVirtualizing="True"
                               VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.ScrollUnit="Item"
-                              VirtualizingPanel.CacheLength="20,40"
+                              ScrollViewer.IsDeferredScrollingEnabled="True"
+                              VirtualizingPanel.CacheLength="2,4"
                               VirtualizingPanel.CacheLengthUnit="Item"
                               SelectionChanged="OnLibrarySelectionChanged"
                               Sorting="OnLibrarySorting"
@@ -734,118 +935,19 @@
                               PreviewMouseMove="OnLibraryPreviewMouseMove"
                               PreviewMouseLeftButtonUp="OnLibraryPreviewMouseLeftButtonUp"
                               LostMouseCapture="OnLibraryLostMouseCapture"
+                              ContextMenuOpening="OnLibraryContextMenuOpening"
                               PreviewMouseRightButtonDown="OnLibraryPreviewMouseRightButtonDown"
-                              ScrollViewer.HorizontalScrollBarVisibility="Hidden">
-                        <DataGrid.ContextMenu>
-                            <ContextMenu x:Name="SingleLibraryContextMenu" PreviewKeyDown="OnContextMenuPreviewKeyDown"
-                                         Opened="OnSingleLibraryContextMenuOpened">
-                                <MenuItem x:Name="SingleForceInstallMenu"
-                                          Header="{x:Static res:Strings.Main_Menu_ForceInstall}"
-                                          Tag="I"
-                                          Click="OnForceInstallClick" />
-                                <MenuItem x:Name="SingleInstallToMenu"
-                                          Header="{x:Static res:Strings.Main_Toolbar_InstallTo}"
-                                          Tag="T" />
-                                <MenuItem x:Name="SingleInstallOptionsMenu"
-                                          Header="{x:Static res:Strings.Main_Menu_InstallOptions}"
-                                          Tag="K"
-                                          Click="OnInstallOptionsClick" />
-                                <Separator />
-                                <MenuItem x:Name="SingleCopyParentMenu"
-                                          Header="{x:Static res:Strings.Main_Menu_Copy}"
-                                          Tag="C">
-                                    <MenuItem Header="{x:Static res:Strings.Main_Menu_CopyBundleId}" Tag="B" Click="OnCopyBundleId" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Menu_CopyName}" Tag="N" Click="OnCopyName" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Menu_CopyVersion}" Tag="V" Click="OnCopyVersion" />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Menu_CopyMinOs}" Tag="O" Click="OnCopyMinOs" />
-                                    <Separator />
-                                    <MenuItem x:Name="SingleCopyFileNameMenu" Header="{x:Static res:Strings.Main_Menu_CopyFileName}" Tag="F" Click="OnCopyFileName" />
-                                    <MenuItem x:Name="SingleCopyFilePathMenu" Header="{x:Static res:Strings.Main_Menu_CopyFilePath}" Tag="P" Click="OnCopyFilePath" />
-                                    <Separator />
-                                    <MenuItem Header="{x:Static res:Strings.Main_Menu_CopyRow}" Tag="R" Click="OnCopyRow" />
-                                </MenuItem>
-                                <MenuItem x:Name="SingleOpenFilePathMenu"
-                                          Header="{x:Static res:Strings.Main_Menu_OpenFilePath}"
-                                          Tag="E"
-                                          Click="OnOpenFilePath"
-                                          ToolTip="{x:Static res:Strings.Main_Menu_OpenFilePathToolTip}" />
-                                <Separator />
-                                <MenuItem x:Name="SingleJoinGroupMenu" Header="{x:Static res:Strings.Main_Menu_AddToGroup}" Tag="G" />
-                                <MenuItem x:Name="SingleNewGroupMenu" Header="{x:Static res:Strings.Main_Menu_NewGroup}" Tag="W" Click="OnNewGroupClick" />
-                                <MenuItem x:Name="SingleManageGroupsMenu" Header="{x:Static res:Strings.Main_Menu_ManageGroups}" Tag="M" Click="OnManageGroupsClick" />
-                                <MenuItem x:Name="SingleRemoveGroupMenu" Header="{x:Static res:Strings.Main_Menu_RemoveFromGroup}" Tag="X"
-                                          Click="OnRemoveFromGroupClick" />
-                                <Separator />
-                                <MenuItem Header="{Binding MissingFilterMenuText}" Tag="H" Click="OnToggleMissingClick" />
-                                <MenuItem Header="{x:Static res:Strings.Main_Menu_DeleteMissingRecords}" Tag="D" Click="OnDeleteMissingRecordsClick" />
-                                <Separator />
-                                <MenuItem x:Name="SingleEnterMultiSelectMenu" Header="{x:Static res:Strings.Main_Menu_EnterMultiSelect}" Tag="L" Click="OnToggleMultiSelectClick" />
-                            </ContextMenu>
-                        </DataGrid.ContextMenu>
-                    </DataGrid>
-                    <DataGrid x:Name="DeviceAppsGrid" Visibility="Collapsed"
-                              Background="{DynamicResource Theme_SurfaceCardBrush}"
-                              theme:ThemeEffects.LockFixedColumnResizing="True"
-                              theme:ThemeEffects.SmartWheelScrolling="True"
-                              ItemsSource="{Binding DeviceApps}"
-                              AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
-                              CanUserReorderColumns="True" CanUserResizeColumns="True"
-                              SelectionMode="Single" SelectionUnit="FullRow"
-                              HeadersVisibility="Column" RowHeight="32"
-                              GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Theme_GridLineBrush}"
-                              EnableRowVirtualization="True"
-                              EnableColumnVirtualization="True"
-                              VirtualizingPanel.IsVirtualizing="True"
-                              VirtualizingPanel.VirtualizationMode="Recycling"
-                              VirtualizingPanel.ScrollUnit="Item"
-                              ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                              RowStyle="{StaticResource DeviceAppRowStyle}"
-                              CellStyle="{StaticResource DeviceAppCellStyle}"
-                              ColumnReordering="OnDeviceAppsColumnReordering"
-                              ColumnReordered="OnDeviceAppsColumnReordered"
-                              PreviewMouseLeftButtonDown="OnDeviceAppsPreviewMouseLeftButtonDown"
-                              PreviewMouseMove="OnDeviceAppsPreviewMouseMove"
-                              PreviewMouseLeftButtonUp="OnDeviceAppsPreviewMouseLeftButtonUp"
-                              PreviewMouseRightButtonDown="OnDeviceAppsPreviewMouseRightButtonDown">
-                        <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="" Width="32" MinWidth="32" CanUserSort="False" CanUserResize="False" CanUserReorder="False"
-                                                    CellStyle="{StaticResource DeviceAppIconCellStyle}">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Image Source="{Binding Icon}" Width="32" Height="32"
-                                               Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="{x:Static res:Strings.Main_Column_Name}" Width="*" SortMemberPath="Name">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding Name}"
-                                                   Style="{StaticResource DeviceAppTextStyle}"
-                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="{x:Static res:Strings.Main_Column_Version}" Width="90" SortMemberPath="VersionText">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding VersionText}"
-                                                   Style="{StaticResource DeviceAppTextStyle}"
-                                                   VerticalAlignment="Center" />
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="BundleId" Width="220" SortMemberPath="BundleId">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding BundleId}"
-                                                   Style="{StaticResource DeviceAppTextStyle}"
-                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                        </DataGrid.Columns>
-                    </DataGrid>
+                              ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                    <ContentControl x:Name="DeviceAppsHost" Visibility="Collapsed" Focusable="False" />
+                    <ContentControl x:Name="DeviceFilesHost" Visibility="Collapsed" Focusable="False" />
+                    <!-- 设备应用为空或读取中提示（与资料库空提示样式一致） -->
+                    <Border x:Name="DeviceAppsEmptyHintBorder" Panel.ZIndex="9" IsHitTestVisible="False"
+                            Visibility="{Binding IsDeviceAppsEmptyHintVisible, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding DeviceAppsEmptyHintText}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                   LineHeight="24"
+                                   Foreground="{DynamicResource Theme_TextMutedBrush}" FontSize="13" />
+                    </Border>
                     <!-- 资料库为空提示（非扫描/非设备应用模式下，资料库无任何文件时居中显示） -->
                     <Border x:Name="LibraryEmptyHintBorder" Panel.ZIndex="9" IsHitTestVisible="False"
                             Visibility="{Binding IsLibraryEmptyHintVisible, Converter={StaticResource BoolToVisibility}}">
@@ -856,7 +958,7 @@
                         </TextBlock>
                     </Border>
                     <!-- 扫描或筛选重建期间占位：不逐批 Build，操作结束一次性显示 -->
-                    <Border Background="{DynamicResource Theme_SurfaceSubtleBrush}" Panel.ZIndex="10"
+                    <Border x:Name="LibraryScanOverlayBorder" Background="{DynamicResource Theme_SurfaceSubtleBrush}" Panel.ZIndex="10"
                             Visibility="{Binding IsLibraryScanOverlayVisible, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock Text="{Binding OverlayProgressText}" FontSize="14" Foreground="{DynamicResource Theme_TextSecondaryBrush}"
@@ -874,6 +976,7 @@
                                     ToolTip="{x:Static res:Strings.Main_Scan_StopAndSaveToolTip}" />
                         </StackPanel>
                     </Border>
+                    <ContentControl x:Name="BackupsHost" Panel.ZIndex="11" Visibility="Collapsed" Focusable="False" />
                     </Grid>
                 </DockPanel>
             </GroupBox>
@@ -883,7 +986,7 @@
                           ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                           Style="{DynamicResource Theme_GridSplitterStyle}" MouseDoubleClick="OnSplitterDoubleClick" />
 
-            <GroupBox Grid.Column="2" Style="{DynamicResource Theme_SectionCardStyle}"
+            <GroupBox x:Name="QueueGroupBox" Grid.Column="2" Style="{DynamicResource Theme_SectionCardStyle}"
                       Header="{Binding SelectedDevice.QueueHeader, FallbackValue={x:Static res:Strings.Main_Queue_NoDeviceHeader}, TargetNullValue={x:Static res:Strings.Main_Queue_NoDeviceHeader}}">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
@@ -931,6 +1034,12 @@
                                  ItemsSource="{Binding SelectedDevice.Jobs}" DisplayMemberPath="Display"
                                  ItemContainerStyle="{StaticResource QueueItemStyle}"
                                  SelectedItem="{Binding SelectedDevice.SelectedJob, Mode=TwoWay}"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Recycling"
+                                 VirtualizingPanel.ScrollUnit="Item"
+                                 VirtualizingPanel.CacheLength="2,4"
+                                 VirtualizingPanel.CacheLengthUnit="Item"
+                                 ScrollViewer.CanContentScroll="True"
                                  PreviewMouseLeftButtonDown="OnQueuePreviewMouseLeftButtonDown" />
                         <TextBlock x:Name="QueueEmptyHintText"
                                    IsHitTestVisible="False"
@@ -1020,5 +1129,11 @@
                 </ListBox>
             </GroupBox>
         </Grid>
-    </DockPanel>
+        </DockPanel>
+        <Canvas x:Name="AltKeyTipLayer"
+                IsHitTestVisible="False"
+                Focusable="False"
+                Visibility="Collapsed"
+                Panel.ZIndex="1000" />
+    </Grid>
 </Window>

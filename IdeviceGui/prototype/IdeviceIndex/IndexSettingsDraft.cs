@@ -23,28 +23,19 @@ internal sealed class IndexSettingsDraft
     public ThemeConfig Theme { get; set; } = ThemeConfig.Default;
     public int DisplayLimit { get; set; } = IndexerSettings.DefaultDisplayLimit;
     public bool LoadIconsWhileDragging { get; set; } = true;
+    public bool HighPerformanceScrolling { get; set; } = true;
+    public int ScrollPreviewThresholdRows { get; set; } = IdeviceShared.DeferredScrollPreviewController.DefaultSpeedThresholdRowsPer100Ms;
+    public int ScrollPreviewIntervalMs { get; set; } = IdeviceShared.DeferredScrollPreviewController.DefaultPreviewIntervalMs;
+    public bool SuppressLowIntegrityWarning { get; set; }
     public string OpenLinkProgram { get; set; } = "";
+    public string ExternalDownloaderPath { get; set; } = "";
     public IReadOnlyList<RightSectionSetting> RightSections { get; set; } = IndexLayoutState.Default.RightSections;
     public IReadOnlyList<DownloadQueueColumnSetting> QueueColumns { get; set; } = DownloadQueueColumns.Default;
     public DownloadSettings Download { get; set; } = DownloadSettings.CreateDefault();
     public bool AllowOutsideProgramDirWrite { get; set; }
 
     public static IndexSettingsDraft Load(string? settingsPath = null, string? programDir = null)
-    {
-        var layout = IndexerSettings.LoadLayout(settingsPath);
-        return new IndexSettingsDraft
-        {
-            UiLanguageSetting = IndexerSettings.LoadLanguage(settingsPath),
-            Theme = IndexerSettings.LoadThemeConfig(settingsPath),
-            DisplayLimit = IndexerSettings.LoadDisplayLimit(settingsPath),
-            LoadIconsWhileDragging = IndexerSettings.LoadIconsLoadWhileDragging(settingsPath),
-            OpenLinkProgram = IndexerSettings.LoadOpenLinkProgram(settingsPath),
-            RightSections = layout.RightSections.OrderBy(s => s.Order).ToList(),
-            QueueColumns = IndexerSettings.LoadQueueColumns(settingsPath).OrderBy(c => c.Order).ToList(),
-            Download = IndexerSettings.LoadDownloadSettings(settingsPath, programDir),
-            AllowOutsideProgramDirWrite = IndexerSettings.LoadAllowOutsideProgramDirWrite(settingsPath),
-        };
-    }
+        => IndexerSettings.LoadDraft(settingsPath, programDir);
 
     public IndexSettingsDraft Clone() => new()
     {
@@ -52,7 +43,12 @@ internal sealed class IndexSettingsDraft
         Theme = Theme with { },
         DisplayLimit = DisplayLimit,
         LoadIconsWhileDragging = LoadIconsWhileDragging,
+        HighPerformanceScrolling = HighPerformanceScrolling,
+        ScrollPreviewThresholdRows = ScrollPreviewThresholdRows,
+        ScrollPreviewIntervalMs = ScrollPreviewIntervalMs,
+        SuppressLowIntegrityWarning = SuppressLowIntegrityWarning,
         OpenLinkProgram = OpenLinkProgram,
+        ExternalDownloaderPath = ExternalDownloaderPath,
         RightSections = RightSections.ToList(),
         QueueColumns = QueueColumns.ToList(),
         Download = Download with { },
@@ -67,19 +63,14 @@ internal sealed class IndexSettingsDraft
         Theme = (Theme ?? ThemeConfig.Default).Normalize();
         DisplayLimit = IndexerSettings.NormalizeDisplayLimit(DisplayLimit);
         OpenLinkProgram = (OpenLinkProgram ?? "").Trim();
+        ExternalDownloaderPath = (ExternalDownloaderPath ?? "").Trim();
 
-        var currentLayout = IndexerSettings.LoadLayout(settingsPath);
-        var updatedLayout = currentLayout with { RightSections = ReindexSections(RightSections) };
-
-        IndexerSettings.SaveLanguage(UiLanguageSetting, settingsPath);
-        IndexerSettings.SaveThemeConfig(Theme, settingsPath);
-        IndexerSettings.SaveDisplayLimit(DisplayLimit, settingsPath);
-        IndexerSettings.SaveIconsLoadWhileDragging(LoadIconsWhileDragging, settingsPath);
-        IndexerSettings.SaveOpenLinkProgram(OpenLinkProgram, settingsPath);
-        IndexerSettings.SaveLayout(updatedLayout, settingsPath);
-        IndexerSettings.SaveQueueColumns(ReindexQueueColumns(QueueColumns), settingsPath);
-        IndexerSettings.SaveAllowOutsideProgramDirWrite(AllowOutsideProgramDirWrite, settingsPath);
-        IndexerSettings.SaveDownloadSettings(normalizedDownload, settingsPath, programDir);
+        IndexerSettings.SaveDraft(
+            this,
+            ReindexSections(RightSections),
+            ReindexQueueColumns(QueueColumns),
+            normalizedDownload,
+            settingsPath);
     }
 
     public void ResetGroup(IndexSettingsGroup group, string? programDir = null)
@@ -91,6 +82,10 @@ internal sealed class IndexSettingsDraft
                 UiLanguageSetting = UiLanguage.SystemSetting;
                 DisplayLimit = IndexerSettings.DefaultDisplayLimit;
                 LoadIconsWhileDragging = true;
+                HighPerformanceScrolling = true;
+                ScrollPreviewThresholdRows = IdeviceShared.DeferredScrollPreviewController.DefaultSpeedThresholdRowsPer100Ms;
+                ScrollPreviewIntervalMs = IdeviceShared.DeferredScrollPreviewController.DefaultPreviewIntervalMs;
+                SuppressLowIntegrityWarning = false;
                 OpenLinkProgram = "";
                 RightSections = IndexLayoutState.Default.RightSections.ToList();
                 QueueColumns = DownloadQueueColumns.Default.ToList();
@@ -101,6 +96,7 @@ internal sealed class IndexSettingsDraft
                 break;
 
             case IndexSettingsGroup.Download:
+                ExternalDownloaderPath = "";
                 Download = Download with
                 {
                     Dir = defaults.Dir,

@@ -50,7 +50,7 @@ public partial class App : Application
         // Acquire session-scoped single-instance mutex BEFORE any disk read/write.
         if (!TryAcquireSingleInstanceMutex(mutexName, out _singleInstance))
         {
-            LogIndexStartupDiagnostic("SingleInstance", Strings.App_SingleInstance_AlreadyRunning);
+            LogIndexDiagnostic("SingleInstance", Strings.App_SingleInstance_AlreadyRunning);
             if (!isTestMode)
             {
                 MessageBox.Show(
@@ -67,7 +67,7 @@ public partial class App : Application
         if (!TryUseProgramTempDirectory(AppContext.BaseDirectory, out var tempWarning) &&
             !string.IsNullOrWhiteSpace(tempWarning))
         {
-            LogIndexStartupDiagnostic("TempDir", tempWarning);
+            LogIndexDiagnostic("TempDir", tempWarning);
             if (!isTestMode)
             {
                 MessageBox.Show(
@@ -98,10 +98,32 @@ public partial class App : Application
             var window = new MainWindow(resolvedDbPath, probeDbOnLoad: true, webDownloadPipeName: testPipeName);
             MainWindow = window;
             window.Show();
+
+            // 仅在受限（Low Integrity）目录下非阻断提醒一次；永不自动请求 UAC。
+            if (!isTestMode && !MsixRuntime.IsPackaged && !IndexerSettings.LoadSuppressLowIntegrityWarning() && ProcessIntegrity.IsLowIntegrityProcess())
+            {
+                EventHandler? onLowIntegrityWarn = null;
+                onLowIntegrityWarn = (_, _) =>
+                {
+                    window.ContentRendered -= onLowIntegrityWarn;
+                    window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+                    {
+                        if (!window.IsLoaded)
+                            return;
+                        AppDialog.Show(
+                            window,
+                            Strings.App_LowIntegrity_Message,
+                            Strings.App_LowIntegrity_Title,
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    });
+                };
+                window.ContentRendered += onLowIntegrityWarn;
+            }
         }
         catch (Exception ex)
         {
-            LogIndexStartupDiagnostic("MainWindow", ex.ToString());
+            LogIndexDiagnostic("MainWindow", ex.ToString());
             if (!isTestMode)
             {
                 AppDialog.Show(
@@ -127,19 +149,12 @@ public partial class App : Application
                 return false;
             }
 
-            var prevTemp = Environment.GetEnvironmentVariable("TEMP");
-            var prevTmp = Environment.GetEnvironmentVariable("TMP");
-            var prevSqlite = Environment.GetEnvironmentVariable("SQLITE_TMPDIR");
-            Environment.SetEnvironmentVariable("TEMP", tmpDir);
-            Environment.SetEnvironmentVariable("TMP", tmpDir);
-            Environment.SetEnvironmentVariable("SQLITE_TMPDIR", tmpDir);
+            var prevEnv = TempDirectoryRedirect.Apply(tmpDir, createDirectory: false);
 
             var sqliteProbe = SqliteWriteProbe.ProbeWalRoundtrip(tmpDir);
             if (!sqliteProbe.Ok)
             {
-                Environment.SetEnvironmentVariable("TEMP", prevTemp);
-                Environment.SetEnvironmentVariable("TMP", prevTmp);
-                Environment.SetEnvironmentVariable("SQLITE_TMPDIR", prevSqlite);
+                prevEnv.Restore();
                 warningMessage = Strings.Format(nameof(Strings.App_TempDirWarningFormat), tmpDir, sqliteProbe.FormatMessage());
                 return false;
             }
@@ -153,7 +168,7 @@ public partial class App : Application
         }
     }
 
-    private static void LogIndexStartupDiagnostic(string context, string message)
+    internal static void LogIndexDiagnostic(string context, string message)
     {
         try
         {

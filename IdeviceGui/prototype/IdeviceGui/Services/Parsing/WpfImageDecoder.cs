@@ -20,24 +20,37 @@ internal static class WpfImageDecoder
                 stream,
                 BitmapCreateOptions.PreservePixelFormat,
                 BitmapCacheOption.OnLoad);
+            if (decoder.Frames.Count == 0) return null;
             var frame = decoder.Frames[0];
+            if (!TryValidateDimensions(frame.PixelWidth, frame.PixelHeight))
+                return null;
+
             BitmapSource source = frame.Format == PixelFormats.Bgra32
                 ? frame
                 : new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
 
-            var stride = source.PixelWidth * 4;
-            var buffer = new byte[stride * source.PixelHeight];
+            var width = source.PixelWidth;
+            var height = source.PixelHeight;
+            if (!TryValidateDimensions(width, height))
+                return null;
+
+            var stride = checked(width * 4);
+            var bufferLength = checked(stride * height);
+            var buffer = new byte[bufferLength];
             source.CopyPixels(buffer, stride, 0);
 
             // BGRA32 → RGBA8888
             for (var i = 0; i < buffer.Length; i += 4)
                 (buffer[i], buffer[i + 2]) = (buffer[i + 2], buffer[i]);
 
-            return new PngCodec.DecodedPng(source.PixelWidth, source.PixelHeight, buffer);
+            return new PngCodec.DecodedPng(width, height, buffer);
         }
         catch
         {
             return null;
         }
     }
+
+    internal static bool TryValidateDimensions(int width, int height)
+        => width > 0 && height > 0 && (long)width * height <= PngCodec.MaxPixelCount;
 }

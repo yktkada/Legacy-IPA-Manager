@@ -71,14 +71,15 @@ public partial class App : Application
                 Strings.App_SingleInstance_AlreadyRunning,
                 Strings.App_SingleInstance_Title,
                 isTestMode,
-                MessageBoxImage.Information);
+                MessageBoxImage.Information,
+                allowDiskLog: false);
             Shutdown(1);
             return;
         }
         if (singleInstanceState == SingleInstanceAcquireState.Unknown)
         {
             SingleInstanceUnknown = true;
-            LogStartupDiagnostic("App.Startup.SingleInstanceUnknown", Strings.App_SingleInstance_UnknownContinue);
+            LogStartupDiagnostic("App.Startup.SingleInstanceUnknown", Strings.App_SingleInstance_UnknownContinue, allowDiskLog: false);
             if (!isTestMode)
             {
                 MessageBox.Show(
@@ -143,7 +144,7 @@ public partial class App : Application
         // ②.6 启动语言与外观主题（docs/11 §2、docs/01 §6.8）：SQLite 临时目录就绪后单连接预读 library.db 的 Ui.*（失败回落默认）
         var tPeek0 = measure ? Stopwatch.GetTimestamp() : 0L;
         var dbPath = Path.Combine(AppPaths.DataDirectory, "library.db");
-        var (savedLanguage, savedTheme) = UiLanguage.PeekStartupSettings(dbPath);
+        var (savedLanguage, savedTheme, savedSuppressLowIntegrity) = UiLanguage.PeekStartupSettingsExtended(dbPath);
         UiLanguage.Apply(savedLanguage);
         Views.AppDialog.ConfigureLabels(Strings.Dialog_OK, Strings.Dialog_Cancel, Strings.Dialog_Yes, Strings.Dialog_No);
         var peekSettingsUs = measure ? PerfProbeLog.ElapsedUs(tPeek0, Stopwatch.GetTimestamp()) : 0L;
@@ -152,8 +153,25 @@ public partial class App : Application
         var dbPrewarmTask = StartupDatabasePrewarm.StartAsync(dbPath, AppPaths.LogsDirectory, prewarmed: true);
 
         var tTheme0 = measure ? Stopwatch.GetTimestamp() : 0L;
-        IdeviceGui.Views.AppTheme.Initialize(this, savedTheme);
-        var themeInitUs = measure ? PerfProbeLog.ElapsedUs(tTheme0, Stopwatch.GetTimestamp()) : 0L;
+        long themeInitUs;
+        try
+        {
+            IdeviceGui.Views.AppTheme.Initialize(this, savedTheme);
+            themeInitUs = measure ? PerfProbeLog.ElapsedUs(tTheme0, Stopwatch.GetTimestamp()) : 0L;
+        }
+        catch (Exception ex)
+        {
+            StartupDatabasePrewarm.DisposeUnconsumedAsync(dbPrewarmTask);
+            CrashReporter.Write("App.Startup.Theme", ex);
+            ReportStartupFailure(
+                "App.Startup.Theme",
+                ex.Message + Environment.NewLine + Environment.NewLine + Strings.App_Error_Exiting,
+                Strings.App_Error_CannotStartTitle,
+                isTestMode,
+                useThemedDialog: false);
+            Shutdown(1);
+            return;
+        }
         if (measure)
         {
             var tb = IdeviceGui.Views.AppTheme.LastInitBreakdown;
@@ -227,6 +245,31 @@ public partial class App : Application
                 window.ContentRendered += onRendered;
             }
             window.Show();
+
+            // 仅在受限（Low Integrity）目录下非阻断提醒一次；永不自动请求 UAC。
+            if (!isTestMode && !MsixRuntime.IsPackaged && IdeviceShared.ProcessIntegrity.IsLowIntegrityProcess())
+            {
+                EventHandler? onLowIntegrityWarn = null;
+                onLowIntegrityWarn = (_, _) =>
+                {
+                    window.ContentRendered -= onLowIntegrityWarn;
+                    window.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                    {
+                        if (!window.IsLoaded)
+                            return;
+                        var mainVm = window.DataContext as ViewModels.MainViewModel;
+                        if (savedSuppressLowIntegrity || mainVm?.SuppressLowIntegrityWarning == true)
+                            return;
+                        Views.AppDialog.Show(
+                            window,
+                            Strings.App_LowIntegrity_Message,
+                            Strings.App_LowIntegrity_Title,
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    });
+                };
+                window.ContentRendered += onLowIntegrityWarn;
+            }
         }
         catch (Exception ex)
         {
@@ -248,9 +291,10 @@ public partial class App : Application
         string dialogTitle,
         bool isTestMode,
         MessageBoxImage icon = MessageBoxImage.Error,
-        bool useThemedDialog = false)
+        bool useThemedDialog = false,
+        bool allowDiskLog = true)
     {
-        LogStartupDiagnostic(context, message);
+        LogStartupDiagnostic(context, message, allowDiskLog);
         if (isTestMode) return;
 
         if (useThemedDialog)
@@ -259,7 +303,7 @@ public partial class App : Application
             MessageBox.Show(message, dialogTitle, MessageBoxButton.OK, icon);
     }
 
-    private static void LogStartupDiagnostic(string context, string message)
+    internal static void LogStartupDiagnostic(string context, string message, bool allowDiskLog = true)
     {
         try
         {
@@ -269,6 +313,8 @@ public partial class App : Application
         {
             // best-effort stderr when running without attached console
         }
+
+        if (!allowDiskLog) return;
 
         CrashReporter.WriteMessage(context, message);
 
@@ -287,6 +333,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        IdeviceShared.SshTerminalLauncher.DisposeAllActiveSessions();
         IdeviceGui.Views.AppTheme.Shutdown();
         ReleaseSingleInstance();
         base.OnExit(e);

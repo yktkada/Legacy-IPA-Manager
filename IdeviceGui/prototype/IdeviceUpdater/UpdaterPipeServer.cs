@@ -14,6 +14,7 @@ namespace IdeviceUpdater;
 internal sealed class UpdaterPipeServer : IAsyncDisposable
 {
     public static readonly TimeSpan DefaultIdleTimeout = TimeSpan.FromMinutes(3);
+    public static readonly TimeSpan DefaultClientReadTimeout = TimeSpan.FromSeconds(5);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -25,6 +26,7 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
     private readonly string _pipeName;
     private readonly string? _settingsPath;
     private readonly TimeSpan _idleTimeout;
+    private readonly TimeSpan _clientReadTimeout;
     private readonly Func<UpdaterConfig, CancellationToken, Task<UpdaterCheckResult>> _checkFunc;
     private readonly Func<DateTimeOffset> _utcNow;
     private readonly Action? _onIdleTimeout;
@@ -38,7 +40,7 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
     private Task? _idleWatchTask;
     private int _nextClientId;
     private long _lastActivityTick;
-    private bool _disposed;
+    private int _disposed;
 
     public UpdaterPipeServer(
         string? pipeName = null,
@@ -47,11 +49,15 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
         Func<UpdaterConfig, CancellationToken, Task<UpdaterCheckResult>>? checkFunc = null,
         Func<DateTimeOffset>? utcNow = null,
         Action? onIdleTimeout = null,
-        Action? onAcceptFatal = null)
+        Action? onAcceptFatal = null,
+        TimeSpan? clientReadTimeout = null)
     {
         _pipeName = string.IsNullOrWhiteSpace(pipeName) ? UpdaterClient.DefaultPipeName : pipeName.Trim();
         _settingsPath = settingsPath;
         _idleTimeout = idleTimeout ?? DefaultIdleTimeout;
+        _clientReadTimeout = clientReadTimeout.HasValue && clientReadTimeout.Value > TimeSpan.Zero
+            ? clientReadTimeout.Value
+            : DefaultClientReadTimeout;
         _checkFunc = checkFunc ?? ((cfg, ct) => AppUpdateChecker.CheckForUpdatesAsync(cfg, ct: ct));
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
         _onIdleTimeout = onIdleTimeout;
@@ -63,7 +69,7 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
 
     public void Start()
     {
-        if (_disposed || _acceptTask is not null)
+        if (Volatile.Read(ref _disposed) != 0 || _acceptTask is not null)
             return;
         TouchActivity();
         _acceptTask = Task.Run(AcceptLoopAsync);
@@ -90,7 +96,7 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
                 break;
             }
 
-            if (!_inFlight.IsEmpty || _inFlightCheckTask is { IsCompleted: false })
+            if (!_inFlight.IsEmpty || Volatile.Read(ref _inFlightCheckTask) is { IsCompleted: false })
             {
                 TouchActivity();
                 continue;
@@ -181,11 +187,43 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
     {
         try
         {
-            var reqBytes = await UpdaterClient.ReadFrameAsync(stream, _cts.Token).ConfigureAwait(false);
+            byte[]? reqBytes;
+            using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token))
+            {
+                readCts.CancelAfter(_clientReadTimeout);
+                try
+                {
+                    reqBytes = await UpdaterClient.ReadFrameAsync(stream, readCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!_cts.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (InvalidDataException)
+                {
+                    await TryWriteErrorResponseAsync(stream, "invalid_frame").ConfigureAwait(false);
+                    return;
+                }
+                catch (EndOfStreamException)
+                {
+                    return;
+                }
+            }
+
             if (reqBytes is null)
                 return;
 
-            var request = JsonSerializer.Deserialize<UpdaterPipeRequest>(reqBytes, JsonOptions);
+            UpdaterPipeRequest? request;
+            try
+            {
+                request = JsonSerializer.Deserialize<UpdaterPipeRequest>(reqBytes, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                await TryWriteErrorResponseAsync(stream, "invalid_json").ConfigureAwait(false);
+                return;
+            }
+
             UpdaterPipeResponse response;
             if (request is null || request.Version != UpdaterClient.ProtocolVersion)
             {
@@ -196,16 +234,37 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
                 response = await HandleRequestAsync(request, _cts.Token).ConfigureAwait(false);
             }
 
+            using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            writeCts.CancelAfter(_clientReadTimeout);
             var respBytes = JsonSerializer.SerializeToUtf8Bytes(response, JsonOptions);
-            await UpdaterClient.WriteFrameAsync(stream, respBytes, _cts.Token).ConfigureAwait(false);
+            await UpdaterClient.WriteFrameAsync(stream, respBytes, writeCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            // server stopping
+            // server stopping or client write timed out
+        }
+        catch (IOException)
+        {
+            // client disconnected mid-exchange
         }
         catch (Exception ex)
         {
             UpdaterSettings.WriteCrashLog("UpdaterPipeServer.Client", ex);
+        }
+    }
+
+    private async Task TryWriteErrorResponseAsync(NamedPipeServerStream stream, string error)
+    {
+        try
+        {
+            using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+            writeCts.CancelAfter(_clientReadTimeout);
+            var respBytes = JsonSerializer.SerializeToUtf8Bytes(ErrorResponse(error), JsonOptions);
+            await UpdaterClient.WriteFrameAsync(stream, respBytes, writeCts.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // best-effort error reply before closing pipe
         }
     }
 
@@ -236,8 +295,16 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
                     return ErrorResponse(proxyErr ?? "invalid_proxy_url");
                 }
 
-                var doc = UpdaterSettings.SaveConfig(request.Config, _settingsPath);
-                return SuccessResponse(doc, triggered: false);
+                try
+                {
+                    var doc = UpdaterSettings.SaveConfig(request.Config, _settingsPath);
+                    return SuccessResponse(doc, triggered: false);
+                }
+                catch (IOException ex)
+                {
+                    UpdaterSettings.WriteCrashLog("UpdaterPipeServer.SetConfig", ex);
+                    return ErrorResponse("settings_io_error");
+                }
             }
 
             case "auto_check":
@@ -264,7 +331,15 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
                         return ErrorResponse(proxyErr ?? "invalid_proxy_url");
                     }
 
-                    UpdaterSettings.SaveConfig(request.Config, _settingsPath);
+                    try
+                    {
+                        UpdaterSettings.SaveConfig(request.Config, _settingsPath);
+                    }
+                    catch (IOException ex)
+                    {
+                        UpdaterSettings.WriteCrashLog("UpdaterPipeServer.CheckNow", ex);
+                        return ErrorResponse("settings_io_error");
+                    }
                 }
 
                 var current = UpdaterSettings.LoadOrMigrate(_settingsPath);
@@ -287,15 +362,16 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
         await _checkGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_inFlightCheckTask is { IsCompleted: false })
+            var currentCheck = Volatile.Read(ref _inFlightCheckTask);
+            if (currentCheck is { IsCompleted: false })
             {
-                task = _inFlightCheckTask;
+                task = currentCheck;
             }
             else
             {
                 startedNew = true;
                 task = ExecuteAndPersistCheckAsync(config, _cts.Token);
-                _inFlightCheckTask = task;
+                Volatile.Write(ref _inFlightCheckTask, task);
             }
         }
         finally
@@ -312,6 +388,8 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
         try
         {
             var result = await _checkFunc(config, ct).ConfigureAwait(false);
+            if (ct.IsCancellationRequested)
+                throw new OperationCanceledException(ct);
             var now = _utcNow();
             return UpdaterSettings.RecordCheckResult(result, now, _settingsPath);
         }
@@ -320,7 +398,7 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
             await _checkGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
-                _inFlightCheckTask = null;
+                Volatile.Write(ref _inFlightCheckTask, null);
             }
             finally
             {
@@ -332,7 +410,7 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
 
     private UpdaterPipeResponse SuccessResponse(UpdaterPersistedDocument doc, bool triggered)
     {
-        var isChecking = _inFlightCheckTask is { IsCompleted: false };
+        var isChecking = Volatile.Read(ref _inFlightCheckTask) is { IsCompleted: false };
         var snap = new UpdaterStateSnapshot(
             UpdaterClient.ProtocolVersion,
             doc.Config,
@@ -349,9 +427,8 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
-        _disposed = true;
         _cts.Cancel();
 
         if (_acceptTask is not null)
@@ -369,9 +446,10 @@ internal sealed class UpdaterPipeServer : IAsyncDisposable
             try { await Task.WhenAll(pending).ConfigureAwait(false); } catch { /* shutting down */ }
         }
 
-        if (_inFlightCheckTask is not null)
+        var remainingCheck = Volatile.Read(ref _inFlightCheckTask);
+        if (remainingCheck is not null)
         {
-            try { await _inFlightCheckTask.ConfigureAwait(false); } catch { /* shutting down */ }
+            try { await remainingCheck.ConfigureAwait(false); } catch { /* shutting down */ }
         }
 
         _checkGate.Dispose();

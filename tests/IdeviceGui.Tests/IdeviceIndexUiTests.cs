@@ -12,9 +12,10 @@ using System.Windows.Threading;
 using IdeviceIndex;
 using Microsoft.Data.Sqlite;
 using Xunit;
-using IndexDoubleClickState = IdeviceIndex.DoubleClickState;
-using IndexMultiSelectRange = IdeviceIndex.MultiSelectRange;
+using IndexDoubleClickState = IdeviceShared.DoubleClickState;
+using IndexMultiSelectRange = IdeviceShared.MultiSelectRange;
 using IndexStrings = IdeviceIndex.Resources.Strings;
+using IdeviceShared;
 
 namespace IdeviceGui.Tests;
 
@@ -237,21 +238,24 @@ public sealed class IdeviceIndexUiTests
         };
 
         IndexerSettings.SaveWindowState(layout, IndexGridColumns.RowHeightLarge, gridCols, settingsPath);
-        IndexerSettings.SaveQueueColumns(queueCols, settingsPath);
+        var queueDraft = IndexerSettings.LoadDraft(settingsPath, ws.Root);
+        queueDraft.QueueColumns = queueCols;
+        queueDraft.Save(settingsPath, ws.Root);
 
         Assert.Equal("en", IndexerSettings.LoadLanguage(settingsPath));
-        var loadedLayout = IndexerSettings.LoadLayout(settingsPath);
+        var loadedSnap = IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root);
+        var loadedLayout = loadedSnap.Layout;
         Assert.Equal([70d, 30d], loadedLayout.Columns);
         Assert.True(loadedLayout.RightHidden);
         Assert.Equal(510d, loadedLayout.RightOverlayWidth);
         Assert.Equal([40d, 60d], loadedLayout.RightSplit);
         Assert.Equal([RightSection.Details, RightSection.Queue], IndexLayoutStore.OrderedVisibleSections(loadedLayout.RightSections));
 
-        Assert.Equal(42d, IndexerSettings.LoadGridRowHeight(settingsPath));
-        var loadedCols = IndexerSettings.LoadGridColumns(settingsPath);
+        Assert.Equal(42d, loadedSnap.RowHeight);
+        var loadedCols = loadedSnap.GridColumns;
         Assert.False(loadedCols.Single(c => c.Key == IndexGridColumns.Category).Visible);
 
-        var loadedQueueCols = IndexerSettings.LoadQueueColumns(settingsPath);
+        var loadedQueueCols = loadedSnap.QueueColumns;
         Assert.True(loadedQueueCols.Single(c => c.Column == DownloadQueueColumn.BundleId).Visible);
 
         var rawObj = JsonNode.Parse(File.ReadAllText(settingsPath))!.AsObject();
@@ -261,10 +265,11 @@ public sealed class IdeviceIndexUiTests
         // Corrupt file falls back cleanly
         var corruptPath = ws.Full("corrupt.json");
         File.WriteAllText(corruptPath, "{ broken");
-        Assert.Equal(IndexLayoutState.Default.Columns, IndexerSettings.LoadLayout(corruptPath).Columns);
-        Assert.Equal(32d, IndexerSettings.LoadGridRowHeight(corruptPath));
-        Assert.Equal(IndexGridColumns.DefaultStates, IndexerSettings.LoadGridColumns(corruptPath));
-        Assert.Equal(DownloadQueueColumns.Default, IndexerSettings.LoadQueueColumns(corruptPath));
+        var corruptSnap = IndexerSettings.LoadStartupSnapshot(corruptPath, ws.Root);
+        Assert.Equal(IndexLayoutState.Default.Columns, corruptSnap.Layout.Columns);
+        Assert.Equal(32d, corruptSnap.RowHeight);
+        Assert.Equal(IndexGridColumns.DefaultStates, corruptSnap.GridColumns);
+        Assert.Equal(DownloadQueueColumns.Default, corruptSnap.QueueColumns);
     }
 
     [Fact]
@@ -291,15 +296,13 @@ public sealed class IdeviceIndexUiTests
         Assert.Equal(1, batchSkipped);
         Assert.Equal(2, store.Jobs.Count);
 
-        store.SyncRowVisuals([r1, r2]);
-        Assert.Equal(DownloadRowVisual.Waiting, r1.Visual);
-        Assert.Equal(DownloadRowVisual.Waiting, r2.Visual);
+        Assert.Equal(DownloadRowVisual.Waiting, store.GetVisual(r1.Id));
+        Assert.Equal(DownloadRowVisual.Waiting, store.GetVisual(r2.Id));
 
         // Suspend / Resume toggles Pending <-> Paused
         Assert.True(store.ToggleSuspend());
         Assert.All(store.Jobs, j => Assert.Equal(DownloadJobStatus.Paused, j.Status));
-        store.SyncRowVisuals([r1, r2]);
-        Assert.Equal(DownloadRowVisual.Paused, r1.Visual);
+        Assert.Equal(DownloadRowVisual.Paused, store.GetVisual(r1.Id));
 
         Assert.False(store.ToggleSuspend());
         Assert.All(store.Jobs, j => Assert.Equal(DownloadJobStatus.Pending, j.Status));
@@ -320,9 +323,8 @@ public sealed class IdeviceIndexUiTests
         store.Jobs.Single(j => j.Id == r2.Id).Status = DownloadJobStatus.Succeeded;
         Assert.Equal(1, store.ClearFinished());
         Assert.Single(store.Jobs);
-        store.SyncRowVisuals([r1, r2]);
-        Assert.Equal(DownloadRowVisual.Waiting, r1.Visual);
-        Assert.Equal(DownloadRowVisual.None, r2.Visual);
+        Assert.Equal(DownloadRowVisual.Waiting, store.GetVisual(r1.Id));
+        Assert.Equal(DownloadRowVisual.None, store.GetVisual(r2.Id));
     }
 
     [Fact]
@@ -653,13 +655,16 @@ public sealed class IdeviceIndexUiTests
 
                     Assert.Equal(IndexStrings.Window_Title, window.Title);
                     Assert.Equal(8, window.ResultsGrid.Columns.Count);
-                    Assert.NotEmpty(window.DownloadDirCombo.Items);
                     Assert.Equal(IndexStrings.Toolbar_Settings, window.SettingsButton.Content);
-                    Assert.Equal(IndexStrings.Toolbar_HideRight, window.RightToggleButton.Content);
+                    Assert.Contains(window.SettingsButton, window.ToolbarWrapPanel.Children.OfType<Button>());
                     Assert.Equal(IndexStrings.Queue_Suspend, window.QueueSuspendButton.Content);
-                    Assert.Equal(5, window.MinOsOpCombo.Items.Count);
-                    Assert.Equal(3, window.BundleModeCombo.Items.Count);
-                    Assert.Equal(1, window.BundleModeCombo.SelectedIndex);
+                    var quickMenu = window.BuildQuickFilterMenu();
+                    var deviceSub = quickMenu.Items.OfType<MenuItem>().First(m => Equals(m.Tag, "D"));
+                    Assert.Equal(3, deviceSub.Items.OfType<MenuItem>().Count());
+                    var minOsSub = quickMenu.Items.OfType<MenuItem>().First(m => Equals(m.Tag, "O"));
+                    Assert.True(minOsSub.Items.OfType<MenuItem>().Count() >= 7);
+                    var bundleSub = quickMenu.Items.OfType<MenuItem>().First(m => Equals(m.Tag, "B"));
+                    Assert.Equal(3, bundleSub.Items.OfType<MenuItem>().Count());
                     Assert.Equal(96, window.SearchBorder.MinWidth);
                     Assert.Equal(160, window.SearchBorder.MaxWidth);
                     Assert.NotNull(window.SearchOptionsButton);
@@ -797,31 +802,34 @@ public sealed class IdeviceIndexUiTests
         var settingsPath = ws.Full("settings.ini");
 
         // Defaults
-        Assert.Equal(IndexerSettings.DefaultDisplayLimit, IndexerSettings.LoadDisplayLimit(settingsPath));
-        Assert.True(IndexerSettings.LoadMergeSameBundle(settingsPath));
-        Assert.Equal("", IndexerSettings.LoadOpenLinkProgram(settingsPath));
-        Assert.Equal(IndexSearchMatchMode.Contains, IndexerSettings.LoadSearchMatchMode(settingsPath));
+        var defaultSnap = IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root);
+        Assert.Equal(IndexerSettings.DefaultDisplayLimit, defaultSnap.DisplayLimit);
+        Assert.NotEqual(IndexBundleDisplayMode.Off, defaultSnap.BundleDisplayMode);
+        Assert.Equal("", defaultSnap.OpenLinkProgram);
+        Assert.Equal(IndexSearchMatchMode.Contains, defaultSnap.SearchMatchMode);
 
         // DisplayLimit: positive, 0 (unlimited), negative/invalid fallback (default 0)
         Assert.Equal(0, IndexerSettings.ParseDisplayLimit("0"));
         Assert.Equal(0, IndexerSettings.ParseDisplayLimit("-5"));
         Assert.Equal(0, IndexerSettings.ParseDisplayLimit("not-a-number"));
 
-        IndexerSettings.SaveDisplayLimit(0, settingsPath);
-        Assert.Equal(0, IndexerSettings.LoadDisplayLimit(settingsPath));
+        var limitDraft = IndexerSettings.LoadDraft(settingsPath, ws.Root);
+        limitDraft.DisplayLimit = 0;
+        limitDraft.Save(settingsPath, ws.Root);
+        Assert.Equal(0, IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).DisplayLimit);
 
-        IndexerSettings.SaveMergeSameBundle(false, settingsPath);
-        Assert.False(IndexerSettings.LoadMergeSameBundle(settingsPath));
+        IndexerSettings.SaveBundleDisplayMode(IndexBundleDisplayMode.Off, settingsPath);
+        Assert.Equal(IndexBundleDisplayMode.Off, IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).BundleDisplayMode);
 
         var scope = new IndexSearchScope { IsTitle = false, IsBundleId = true, IsSource = true };
         IndexerSettings.SaveSearchScope(scope, settingsPath);
-        var loadedScope = IndexerSettings.LoadSearchScope(settingsPath);
+        var loadedScope = IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).SearchScope;
         Assert.False(loadedScope.IsTitle);
         Assert.True(loadedScope.IsBundleId);
         Assert.True(loadedScope.IsSource);
 
         IndexerSettings.SaveSearchMatchMode(IndexSearchMatchMode.Prefix, settingsPath);
-        Assert.Equal(IndexSearchMatchMode.Prefix, IndexerSettings.LoadSearchMatchMode(settingsPath));
+        Assert.Equal(IndexSearchMatchMode.Prefix, IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).SearchMatchMode);
 
         var adv = new IndexAdvancedFilterState
         {
@@ -844,13 +852,13 @@ public sealed class IdeviceIndexUiTests
             ],
         };
         IndexerSettings.SaveAdvancedFilter(adv, settingsPath);
-        var loadedAdv = IndexerSettings.LoadAdvancedFilter(settingsPath);
+        var loadedAdv = IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).AdvancedFilter;
         Assert.True(loadedAdv.Enabled);
         Assert.Equal(1, loadedAdv.ActiveConditionCount);
 
         var prog = @"C:\Tools\browser.exe";
         IndexerSettings.SaveOpenLinkProgram(prog, settingsPath);
-        Assert.Equal(prog, IndexerSettings.LoadOpenLinkProgram(settingsPath));
+        Assert.Equal(prog, IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).OpenLinkProgram);
 
         // IndexSettingsDraft round-trip for DisplayLimit + OpenLinkProgram
         var draft = IndexSettingsDraft.Load(settingsPath, ws.Root);
@@ -859,8 +867,9 @@ public sealed class IdeviceIndexUiTests
         draft.DisplayLimit = 250;
         draft.OpenLinkProgram = @"C:\Tools\other.exe";
         draft.Save(settingsPath, ws.Root);
-        Assert.Equal(250, IndexerSettings.LoadDisplayLimit(settingsPath));
-        Assert.Equal(@"C:\Tools\other.exe", IndexerSettings.LoadOpenLinkProgram(settingsPath));
+        var roundTripSnap = IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root);
+        Assert.Equal(250, roundTripSnap.DisplayLimit);
+        Assert.Equal(@"C:\Tools\other.exe", roundTripSnap.OpenLinkProgram);
     }
 
     [Fact]
@@ -1010,7 +1019,7 @@ public sealed class IdeviceIndexUiTests
 
                 Assert.True(closed, "SettingsWindow should close cleanly after OkButton click.");
                 Assert.True(File.Exists(settingsPath));
-                Assert.Equal(321, IndexerSettings.LoadDisplayLimit(settingsPath));
+                Assert.Equal(321, IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).DisplayLimit);
             }
             finally
             {
@@ -1077,7 +1086,7 @@ public sealed class IdeviceIndexUiTests
                 Assert.Equal(IndexStrings.Settings_Button_Cancel, window.CancelButton.Content);
 
                 window.CancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                Assert.Equal(250, IndexerSettings.LoadDisplayLimit(settingsPath));
+                Assert.Equal(250, IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).DisplayLimit);
             }
             finally
             {
@@ -1098,7 +1107,7 @@ public sealed class IdeviceIndexUiTests
 
         try
         {
-            IndexerSettings.SaveMergeSameBundle(true, defaultSettingsPath);
+            IndexerSettings.SaveBundleDisplayMode(IndexBundleDisplayMode.Collapsed, defaultSettingsPath);
             RunOnStaWithBindingCheck("en", () =>
             {
                 var window = new IdeviceIndex.MainWindow(dbPath)
@@ -1185,26 +1194,20 @@ public sealed class IdeviceIndexUiTests
                 var window = new IdeviceIndex.MainWindow(dbPath);
                 try
                 {
-                    var menu = window.BuildMinOsMenu();
-                    var parent61 = menu.Items.OfType<MenuItem>().First(m => Equals(m.Header, "6.1"));
-                    var child613 = parent61.Items.OfType<MenuItem>().First(m => Equals(m.Header, "6.1.3"));
-                    var anyItem = menu.Items.OfType<MenuItem>().First();
+                    var menu = window.BuildQuickFilterMenu();
+                    var minOsSub = menu.Items.OfType<MenuItem>().First(m => Equals(m.Tag, "O"));
+                    var presets = minOsSub.Items.OfType<MenuItem>().ToList();
+                    Assert.Contains(presets, m => Equals(m.Header, "6.0"));
+                    Assert.Contains(presets, m => Equals(m.Header, "7.0"));
+                    Assert.Contains(presets, m => Equals(m.Header, "10.0"));
+                    presets.First(m => Equals(m.Header, "6.0")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    Assert.Contains("●", window.AdvancedFilterButton.Content?.ToString() ?? "");
 
-                    var mouseArgs = new System.Windows.Input.MouseButtonEventArgs(
-                        System.Windows.Input.Mouse.PrimaryDevice,
-                        0,
-                        System.Windows.Input.MouseButton.Left)
-                    {
-                        RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent,
-                    };
-                    parent61.RaiseEvent(mouseArgs);
-                    Assert.Equal("6.1", window.MinOsBox.Text);
-
-                    child613.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                    Assert.Equal("6.1.3", window.MinOsBox.Text);
-
-                    anyItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                    Assert.Equal("", window.MinOsBox.Text);
+                    var refreshedMenu = window.BuildQuickFilterMenu();
+                    var clearItem = refreshedMenu.Items.OfType<MenuItem>().First(m => Equals(m.Tag, "C"));
+                    Assert.True(clearItem.IsEnabled);
+                    clearItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    Assert.DoesNotContain("●", window.AdvancedFilterButton.Content?.ToString() ?? "");
                 }
                 finally
                 {
@@ -1251,20 +1254,13 @@ public sealed class IdeviceIndexUiTests
 
                     Assert.Equal(Visibility.Visible, window.MissingDbBanner.Visibility);
                     Assert.Equal(IndexStrings.Status_NoIndexLoaded, window.PathText.Text);
-                    Assert.Equal(IndexStrings.Toolbar_Index, window.ImportIndexButton.Content);
                     Assert.Equal(IndexStrings.Toolbar_ImportIndex, window.BannerImportButton.Content);
                     Assert.Empty(window.RowsForTests);
 
-                    // Verify RightToggleButton, ImportIndexButton, SettingsButton moved to 2nd row right after BrowseDownloadDirButton
-                    var row2Children = window.DownloadDirButtonsPanel.Children.OfType<Button>().ToList();
-                    Assert.Equal(
-                        [
-                            window.BrowseDownloadDirButton,
-                            window.RightToggleButton,
-                            window.ImportIndexButton,
-                            window.SettingsButton,
-                        ],
-                        row2Children);
+                    // Single-row top bar: SettingsButton lives in ToolbarWrapPanel; DownloadDirRow & RightToggleButton removed.
+                    Assert.Contains(window.SettingsButton, window.ToolbarWrapPanel.Children.OfType<Button>());
+                    Assert.Null(window.FindName("DownloadDirRow"));
+                    Assert.Null(window.FindName("RightToggleButton"));
                 }
                 finally
                 {
@@ -1315,8 +1311,13 @@ public sealed class IdeviceIndexUiTests
                 window.FilePathBox.Text = ws.Full("custom.db");
                 window.UpdateLayout();
                 Assert.Equal(Visibility.Visible, window.DbModePanel.Visibility);
-                Assert.Equal(Visibility.Collapsed, window.JsonModePanel.Visibility);
+                // Remote UpdateUrlBox is populated, so JsonModePanel remains visible for remote options.
+                Assert.Equal(Visibility.Visible, window.JsonModePanel.Visibility);
                 Assert.True(window.ImportButton.IsEnabled);
+
+                window.UpdateUrlBox.Text = "";
+                window.UpdateLayout();
+                Assert.Equal(Visibility.Collapsed, window.JsonModePanel.Visibility);
 
                 window.FilePathBox.Text = ws.Full("entries.jsonl.gz");
                 window.UpdateLayout();
@@ -1354,8 +1355,10 @@ public sealed class IdeviceIndexUiTests
 
         try
         {
-            IndexerSettings.SaveDisplayLimit(2, defaultSettingsPath);
-            IndexerSettings.SaveMergeSameBundle(true, defaultSettingsPath);
+            var pagingDraft = IndexerSettings.LoadDraft(defaultSettingsPath, ws.Root);
+            pagingDraft.DisplayLimit = 2;
+            pagingDraft.Save(defaultSettingsPath, ws.Root);
+            IndexerSettings.SaveBundleDisplayMode(IndexBundleDisplayMode.Collapsed, defaultSettingsPath);
 
             RunOnStaWithBindingCheck("en", () =>
             {

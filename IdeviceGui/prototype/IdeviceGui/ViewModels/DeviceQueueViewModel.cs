@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using IdeviceGui.Resources;
 using IdeviceGui.Services;
+using IdeviceShared;
 
 namespace IdeviceGui.ViewModels;
 
@@ -10,7 +11,7 @@ namespace IdeviceGui.ViewModels;
 /// 泵循环在 <see cref="QueueService"/> 里，本类只做投影：事件到达后在 UI 线程原地改属性，
 /// 不重建集合、不自己读进程（硬约束 #8）。
 /// </summary>
-internal sealed class DeviceQueueViewModel : ObservableObject
+internal sealed class DeviceQueueViewModel : ObservableObject, IDeviceTabItem
 {
     private readonly QueueService _queue;
     private QueueRunState _runState = QueueRunState.Idle;
@@ -18,6 +19,12 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     private double _currentPercent;
     private IReadOnlyList<InstalledApp>? _installedApps;
     private readonly Dictionary<Guid, JobViewModel> _jobsById = new();
+    private int _batchAddDepth;
+    private bool _batchAddDirty;
+    private int _recomputeProgressCallCount;
+
+    /// <summary>单测计数器：<see cref="RecomputeProgress"/> 实际执行次数（验证批量加入只全量重算一次）。</summary>
+    internal int RecomputeProgressCountForTesting => _recomputeProgressCallCount;
 
     public DeviceQueueViewModel(QueueService queue, DeviceInfo device)
     {
@@ -38,6 +45,11 @@ internal sealed class DeviceQueueViewModel : ObservableObject
             }
             if (args.PropertyName == nameof(DeviceInfo.TabShortName))
                 OnPropertyChanged(nameof(TabHeader));
+            if (args.PropertyName == nameof(DeviceInfo.Online))
+            {
+                OnPropertyChanged(nameof(IsOnline));
+                OnPropertyChanged(nameof(CanCheckEnvironment));
+            }
             if (args.PropertyName == nameof(DeviceInfo.Space))
                 RefreshSpaceForecast();
         };
@@ -70,16 +82,35 @@ internal sealed class DeviceQueueViewModel : ObservableObject
         var job = SelectedJob;
         if (job is not null)
         {
-            var outcome = _queue.Cancel(Device.Udid, job.Id);
-            if (outcome is QueueService.CancelOutcome.ScheduledAfterInstall)
+            if (job.IsExternalJob)
             {
-                // 安装段不能中止：标记装完自动卸载（服务内部会记日志/改状态）
+                job.InvokeExternalCancel();
+            }
+            else
+            {
+                var outcome = _queue.Cancel(Device.Udid, job.Id);
+                if (outcome is QueueService.CancelOutcome.ScheduledAfterInstall)
+                {
+                    // 安装段不能中止：标记装完自动卸载（服务内部会记日志/改状态）
+                }
             }
         }
 
         CancelSelectedCommand.RaiseCanExecuteChanged();
         return Task.CompletedTask;
     }
+
+    internal JobViewModel AddExternalJob(string label, string bundleId, Action cancelAction)
+    {
+        var job = JobViewModel.CreateExternal(Device.Udid, Device.ShortName, bundleId, label, cancelAction);
+        _jobsById[job.Id] = job;
+        Jobs.Insert(0, job);
+        OnPropertyChanged(nameof(IsBusy));
+        return job;
+    }
+
+    internal JobViewModel? FindExternalJob(Guid jobId) =>
+        _jobsById.TryGetValue(jobId, out var job) && job.IsExternalJob ? job : null;
 
     public DeviceInfo Device { get; }
     public ObservableCollection<JobViewModel> Jobs { get; } = new();
@@ -102,6 +133,7 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     public string Header => Device.ShortName;
     public string TabHeader => Device.TabShortName;
     public string Display => Device.Display;
+    public bool IsOnline => Device.Online;
 
     public QueueRunState RunState
     {
@@ -207,7 +239,7 @@ internal sealed class DeviceQueueViewModel : ObservableObject
             var estimated = false;
             foreach (var job in Jobs)
             {
-                if (job.Kind != JobKind.Install || job.Status is QueueStatus.Failed or QueueStatus.Cancelled)
+                if (job.IsExternalJob || job.Kind != JobKind.Install || job.Status is QueueStatus.Failed or QueueStatus.Cancelled)
                     continue;
                 if (job.Status == QueueStatus.Done)
                 {
@@ -278,6 +310,10 @@ internal sealed class DeviceQueueViewModel : ObservableObject
 
         Array.Sort(order, (left, right) =>
         {
+            var leftExternal = jobs[left].IsExternalJob;
+            var rightExternal = jobs[right].IsExternalJob;
+            if (leftExternal != rightExternal) return leftExternal ? -1 : 1;
+
             var leftUninstall = jobs[left].Kind == JobKind.Uninstall;
             var rightUninstall = jobs[right].Kind == JobKind.Uninstall;
             var byKind = leftUninstall == rightUninstall ? 0 : leftUninstall ? -1 : 1;
@@ -350,23 +386,67 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     {
         if (!_jobsById.Remove(jobId, out var job)) return;
         Jobs.Remove(job);
+        if (ReferenceEquals(_selectedJob, job))
+            SelectedJob = null;
         RecomputeProgress();
     }
 
     public JobViewModel AddJob(QueueItem item)
     {
+        var vm = AddJobCore(item);
+        if (_batchAddDepth > 0)
+            _batchAddDirty = true;
+        else
+            RecomputeProgress();
+        return vm;
+    }
+
+    /// <summary>
+    /// 开始批量加入任务（P2-ENQ-2）：期间 <see cref="AddJob"/> 只更新集合/复用行，不逐行重算进度；
+    /// 必须配对调用 <see cref="CommitBatchAdd"/>（异常路径用 try/finally 保证收尾）。
+    /// </summary>
+    public void BeginBatchAdd() => _batchAddDepth++;
+
+    /// <summary>结束一层批量加入；最外层且有加入过任务时统一重算一次进度/操作条/空间预报。</summary>
+    public void CommitBatchAdd()
+    {
+        if (_batchAddDepth <= 0) return;
+        _batchAddDepth--;
+        if (_batchAddDepth > 0 || !_batchAddDirty) return;
+        _batchAddDirty = false;
+        RecomputeProgress();
+    }
+
+    /// <summary>批量加入任务：整体只重算一次进度（中途异常也会提交已加入的部分）。</summary>
+    public void AddJobs(IReadOnlyList<QueueItem> items)
+    {
+        if (items.Count == 0) return;
+        BeginBatchAdd();
+        try
+        {
+            for (var i = 0; i < items.Count; i++)
+                AddJob(items[i]);
+        }
+        finally
+        {
+            CommitBatchAdd();
+        }
+    }
+
+    private JobViewModel AddJobCore(QueueItem item)
+    {
         if (_jobsById.TryGetValue(item.Id, out var existing))
         {
             // 同一行被复用（例如 Done 行改成卸载）：原地覆盖属性，不新增行
             existing.UpdateFrom(item);
-            RecomputeProgress();
+            if (ReferenceEquals(_selectedJob, existing))
+                CancelSelectedCommand.RaiseCanExecuteChanged();
             return existing;
         }
 
         var vm = new JobViewModel(item, Device.ShortName) { DisplayColumns = _queueColumns };
         _jobsById[item.Id] = vm;
         Jobs.Add(vm);
-        RecomputeProgress();
         return vm;
     }
 
@@ -382,15 +462,20 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     public int ClearFinished()
     {
         var removed = 0;
+        var clearedSelected = false;
         for (var i = Jobs.Count - 1; i >= 0; i--)
         {
             var job = Jobs[i];
             if (!IsFinishedStatus(job.Status)) continue;
             Jobs.RemoveAt(i);
             _jobsById.Remove(job.Id);
+            if (ReferenceEquals(_selectedJob, job))
+                clearedSelected = true;
             removed++;
         }
 
+        if (clearedSelected)
+            SelectedJob = null;
         RecomputeProgress();
         return removed;
     }
@@ -405,6 +490,8 @@ internal sealed class DeviceQueueViewModel : ObservableObject
         if (e.Status == QueueStatus.Pending) job.ResetInstallProgress();   // 回到待执行：清安装段标记（审查 N9）
         if (e.Status == QueueStatus.Pending) job.Percent = 0;
         if (e.Status == QueueStatus.Done) CurrentPercent = 0;
+        if (ReferenceEquals(_selectedJob, job))
+            CancelSelectedCommand.RaiseCanExecuteChanged();
         RecomputeProgress();
     }
 
@@ -523,6 +610,7 @@ internal sealed class DeviceQueueViewModel : ObservableObject
     /// <summary>按当前 `Jobs` 重算进度（任何队列状态变化后调用；会解除隐藏）。</summary>
     public void RecomputeProgress()
     {
+        _recomputeProgressCallCount++;
         var total = 0;
         var done = 0;
         var failed = 0;
@@ -626,6 +714,27 @@ internal sealed class DeviceQueueViewModel : ObservableObject
 
     public System.Windows.Media.Brush CurrentStatusBrush => _currentVisual.ToBrush();
     public bool CurrentStatusVisible => _currentVisual != OperationVisual.None;
+    public bool IsCurrentVisualFailed => _currentVisual == OperationVisual.Failed;
+    public bool IsCurrentVisualUninstallActive => _currentVisual == OperationVisual.UninstallActive;
+    public bool IsCurrentVisualInstallActive => _currentVisual == OperationVisual.InstallActive;
+    public bool IsCurrentVisualPaused => _currentVisual == OperationVisual.Paused;
+    public bool IsCurrentVisualUninstallWaiting => _currentVisual == OperationVisual.UninstallWaiting;
+    public bool IsCurrentVisualInstallWaiting => _currentVisual == OperationVisual.InstallWaiting;
+    public bool IsCurrentVisualSucceeded => _currentVisual == OperationVisual.Succeeded;
+
+    private void NotifyCurrentVisualFlagChanged(OperationVisual visual)
+    {
+        switch (visual)
+        {
+            case OperationVisual.Failed: OnPropertyChanged(nameof(IsCurrentVisualFailed)); break;
+            case OperationVisual.UninstallActive: OnPropertyChanged(nameof(IsCurrentVisualUninstallActive)); break;
+            case OperationVisual.InstallActive: OnPropertyChanged(nameof(IsCurrentVisualInstallActive)); break;
+            case OperationVisual.Paused: OnPropertyChanged(nameof(IsCurrentVisualPaused)); break;
+            case OperationVisual.UninstallWaiting: OnPropertyChanged(nameof(IsCurrentVisualUninstallWaiting)); break;
+            case OperationVisual.InstallWaiting: OnPropertyChanged(nameof(IsCurrentVisualInstallWaiting)); break;
+            case OperationVisual.Succeeded: OnPropertyChanged(nameof(IsCurrentVisualSucceeded)); break;
+        }
+    }
 
     private void RecomputeOperationBar()
     {
@@ -654,6 +763,7 @@ internal sealed class DeviceQueueViewModel : ObservableObject
             }
         }
 
+        var previousVisual = _currentVisual;
         _currentVisual = currentJob?.Visual ?? OperationVisual.None;
         var blocks = new List<TabProgressBlock>(Jobs.Count);
         foreach (var job in Jobs)
@@ -667,6 +777,11 @@ internal sealed class DeviceQueueViewModel : ObservableObject
         OnPropertyChanged(nameof(CurrentVisual));
         OnPropertyChanged(nameof(CurrentStatusBrush));
         OnPropertyChanged(nameof(CurrentStatusVisible));
+        if (previousVisual != _currentVisual)
+        {
+            NotifyCurrentVisualFlagChanged(previousVisual);
+            NotifyCurrentVisualFlagChanged(_currentVisual);
+        }
     }
 
     /// <summary>
@@ -699,6 +814,76 @@ internal sealed class DeviceQueueViewModel : ObservableObject
 
     /// <summary>UIA/ToolTip 用：`已完成 x / 总 y`。</summary>
     public string ProgressText => ProgressTotal == 0 ? "" : Strings.Format(nameof(Strings.Queue_Progress_CountFormat), ProgressDone, ProgressTotal);
+
+    private bool _isCheckingEnvironment;
+    private DeviceEnvironmentResult? _environmentResult;
+
+    public bool IsCheckingEnvironment
+    {
+        get => _isCheckingEnvironment;
+        set
+        {
+            if (!SetProperty(ref _isCheckingEnvironment, value)) return;
+            OnPropertyChanged(nameof(CanCheckEnvironment));
+            OnPropertyChanged(nameof(HasEnvironmentStatus));
+            OnPropertyChanged(nameof(EnvironmentStatusMenuText));
+        }
+    }
+
+    public DeviceEnvironmentResult? EnvironmentResult
+    {
+        get => _environmentResult;
+        set
+        {
+            if (!SetProperty(ref _environmentResult, value)) return;
+            OnPropertyChanged(nameof(HasEnvironmentStatus));
+            OnPropertyChanged(nameof(EnvironmentStatusMenuText));
+        }
+    }
+
+    public bool CanCheckEnvironment => IsOnline && !_isCheckingEnvironment;
+
+    public bool HasEnvironmentStatus => _isCheckingEnvironment || _environmentResult is not null;
+
+    public string EnvironmentStatusMenuText
+    {
+        get
+        {
+            if (_isCheckingEnvironment)
+                return Strings.DeviceInfo_Env_Checking;
+            if (_environmentResult is not { } result)
+                return "";
+
+            var afc2Text = FormatEnvState(result.Afc2);
+            var sshText = FormatEnvState(result.OpenSsh);
+            var appSyncText = FormatAppSyncState(result.AppSync, result.AppSyncSource);
+            return Strings.Format(nameof(Strings.DeviceInfo_Env_SummaryFormat), afc2Text, sshText, appSyncText);
+        }
+    }
+
+    private static string FormatEnvState(DeviceEnvState state) => state switch
+    {
+        DeviceEnvState.Installed => Strings.DeviceInfo_Env_StateInstalled,
+        DeviceEnvState.NotInstalled => Strings.DeviceInfo_Env_StateNotInstalled,
+        _ => Strings.DeviceInfo_Env_StateUnknown,
+    };
+
+    private static string FormatAppSyncState(DeviceEnvState state, string source)
+    {
+        var baseText = FormatEnvState(state);
+        var sourceLabel = source switch
+        {
+            DeviceEnvSources.Afc2 => Strings.DeviceInfo_Env_SourceAfc2,
+            DeviceEnvSources.SshDpkg => Strings.DeviceInfo_Env_SourceSsh,
+            DeviceEnvSources.SshAuthFailed => Strings.DeviceInfo_Env_SourceAuthFailed,
+            DeviceEnvSources.Unavailable => Strings.DeviceInfo_Env_SourceUnavailable,
+            _ => "",
+        };
+
+        return string.IsNullOrEmpty(sourceLabel)
+            ? baseText
+            : Strings.Format(nameof(Strings.DeviceInfo_Env_StateWithSourceFormat), baseText, sourceLabel);
+    }
 }
 
 /// <summary>设备 Tab 进度条的一块（一个未取消任务）。</summary>

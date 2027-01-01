@@ -476,7 +476,9 @@ public sealed class SearchAndSortPerfTests(ITestOutputHelper output)
         try
         {
             var settingsPath = Path.Combine(ws.Root, "indexer.json");
-            IndexerSettings.SaveDisplayLimit(0, settingsPath);
+            var perfDraft = IndexerSettings.LoadDraft(settingsPath, ws.Root);
+            perfDraft.DisplayLimit = 0;
+            perfDraft.Save(settingsPath, ws.Root);
             IndexerSettings.SaveBundleDisplayMode(IndexBundleDisplayMode.Adjacent, settingsPath);
 
             RunOnSta(() =>

@@ -7,7 +7,10 @@ namespace IdeviceShared;
 /// </summary>
 public static class SqlitePrimitives
 {
-    public static SqliteConnection NewConnection(string path, SqliteOpenMode mode, int busyTimeoutMs = 15_000)
+    /// <summary>SQLite 默认忙等超时（毫秒）：各数据库统一真源（HD-19）。</summary>
+    public const int DefaultBusyTimeoutMs = 15_000;
+
+    public static SqliteConnection NewConnection(string path, SqliteOpenMode mode, int busyTimeoutMs = DefaultBusyTimeoutMs)
     {
         var builder = new SqliteConnectionStringBuilder
         {
@@ -16,9 +19,17 @@ public static class SqlitePrimitives
             Pooling = false,
         };
         var conn = new SqliteConnection(builder.ToString());
-        conn.Open();
-        ExecuteNonQuery(conn, $"PRAGMA busy_timeout={busyTimeoutMs}; PRAGMA foreign_keys=ON;");
-        return conn;
+        try
+        {
+            conn.Open();
+            ExecuteNonQuery(conn, $"PRAGMA busy_timeout={busyTimeoutMs}; PRAGMA foreign_keys=ON;");
+            return conn;
+        }
+        catch
+        {
+            conn.Dispose();
+            throw;
+        }
     }
 
     public static void SetBusyTimeout(SqliteConnection conn, int milliseconds)
@@ -47,5 +58,25 @@ public static class SqlitePrimitives
         cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=@name LIMIT 1";
         cmd.Parameters.AddWithValue("@name", tableName);
         return cmd.ExecuteScalar() is not null;
+    }
+
+    public static bool HasColumn(SqliteConnection conn, SqliteTransaction? transaction, string table, string column)
+    {
+        ArgumentNullException.ThrowIfNull(conn);
+        ArgumentException.ThrowIfNullOrWhiteSpace(table);
+        ArgumentException.ThrowIfNullOrWhiteSpace(column);
+
+        using var cmd = conn.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = $"PRAGMA table_info(\"{table.Replace("\"", "\"\"", StringComparison.Ordinal)}\");";
+
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 }

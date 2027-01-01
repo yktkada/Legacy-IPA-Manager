@@ -7,9 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>IdeviceUpdater</AssemblyName>
     <RootNamespace>IdeviceUpdater</RootNamespace>
-    <AssemblyTitle>Legacy IPA Manager - Updater</AssemblyTitle>
+    <AssemblyTitle>Update Checker</AssemblyTitle>
     <Product>Legacy IPA Manager</Product>
-    <Description>Legacy IPA Manager - Update Checker &amp; Settings</Description>
+    <Description>Update Checker &amp; Settings</Description>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <DefineConstants>$(DefineConstants);IDEVICEUPDATER</DefineConstants>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>

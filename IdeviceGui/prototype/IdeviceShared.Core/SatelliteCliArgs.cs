@@ -13,6 +13,8 @@ public static class SatelliteCliArgs
     public const string IosVersionFlag = "--ios";
     public const string ProductFlag = "--product";
     public const string AllowDataDirOverrideFlag = "--allow-data-dir-override";
+    public const string AllowTestDataDirFlag = "--allow-test-data-dir";
+    public const string SelfCheckFlag = "--self-check";
 
     public static IReadOnlyList<string> BuildCommonArgs(
         string? language = null,
@@ -59,16 +61,49 @@ public static class SatelliteCliArgs
         return args;
     }
 
+    /// <summary>
+    /// Reads either <c>--flag value</c> or <c>--flag=value</c> starting at <paramref name="index"/>.
+    /// Advances <paramref name="index"/> when consuming the following value token.
+    /// Returns <c>false</c> when the current token does not match <paramref name="flagName"/> or
+    /// when <c>--flag</c> has no following token.
+    /// </summary>
+    public static bool TryReadOption(
+        IReadOnlyList<string> args,
+        ref int index,
+        string flagName,
+        out string value)
+    {
+        value = string.Empty;
+        if (args is null || string.IsNullOrWhiteSpace(flagName) || index < 0 || index >= args.Count)
+            return false;
+
+        var current = args[index];
+        if (string.Equals(current, flagName, StringComparison.OrdinalIgnoreCase))
+        {
+            if (index + 1 >= args.Count)
+                return false;
+
+            value = args[++index];
+            return true;
+        }
+
+        var prefix = flagName + "=";
+        if (current.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            value = current[prefix.Length..];
+            return true;
+        }
+
+        return false;
+    }
+
     public static string? TryGetOptionValue(IReadOnlyList<string> args, string flagName)
     {
         if (args is null || string.IsNullOrWhiteSpace(flagName)) return null;
-        for (var i = 0; i < args.Count - 1; i++)
+        for (var i = 0; i < args.Count; i++)
         {
-            if (string.Equals(args[i], flagName, StringComparison.OrdinalIgnoreCase))
-            {
-                var value = args[i + 1];
+            if (TryReadOption(args, ref i, flagName, out var value))
                 return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-            }
         }
         return null;
     }

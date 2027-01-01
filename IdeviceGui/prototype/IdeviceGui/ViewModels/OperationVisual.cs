@@ -23,16 +23,7 @@ internal enum OperationVisual
 /// <summary>操作状态 → 颜色 / 优先级。所有区域必须走这里。</summary>
 internal static class OperationVisuals
 {
-    // 2026-11-06 用户确认的浅色色板 + 2026-11-26 深色模式配对色板。
-    public static readonly SolidColorBrush InstallWaitingBrush = Frozen("#FFB4D2F0");
-    public static readonly SolidColorBrush InstallActiveBrush = Frozen("#FF7FA9DC");
-    public static readonly SolidColorBrush UninstallWaitingBrush = Frozen("#FFFFDD85");
-    public static readonly SolidColorBrush UninstallActiveBrush = Frozen("#FFEDB93F");
-    public static readonly SolidColorBrush PausedBrush = Frozen("#FFD0D0D0");
-    public static readonly SolidColorBrush SucceededBrush = Frozen("#FFD9F2D9");
-    public static readonly SolidColorBrush FailedBrush = Frozen("#FFFFD9D9");
-    public static readonly SolidColorBrush NoOperationBrush = Frozen("#FFFFFFFF");
-
+    // Fluent 浅色/深色配对色板（Legacy 主题已删除）。
     private static readonly SolidColorBrush FluentInstallWaitingBrush = Frozen("#FFC8DCF0");
     private static readonly SolidColorBrush FluentInstallActiveBrush = Frozen("#FF9CBCE2");
     private static readonly SolidColorBrush FluentUninstallWaitingBrush = Frozen("#FFF5E1A4");
@@ -68,17 +59,16 @@ internal static class OperationVisuals
     public static SolidColorBrush ToBrush(this OperationVisual visual)
     {
         var dark = AppTheme.IsDarkMode;
-        var fluent = AppTheme.IsFluent;
         return visual switch
         {
-            OperationVisual.InstallWaiting => dark ? DarkInstallWaitingBrush : (fluent ? FluentInstallWaitingBrush : InstallWaitingBrush),
-            OperationVisual.InstallActive => dark ? DarkInstallActiveBrush : (fluent ? FluentInstallActiveBrush : InstallActiveBrush),
-            OperationVisual.UninstallWaiting => dark ? DarkUninstallWaitingBrush : (fluent ? FluentUninstallWaitingBrush : UninstallWaitingBrush),
-            OperationVisual.UninstallActive => dark ? DarkUninstallActiveBrush : (fluent ? FluentUninstallActiveBrush : UninstallActiveBrush),
-            OperationVisual.Paused => dark ? DarkPausedBrush : (fluent ? FluentPausedBrush : PausedBrush),
-            OperationVisual.Succeeded => dark ? DarkSucceededBrush : (fluent ? FluentSucceededBrush : SucceededBrush),
-            OperationVisual.Failed => dark ? DarkFailedBrush : (fluent ? FluentFailedBrush : FailedBrush),
-            _ => dark ? DarkNoOperationBrush : (fluent ? FluentNoOperationBrush : NoOperationBrush),
+            OperationVisual.InstallWaiting => dark ? DarkInstallWaitingBrush : FluentInstallWaitingBrush,
+            OperationVisual.InstallActive => dark ? DarkInstallActiveBrush : FluentInstallActiveBrush,
+            OperationVisual.UninstallWaiting => dark ? DarkUninstallWaitingBrush : FluentUninstallWaitingBrush,
+            OperationVisual.UninstallActive => dark ? DarkUninstallActiveBrush : FluentUninstallActiveBrush,
+            OperationVisual.Paused => dark ? DarkPausedBrush : FluentPausedBrush,
+            OperationVisual.Succeeded => dark ? DarkSucceededBrush : FluentSucceededBrush,
+            OperationVisual.Failed => dark ? DarkFailedBrush : FluentFailedBrush,
+            _ => dark ? DarkNoOperationBrush : FluentNoOperationBrush,
         };
     }
 

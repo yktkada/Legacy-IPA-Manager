@@ -46,12 +46,12 @@ public sealed partial class MainForm
             Dock = DockStyle.Top,
             AutoSize = true,
             ColumnCount = 2,
-            RowCount = 6,
+            RowCount = 7,
             Margin = new Padding(0),
         };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < 7; i++)
         {
             grid.RowStyles.Add(i == 4
                 ? new RowStyle(SizeType.Absolute, 24f)
@@ -165,6 +165,34 @@ public sealed partial class MainForm
         buttons.Controls.Add(_aboutButton);
 
         grid.Controls.Add(buttons, 1, 5);
+
+        var externalRow = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            WrapContents = true,
+            Margin = new Padding(0, 4, 0, 0),
+        };
+        var externalLabel = new Label
+        {
+            Text = Strings.Get("K214"),
+            AutoSize = true,
+            ForeColor = Color.DimGray,
+            Margin = new Padding(3, 3, 4, 2),
+        };
+        _shshHostLink.Text = Strings.Get("K210");
+        _shshHostLink.AutoSize = true;
+        _shshHostLink.Margin = new Padding(0, 3, 12, 2);
+        _tssSaverLink.Text = Strings.Get("K211");
+        _tssSaverLink.AutoSize = true;
+        _tssSaverLink.Margin = new Padding(0, 3, 0, 2);
+
+        _toolTip.SetToolTip(_shshHostLink, "https://shsh.host/");
+        _toolTip.SetToolTip(_tssSaverLink, "https://tsssaver.1conan.com/");
+
+        externalRow.Controls.Add(externalLabel);
+        externalRow.Controls.Add(_shshHostLink);
+        externalRow.Controls.Add(_tssSaverLink);
+        grid.Controls.Add(externalRow, 1, 6);
         return grid;
     }
 

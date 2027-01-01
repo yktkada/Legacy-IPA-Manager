@@ -1,0 +1,1011 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Cli_Description" xml:space="preserve"><value>Legacy IPA Manager unified command-line interface.</value></data>
+  <data name="Cli_Opt_Json" xml:space="preserve"><value>Write a single JSON envelope to stdout (keys stay English).</value></data>
+  <data name="Cli_Opt_Lang" xml:space="preserve"><value>Human-readable output language: en, zh, or system.</value></data>
+  <data name="Cli_Opt_Udid" xml:space="preserve"><value>Target device UDID; c or a auto-selects the only online device. Compatibility c/a applies only to app install, lib list, and index search.</value></data>
+  <data name="Cli_Opt_Compat" xml:space="preserve"><value>Compatibility filter: c (installable) or a (adapted).</value></data>
+  <data name="Cli_Opt_DataDir" xml:space="preserve"><value>Override data dir; default: &lt;exe&gt;\data. Isolates library.db, index.db, cydownload\, backups\, extracted\, and tmp\.</value></data>
+  <data name="Cli_Opt_Quiet" xml:space="preserve"><value>Suppress progress and non-essential output.</value></data>
+  <data name="Cli_Cmd_Device" xml:space="preserve"><value>Device commands.</value></data>
+  <data name="Cli_Cmd_Device_List" xml:space="preserve"><value>List currently online devices.</value></data>
+  <data name="Cli_Cmd_Device_Info" xml:space="preserve"><value>Show detailed information for a device.</value></data>
+  <data name="Cli_Cmd_Device_Wait" xml:space="preserve"><value>Wait until the device comes online.</value></data>
+  <data name="Cli_Opt_Timeout" xml:space="preserve"><value>Timeout in seconds (default 60).</value></data>
+  <data name="Cli_Cmd_Device_Reboot" xml:space="preserve"><value>Verify device identity, then reboot the device.</value></data>
+  <data name="Cli_Cmd_Device_StagingClean" xml:space="preserve"><value>Verify device identity, then clean leftover /PublicStaging files.</value></data>
+  <data name="Cli_Cmd_App" xml:space="preserve"><value>Installed applications and IPA installation.</value></data>
+  <data name="Cli_Cmd_App_List" xml:space="preserve"><value>List installed applications on the device.</value></data>
+  <data name="Cli_Opt_System" xml:space="preserve"><value>Include system applications.</value></data>
+  <data name="Cli_Cmd_App_Install" xml:space="preserve"><value>Install an IPA onto the device.</value></data>
+  <data name="Cli_Arg_IpaPath" xml:space="preserve"><value>Path to the IPA file (required unless --lib-id is specified).</value></data>
+  <data name="Cli_Opt_LibId" xml:space="preserve"><value>Install an IPA by its library row ID from 'lim lib list' (mutually exclusive with ipa-path).</value></data>
+  <data name="Cli_Cmd_App_Uninstall" xml:space="preserve"><value>Uninstall an application from the device.</value></data>
+  <data name="Cli_Arg_BundleId" xml:space="preserve"><value>Application bundle identifier.</value></data>
+  <data name="Cli_Cmd_Lib" xml:space="preserve"><value>Local IPA library commands.</value></data>
+  <data name="Cli_Cmd_Lib_Roots" xml:space="preserve"><value>Manage scan roots (same as list when no subcommand is given).</value></data>
+  <data name="Cli_Cmd_Lib_Roots_List" xml:space="preserve"><value>List configured scan roots.</value></data>
+  <data name="Cli_Cmd_Lib_Roots_Add" xml:space="preserve"><value>Add a scan root directory.</value></data>
+  <data name="Cli_Cmd_Lib_Roots_Remove" xml:space="preserve"><value>Remove a scan root directory.</value></data>
+  <data name="Cli_Arg_Dir" xml:space="preserve"><value>Directory path.</value></data>
+  <data name="Cli_Cmd_Lib_Scan" xml:space="preserve"><value>Scan scan roots into the library database (IPAs are only read).</value></data>
+  <data name="Cli_Opt_Root" xml:space="preserve"><value>Scan only this root directory (added automatically if missing).</value></data>
+  <data name="Cli_Cmd_Lib_List" xml:space="preserve"><value>List IPAs in the library.</value></data>
+  <data name="Cli_Opt_Query" xml:space="preserve"><value>Filter by bundle id, display name, or file name.</value></data>
+  <data name="Cli_Opt_Limit" xml:space="preserve"><value>Maximum number of rows to show (default 100).</value></data>
+  <data name="Cli_Cmd_Lib_Inspect" xml:space="preserve"><value>Parse an IPA offline and show its metadata.</value></data>
+  <data name="Cli_Cmd_Tool" xml:space="preserve"><value>Run a whitelisted bundled tool (arguments after -- are passed through).</value></data>
+  <data name="Cli_Arg_ToolName" xml:space="preserve"><value>Tool name (ideviceinstaller, idevice_id, ideviceinfo, idevicediagnostics, aria2c).</value></data>
+  <data name="Cli_Arg_ToolArgs" xml:space="preserve"><value>Arguments passed to the tool.</value></data>
+  <data name="Err_InvalidArguments" xml:space="preserve"><value>Invalid arguments: {0}</value></data>
+  <data name="Err_NoCommand" xml:space="preserve"><value>No command specified. Run 'lim --help' for usage.</value></data>
+  <data name="Err_InvalidDataDir" xml:space="preserve"><value>Invalid --data-dir path: {0}</value></data>
+  <data name="Err_InvalidLang" xml:space="preserve"><value>Invalid --lang value: {0}; expected en, zh, or system</value></data>
+  <data name="Err_NoOnlineDevice" xml:space="preserve"><value>No online device found. Run 'lim device list' or 'lim device wait'.</value></data>
+  <data name="Err_MultipleOnlineDevices" xml:space="preserve"><value>Multiple online devices found ({0}). Use --udid &lt;id&gt; instead.</value></data>
+  <data name="Err_MultipleOnlineDevicesCompat" xml:space="preserve"><value>Multiple online devices found ({0}). Use --udid &lt;id&gt; --compat c|a instead.</value></data>
+  <data name="Err_CompatNotSupported" xml:space="preserve"><value>--compat is not supported by '{0}'. Supported commands: app install, lib list, index search.</value></data>
+  <data name="Err_ConflictUdidCompat" xml:space="preserve"><value>--udid {0} conflicts with --compat {1}.</value></data>
+  <data name="Err_InvalidUdid" xml:space="preserve"><value>Invalid --udid value: {0}</value></data>
+  <data name="Err_InvalidCompat" xml:space="preserve"><value>Invalid --compat value: {0}; expected c or a</value></data>
+  <data name="Err_DeviceNotFound" xml:space="preserve"><value>Device not found or offline: {0}. Run 'lim device list' or 'lim device wait'.</value></data>
+  <data name="Err_UnsupportedLegacyProtocol" xml:space="preserve"><value>Unsupported legacy device {0}: Protocol v1 / iPhone OS 1.x, no IPA install protocol.</value></data>
+  <data name="Lbl_UnsupportedLegacy" xml:space="preserve"><value>Unsupported legacy Protocol v1</value></data>
+  <data name="Err_DeviceIdentityMissing" xml:space="preserve"><value>Device identity incomplete; missing ProductType/ProductVersion: {0}</value></data>
+  <data name="Err_DeviceIdentityMismatch" xml:space="preserve"><value>Device identity mismatch for {0}: expected {1} / iOS {2}, got {3} / iOS {4}</value></data>
+  <data name="Err_Timeout" xml:space="preserve"><value>Timed out after {0} s.</value></data>
+  <data name="Err_InvalidTimeout" xml:space="preserve"><value>Invalid --timeout value: {0}; expected an integer between {1} and {2}.</value></data>
+  <data name="Err_InvalidLimit" xml:space="preserve"><value>Invalid --limit value: {0}; expected a positive integer</value></data>
+  <data name="Err_FileNotFound" xml:space="preserve"><value>File not found: {0}</value></data>
+  <data name="Err_DirectoryNotFound" xml:space="preserve"><value>Directory not found: {0}</value></data>
+  <data name="Err_DatabaseOpenFailed" xml:space="preserve"><value>Failed to open the library database: {0}</value></data>
+  <data name="Err_ScanRootAddFailed" xml:space="preserve"><value>Failed to add scan root: {0}</value></data>
+  <data name="Err_ScanRootNotFound" xml:space="preserve"><value>Scan root not found: {0}</value></data>
+  <data name="Err_NoScanRoots" xml:space="preserve"><value>No scan roots configured. Use 'lim lib roots add &lt;dir&gt;' first.</value></data>
+  <data name="Err_ScanRootMissing" xml:space="preserve"><value>Scan root directory does not exist: {0}</value></data>
+  <data name="Err_ScanFailed" xml:space="preserve"><value>Scan failed for {0}: {1}</value></data>
+  <data name="Err_IpaParseFailed" xml:space="preserve"><value>Failed to parse IPA: {0}</value></data>
+  <data name="Err_CompatRequiresDevice" xml:space="preserve"><value>--compat requires a device: pass --udid &lt;id&gt; --compat c|a or --udid c|a</value></data>
+  <data name="Err_Incompatible" xml:space="preserve"><value>IPA is not compatible with the target device ({0})</value></data>
+  <data name="Err_SpaceInsufficient" xml:space="preserve"><value>Insufficient device storage: need {0}, free {1}, safety margin {2}</value></data>
+  <data name="Err_InstallFailed" xml:space="preserve"><value>Install failed: {0}</value></data>
+  <data name="Err_InstallNotConfirmed" xml:space="preserve"><value>Install not confirmed: {0} was not found after readback</value></data>
+  <data name="Err_UninstallNotFound" xml:space="preserve"><value>Application not installed on device: {0}</value></data>
+  <data name="Err_UninstallFailed" xml:space="preserve"><value>Uninstall failed: {0}</value></data>
+  <data name="Err_UninstallNotConfirmed" xml:space="preserve"><value>Uninstall not confirmed: {0} is still installed after readback</value></data>
+  <data name="Err_ReadbackFailed" xml:space="preserve"><value>Readback failed: {0}</value></data>
+  <data name="Err_RebootFailed" xml:space="preserve"><value>Reboot command failed: {0}</value></data>
+  <data name="Err_StagingCleanFailed" xml:space="preserve"><value>Staging cleanup failed: {0}</value></data>
+  <data name="Err_ToolNotAllowed" xml:space="preserve"><value>Tool '{0}' is not allowed. Allowed: ideviceinstaller, idevice_id, ideviceinfo, idevicediagnostics, aria2c.</value></data>
+  <data name="Err_ToolNotFound" xml:space="preserve"><value>Tool not found in the program toolchain: {0}</value></data>
+  <data name="Err_ToolFailed" xml:space="preserve"><value>Tool failed: {0}</value></data>
+  <data name="Err_Cancelled" xml:space="preserve"><value>Cancelled.</value></data>
+  <data name="Err_Unexpected" xml:space="preserve"><value>Unexpected error: {0}</value></data>
+  <data name="Out_ErrorFormat" xml:space="preserve"><value>Error: {0}</value></data>
+  <data name="Out_NoDevices" xml:space="preserve"><value>No online devices.</value></data>
+  <data name="Out_DevicesCount" xml:space="preserve"><value>{0} device(s) online.</value></data>
+  <data name="Out_DeviceLine" xml:space="preserve"><value>{0}  {1}  {2}{3}{4}</value></data>
+  <data name="Lbl_Udid" xml:space="preserve"><value>UDID</value></data>
+  <data name="Lbl_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Lbl_Model" xml:space="preserve"><value>Model</value></data>
+  <data name="Lbl_ProductType" xml:space="preserve"><value>ProductType</value></data>
+  <data name="Lbl_IosVersion" xml:space="preserve"><value>iOS Version</value></data>
+  <data name="Lbl_Build" xml:space="preserve"><value>Build</value></data>
+  <data name="Lbl_CpuArch" xml:space="preserve"><value>CPU Architecture</value></data>
+  <data name="Lbl_Color" xml:space="preserve"><value>Color</value></data>
+  <data name="Lbl_Ecid" xml:space="preserve"><value>ECID</value></data>
+  <data name="Lbl_Serial" xml:space="preserve"><value>Serial</value></data>
+  <data name="Lbl_ModelNumber" xml:space="preserve"><value>Part Number</value></data>
+  <data name="Lbl_HardwareModel" xml:space="preserve"><value>Hardware Model</value></data>
+  <data name="Lbl_Space" xml:space="preserve"><value>Storage</value></data>
+  <data name="Lbl_SpaceValue" xml:space="preserve"><value>{0} free / {1} total</value></data>
+  <data name="Lbl_Battery" xml:space="preserve"><value>Battery</value></data>
+  <data name="Lbl_BatteryHealth" xml:space="preserve"><value>Battery Health</value></data>
+  <data name="Lbl_BatterySpec" xml:space="preserve"><value>Battery Info</value></data>
+  <data name="Lbl_Status" xml:space="preserve"><value>Status</value></data>
+  <data name="Lbl_Version" xml:space="preserve"><value>Version</value></data>
+  <data name="Lbl_MinOs" xml:space="preserve"><value>Min iOS</value></data>
+  <data name="Lbl_DeviceFamily" xml:space="preserve"><value>Device Family</value></data>
+  <data name="Lbl_Arch" xml:space="preserve"><value>Architecture</value></data>
+  <data name="Lbl_Origin" xml:space="preserve"><value>Origin</value></data>
+  <data name="Lbl_AppDirectory" xml:space="preserve"><value>App Directory</value></data>
+  <data name="Lbl_File" xml:space="preserve"><value>File</value></data>
+  <data name="Lbl_FileSize" xml:space="preserve"><value>File Size</value></data>
+  <data name="Lbl_AppSize" xml:space="preserve"><value>App Size</value></data>
+  <data name="Lbl_PayloadSize" xml:space="preserve"><value>Payload Size</value></data>
+  <data name="Lbl_Sdk" xml:space="preserve"><value>SDK</value></data>
+  <data name="Lbl_Icons" xml:space="preserve"><value>Icon Candidates</value></data>
+  <data name="Lbl_Warning" xml:space="preserve"><value>Warning</value></data>
+  <data name="Lbl_Error" xml:space="preserve"><value>Error</value></data>
+  <data name="Lbl_Compatible" xml:space="preserve"><value>Compatible</value></data>
+  <data name="Lbl_Incompatible" xml:space="preserve"><value>Incompatible</value></data>
+  <data name="Out_WaitingDevice" xml:space="preserve"><value>Waiting for device {0} to come online; timeout {1} s...</value></data>
+  <data name="Out_WaitingAnyDevice" xml:space="preserve"><value>Waiting for any device to come online; timeout {0} s...</value></data>
+  <data name="Out_DeviceOnline" xml:space="preserve"><value>Device {0} is online.</value></data>
+  <data name="Out_AnyDeviceOnline" xml:space="preserve"><value>Device online: {0}</value></data>
+  <data name="Out_AppsCount" xml:space="preserve"><value>{0} application(s).</value></data>
+  <data name="Out_AppsEmpty" xml:space="preserve"><value>No applications found.</value></data>
+  <data name="Out_AppLine" xml:space="preserve"><value>{0}  {1}  {2}</value></data>
+  <data name="Out_Installed" xml:space="preserve"><value>Installed {0} {1} onto device {2}.</value></data>
+  <data name="Out_Uninstalled" xml:space="preserve"><value>Uninstalled {0} from device {1}.</value></data>
+  <data name="Out_RebootOk" xml:space="preserve"><value>Reboot requested for {0}.</value></data>
+  <data name="Out_StagingCleaned" xml:space="preserve"><value>Cleaned {0} item(s) under /PublicStaging on device {1}.</value></data>
+  <data name="Out_RootsCount" xml:space="preserve"><value>{0} scan root(s).</value></data>
+  <data name="Out_RootsEmpty" xml:space="preserve"><value>No scan roots configured.</value></data>
+  <data name="Out_RootLine" xml:space="preserve"><value>{0}  {1}</value></data>
+  <data name="Out_RootDisabledSuffix" xml:space="preserve"><value>  [disabled]</value></data>
+  <data name="Out_RootAdded" xml:space="preserve"><value>Added scan root: {0}, ID {1}</value></data>
+  <data name="Out_RootRemoved" xml:space="preserve"><value>Removed scan root: {0}; {1} package rows removed</value></data>
+  <data name="Out_ScanSummary" xml:space="preserve"><value>Scanned {0} root(s): {1} added, {2} updated, {3} missing, {4} file(s) total.</value></data>
+  <data name="Out_ScanRootLine" xml:space="preserve"><value>Root {0} ({1}): total={2} added={3} updated={4} missing={5} parseOk={6} parseFailed={7}</value></data>
+  <data name="Out_ListSummary" xml:space="preserve"><value>{0} match(es), showing {1}.</value></data>
+  <data name="Out_ListEmpty" xml:space="preserve"><value>No matching IPAs.</value></data>
+  <data name="Err_AppInstallSourceRequired" xml:space="preserve"><value>Specify exactly one source: either &lt;ipa-path&gt; or --lib-id &lt;id&gt;.</value></data>
+  <data name="Err_InvalidLibId" xml:space="preserve"><value>Invalid --lib-id value: {0}; expected a positive integer from 'lim lib list'.</value></data>
+  <data name="Err_LibPackageNotFound" xml:space="preserve"><value>Library entry ID {0} was not found. Run 'lim lib list' to inspect available IDs.</value></data>
+  <data name="Err_LibPackageFileMissing" xml:space="preserve"><value>File for library entry ID {0} is missing: {1}. Run 'lim lib scan' or 'lim lib list'.</value></data>
+  <data name="Out_ListItem" xml:space="preserve"><value>{0}  {1}  {2}  {3}  {4}</value></data>
+  <data name="Out_ListItemCompat" xml:space="preserve"><value>{0}  [{1}]</value></data>
+  <data name="Out_ToolExitCode" xml:space="preserve"><value>Exit code: {0}</value></data>
+  <data name="Lbl_BundleId" xml:space="preserve"><value>BundleId</value></data>
+  <data name="ErrDetail_ExitCodeFormat" xml:space="preserve"><value>exit code {0}</value></data>
+  <data name="ErrDetail_Timeout" xml:space="preserve"><value>timed out</value></data>
+  <data name="ErrDetail_StartFailedFormat" xml:space="preserve"><value>could not start: {0}</value></data>
+  <data name="ErrDetail_DeviceUnreachable" xml:space="preserve"><value>device unreachable</value></data>
+  <data name="App_Paths_CopyRetryHint" xml:space="preserve"><value>Please copy the program to a writable location and try again.</value></data>
+  <data name="App_Paths_CreateDataDirFailedFormat" xml:space="preserve"><value>Could not create data directory: {0}</value></data>
+  <data name="App_Paths_CreateLogsDirFailedFormat" xml:space="preserve"><value>Could not create logs directory: {0}</value></data>
+  <data name="App_Paths_CreateTempDirFailedFormat" xml:space="preserve"><value>Could not create temp directory: {0}</value></data>
+  <data name="App_Paths_DirectoryFormat" xml:space="preserve"><value>Directory: {0}</value></data>
+  <data name="App_Paths_ProbeDeleteFailedFormat" xml:space="preserve"><value>Write succeeded, but probe file '{0}' could not be deleted; the directory may deny deleting files: {1}</value></data>
+  <data name="App_Paths_ProgramDirOnlyNote" xml:space="preserve"><value>Only reads and writes inside the program directory.</value></data>
+  <data name="App_Paths_ProgramDirUnwritableHeader" xml:space="preserve"><value>Data and logs could not be saved because the program directory is not writable.</value></data>
+  <data name="App_Paths_ReasonFormat" xml:space="preserve"><value>Reason: {0}</value></data>
+  <data name="App_Paths_WriteDataDirFailedFormat" xml:space="preserve"><value>Data directory is not writable: {0}</value></data>
+  <data name="App_Paths_WriteLogsDirFailedFormat" xml:space="preserve"><value>Logs directory is not writable: {0}</value></data>
+  <data name="App_Paths_WriteTempDirFailedFormat" xml:space="preserve"><value>Could not write to temp directory: {0}</value></data>
+  <data name="Device_Battery_ChargingFormat" xml:space="preserve"><value>{0}% · Charging</value></data>
+  <data name="Device_Battery_FullyChargedFormat" xml:space="preserve"><value>{0}% · Full</value></data>
+  <data name="Device_Battery_HealthUnknown" xml:space="preserve"><value>Health unknown</value></data>
+  <data name="Device_Battery_UnreliablePercentFormat" xml:space="preserve"><value>{0}% · Unreliable</value></data>
+  <data name="Device_Color_Black" xml:space="preserve"><value>Black</value></data>
+  <data name="Device_Color_Gold" xml:space="preserve"><value>Gold</value></data>
+  <data name="Device_Color_JetBlack" xml:space="preserve"><value>Jet Black</value></data>
+  <data name="Device_Color_Red" xml:space="preserve"><value>(PRODUCT)RED</value></data>
+  <data name="Device_Color_RoseGold" xml:space="preserve"><value>Rose Gold</value></data>
+  <data name="Device_Color_Silver" xml:space="preserve"><value>Silver</value></data>
+  <data name="Device_Color_SpaceGray" xml:space="preserve"><value>Space Gray</value></data>
+  <data name="Device_Color_White" xml:space="preserve"><value>White</value></data>
+  <data name="Device_Product_China" xml:space="preserve"><value>(China)</value></data>
+  <data name="Device_Product_Gen1" xml:space="preserve"><value>(1st generation)</value></data>
+  <data name="Device_Product_Gen2" xml:space="preserve"><value>(2nd generation)</value></data>
+  <data name="Device_Product_Gen3" xml:space="preserve"><value>(3rd generation)</value></data>
+  <data name="Device_Product_Gen4" xml:space="preserve"><value>(4th generation)</value></data>
+  <data name="Device_Product_Gen5" xml:space="preserve"><value>(5th generation)</value></data>
+  <data name="Device_Product_Gen6" xml:space="preserve"><value>(6th generation)</value></data>
+  <data name="Device_Product_Gen7" xml:space="preserve"><value>(7th generation)</value></data>
+  <data name="Device_Space_FreeFormat" xml:space="preserve"><value>Free {0} / {1} GB</value></data>
+  <data name="Device_Status_Offline" xml:space="preserve"><value>Offline</value></data>
+  <data name="Device_Status_Online" xml:space="preserve"><value>Online</value></data>
+  <data name="Device_UnknownName" xml:space="preserve"><value>Unknown Device</value></data>
+  <data name="Filter_Origin_AppStore" xml:space="preserve"><value>Original</value></data>
+  <data name="Filter_Origin_Decrypted" xml:space="preserve"><value>Decrypted</value></data>
+  <data name="Filter_Origin_Resigned" xml:space="preserve"><value>Re-signed</value></data>
+  <data name="Library_Common_Multiple" xml:space="preserve"><value>Multiple</value></data>
+  <data name="Cli_Cmd_Device_Uicache" xml:space="preserve"><value>Run uicache over SSH (USB tunnel or direct host).</value></data>
+  <data name="Cli_Cmd_Deb" xml:space="preserve"><value>APT / DEB repository and package commands.</value></data>
+  <data name="Cli_Cmd_Deb_Sync" xml:space="preserve"><value>Sync enabled APT sources (or one source with --repo) into archive.db.</value></data>
+  <data name="Cli_Cmd_Deb_Search" xml:space="preserve"><value>Search the local archive.db offline.</value></data>
+  <data name="Cli_Cmd_Deb_Resolve" xml:space="preserve"><value>Resolve the dependency closure for a target device or preset.</value></data>
+  <data name="Cli_Cmd_Deb_Download" xml:space="preserve"><value>Resolve and download DEB packages into the pool, optionally exporting them.</value></data>
+  <data name="Cli_Cmd_Deb_BootstrapAfc2" xml:space="preserve"><value>Install and enable AFC2 on a device.</value></data>
+  <data name="Cli_Cmd_Deb_Install" xml:space="preserve"><value>Install local .deb files or repository packages onto a device.</value></data>
+  <data name="Cli_Arg_DebQuery" xml:space="preserve"><value>Search text matched against package id, name, and description.</value></data>
+  <data name="Cli_Arg_DebPackages" xml:space="preserve"><value>One or more package names.</value></data>
+  <data name="Cli_Arg_DebInstallItems" xml:space="preserve"><value>One or more package names or local .deb file paths.</value></data>
+  <data name="Cli_Opt_Repo" xml:space="preserve"><value>Filter or sync a specific repository id (source name).</value></data>
+  <data name="Cli_Opt_DebLimit" xml:space="preserve"><value>Maximum number of search results (default 50).</value></data>
+  <data name="Cli_Opt_DebTarget" xml:space="preserve"><value>Built-in target preset name or ProductType.</value></data>
+  <data name="Cli_Opt_DebIos" xml:space="preserve"><value>Target iOS version for custom offline resolution.</value></data>
+  <data name="Cli_Opt_DebArch" xml:space="preserve"><value>Target architecture (default iphoneos-arm).</value></data>
+  <data name="Cli_Opt_DebOut" xml:space="preserve"><value>Export downloaded DEBs to this directory; read-only asset folders are rejected.</value></data>
+  <data name="Cli_Opt_Host" xml:space="preserve"><value>Direct SSH host/IP (bypasses USB mode).</value></data>
+  <data name="Cli_Opt_Port" xml:space="preserve"><value>SSH port (default 22).</value></data>
+  <data name="Cli_Opt_User" xml:space="preserve"><value>SSH username (default root).</value></data>
+  <data name="Cli_Opt_Password" xml:space="preserve"><value>SSH password; defaults to alpine and is never printed or logged.</value></data>
+  <data name="Cli_Opt_Mode" xml:space="preserve"><value>Install mode: smart (default), dpkg, or autoinstall.</value></data>
+  <data name="Cli_Opt_NoReboot" xml:space="preserve"><value>Do not reboot automatically after AFC2 bootstrap.</value></data>
+  <data name="Cli_Opt_Uicache" xml:space="preserve"><value>Run uicache after installing packages.</value></data>
+  <data name="Cli_Opt_Reboot" xml:space="preserve"><value>Reboot the device after installing packages.</value></data>
+  <data name="Err_InvalidPort" xml:space="preserve"><value>Invalid --port value: {0}; expected an integer from 1 to 65535</value></data>
+  <data name="Err_InvalidMode" xml:space="preserve"><value>Invalid --mode value: {0}; expected smart, dpkg, or autoinstall</value></data>
+  <data name="Err_DebRepoNotFound" xml:space="preserve"><value>Repository &apos;{0}&apos; not found in local index. Available: {1}. Run 'lim deb sync' if needed.</value></data>
+  <data name="Err_DebTargetNotFound" xml:space="preserve"><value>Unknown built-in target '{0}'. Available: {1}.</value></data>
+  <data name="Err_DebTargetRequired" xml:space="preserve"><value>Specify a target for resolution: --target NAME, --ios VER (with optional --arch), or --udid ID.</value></data>
+  <data name="Err_DebIndexMissing" xml:space="preserve"><value>Local APT index not found. Run lim deb sync first: {0}</value></data>
+  <data name="Err_DebPackageNotFound" xml:space="preserve"><value>Package &apos;{0}&apos; not found in local index. Run lim deb sync first.</value></data>
+  <data name="Err_DebResolveFailed" xml:space="preserve"><value>Dependency resolution failed: {0}</value></data>
+  <data name="Err_DebSyncFailed" xml:space="preserve"><value>APT source sync failed: {0}</value></data>
+  <data name="Err_DebDownloadFailed" xml:space="preserve"><value>DEB download failed: {0}</value></data>
+  <data name="Err_DebReadOnlyOut" xml:space="preserve"><value>Output directory is inside the read-only media root and is forbidden: {0}</value></data>
+  <data name="Err_DebInvalidFile" xml:space="preserve"><value>Invalid or malformed DEB file: {0}</value></data>
+  <data name="Err_DebBootstrapFailed" xml:space="preserve"><value>AFC2 bootstrap failed ({0}): {1}</value></data>
+  <data name="Err_DebInstallFailed" xml:space="preserve"><value>DEB install failed ({0}): {1}</value></data>
+  <data name="Err_DebUicacheFailed" xml:space="preserve"><value>uicache failed ({0}): {1}</value></data>
+  <data name="Out_DebSyncRepoLine" xml:space="preserve"><value>{0}: {1}; total {2}, added {3}, updated {4}, removed {5}</value></data>
+  <data name="Out_DebSyncRepoFailed" xml:space="preserve"><value>{0}: FAILED - {1}</value></data>
+  <data name="Out_DebSyncSummary" xml:space="preserve"><value>Sync finished: {0} succeeded, {1} failed.</value></data>
+  <data name="Out_DebSearchEmpty" xml:space="preserve"><value>No matching DEB packages found.</value></data>
+  <data name="Out_DebSearchLine" xml:space="preserve"><value>{0}  {1}  [{2}]  {3}</value></data>
+  <data name="Out_DebSearchSummary" xml:space="preserve"><value>{0} package(s) found, limit {1}.</value></data>
+  <data name="Out_DebResolveSummary" xml:space="preserve"><value>Target: {0}; download {1} package(s), {2} bytes; base-satisfied {3}, missing {4}.</value></data>
+  <data name="Out_DebDownloadSummary" xml:space="preserve"><value>Downloaded {0} new package(s), reused {1} cached, exported {2} to {3}.</value></data>
+  <data name="Out_DebAlreadyHasAfc2" xml:space="preserve"><value>Device already has AFC2 enabled.</value></data>
+  <data name="Out_DebBootstrapOk" xml:space="preserve"><value>Bootstrap finished via {0}: installed {1} package(s), skipped {2}.</value></data>
+  <data name="Out_DebUicacheOk" xml:space="preserve"><value>uicache completed via {0}, exit code {1}.</value></data>
+  <data name="Cli_Cmd_Index" xml:space="preserve"><value>Search and manage the IPA index database.</value></data>
+  <data name="Cli_Cmd_Index_Search" xml:space="preserve"><value>Search entries in the index database.</value></data>
+  <data name="Cli_Cmd_Index_Download" xml:space="preserve"><value>Download index entries via aria2c.</value></data>
+  <data name="Cli_Cmd_Index_Import" xml:space="preserve"><value>Import a local index source or remote manifest URL.</value></data>
+  <data name="Cli_Arg_IndexQuery" xml:space="preserve"><value>Search keywords (empty lists all).</value></data>
+  <data name="Cli_Arg_IndexEntryIds" xml:space="preserve"><value>Entry IDs to download (one or more).</value></data>
+  <data name="Cli_Arg_IndexSource" xml:space="preserve"><value>Source file path or http(s) manifest URL.</value></data>
+  <data name="Cli_Opt_IndexDb" xml:space="preserve"><value>Index SQLite database path; default: &lt;exe&gt;\index\index.db, or &lt;data&gt;\index.db with --data-dir.</value></data>
+  <data name="Cli_Opt_IndexBundle" xml:space="preserve"><value>Filter by exact bundle identifier.</value></data>
+  <data name="Cli_Opt_IndexOs" xml:space="preserve"><value>Filter by maximum compatible iOS version (e.g. 7.1.2).</value></data>
+  <data name="Cli_Opt_IndexDevice" xml:space="preserve"><value>Filter by device family: iphone, ipad, or ipod.</value></data>
+  <data name="Cli_Opt_IndexArch" xml:space="preserve"><value>Filter by architecture: 32 or 64.</value></data>
+  <data name="Cli_Opt_IndexOrigin" xml:space="preserve"><value>Filter by origin: appstore, decrypted, or resigned.</value></data>
+  <data name="Cli_Opt_IndexGrouped" xml:space="preserve"><value>Group results by bundle.</value></data>
+  <data name="Cli_Opt_IndexLimit" xml:space="preserve"><value>Maximum number of entries to return (default 50).</value></data>
+  <data name="Cli_Opt_IndexOffset" xml:space="preserve"><value>Number of matching entries to skip (default 0).</value></data>
+  <data name="Cli_Opt_IndexOut" xml:space="preserve"><value>Download output directory (defaults to index settings).</value></data>
+  <data name="Cli_Opt_IndexConcurrency" xml:space="preserve"><value>Concurrent download task count (1-8).</value></data>
+  <data name="Cli_Opt_IndexDownloadTimeout" xml:space="preserve"><value>Download stall timeout in seconds (10-600).</value></data>
+  <data name="Cli_Opt_IndexMode" xml:space="preserve"><value>Import mode: full or incremental (default full).</value></data>
+  <data name="Cli_Opt_IndexNoMergeSources" xml:space="preserve"><value>Do not merge multiple sources for the same version.</value></data>
+  <data name="Cli_Opt_IndexNoVerifyBase" xml:space="preserve"><value>Skip base revision verification for incremental updates.</value></data>
+  <data name="Cli_Opt_IndexAllowInsecureHttp" xml:space="preserve"><value>Allow plain HTTP updates or HTTPS-to-HTTP downgrades (unsafe; disabled by default).</value></data>
+  <data name="Err_IndexInvalidArgument" xml:space="preserve"><value>Invalid argument: {0}</value></data>
+  <data name="Err_IndexInvalidArgumentEmptyIds" xml:space="preserve"><value>At least one entry ID is required and IDs must be non-empty.</value></data>
+  <data name="Err_IndexDbNotFound" xml:space="preserve"><value>Index database not found: {0}. Run 'lim index import &lt;source&gt;' first.</value></data>
+  <data name="Err_IndexReadOnlyPath" xml:space="preserve"><value>Write target is inside the read-only media directory and is forbidden: {0}</value></data>
+  <data name="Err_IndexNoDownloadSource" xml:space="preserve"><value>Entry has no available download source: {0}</value></data>
+  <data name="Err_IndexAria2Unavailable" xml:space="preserve"><value>aria2c toolchain is unavailable or failed verification: {0}</value></data>
+  <data name="Err_IndexDownloadFailed" xml:space="preserve"><value>Index download failed: {0}</value></data>
+  <data name="Err_IndexBoundaryRejected" xml:space="preserve"><value>Write boundary rejected the download directory: {0}</value></data>
+  <data name="Err_IndexImportFailed" xml:space="preserve"><value>Index import failed: {0}</value></data>
+  <data name="Err_IndexNetworkFailed" xml:space="preserve"><value>Index network request failed: {0}</value></data>
+  <data name="Err_IndexQueryFailed" xml:space="preserve"><value>Index database query failed: {0}</value></data>
+  <data name="Out_IndexSearchSummary" xml:space="preserve"><value>Total {0}, returned {1}, groups {2}.</value></data>
+  <data name="Out_IndexSearchLine" xml:space="preserve"><value>{0}  {1}  {2}  minOS {3}  {4}</value></data>
+  <data name="Out_IndexSearchEmpty" xml:space="preserve"><value>No matching index entries.</value></data>
+  <data name="Out_IndexDownloadSummary" xml:space="preserve"><value>Download finished: total {0}, succeeded {1}, failed {2}, cancelled {3}.</value></data>
+  <data name="Out_IndexImportSummary" xml:space="preserve"><value>Import finished: target {0}, total {1}, upserted {2}, deleted {3}, revision {4}, incremental {5}.</value></data>
+  <data name="Err_IndexAdaptedUnsupported" xml:space="preserve"><value>Adapted compatibility mode ('a') is not supported by 'index search' because the index database does not contain screen-adaptation metadata. Use 'c' (installable) instead.</value></data>
+  <data name="Aria2_Error_FilesMissingFormat" xml:space="preserve"><value>aria2 integrity check failed: missing required file ({0}). Downloads are disabled.</value></data>
+  <data name="Aria2_Error_HashMismatchFormat" xml:space="preserve"><value>aria2 SHA-256 checksum mismatch: expected {0}, got {1}. Downloads are disabled.</value></data>
+  <data name="Aria2_Error_ManifestInvalidFormat" xml:space="preserve"><value>aria2 integrity check failed: invalid manifest ({0}). Downloads are disabled.</value></data>
+  <data name="Aria2_Error_ProcessFailedFormat" xml:space="preserve"><value>aria2 integrity check failed: unable to run aria2c.exe ({0}). Downloads are disabled.</value></data>
+  <data name="Aria2_Error_VersionMismatchFormat" xml:space="preserve"><value>aria2 version mismatch: expected {0}, got {1}. Downloads are disabled.</value></data>
+  <data name="Common_Unknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="Download_Error_DaemonFailedFormat" xml:space="preserve"><value>aria2 RPC startup failed: {0}</value></data>
+  <data name="Download_Error_DeadLink" xml:space="preserve"><value>Link dead (HTTP 404/410)</value></data>
+  <data name="Download_Error_DiskFullFormat" xml:space="preserve"><value>Disk full: {0}</value></data>
+  <data name="Download_Error_FailedFormat" xml:space="preserve"><value>Download failed: {0}</value></data>
+  <data name="Download_Error_Unavailable" xml:space="preserve"><value>Link unavailable (HTTP 403)</value></data>
+  <data name="Download_Hint_ProxyAria2Direct" xml:space="preserve"><value>Check proxy/TUN rules for PROCESS-NAME,aria2c.exe,DIRECT and add PROCESS-NAME,aria2c.exe,PROXY</value></data>
+  <data name="Download_Note_ImportFailedFormat" xml:space="preserve"><value>Downloaded, library import failed: {0}</value></data>
+  <data name="Download_Note_MirrorAttemptFormat" xml:space="preserve"><value>Mirror {0}/{1}</value></data>
+  <data name="Download_Note_NoSources" xml:space="preserve"><value>No download source available</value></data>
+  <data name="Download_Note_RetryingFormat" xml:space="preserve"><value>Retrying ({0}/{1})...</value></data>
+  <data name="Download_Note_SavedNotImportedCancelledFormat" xml:space="preserve"><value>Downloaded, not imported; cancelled: {0}</value></data>
+  <data name="Download_Note_SavedToFormat" xml:space="preserve"><value>Saved: {0}</value></data>
+  <data name="Download_Note_StallRetrying" xml:space="preserve"><value>No data progress; retrying...</value></data>
+  <data name="Download_Note_Verifying" xml:space="preserve"><value>Verifying downloaded file...</value></data>
+  <data name="Import_Error_BytesMismatchFormat" xml:space="preserve"><value>Manifest file size mismatch: expected {0} bytes, got {1} bytes.</value></data>
+  <data name="Import_Error_DbCopyMismatchFormat" xml:space="preserve"><value>Database copy verification failed: expected {0} entries, got {1}.</value></data>
+  <data name="Import_Error_DbIntegrityFormat" xml:space="preserve"><value>Database integrity check failed: {0}</value></data>
+  <data name="Import_Error_DbInvalid" xml:space="preserve"><value>Invalid index database.</value></data>
+  <data name="Import_Error_DbMissing" xml:space="preserve"><value>Selected index database file does not exist.</value></data>
+  <data name="Import_Error_DbMissingColumnFormat" xml:space="preserve"><value>Database table {0} is missing required column: {1}</value></data>
+  <data name="Import_Error_DbMissingTableFormat" xml:space="preserve"><value>Database is missing required table: {0}</value></data>
+  <data name="Import_Error_DownloadTooLargeFormat" xml:space="preserve"><value>Index update download exceeds the {0} MB safety limit.</value></data>
+  <data name="Import_Error_FileNotFound" xml:space="preserve"><value>Selected index file was not found.</value></data>
+  <data name="Import_Error_InsecureHttpRejected" xml:space="preserve"><value>Plain HTTP update URLs are blocked by default. Use HTTPS or check "Allow insecure updates".</value></data>
+  <data name="Import_Error_InvalidRow" xml:space="preserve"><value>Invalid JSON entry object in index file.</value></data>
+  <data name="Import_Error_JsonTooLargeFormat" xml:space="preserve"><value>JSON file too large: {0} bytes; limit {1} MB.</value></data>
+  <data name="Import_Error_ManifestInvalid" xml:space="preserve"><value>Invalid manifest.json structure.</value></data>
+  <data name="Import_Error_ManifestPathConflictFormat" xml:space="preserve"><value>Manifest contains a duplicate or conflicting file path: {0}</value></data>
+  <data name="Import_Error_MissingBundleId" xml:space="preserve"><value>Entry is missing required bundle_id.</value></data>
+  <data name="Import_Error_RevisionMismatchFormat" xml:space="preserve"><value>Incremental base_revision mismatch: expected {0}, current {1}; full rebuild required.</value></data>
+  <data name="Import_Error_SchemaMismatchFormat" xml:space="preserve"><value>Unsupported index schema version: {0}</value></data>
+  <data name="Import_Error_Sha256MismatchFormat" xml:space="preserve"><value>Manifest SHA-256 mismatch: expected {0}, got {1}.</value></data>
+  <data name="Import_Error_TempDirUnwritableFormat" xml:space="preserve"><value>Temporary directory is not writable: {0}</value></data>
+  <data name="Import_Error_TooManyDeltasFormat" xml:space="preserve"><value>Manifest lists too many deltas ({0}); the maximum is {1}.</value></data>
+  <data name="Import_Error_UnknownOpFormat" xml:space="preserve"><value>Unsupported incremental operation: {0}</value></data>
+  <data name="Import_Error_UnsafePath" xml:space="preserve"><value>Manifest contains an unsafe or escaping file path.</value></data>
+  <data name="Import_Error_UnsupportedFormat" xml:space="preserve"><value>Unsupported index file format.</value></data>
+  <data name="Import_Error_UnverifiedDbRejected" xml:space="preserve"><value>Direct .db update lacks a matching .sha256 checksum file. Use manifest.json or check "Allow insecure updates".</value></data>
+  <data name="Import_Error_UpdateUrlInvalid" xml:space="preserve"><value>Update URL must be a valid http:// or https:// address.</value></data>
+  <data name="Import_Stage_Downloading" xml:space="preserve"><value>Downloading remote index package...</value></data>
+  <data name="Import_Stage_Finalizing" xml:space="preserve"><value>Building indexes and finalizing database...</value></data>
+  <data name="Links_Error_ProgramMissingFormat" xml:space="preserve"><value>Custom link opener executable not found or invalid: {0}</value></data>
+  <data name="Policy_Error_DirNotWritableFormat" xml:space="preserve"><value>Target directory is not writable ({0}): {1}</value></data>
+  <data name="Policy_Error_EmptyFile" xml:space="preserve"><value>Downloaded file is empty.</value></data>
+  <data name="Policy_Error_ForbiddenSystemDirFormat" xml:space="preserve"><value>Writing to system temporary or protected profile directory is forbidden: {0}</value></data>
+  <data name="Policy_Error_InsufficientSpaceFormat" xml:space="preserve"><value>Insufficient disk space: {0} short.</value></data>
+  <data name="Policy_Error_InvalidZipHeader" xml:space="preserve"><value>Corrupted file: invalid ZIP/IPA header.</value></data>
+  <data name="Policy_Error_MaxFileSizeFormat" xml:space="preserve"><value>File size {0} MB exceeds configured limit {1} MB.</value></data>
+  <data name="Policy_Error_NotSingleFileFormat" xml:space="preserve"><value>Refused to delete directory or non-regular file: {0}</value></data>
+  <data name="Policy_Error_OutsideProgramDirFormat" xml:space="preserve"><value>Write outside program directory is blocked by security policy: {0}</value></data>
+  <data name="Policy_Error_ReparsePointFormat" xml:space="preserve"><value>Reparse point / symbolic link path is rejected: {0}</value></data>
+  <data name="Policy_Error_Sha256Mismatch" xml:space="preserve"><value>Corrupted file: SHA-256 verification failed.</value></data>
+  <data name="Policy_Error_SizeMismatchFormat" xml:space="preserve"><value>File size mismatch: expected {0} bytes, got {1} bytes.</value></data>
+  <data name="Queue_Col_DeviceFamily" xml:space="preserve"><value>Devices</value></data>
+  <data name="Queue_Col_MinOs" xml:space="preserve"><value>Min iOS</value></data>
+  <data name="Queue_Col_Name" xml:space="preserve"><value>Name</value></data>
+  <data name="Queue_Col_Note" xml:space="preserve"><value>Note</value></data>
+  <data name="Queue_Col_Size" xml:space="preserve"><value>Size</value></data>
+  <data name="Queue_Col_Source" xml:space="preserve"><value>Source</value></data>
+  <data name="Queue_Col_Status" xml:space="preserve"><value>Status</value></data>
+  <data name="Queue_Col_TargetPath" xml:space="preserve"><value>Target Path</value></data>
+  <data name="Queue_Col_Version" xml:space="preserve"><value>Version</value></data>
+  <data name="Queue_Note_Suspended" xml:space="preserve"><value>Queue suspended</value></data>
+  <data name="Queue_Note_Waiting" xml:space="preserve"><value>Queued</value></data>
+  <data name="Queue_Status_Cancelled" xml:space="preserve"><value>Cancelled</value></data>
+  <data name="Queue_Status_Downloading" xml:space="preserve"><value>Downloading</value></data>
+  <data name="Queue_Status_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="Queue_Status_Importing" xml:space="preserve"><value>Importing</value></data>
+  <data name="Queue_Status_Paused" xml:space="preserve"><value>Paused</value></data>
+  <data name="Queue_Status_Pending" xml:space="preserve"><value>Pending</value></data>
+  <data name="Queue_Status_Succeeded" xml:space="preserve"><value>Succeeded</value></data>
+  <data name="Queue_Status_Verifying" xml:space="preserve"><value>Verifying</value></data>
+  <data name="Queue_SummaryFormat" xml:space="preserve"><value>{0} queued · {1} active · {2} done · {3} failed</value></data>
+  <data name="Status_SourceLinkInvalid" xml:space="preserve"><value>Only http/https links can be opened.</value></data>
+  <data name="Backups_Value_Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="Backups_Value_No" xml:space="preserve"><value>No</value></data>
+  <data name="Main_DeviceApps_VersionUnknown" xml:space="preserve"><value>Version unknown</value></data>
+  <data name="Backups_Error_NoDevice" xml:space="preserve"><value>No device selected.</value></data>
+  <data name="Backups_Error_DeviceBusy" xml:space="preserve"><value>The device queue is currently running. Wait for it to finish before starting a backup, restore, or extraction.</value></data>
+  <data name="Backups_Error_DeviceOffline" xml:space="preserve"><value>Device is offline or disconnected.</value></data>
+  <data name="Backups_Error_MissingPathInfo" xml:space="preserve"><value>Unable to locate app Bundle/Container path from device.</value></data>
+  <data name="Backups_Error_BackupFailedFormat" xml:space="preserve"><value>Backup failed: {0}</value></data>
+  <data name="Backups_Error_Afc2Missing" xml:space="preserve"><value>AFC2 is not installed on this device. On iOS 8.4+, jailbreak and install AFC2 to use backup, restore, or IPA extraction.</value></data>
+  <data name="Backups_Error_BundleMismatchFormat" xml:space="preserve"><value>BundleId mismatch: {0}</value></data>
+  <data name="Backups_Error_RestoreFailedFormat" xml:space="preserve"><value>Restore failed: {0}</value></data>
+  <data name="Backups_Error_VersionDowngradeRejected" xml:space="preserve"><value>Version downgrade rejected: allowDowngrade is false.</value></data>
+  <data name="Backups_Error_ExtractFailedFormat" xml:space="preserve"><value>IPA extraction failed: {0}</value></data>
+  <data name="Backups_Error_IdentityMismatch" xml:space="preserve"><value>Device identity changed. Operation aborted for safety.</value></data>
+  <data name="Backups_Error_AppNotInstalledFormat" xml:space="preserve"><value>App {0} is not installed on the target device.</value></data>
+  <data name="Shsh_K001" xml:space="preserve"><value>Request timed out: no response, or this machine cannot reach cydia.saurik.com</value></data>
+  <data name="Shsh_K002" xml:space="preserve"><value>Network error: </value></data>
+  <data name="Shsh_K003" xml:space="preserve"><value>This record lacks build / chip / board and cannot be downloaded</value></data>
+  <data name="Shsh_K004" xml:space="preserve"><value>Failed to fetch BuildManifest (HTTP {0})</value></data>
+  <data name="Shsh_K005" xml:space="preserve"><value>BuildManifest request timed out</value></data>
+  <data name="Shsh_K006" xml:space="preserve"><value>Cydia TSS request timed out</value></data>
+  <data name="Shsh_K007" xml:space="preserve"><value>Cydia TSS returned HTTP {0} {1}</value></data>
+  <data name="Shsh_K008" xml:space="preserve"><value>No plist content found in the response</value></data>
+  <data name="Shsh_K009" xml:space="preserve"><value>The returned plist has no valid APTicket; not a usable SHSH backup</value></data>
+  <data name="Shsh_K010" xml:space="preserve"><value>Cydia returned STATUS={0}</value></data>
+  <data name="Shsh_K011" xml:space="preserve"><value>Cydia rejected the request</value></data>
+  <data name="Shsh_K012" xml:space="preserve"><value>Server returned empty content</value></data>
+  <data name="Shsh_K013" xml:space="preserve"><value>Response is not a JSON array</value></data>
+  <data name="Shsh_K014" xml:space="preserve"><value>Response is not JSON; it may have been blocked by rate limiting or a gateway: </value></data>
+  <data name="Shsh_K015" xml:space="preserve"><value>3.5-inch</value></data>
+  <data name="Shsh_K016" xml:space="preserve"><value>4-inch</value></data>
+  <data name="Shsh_K017" xml:space="preserve"><value>iPhone SE (1st generation)</value></data>
+  <data name="Shsh_K018" xml:space="preserve"><value>4.7-inch</value></data>
+  <data name="Shsh_K019" xml:space="preserve"><value>iPhone SE (2nd generation)</value></data>
+  <data name="Shsh_K020" xml:space="preserve"><value>iPhone SE (3rd generation)</value></data>
+  <data name="Shsh_K021" xml:space="preserve"><value>5.5-inch</value></data>
+  <data name="Shsh_K022" xml:space="preserve"><value>iPad mini 1 Cellular (China mainland)</value></data>
+  <data name="Shsh_K023" xml:space="preserve"><value>iPad 4 Cellular (China mainland)</value></data>
+  <data name="Shsh_K024" xml:space="preserve"><value>iPod touch (1st generation)</value></data>
+  <data name="Shsh_K025" xml:space="preserve"><value>iPod touch (2nd generation)</value></data>
+  <data name="Shsh_K026" xml:space="preserve"><value>iPod touch (3rd generation)</value></data>
+  <data name="Shsh_K027" xml:space="preserve"><value>iPod touch (4th generation)</value></data>
+  <data name="Shsh_K028" xml:space="preserve"><value>iPod touch (5th generation)</value></data>
+  <data name="Shsh_K029" xml:space="preserve"><value>iPod touch (6th generation)</value></data>
+  <data name="Shsh_K030" xml:space="preserve"><value>iPod touch (7th generation)</value></data>
+  <data name="Shsh_K031" xml:space="preserve"><value>ECID cannot be empty</value></data>
+  <data name="Shsh_K032" xml:space="preserve"><value>ECID is out of 64-bit range</value></data>
+  <data name="Shsh_K033" xml:space="preserve"><value>Hex ECID accepts at most 16 digits, or 64 bits; decimal ECIDs can be pasted directly and are auto-detected from 13 digits</value></data>
+  <data name="Shsh_K034" xml:space="preserve"><value>ECID contains non-hex characters</value></data>
+  <data name="Shsh_K035" xml:space="preserve"><value>ECID cannot be 0</value></data>
+  <data name="Shsh_K036" xml:space="preserve"><value>Request timed out: no response, or this machine cannot reach i4tool2.i4.cn</value></data>
+  <data name="Shsh_K037" xml:space="preserve"><value>The shsh2 file has no APNonce, the ticket's BNCH field, so it cannot be uploaded</value></data>
+  <data name="Shsh_K038" xml:space="preserve"><value>Server accepted this backup</value></data>
+  <data name="Shsh_K039" xml:space="preserve"><value>Server rejected this backup: format or content may be invalid, the version may be unsupported, or rate limiting was triggered</value></data>
+  <data name="Shsh_K040" xml:space="preserve"><value>Upload timed out</value></data>
+  <data name="Shsh_K041" xml:space="preserve"><value>Server returned empty content (HTTP {0})</value></data>
+  <data name="Shsh_K042" xml:space="preserve"><value>HTTP {0} {1} ({2} bytes)</value></data>
+  <data name="Shsh_K043" xml:space="preserve"><value>Download timed out: no response, or this machine cannot reach i4tool2.i4.cn</value></data>
+  <data name="Shsh_K044" xml:space="preserve"><value>Response is not a JSON object ({0})</value></data>
+  <data name="Shsh_K045" xml:space="preserve"><value>Server did not return shsh content</value></data>
+  <data name="Shsh_K046" xml:space="preserve"><value>Response is not valid JSON</value></data>
+  <data name="Shsh_K047" xml:space="preserve"><value>Server returned code={0}</value></data>
+  <data name="Shsh_K048" xml:space="preserve"><value>Response is not a JSON object</value></data>
+  <data name="Shsh_K049" xml:space="preserve"><value>Server returned success=true but no backup records</value></data>
+  <data name="Shsh_K050" xml:space="preserve"><value>Server returned success=false; signature or parameters were rejected</value></data>
+  <data name="Shsh_K051" xml:space="preserve"><value>Response has no list field</value></data>
+  <data name="Shsh_K052" xml:space="preserve"><value>{0} {1}: save failed {2}</value></data>
+  <data name="Shsh_K053" xml:space="preserve"><value>ECID not found</value></data>
+  <data name="Shsh_K054" xml:space="preserve"><value>Product type not recognized: filename must contain a ProductType such as iPhone14,5</value></data>
+  <data name="Shsh_K055" xml:space="preserve"><value>iOS version not recognized: filename must contain a version such as 17.6-21G5052e</value></data>
+  <data name="Shsh_K056" xml:space="preserve"><value>Not a recognizable SHSH file</value></data>
+  <data name="Shsh_K057" xml:space="preserve"><value>Product type not recognized; select one in Model / ProductType above and retry</value></data>
+  <data name="Shsh_K058" xml:space="preserve"><value>iOS version not recognized</value></data>
+  <data name="Shsh_K059" xml:space="preserve"><value>shsh2 is missing APNonce</value></data>
+  <data name="Shsh_K060" xml:space="preserve"><value>{0}: more than {1} files, truncated; choose a smaller folder</value></data>
+  <data name="Shsh_K061" xml:space="preserve"><value>{0}: network path unreachable; check the share name, credentials, or network</value></data>
+  <data name="Shsh_K062" xml:space="preserve"><value>{0}: file not found</value></data>
+  <data name="Shsh_K063" xml:space="preserve"><value>{0}: no .shsh / .shsh2 / .plist in this folder</value></data>
+  <data name="Shsh_K064" xml:space="preserve"><value>{0}: cannot read folder ({1})</value></data>
+  <data name="Shsh_K180" xml:space="preserve"><value>{0} - {1} ({2})</value></data>
+  <data name="Shsh_K181" xml:space="preserve"><value>{0} {1}: {2}</value></data>
+  <data name="Shsh_K182" xml:space="preserve"><value>{0} {1}: {2}</value></data>
+  <data name="Shsh_K191" xml:space="preserve"><value>Server redirected with HTTP {0}; blocked by security policy</value></data>
+  <data name="Cli_Cmd_Backup" xml:space="preserve"><value>Back up, restore, or extract app data via AFC2.</value></data>
+  <data name="Cli_Cmd_Backup_Export" xml:space="preserve"><value>Back up an installed app's sandbox data to a local backup directory.</value></data>
+  <data name="Cli_Cmd_Backup_Restore" xml:space="preserve"><value>Restore an app backup to a matching device app.</value></data>
+  <data name="Cli_Cmd_Backup_ExtractIpa" xml:space="preserve"><value>Extract an IPA from a device app.</value></data>
+  <data name="Cli_Cmd_Shsh" xml:space="preserve"><value>Query SHSH backups.</value></data>
+  <data name="Cli_Cmd_Shsh_Check" xml:space="preserve"><value>Query available SHSH backups by ECID or device.</value></data>
+  <data name="Cli_Arg_BackupDir" xml:space="preserve"><value>Local app backup directory containing manifest.json.</value></data>
+  <data name="Cli_Opt_BackupOut" xml:space="preserve"><value>Output directory or .ipa file path.</value></data>
+  <data name="Cli_Opt_IncludeCaches" xml:space="preserve"><value>Include Caches directory in the backup.</value></data>
+  <data name="Cli_Opt_Clear" xml:space="preserve"><value>Clear existing app container data before restoring.</value></data>
+  <data name="Cli_Opt_AllowDowngrade" xml:space="preserve"><value>Allow restoring a higher-version backup into an older app.</value></data>
+  <data name="Cli_Opt_NoImport" xml:space="preserve"><value>Do not import the extracted IPA into the library or open library.db.</value></data>
+  <data name="Cli_Opt_Ecid" xml:space="preserve"><value>Device ECID (hex or decimal).</value></data>
+  <data name="Cli_Opt_Model" xml:space="preserve"><value>ProductType model identifier (e.g. iPhone6,1).</value></data>
+  <data name="Cli_Opt_Source" xml:space="preserve"><value>SHSH query source: all, i4, or cydia (default all).</value></data>
+  <data name="Cli_Opt_ShshTimeout" xml:space="preserve"><value>SHSH query timeout in seconds (5-120, default 20).</value></data>
+  <data name="Cli_Cmd_Shell" xml:space="preserve"><value>Start an interactive per-process device session.</value></data>
+  <data name="Shell_Banner" xml:space="preserve"><value>Legacy IPA Manager shell; state lives in process memory only. Type 'help' for commands, 'exit' to quit.</value></data>
+  <data name="Shell_Help" xml:space="preserve"><value>Built-in commands: 
+   list devices | devices         Enumerate online devices as 1..N and refresh the snapshot 
+   select device &lt;n|udid&gt;         Bind default device by snapshot index or UDID 
+   deselect | clear device        Clear the selected device 
+   show | status                  Show the currently selected device 
+   help | ?                       Show this help message 
+   exit | quit                    Exit the shell with code 0 
+ All other lines are passed through to 'lim &lt;args&gt;' with a short-lived context; note that 'device list' does not refresh the 1..N snapshot. 
+ Nested 'shell' is rejected. Explicit --udid overrides only that single command.</value></data>
+  <data name="Shell_NoDeviceSelected" xml:space="preserve"><value>No device selected.</value></data>
+  <data name="Shell_SelectedDevice" xml:space="preserve"><value>Selected device: {1} / iOS {2} [{0}] {3}</value></data>
+  <data name="Shell_Deselected" xml:space="preserve"><value>Cleared selected device.</value></data>
+  <data name="Shell_SelectUsage" xml:space="preserve"><value>Usage: select device &lt;n|udid&gt;</value></data>
+  <data name="Shell_SelectSnapshotEmpty" xml:space="preserve"><value>No device snapshot available. Run 'list devices' first.</value></data>
+  <data name="Shell_SelectIndexOutOfRange" xml:space="preserve"><value>Device index {0} is out of range (1-{1}). Run 'list devices' first.</value></data>
+  <data name="Shell_SelectUnsupportedLegacy" xml:space="preserve"><value>Cannot select unsupported legacy Protocol v1 device: {0}</value></data>
+  <data name="Shell_NestedNotAllowed" xml:space="preserve"><value>Nested 'shell' command is not allowed inside an active shell session.</value></data>
+  <data name="Shell_IdleCtrlCHint" xml:space="preserve"><value>Type 'exit' or 'quit' to leave, or press Ctrl+C again.</value></data>
+  <data name="Shell_DeviceRow" xml:space="preserve"><value>  {0}. {1}  {2}  {3}{4}{5}</value></data>
+  <data name="Shell_IdentityChanged" xml:space="preserve"><value>Selected device {0} disconnected or changed identity; expected {1} / iOS {2}. Re-run 'list devices' and 'select device'.</value></data>
+  <data name="Err_BackupBundleIdRequired" xml:space="preserve"><value>BundleId must not be empty.</value></data>
+  <data name="Err_BackupDirRequired" xml:space="preserve"><value>Backup directory path must not be empty.</value></data>
+  <data name="Err_BackupInvalidPath" xml:space="preserve"><value>Invalid or unsafe backup path: {0}</value></data>
+  <data name="Err_BackupManifestInvalid" xml:space="preserve"><value>Backup manifest.json is missing or invalid: {0}</value></data>
+  <data name="Err_BackupVersionDowngrade" xml:space="preserve"><value>Restore version tier is DowngradeOrMissing: restoring a higher-version backup to an older app. Pass --allow-downgrade to proceed.</value></data>
+  <data name="Err_ShshInvalidSource" xml:space="preserve"><value>Invalid --source '{0}'; expected all, i4, or cydia.</value></data>
+  <data name="Err_ShshInvalidTimeout" xml:space="preserve"><value>Invalid --timeout value: {0}; expected an integer between 5 and 120 seconds.</value></data>
+  <data name="Err_ShshEcidRequired" xml:space="preserve"><value>ECID is required: pass --ecid or --udid with a readable UniqueChipID.</value></data>
+  <data name="Err_ShshModelRequired" xml:space="preserve"><value>--model (ProductType) is required for i4 or all queries when no device model is available.</value></data>
+  <data name="Err_ShshInvalidModel" xml:space="preserve"><value>Unknown --model ProductType '{0}'; it is not in DeviceCatalog.</value></data>
+  <data name="Err_ShshQueryFailed" xml:space="preserve"><value>One or more SHSH query sources failed: {0}</value></data>
+  <data name="Shsh_CydiaSkipped" xml:space="preserve"><value>Cydia SHSH is not available for this model; skipped.</value></data>
+  <data name="Shsh_SkippedValue" xml:space="preserve"><value>skipped</value></data>
+  <data name="Out_DebSyncOkLabel" xml:space="preserve"><value>OK</value></data>
+  <data name="Err_DebDuplicatePackageId" xml:space="preserve"><value>Duplicate package id: {0}</value></data>
+  <data name="ErrDetail_MissingBundleId" xml:space="preserve"><value>missing CFBundleIdentifier</value></data>
+  <data name="Err_InvalidTimeoutPositive" xml:space="preserve">
+    <value>Invalid --timeout value: {0}; expected a positive integer.</value>
+  </data>
+  <data name="Err_BackupNotFound" xml:space="preserve">
+    <value>Backup directory not found: {0}.</value>
+  </data>
+  <data name="Out_DebSearchIndexMissing" xml:space="preserve">
+    <value>Local DEB index not found. Run 'lim deb sync' first.</value>
+  </data>
+  <data name="Err_ParseRequiredCommand" xml:space="preserve">
+    <value>Required subcommand was not provided.</value>
+  </data>
+  <data name="Err_ParseMissingArgument" xml:space="preserve">
+    <value>Missing required argument for '{0}'.</value>
+  </data>
+  <data name="Err_ParseUnrecognizedToken" xml:space="preserve">
+    <value>Unrecognized command or option '{0}'.</value>
+  </data>
+  <data name="Err_ParseHint" xml:space="preserve">
+    <value>Run 'lim {0}--help' for usage.</value>
+  </data>
+  <data name="Lbl_Yes" xml:space="preserve">
+    <value>yes</value>
+  </data>
+  <data name="Lbl_No" xml:space="preserve">
+    <value>no</value>
+  </data>
+  <data name="Shell_UnknownCommandHint" xml:space="preserve">
+    <value>Type 'help' for built-in commands and passthrough usage.</value>
+  </data>
+  <data name="Ipa_Warning_NoIconCandidates" xml:space="preserve">
+    <value>No usable icon candidates found</value>
+  </data>
+  <data name="Cli_Opt_DryRun" xml:space="preserve">
+    <value>Validate inputs and print the planned actions without making changes</value>
+  </data>
+  <data name="Cli_Cmd_Device_Env" xml:space="preserve">
+    <value>Detect AFC2, OpenSSH, and AppSync status on a device</value>
+  </data>
+  <data name="Cli_Cmd_Device_Shutdown" xml:space="preserve">
+    <value>Power off a device</value>
+  </data>
+  <data name="Cli_Cmd_Device_Sleep" xml:space="preserve">
+    <value>Put a device to sleep</value>
+  </data>
+  <data name="Cli_Cmd_Device_Rename" xml:space="preserve">
+    <value>Rename a device</value>
+  </data>
+  <data name="Cli_Arg_DeviceName" xml:space="preserve">
+    <value>New device name</value>
+  </data>
+  <data name="Cli_Cmd_Device_Ssh" xml:space="preserve">
+    <value>Open an SSH terminal window for a device</value>
+  </data>
+  <data name="Cli_Cmd_Afc" xml:space="preserve">
+    <value>Browse and export files over AFC/AFC2/HouseArrest</value>
+  </data>
+  <data name="Cli_Cmd_Afc_Ls" xml:space="preserve">
+    <value>List files and directories on a device</value>
+  </data>
+  <data name="Cli_Cmd_Afc_Pull" xml:space="preserve">
+    <value>Export a file or directory from a device to a local directory</value>
+  </data>
+  <data name="Cli_Arg_RemotePath" xml:space="preserve">
+    <value>Remote path on the device</value>
+  </data>
+  <data name="Cli_Arg_LocalOutDir" xml:space="preserve">
+    <value>Local output directory</value>
+  </data>
+  <data name="Cli_Opt_AfcMode" xml:space="preserve">
+    <value>AFC channel mode: auto, afc, afc2, or app</value>
+  </data>
+  <data name="Cli_Opt_AfcBundle" xml:space="preserve">
+    <value>App BundleId (required when --mode app)</value>
+  </data>
+  <data name="Cli_Cmd_App_Info" xml:space="preserve">
+    <value>Show detailed metadata for an installed app</value>
+  </data>
+  <data name="Cli_Arg_IpaPaths" xml:space="preserve">
+    <value>One or more IPA file paths</value>
+  </data>
+  <data name="Cli_Arg_BundleIds" xml:space="preserve">
+    <value>One or more app BundleIds</value>
+  </data>
+  <data name="Cli_Opt_FromFile" xml:space="preserve">
+    <value>Read target items from a text file (one per line, # comments ignored)</value>
+  </data>
+  <data name="Cli_Opt_ContinueOnError" xml:space="preserve">
+    <value>Continue processing remaining targets after an item fails</value>
+  </data>
+  <data name="Cli_Opt_StateFile" xml:space="preserve">
+    <value>JSON state file for atomic batch progress and resume</value>
+  </data>
+  <data name="Cli_Cmd_Lib_Roots_Enable" xml:space="preserve">
+    <value>Enable a library scan root by directory path or ID</value>
+  </data>
+  <data name="Cli_Cmd_Lib_Roots_Disable" xml:space="preserve">
+    <value>Disable a library scan root by directory path or ID</value>
+  </data>
+  <data name="Cli_Arg_DirOrId" xml:space="preserve">
+    <value>Scan root directory path or numeric ID</value>
+  </data>
+  <data name="Cli_Cmd_Backup_List" xml:space="preserve">
+    <value>List local app backups</value>
+  </data>
+  <data name="Cli_Cmd_Backup_Delete" xml:space="preserve">
+    <value>Delete a local app backup directory</value>
+  </data>
+  <data name="Cli_Opt_BackupAll" xml:space="preserve">
+    <value>Back up all user-installed apps on the device</value>
+  </data>
+  <data name="Cli_Opt_IncludeIpa" xml:space="preserve">
+    <value>Also extract IPA files during batch backup</value>
+  </data>
+  <data name="Cli_Opt_SkipMatchingIpa" xml:space="preserve">
+    <value>Skip IPA extraction when an exact 6-field match exists in the library</value>
+  </data>
+  <data name="Cli_Opt_BackupBundleFilter" xml:space="preserve">
+    <value>Filter backups by BundleId</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo" xml:space="preserve">
+    <value>Manage APT/Cydia repository sources</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo_List" xml:space="preserve">
+    <value>List configured repositories</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo_Add" xml:space="preserve">
+    <value>Add a new repository</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo_Remove" xml:space="preserve">
+    <value>Remove a repository by name</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo_Enable" xml:space="preserve">
+    <value>Enable a repository by name</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo_Disable" xml:space="preserve">
+    <value>Disable a repository by name</value>
+  </data>
+  <data name="Cli_Arg_RepoName" xml:space="preserve">
+    <value>Repository name</value>
+  </data>
+  <data name="Cli_Arg_RepoUrl" xml:space="preserve">
+    <value>Repository base URL (http or https)</value>
+  </data>
+  <data name="Cli_Opt_RepoSuite" xml:space="preserve">
+    <value>Distribution suite (required unless --flat)</value>
+  </data>
+  <data name="Cli_Opt_RepoComponent" xml:space="preserve">
+    <value>Repository component (required unless --flat)</value>
+  </data>
+  <data name="Cli_Opt_RepoFlat" xml:space="preserve">
+    <value>Treat repository as flat APT layout</value>
+  </data>
+  <data name="Cli_Opt_RepoPriority" xml:space="preserve">
+    <value>Repository priority integer (default 0)</value>
+  </data>
+  <data name="Cli_Cmd_Index_Sources" xml:space="preserve">
+    <value>List download sources for an index entry</value>
+  </data>
+  <data name="Cli_Arg_IndexEntryId" xml:space="preserve">
+    <value>Index entry ID</value>
+  </data>
+  <data name="Cli_Cmd_History" xml:space="preserve">
+    <value>Inspect or clear local CLI execution history</value>
+  </data>
+  <data name="Cli_Cmd_History_List" xml:space="preserve">
+    <value>List recent CLI execution records</value>
+  </data>
+  <data name="Cli_Cmd_History_Show" xml:space="preserve">
+    <value>Show a single CLI history record by ID or unique prefix</value>
+  </data>
+  <data name="Cli_Cmd_History_Clear" xml:space="preserve">
+    <value>Clear the local CLI history file</value>
+  </data>
+  <data name="Cli_Arg_HistoryId" xml:space="preserve">
+    <value>History entry ID or unique prefix</value>
+  </data>
+  <data name="Cli_Opt_HistoryCommand" xml:space="preserve">
+    <value>Filter history by command name</value>
+  </data>
+  <data name="Cli_Opt_HistoryOk" xml:space="preserve">
+    <value>Show only succeeded entries</value>
+  </data>
+  <data name="Cli_Opt_HistoryFailed" xml:space="preserve">
+    <value>Show only failed entries</value>
+  </data>
+  <data name="Cli_Opt_HistoryLimit" xml:space="preserve">
+    <value>Maximum number of history entries to return</value>
+  </data>
+  <data name="Cli_Cmd_Deb_PackTar" xml:space="preserve">
+    <value>Pack local .deb files into a Cydia AutoInstall sshdeb.tar archive (overwrites existing file)</value>
+  </data>
+  <data name="Cli_Arg_DebPackTarFiles" xml:space="preserve">
+    <value>One or more local .deb file paths</value>
+  </data>
+  <data name="Cli_Opt_DebPackTarOut" xml:space="preserve">
+    <value>Output tar path (defaults to &lt;cydownload&gt;\sshdeb.tar)</value>
+  </data>
+  <data name="Cli_Arg_AppleId" xml:space="preserve">
+    <value>Apple ID account identifier</value>
+  </data>
+  <data name="Cli_Arg_DebExportItems" xml:space="preserve">
+    <value>One or more package IDs or CyDownload group names</value>
+  </data>
+  <data name="Cli_Arg_GroupName" xml:space="preserve">
+    <value>Group name</value>
+  </data>
+  <data name="Cli_Arg_GroupNameOrId" xml:space="preserve">
+    <value>Group name, ID, or 1-based index</value>
+  </data>
+  <data name="Cli_Arg_GroupRemoveItems" xml:space="preserve">
+    <value>Library package IDs, 1-based member indices, bundle IDs, or file paths</value>
+  </data>
+  <data name="Cli_Arg_LibIds" xml:space="preserve">
+    <value>One or more library package IDs</value>
+  </data>
+  <data name="Cli_Cmd_Deb_CleanCache" xml:space="preserve">
+    <value>Remove unreferenced archive.db / pool cache entries and orphan files</value>
+  </data>
+  <data name="Cli_Cmd_Deb_ExportAutoInstall" xml:space="preserve">
+    <value>Export packages or groups in AutoInstall topological order</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group" xml:space="preserve">
+    <value>Manage CyDownload plugin groups</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_Add" xml:space="preserve">
+    <value>Add package IDs to a plugin group</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_Create" xml:space="preserve">
+    <value>Create a plugin group</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_Delete" xml:space="preserve">
+    <value>Delete a plugin group</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_List" xml:space="preserve">
+    <value>List plugin groups</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_Remove" xml:space="preserve">
+    <value>Remove package IDs from a plugin group</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_Show" xml:space="preserve">
+    <value>Show members of a plugin group</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Installed" xml:space="preserve">
+    <value>List packages installed on the device via dpkg status</value>
+  </data>
+  <data name="Cli_Cmd_Group" xml:space="preserve">
+    <value>Manage library app groups and group installs</value>
+  </data>
+  <data name="Cli_Cmd_Group_Add" xml:space="preserve">
+    <value>Add library packages to a group</value>
+  </data>
+  <data name="Cli_Cmd_Group_Create" xml:space="preserve">
+    <value>Create a library group</value>
+  </data>
+  <data name="Cli_Cmd_Group_Delete" xml:space="preserve">
+    <value>Delete a library group</value>
+  </data>
+  <data name="Cli_Cmd_Group_ExportFromDevice" xml:space="preserve">
+    <value>Export installed device apps matching the library into a group</value>
+  </data>
+  <data name="Cli_Cmd_Group_Install" xml:space="preserve">
+    <value>Install all existing library packages in a group</value>
+  </data>
+  <data name="Cli_Cmd_Group_List" xml:space="preserve">
+    <value>List all library groups</value>
+  </data>
+  <data name="Cli_Cmd_Group_Remove" xml:space="preserve">
+    <value>Remove items from a library group</value>
+  </data>
+  <data name="Cli_Cmd_Group_Show" xml:space="preserve">
+    <value>Show members of a library group</value>
+  </data>
+  <data name="Cli_Cmd_Lib_AppleId" xml:space="preserve">
+    <value>Manage encrypted Apple ID vault for purchased matching</value>
+  </data>
+  <data name="Cli_Cmd_Lib_AppleId_Add" xml:space="preserve">
+    <value>Add an Apple ID to the encrypted vault</value>
+  </data>
+  <data name="Cli_Cmd_Lib_AppleId_Clear" xml:space="preserve">
+    <value>Clear all Apple IDs from the encrypted vault</value>
+  </data>
+  <data name="Cli_Cmd_Lib_AppleId_List" xml:space="preserve">
+    <value>List configured Apple IDs (masked by default)</value>
+  </data>
+  <data name="Cli_Cmd_Lib_AppleId_Remove" xml:space="preserve">
+    <value>Remove an Apple ID from the encrypted vault</value>
+  </data>
+  <data name="Cli_Cmd_Lib_CheckDb" xml:space="preserve">
+    <value>Run SQLite quick_check on library.db (read-only)</value>
+  </data>
+  <data name="Cli_Cmd_Lib_CleanIcons" xml:space="preserve">
+    <value>Evict unreferenced icons from icons.db</value>
+  </data>
+  <data name="Cli_Cmd_Lib_Dedup" xml:space="preserve">
+    <value>Detect duplicate package groups (read-only)</value>
+  </data>
+  <data name="Cli_Cmd_Lib_PruneMissing" xml:space="preserve">
+    <value>Remove library records marked ExistsFlag=0</value>
+  </data>
+  <data name="Cli_Cmd_Lib_Remove" xml:space="preserve">
+    <value>Remove library records (optionally delete disk files with safety guard)</value>
+  </data>
+  <data name="Cli_Cmd_Lib_Stats" xml:space="preserve">
+    <value>Show library package counts and disk usage breakdown</value>
+  </data>
+  <data name="Cli_Opt_AppSort" xml:space="preserve">
+    <value>Sort installed apps (name|bundle|size|data-size)</value>
+  </data>
+  <data name="Cli_Opt_AppleIdReveal" xml:space="preserve">
+    <value>Reveal unmasked Apple IDs in stdout only</value>
+  </data>
+  <data name="Cli_Opt_GroupNote" xml:space="preserve">
+    <value>Optional group note</value>
+  </data>
+  <data name="Cli_Opt_GroupReplace" xml:space="preserve">
+    <value>Replace an existing group of the same name</value>
+  </data>
+  <data name="Cli_Opt_InLibrary" xml:space="preserve">
+    <value>Show only apps matching the local library</value>
+  </data>
+  <data name="Cli_Opt_LibDedupBy" xml:space="preserve">
+    <value>Duplicate grouping key (bundle|bundle-version)</value>
+  </data>
+  <data name="Cli_Opt_LibDeleteFile" xml:space="preserve">
+    <value>Also delete the IPA file on disk after path safety checks</value>
+  </data>
+  <data name="Cli_Opt_LibFilterArch" xml:space="preserve">
+    <value>Filter by architecture (v6|v7|v7f|v7s|arm64|unknown)</value>
+  </data>
+  <data name="Cli_Opt_LibFilterCrypt" xml:space="preserve">
+    <value>Filter by encryption state (encrypted|decrypted|unencrypted|mixed|unknown)</value>
+  </data>
+  <data name="Cli_Opt_LibFilterDevice" xml:space="preserve">
+    <value>Filter by device family (iphone|ipad|universal)</value>
+  </data>
+  <data name="Cli_Opt_LibFilterExcludeMissing" xml:space="preserve">
+    <value>Exclude missing records (default behavior)</value>
+  </data>
+  <data name="Cli_Opt_LibFilterMinOs" xml:space="preserve">
+    <value>Filter packages supporting iOS version &lt;= value</value>
+  </data>
+  <data name="Cli_Opt_LibFilterMissing" xml:space="preserve">
+    <value>Show only missing records (ExistsFlag=0)</value>
+  </data>
+  <data name="Cli_Opt_LibFilterOrigin" xml:space="preserve">
+    <value>Filter by origin (original|resigned|decrypted|unknown)</value>
+  </data>
+  <data name="Cli_Opt_LibFilterRoot" xml:space="preserve">
+    <value>Filter by scan root directory or ID</value>
+  </data>
+  <data name="Cli_Opt_NotInLibrary" xml:space="preserve">
+    <value>Show only apps not matched in the local library</value>
+  </data>
+  <data name="Cli_Opt_Purchased" xml:space="preserve">
+    <value>Show only packages matching my Apple IDs in appleid.vault</value>
+  </data>
+  <data name="Err_AppListLibraryFlagsConflict" xml:space="preserve">
+    <value>Cannot specify both --in-library and --not-in-library.</value>
+  </data>
+  <data name="Err_AppleIdDecryptFailed" xml:space="preserve">
+    <value>Failed to decrypt appleid.vault (account or machine mismatch); treating as empty.</value>
+  </data>
+  <data name="Err_AppleIdNotFound" xml:space="preserve">
+    <value>Apple ID not found in vault: {0}</value>
+  </data>
+  <data name="Err_AppleIdSaveFailed" xml:space="preserve">
+    <value>Failed to save encrypted appleid.vault.</value>
+  </data>
+  <data name="Err_AppleIdVaultEmpty" xml:space="preserve">
+    <value>No Apple IDs configured in appleid.vault. Run "lim lib appleid add &lt;id&gt;" first.</value>
+  </data>
+  <data name="Err_DebGroupInvalidName" xml:space="preserve">
+    <value>Invalid plugin group name "{0}" ({1}).</value>
+  </data>
+  <data name="Err_DebGroupNotFound" xml:space="preserve">
+    <value>Plugin group not found: {0}</value>
+  </data>
+  <data name="Err_DebInstalledFailed" xml:space="preserve">
+    <value>Failed to read installed packages from device: {0}</value>
+  </data>
+  <data name="Err_GroupAlreadyExists" xml:space="preserve">
+    <value>Group already exists: {0}</value>
+  </data>
+  <data name="Err_GroupExportNoMatches" xml:space="preserve">
+    <value>No installed device apps matched the local library ({0} unmatched).</value>
+  </data>
+  <data name="Err_GroupNotFound" xml:space="preserve">
+    <value>Group not found: {0}</value>
+  </data>
+  <data name="Err_GroupReservedName" xml:space="preserve">
+    <value>Group name is reserved: {0}</value>
+  </data>
+  <data name="Err_GroupSaveFailed" xml:space="preserve">
+    <value>Failed to save groups.json: {0}</value>
+  </data>
+  <data name="Err_LibDatabaseNotFound" xml:space="preserve">
+    <value>Library database not found: {0}</value>
+  </data>
+  <data name="Err_LibListMissingFlagsConflict" xml:space="preserve">
+    <value>Cannot specify both --missing and --exclude-missing.</value>
+  </data>
+  <data name="Lbl_CryptStatus" xml:space="preserve">
+    <value>Encryption</value>
+  </data>
+  <data name="Lbl_Note" xml:space="preserve">
+    <value>Note</value>
+  </data>
+  <data name="Out_AppleIdAdded" xml:space="preserve">
+    <value>Added Apple ID {0} (total: {1}).</value>
+  </data>
+  <data name="Out_AppleIdCleared" xml:space="preserve">
+    <value>Cleared {0} Apple ID(s) from vault.</value>
+  </data>
+  <data name="Out_AppleIdCount" xml:space="preserve">
+    <value>Total Apple IDs: {0}</value>
+  </data>
+  <data name="Out_AppleIdEmpty" xml:space="preserve">
+    <value>No Apple IDs configured.</value>
+  </data>
+  <data name="Out_AppleIdRemoved" xml:space="preserve">
+    <value>Removed Apple ID {0} (remaining: {1}).</value>
+  </data>
+  <data name="Out_DebCleanedCache" xml:space="preserve">
+    <value>Cleaned cache: rows={0}, files={1}, freed={2}, failed={3}.</value>
+  </data>
+  <data name="Out_DebExportedAutoInstall" xml:space="preserve">
+    <value>Exported {0} package(s) to {1}.</value>
+  </data>
+  <data name="Out_DebGroupAdded" xml:space="preserve">
+    <value>Group "{0}": added {1}, total {2}.</value>
+  </data>
+  <data name="Out_DebGroupCreated" xml:space="preserve">
+    <value>Created plugin group: {0}</value>
+  </data>
+  <data name="Out_DebGroupDeleted" xml:space="preserve">
+    <value>Deleted plugin group: {0}</value>
+  </data>
+  <data name="Out_DebGroupRemoved" xml:space="preserve">
+    <value>Group "{0}": removed {1}, total {2}.</value>
+  </data>
+  <data name="Out_DebGroupsCount" xml:space="preserve">
+    <value>Total plugin groups: {0}</value>
+  </data>
+  <data name="Out_DebGroupsEmpty" xml:space="preserve">
+    <value>No plugin groups.</value>
+  </data>
+  <data name="Out_DebInstalledCount" xml:space="preserve">
+    <value>Total installed packages: {0}</value>
+  </data>
+  <data name="Out_DebInstalledEmpty" xml:space="preserve">
+    <value>No installed packages reported.</value>
+  </data>
+  <data name="Out_GroupAdded" xml:space="preserve">
+    <value>Group "{0}": added {1}, total {2}.</value>
+  </data>
+  <data name="Out_GroupCreated" xml:space="preserve">
+    <value>Created group [{0}] {1}.</value>
+  </data>
+  <data name="Out_GroupDeleted" xml:space="preserve">
+    <value>Deleted group [{0}] {1}.</value>
+  </data>
+  <data name="Out_GroupExported" xml:space="preserve">
+    <value>Exported group "{0}": matched {1}, unmatched {2}.</value>
+  </data>
+  <data name="Out_GroupInstallEmpty" xml:space="preserve">
+    <value>Group "{0}" has no installable packages (skipped missing: {1}).</value>
+  </data>
+  <data name="Out_GroupLine" xml:space="preserve">
+    <value>[{0}] {1}  ({2} items){3}</value>
+  </data>
+  <data name="Out_GroupRemoved" xml:space="preserve">
+    <value>Group "{0}": removed {1}, total {2}.</value>
+  </data>
+  <data name="Out_GroupShowHeader" xml:space="preserve">
+    <value>[{0}] {1}  total={2}, existing={3}, missing={4}</value>
+  </data>
+  <data name="Out_GroupsCount" xml:space="preserve">
+    <value>Total groups: {0}</value>
+  </data>
+  <data name="Out_GroupsEmpty" xml:space="preserve">
+    <value>No groups.</value>
+  </data>
+  <data name="Out_LibCheckDb" xml:space="preserve">
+    <value>library.db quick_check: {0} ({1})</value>
+  </data>
+  <data name="Out_LibCleanedIcons" xml:space="preserve">
+    <value>Evicted {0} unreferenced icon(s), freed {1} (remaining: {2}).</value>
+  </data>
+  <data name="Out_LibDedupEmpty" xml:space="preserve">
+    <value>No duplicate package groups found.</value>
+  </data>
+  <data name="Out_LibDedupSummary" xml:space="preserve">
+    <value>Duplicate groups: {0}, extra files: {1}, reclaimable: {2}.</value>
+  </data>
+  <data name="Out_LibPruned" xml:space="preserve">
+    <value>Removed {0} missing library record(s).</value>
+  </data>
+  <data name="Out_LibRemoved" xml:space="preserve">
+    <value>Removed {0} record(s), deleted {1} file(s), failed {2}.</value>
+  </data>
+  <data name="Out_LibStatsSummary" xml:space="preserve">
+    <value>Total={0} (online={1}, missing={2}), uniqueBundles={3}, fileSize={4}, appSize={5}</value>
+  </data>
+</root>

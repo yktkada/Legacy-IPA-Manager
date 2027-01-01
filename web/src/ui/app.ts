@@ -117,6 +117,8 @@ export class CyDownloadApp {
   private groupDuplicates = true;
   private loading = true;
   private loadError: string | null = null;
+  private failedRepos: string[] = [];
+  private loadGeneration = 0;
 
   private activePkg: PackageRow | null = null;
   private queueIds: string[] = [];
@@ -170,6 +172,7 @@ export class CyDownloadApp {
 
   private renderShell(): void {
     document.documentElement.lang = this.lang === 'zh' ? 'zh-CN' : 'en';
+    document.title = `${this.tr('appTitle')} — ${this.tr('appSubtitle')}`;
 
     const deviceSelect = el('select', { class: 'select', 'aria-label': this.tr('targetDevice') });
     this.deviceSelect = deviceSelect;
@@ -304,6 +307,7 @@ export class CyDownloadApp {
     this.root.replaceChildren(shell);
 
     this.updateStatusText();
+    this.renderPartialRetryButton();
     this.renderDetails();
     this.renderQueue();
   }
@@ -332,36 +336,54 @@ export class CyDownloadApp {
   }
 
   private async loadBuiltInIndex(): Promise<void> {
+    const gen = ++this.loadGeneration;
     this.loading = true;
     this.loadError = null;
+    this.failedRepos = [];
     this.updateStatusText();
     try {
       const manifest = await loadManifest('./data');
-      // Load smaller repos first so user sees packages immediately
+      if (gen !== this.loadGeneration) return;
+
       const entries = [...manifest.repos].sort((a, b) => (a.bytes ?? 0) - (b.bytes ?? 0));
+      const results = await Promise.allSettled(entries.map((entry) => loadRepoChunk(entry, './data')));
+      if (gen !== this.loadGeneration) return;
+
       const nextRepos = new Map<string, RepoMeta>();
       // Preserve custom repos if reloading
       for (const [k, v] of this.repos) {
         if (v.custom) nextRepos.set(k, v);
       }
       const nextPackages = this.allPackages.filter((p) => nextRepos.has(p.repo));
+      const failed: string[] = manifest.missingRepos ? [...manifest.missingRepos] : [];
 
-      await Promise.all(
-        entries.map(async (entry) => {
-          const chunk = await loadRepoChunk(entry, './data');
-          nextRepos.set(chunk.meta.name, chunk.meta);
-          for (const pkg of chunk.packages) nextPackages.push(pkg);
-          this.repos = new Map(nextRepos);
-          this.allPackages = [...nextPackages];
-          this.rebuildIndex();
-          this.refreshRepoSelect();
-          this.applyFilter(false);
-        }),
-      );
+      for (let i = 0; i < results.length; i++) {
+        const res = results[i];
+        if (res.status === 'fulfilled') {
+          nextRepos.set(res.value.meta.name, res.value.meta);
+          for (const pkg of res.value.packages) nextPackages.push(pkg);
+        } else {
+          failed.push(entries[i].name);
+        }
+      }
+
+      this.repos = nextRepos;
+      this.allPackages = nextPackages;
+      this.failedRepos = [...new Set(failed)];
       this.loading = false;
-      this.updateStatusText();
+      this.loadError =
+        this.allPackages.length === 0 && this.failedRepos.length > 0
+          ? this.tr('partialLoadWarn', { repos: this.failedRepos.join(', ') })
+          : null;
+
+      // W-4: rebuild index & filter once after all chunks settle (instead of 5x full rebuilds)
+      this.rebuildIndex();
+      this.refreshRepoSelect();
+      this.applyFilter(false);
       if (this.queueIds.length > 0) this.reSolve();
+      this.renderEmptyOrError();
     } catch (err) {
+      if (gen !== this.loadGeneration) return;
       this.loading = false;
       this.loadError = err instanceof Error ? err.message : String(err);
       this.updateStatusText();
@@ -381,18 +403,29 @@ export class CyDownloadApp {
       this.statusEl.textContent = `${this.tr('loadingIndex')} (${this.allPackages.length})`;
       return;
     }
-    if (this.loadError) {
+    if (this.loadError && this.allPackages.length === 0) {
       this.statusEl.textContent = `${this.tr('loadError')}: ${this.loadError}`;
       return;
     }
     const loaded = this.tr('packagesLoaded', { n: this.allPackages.length });
     const showing = this.tr('showingCount', { n: this.filtered.length });
-    this.statusEl.textContent = `${loaded} · ${showing}`;
+    const warn = this.failedRepos.length > 0 ? ` · ${this.tr('partialLoadWarn', { repos: this.failedRepos.join(', ') })}` : '';
+    this.statusEl.textContent = `${loaded} · ${showing}${warn}`;
+  }
+
+  private renderPartialRetryButton(): void {
+    document.querySelector('.partial-retry-btn')?.remove();
+    if (!this.loading && this.allPackages.length > 0 && this.failedRepos.length > 0 && this.statusEl.parentElement) {
+      const retry = el('button', { class: 'btn btn-sm partial-retry-btn', type: 'button' }, [this.tr('retry')]);
+      retry.addEventListener('click', () => void this.loadBuiltInIndex());
+      this.statusEl.parentElement.appendChild(retry);
+    }
   }
 
   private renderEmptyOrError(): void {
     if (!this.vlist) return;
     if (this.loadError && this.allPackages.length === 0) {
+      document.querySelector('.partial-retry-btn')?.remove();
       this.vlist.setItems([], true);
       const box = el('div', { class: 'empty-state' }, [
         el('div', {}, [`${this.tr('loadError')}: ${this.loadError}`]),
@@ -401,7 +434,9 @@ export class CyDownloadApp {
       retry.addEventListener('click', () => void this.loadBuiltInIndex());
       box.appendChild(retry);
       this.listContainer.querySelector('.vlist-viewport')?.replaceChildren(box);
+      return;
     }
+    this.renderPartialRetryButton();
   }
 
   private applyFilter(resetScroll: boolean): void {

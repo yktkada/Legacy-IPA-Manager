@@ -1,3 +1,4 @@
+using IdeviceShared;
 namespace CyDownloadRefresh.ViewModels;
 
 internal enum SearchMatchMode
@@ -34,19 +35,33 @@ internal sealed class BrowseSearchOptions : ObservableObject
         }
     }
 
-    public bool Matches(PackageItemViewModel pkg, string query)
+    internal readonly record struct SearchSnapshot(
+        bool IsName,
+        bool IsPackageId,
+        bool IsSection,
+        bool IsAuthor,
+        bool IsDescription,
+        SearchMatchMode Mode)
     {
-        var anyField = _isName || _isPackageId || _isSection || _isAuthor || _isDescription;
-        if (!anyField)
-            return SearchMatcher.MatchesAny(_mode, query, pkg.DisplayName, pkg.PackageId, pkg.Section, pkg.Author, pkg.Description);
+        public bool Matches(PackageItemViewModel pkg, string query)
+        {
+            var anyField = IsName || IsPackageId || IsSection || IsAuthor || IsDescription;
+            if (!anyField)
+                return SearchMatcher.MatchesAny(Mode, query, pkg.DisplayName, pkg.PackageId, pkg.Section, pkg.Author, pkg.Description);
 
-        if (_isName && SearchMatcher.Matches(_mode, query, pkg.DisplayName)) return true;
-        if (_isPackageId && SearchMatcher.Matches(_mode, query, pkg.PackageId)) return true;
-        if (_isSection && SearchMatcher.Matches(_mode, query, pkg.Section)) return true;
-        if (_isAuthor && SearchMatcher.Matches(_mode, query, pkg.Author)) return true;
-        if (_isDescription && SearchMatcher.Matches(_mode, query, pkg.Description)) return true;
-        return false;
+            if (IsName && SearchMatcher.Matches(Mode, query, pkg.DisplayName)) return true;
+            if (IsPackageId && SearchMatcher.Matches(Mode, query, pkg.PackageId)) return true;
+            if (IsSection && SearchMatcher.Matches(Mode, query, pkg.Section)) return true;
+            if (IsAuthor && SearchMatcher.Matches(Mode, query, pkg.Author)) return true;
+            if (IsDescription && SearchMatcher.Matches(Mode, query, pkg.Description)) return true;
+            return false;
+        }
     }
+
+    public SearchSnapshot CaptureSnapshot() => new(_isName, _isPackageId, _isSection, _isAuthor, _isDescription, _mode);
+
+    public bool Matches(PackageItemViewModel pkg, string query)
+        => CaptureSnapshot().Matches(pkg, query);
 
     private void SetField(ref bool backing, bool value)
     {
@@ -106,22 +121,15 @@ internal sealed class LibrarySearchOptions : ObservableObject
 internal static class SearchMatcher
 {
     public static bool MatchesAny(SearchMatchMode mode, string query, params string?[] fields)
-    {
-        foreach (var field in fields)
-        {
-            if (Matches(mode, query, field)) return true;
-        }
-        return false;
-    }
+        => TextSearchMatcher.MatchesAny(ToSharedMode(mode), query, fields);
 
     public static bool Matches(SearchMatchMode mode, string query, string? candidate)
+        => TextSearchMatcher.Matches(candidate, query, ToSharedMode(mode));
+
+    private static TextSearchMatchMode ToSharedMode(SearchMatchMode mode) => mode switch
     {
-        if (string.IsNullOrEmpty(candidate)) return false;
-        return mode switch
-        {
-            SearchMatchMode.Prefix => candidate.StartsWith(query, StringComparison.OrdinalIgnoreCase),
-            SearchMatchMode.Exact => string.Equals(candidate.Trim(), query, StringComparison.OrdinalIgnoreCase),
-            _ => candidate.Contains(query, StringComparison.OrdinalIgnoreCase),
-        };
-    }
+        SearchMatchMode.Prefix => TextSearchMatchMode.Prefix,
+        SearchMatchMode.Exact => TextSearchMatchMode.Exact,
+        _ => TextSearchMatchMode.Contains,
+    };
 }

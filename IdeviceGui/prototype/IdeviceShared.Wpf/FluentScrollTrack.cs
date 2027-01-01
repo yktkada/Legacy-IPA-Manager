@@ -54,14 +54,14 @@ public sealed class FluentScrollTrack : Track
             return base.ArrangeOverride(arrangeSize);
 
         // 原生 Track.ArrangeOverride 在初始空列表/无范围时会将 PART_Track.Visibility 写入 Local=Hidden；
-        // 进入自定义 minThumb 分支后必须显式恢复 Visible，否则滚动条将永久隐身且失去命中测试。
-        if (Visibility != Visibility.Visible)
+        // 进入自定义 minThumb 分支后仅在 Hidden 时恢复 Visible，避免覆盖外部/绑定的 Collapsed 状态并触发二次 Arrange。
+        if (Visibility == Visibility.Hidden)
             Visibility = Visibility.Visible;
-        if (Thumb.Visibility != Visibility.Visible)
+        if (Thumb.Visibility == Visibility.Hidden)
             Thumb.Visibility = Visibility.Visible;
-        if (DecreaseRepeatButton is not null && DecreaseRepeatButton.Visibility != Visibility.Visible)
+        if (DecreaseRepeatButton is not null && DecreaseRepeatButton.Visibility == Visibility.Hidden)
             DecreaseRepeatButton.Visibility = Visibility.Visible;
-        if (IncreaseRepeatButton is not null && IncreaseRepeatButton.Visibility != Visibility.Visible)
+        if (IncreaseRepeatButton is not null && IncreaseRepeatButton.Visibility == Visibility.Hidden)
             IncreaseRepeatButton.Visibility = Visibility.Visible;
 
         var thumbLength = effectiveMin;

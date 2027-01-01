@@ -52,6 +52,8 @@ export interface IndexManifest {
   readonly schemaVersion: number;
   readonly generatedAt: string;
   readonly totalPackages: number;
+  readonly partial?: boolean;
+  readonly missingRepos?: readonly string[];
   readonly repos: readonly ManifestRepoEntry[];
 }
 

@@ -173,6 +173,70 @@ public sealed class ScanBatchTests
     }
 
     [Fact]
+    public void 解析版本低于目标常量_普通扫描自动断点补扫_不改user_version()
+    {
+        using var harness = new ScanHarness();
+        harness.Ws.AddIpa("old1.ipa", "com.example.old1");
+        harness.Ws.AddIpa("old2.ipa", "com.example.old2");
+        harness.Scan();
+
+        // 模拟历史库：两行 Ok，但解析版本分别停在 8 与 3（且深字段 AppSize 被清空）；另模拟一行已达标无需重扫。
+        var row1 = harness.Row("old1.ipa");
+        var row2 = harness.Row("old2.ipa");
+        row1.ParseVersion = 8;
+        row1.AppSize = 0;
+        row2.ParseVersion = IpaScanner.CurrentParseVersion;
+        row2.AppSize = 12345;
+        PackageStore.Save(harness.Db, [row1, row2]);
+
+        Assert.Equal(1, PackageStore.CountOutdatedParseVersion(harness.Db, IpaScanner.CurrentParseVersion));
+        var outdatedRoots = PackageStore.GetScanRootIdsWithOutdatedParseVersion(harness.Db, IpaScanner.CurrentParseVersion);
+        Assert.Single(outdatedRoots);
+
+        // 普通扫描（forceReparse=false）：只补扫 old1（断点续扫），跳过已达标的 old2。
+        var rescan = harness.Scan();
+        Assert.Equal(1, rescan.Parsed);
+
+        var after1 = harness.Row("old1.ipa");
+        var after2 = harness.Row("old2.ipa");
+        Assert.Equal(IpaScanner.CurrentParseVersion, after1.ParseVersion);
+        Assert.True(after1.AppSize > 0);
+        Assert.Equal(IpaScanner.CurrentParseVersion, after2.ParseVersion);
+        Assert.Equal(12345, after2.AppSize);
+        Assert.Equal(0, PackageStore.CountOutdatedParseVersion(harness.Db, IpaScanner.CurrentParseVersion));
+
+        // 再次普通扫描：全部已达标，解析 0 行。
+        var third = harness.Scan();
+        Assert.Equal(0, third.Parsed);
+
+        // 缺失行（ExistsFlag=0）即使 ParseVersion 过期也不计入自动补扫。
+        after1.ParseVersion = 3;
+        after1.ExistsFlag = false;
+        PackageStore.Save(harness.Db, [after1]);
+        Assert.Equal(0, PackageStore.CountOutdatedParseVersion(harness.Db, IpaScanner.CurrentParseVersion));
+        Assert.Empty(PackageStore.GetScanRootIdsWithOutdatedParseVersion(harness.Db, IpaScanner.CurrentParseVersion));
+
+        // Failed / Pending 行不计入“解析版本过期”自动补扫，避免损坏包每次启动死循环补扫。
+        after1.ExistsFlag = true;
+        after1.ParseState = ParseStates.Failed;
+        after1.ParseVersion = 1;
+        after2.ParseState = ParseStates.Pending;
+        after2.ParseVersion = 0;
+        PackageStore.Save(harness.Db, [after1, after2]);
+        Assert.Equal(0, PackageStore.CountOutdatedParseVersion(harness.Db, IpaScanner.CurrentParseVersion));
+        Assert.Empty(PackageStore.GetScanRootIdsWithOutdatedParseVersion(harness.Db, IpaScanner.CurrentParseVersion));
+
+        // 已停用扫描根（Enabled=0）即使有旧版本 Ok 行也不计入自动补扫。
+        after1.ParseState = ParseStates.Ok;
+        after1.ParseVersion = 3;
+        PackageStore.Save(harness.Db, [after1]);
+        Assert.Equal(1, PackageStore.CountOutdatedParseVersion(harness.Db, IpaScanner.CurrentParseVersion));
+        ScanRootStore.SetEnabled(harness.Db, harness.Root.Id, false);
+        Assert.Equal(0, PackageStore.CountOutdatedParseVersion(harness.Db, IpaScanner.CurrentParseVersion));
+        Assert.Empty(PackageStore.GetScanRootIdsWithOutdatedParseVersion(harness.Db, IpaScanner.CurrentParseVersion));
+    }
+
+    [Fact]
     public void 全量重扫_把已成功的行也重新解析_深字段补齐且行数不变()
     {
         using var harness = new ScanHarness();

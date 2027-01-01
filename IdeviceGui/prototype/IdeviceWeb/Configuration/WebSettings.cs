@@ -1,5 +1,6 @@
-using System.IO;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using IdeviceShared;
 using IdeviceWeb.Views;
 
 namespace IdeviceWeb.Configuration;
@@ -31,28 +32,28 @@ internal static class WebSettingsStore
 
     public static WebSettings Load(string path)
     {
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        if (string.IsNullOrWhiteSpace(path))
             return new WebSettings();
 
-        try
+        var read = JsonSettingsFile.Read(path);
+        switch (read.Status)
         {
-            var json = File.ReadAllText(path);
-            var loaded = JsonSerializer.Deserialize<WebSettings>(json, JsonOptions);
-            return loaded ?? new WebSettings();
-        }
-        catch
-        {
-            try
-            {
-                var backup = path + $".corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
-                File.Move(path, backup, overwrite: true);
-            }
-            catch
-            {
-                // Ignore backup errors and fall back to defaults.
-            }
-
-            return new WebSettings();
+            case JsonSettingsReadStatus.Ok:
+                try
+                {
+                    var loaded = read.Object!.Deserialize<WebSettings>(JsonOptions);
+                    return loaded ?? new WebSettings();
+                }
+                catch
+                {
+                    JsonSettingsFile.BackupCorrupt(path, move: true);
+                    return new WebSettings();
+                }
+            case JsonSettingsReadStatus.Corrupt:
+                JsonSettingsFile.BackupCorrupt(path, move: true);
+                return new WebSettings();
+            default:
+                return new WebSettings();
         }
     }
 
@@ -61,20 +62,7 @@ internal static class WebSettingsStore
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(settings);
 
-        var dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrWhiteSpace(dir))
-            Directory.CreateDirectory(dir);
-
-        var temp = path + $".tmp.{Environment.ProcessId}";
-        try
-        {
-            File.WriteAllText(temp, JsonSerializer.Serialize(settings, JsonOptions));
-            File.Move(temp, path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temp))
-                File.Delete(temp);
-        }
+        var obj = JsonSerializer.SerializeToNode(settings, JsonOptions) as JsonObject ?? new JsonObject();
+        JsonSettingsFile.WriteAtomic(path, obj, JsonOptions);
     }
 }

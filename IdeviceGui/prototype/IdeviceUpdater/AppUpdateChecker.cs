@@ -1,9 +1,9 @@
-using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using IdeviceShared;
 
 namespace IdeviceUpdater;
 
@@ -11,6 +11,9 @@ internal static partial class AppUpdateChecker
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
     private const long MaxResponseBytes = 512 * 1024;
+    private const int MaxRedirects = 5;
+
+    private sealed class OversizedResponseException() : Exception("Update response exceeded size limit");
 
     public static string GetCurrentAppVersion()
         => UpdaterClient.GetCurrentAppVersion();
@@ -93,64 +96,125 @@ internal static partial class AppUpdateChecker
         DateTimeOffset checkedAt,
         CancellationToken ct)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, requestUri);
-        req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json, application/json, text/plain, text/html");
-
-        using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-            return UpdaterCheckResult.Failed(currentVersion, $"HTTP {(int)resp.StatusCode}", checkedAt);
-
-        var finalUri = resp.RequestMessage?.RequestUri;
-        var resolvedPageUrl = fallbackReleaseUrl;
-
-        // GitHub /releases/latest redirects to /releases/tag/<tag>
-        if (finalUri is not null &&
-            ExtractVersionFromTagUrl(finalUri.AbsolutePath) is { Length: > 0 } redirectTag)
+        var currentUri = requestUri;
+        HttpResponseMessage? resp = null;
+        try
         {
-            if (IsTrustedReleasePageHost(requestUri, finalUri))
-                resolvedPageUrl = finalUri.AbsoluteUri;
-            return BuildResult(currentVersion, redirectTag, resolvedPageUrl, checkedAt);
-        }
-
-        await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using var reader = new StreamReader(stream);
-        var body = await ReadBoundedAsync(reader, (int)MaxResponseBytes, ct).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(body))
-            return null;
-
-        var trimmed = body.Trim();
-        if (trimmed.StartsWith('{'))
-        {
-            using var doc = JsonDocument.Parse(trimmed);
-            var root = doc.RootElement;
-            var tag = ReadJsonString(root, "tag_name")
-                      ?? ReadJsonString(root, "version")
-                      ?? ReadJsonString(root, "latest_version")
-                      ?? ReadJsonString(root, "name");
-            var htmlUrl = ReadJsonString(root, "html_url")
-                          ?? ReadJsonString(root, "release_url")
-                          ?? ReadJsonString(root, "url");
-            if (!string.IsNullOrWhiteSpace(htmlUrl) &&
-                UpdaterClient.TryCreateSafeHttpUri(htmlUrl, out var safePage) &&
-                safePage is not null &&
-                IsTrustedReleasePageHost(requestUri, safePage))
+            for (var hop = 0; hop <= MaxRedirects; hop++)
             {
-                resolvedPageUrl = safePage.AbsoluteUri;
+                using var req = new HttpRequestMessage(HttpMethod.Get, currentUri);
+                req.Headers.TryAddWithoutValidation("Accept", "application/vnd.github+json, application/json, text/plain, text/html");
+
+                resp?.Dispose();
+                resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+
+                if (IsRedirectStatusCode(resp.StatusCode) && resp.Headers.Location is { } location)
+                {
+                    if (hop == MaxRedirects)
+                        return UpdaterCheckResult.Failed(currentVersion, "Too many redirects", checkedAt);
+
+                    var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
+                    if (!string.Equals(nextUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(nextUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return UpdaterCheckResult.Failed(currentVersion, "Blocked redirect to unsupported scheme", checkedAt);
+                    }
+
+                    if (string.Equals(currentUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(nextUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return UpdaterCheckResult.Failed(currentVersion, "Blocked insecure redirect downgrade (HTTPS to HTTP)", checkedAt);
+                    }
+
+                    if (ExtractVersionFromTagUrl(nextUri.AbsolutePath) is { Length: > 0 } hopTag)
+                    {
+                        var pageUrl = IsTrustedReleasePageHost(requestUri, nextUri) ? nextUri.AbsoluteUri : fallbackReleaseUrl;
+                        return BuildResult(currentVersion, hopTag, pageUrl, checkedAt);
+                    }
+
+                    currentUri = nextUri;
+                    continue;
+                }
+
+                break;
             }
 
-            if (!string.IsNullOrWhiteSpace(tag))
-                return BuildResult(currentVersion, tag, resolvedPageUrl, checkedAt);
+            if (resp is null || !resp.IsSuccessStatusCode)
+                return UpdaterCheckResult.Failed(currentVersion, $"HTTP {(int)(resp?.StatusCode ?? 0)}", checkedAt);
+
+            var finalUri = resp.RequestMessage?.RequestUri ?? currentUri;
+            var resolvedPageUrl = fallbackReleaseUrl;
+
+            // GitHub /releases/latest redirects to /releases/tag/<tag>
+            if (ExtractVersionFromTagUrl(finalUri.AbsolutePath) is { Length: > 0 } redirectTag)
+            {
+                if (IsTrustedReleasePageHost(requestUri, finalUri))
+                    resolvedPageUrl = finalUri.AbsoluteUri;
+                return BuildResult(currentVersion, redirectTag, resolvedPageUrl, checkedAt);
+            }
+
+            if (resp.Content.Headers.ContentLength is > MaxResponseBytes)
+                return UpdaterCheckResult.Failed(currentVersion, "Update response exceeded size limit", checkedAt);
+
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var reader = new StreamReader(stream);
+            string body;
+            try
+            {
+                body = await ReadBoundedAsync(reader, (int)MaxResponseBytes, ct).ConfigureAwait(false);
+            }
+            catch (OversizedResponseException ex)
+            {
+                return UpdaterCheckResult.Failed(currentVersion, ex.Message, checkedAt);
+            }
+            if (string.IsNullOrWhiteSpace(body))
+                return null;
+
+            var trimmed = body.Trim();
+            if (trimmed.StartsWith('{'))
+            {
+                using var doc = JsonDocument.Parse(trimmed);
+                var root = doc.RootElement;
+                var tag = ReadJsonString(root, "tag_name")
+                          ?? ReadJsonString(root, "version")
+                          ?? ReadJsonString(root, "latest_version")
+                          ?? ReadJsonString(root, "name");
+                var htmlUrl = ReadJsonString(root, "html_url")
+                              ?? ReadJsonString(root, "release_url")
+                              ?? ReadJsonString(root, "url");
+                if (!string.IsNullOrWhiteSpace(htmlUrl) &&
+                    UpdaterClient.TryCreateSafeHttpUri(htmlUrl, out var safePage) &&
+                    safePage is not null &&
+                    IsTrustedReleasePageHost(requestUri, safePage))
+                {
+                    resolvedPageUrl = safePage.AbsoluteUri;
+                }
+
+                if (!string.IsNullOrWhiteSpace(tag))
+                    return BuildResult(currentVersion, tag, resolvedPageUrl, checkedAt);
+            }
+
+            var tagMatch = ReleaseTagPathRegex().Match(trimmed);
+            if (tagMatch.Success)
+                return BuildResult(currentVersion, tagMatch.Groups[1].Value, resolvedPageUrl, checkedAt);
+
+            if (trimmed.Length <= 64 && TryParseVersion(trimmed, out _, out _))
+                return BuildResult(currentVersion, trimmed, resolvedPageUrl, checkedAt);
+
+            return null;
         }
-
-        var tagMatch = ReleaseTagPathRegex().Match(trimmed);
-        if (tagMatch.Success)
-            return BuildResult(currentVersion, tagMatch.Groups[1].Value, resolvedPageUrl, checkedAt);
-
-        if (trimmed.Length <= 64 && TryParseVersion(trimmed, out _, out _))
-            return BuildResult(currentVersion, trimmed, resolvedPageUrl, checkedAt);
-
-        return null;
+        finally
+        {
+            resp?.Dispose();
+        }
     }
+
+    private static bool IsRedirectStatusCode(HttpStatusCode code)
+        => code is HttpStatusCode.MovedPermanently
+            or HttpStatusCode.Found
+            or HttpStatusCode.SeeOther
+            or HttpStatusCode.TemporaryRedirect
+            or HttpStatusCode.PermanentRedirect;
 
     private static UpdaterCheckResult BuildResult(
         string currentVersion,
@@ -175,16 +239,20 @@ internal static partial class AppUpdateChecker
         var buffer = new char[4096];
         var total = 0;
         using var sw = new StringWriter();
-        while (total < maxChars)
+        while (total <= maxChars)
         {
             ct.ThrowIfCancellationRequested();
-            var toRead = Math.Min(buffer.Length, maxChars - total);
+            var remaining = (maxChars + 1) - total;
+            var toRead = Math.Min(buffer.Length, remaining);
             var read = await reader.ReadAsync(buffer.AsMemory(0, toRead), ct).ConfigureAwait(false);
-            if (read <= 0) break;
-            await sw.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+            if (read <= 0)
+                return sw.ToString();
             total += read;
+            if (total > maxChars)
+                throw new OversizedResponseException();
+            await sw.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
         }
-        return sw.ToString();
+        throw new OversizedResponseException();
     }
 
     private static string? ReadJsonString(JsonElement obj, string propertyName)
@@ -226,57 +294,33 @@ internal static partial class AppUpdateChecker
     }
 
     internal static string NormalizeDisplayVersion(string? raw)
-    {
-        var s = (raw ?? "").Trim();
-        if (s.StartsWith("version ", StringComparison.OrdinalIgnoreCase))
-            s = s[8..].Trim();
-        if (s.StartsWith("v", StringComparison.OrdinalIgnoreCase) && s.Length > 1 && char.IsDigit(s[1]))
-            s = s[1..];
-        return s;
-    }
+        => VersionComparers.NormalizeDisplayVersion(raw);
 
     internal static bool IsNewerVersion(string? currentRaw, string? candidateRaw)
-    {
-        if (!TryParseVersion(currentRaw, out var currentVer, out var currentRev) || currentVer is null)
-            return false;
-        if (!TryParseVersion(candidateRaw, out var candVer, out var candRev) || candVer is null)
-            return false;
+        => VersionComparers.IsNewerSemVer(currentRaw, candidateRaw);
 
-        var cmp = candVer.CompareTo(currentVer);
-        if (cmp != 0) return cmp > 0;
-        return candRev > currentRev;
-    }
+    internal static bool TryCompareVersions(string? leftRaw, string? rightRaw, out int comparison)
+        => VersionComparers.TryCompareSemVer(leftRaw, rightRaw, out comparison);
+
+    internal static int CompareSemVer(SemVerInfo left, SemVerInfo right)
+        => VersionComparers.CompareSemVer(left, right);
 
     internal static bool TryParseVersion(string? raw, out Version? version, out int revisionSuffix)
     {
+        if (VersionComparers.TryParseSemVer(raw, out var parsed) && parsed is not null)
+        {
+            version = parsed.Core;
+            revisionSuffix = parsed.RevisionSuffix;
+            return true;
+        }
+
         version = null;
         revisionSuffix = 0;
-        var cleaned = NormalizeDisplayVersion(raw);
-        if (cleaned.Length == 0) return false;
-
-        var m = VersionRegex().Match(cleaned);
-        if (!m.Success) return false;
-
-        var core = m.Groups["core"].Value;
-        var parts = core.Split('.');
-        if (parts.Length < 2 || parts.Length > 4) return false;
-
-        var normalizedCore = parts.Length switch
-        {
-            2 => core + ".0.0",
-            3 => core + ".0",
-            _ => core,
-        };
-        if (!Version.TryParse(normalizedCore, out version))
-            return false;
-
-        if (m.Groups["rev"].Success &&
-            int.TryParse(m.Groups["rev"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var r))
-        {
-            revisionSuffix = r;
-        }
-        return true;
+        return false;
     }
+
+    internal static bool TryParseSemVer(string? raw, out SemVerInfo? parsed)
+        => VersionComparers.TryParseSemVer(raw, out parsed);
 
     internal static HttpMessageHandler CreateHttpHandler(UpdaterConfig config)
     {
@@ -284,7 +328,7 @@ internal static partial class AppUpdateChecker
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             UseCookies = false,
-            AllowAutoRedirect = true,
+            AllowAutoRedirect = false,
         };
 
         var proxyMode = config.ProxyMode;
@@ -316,9 +360,6 @@ internal static partial class AppUpdateChecker
         => string.Equals(host, "github.com", StringComparison.OrdinalIgnoreCase) ||
            string.Equals(host, "api.github.com", StringComparison.OrdinalIgnoreCase) ||
            host.EndsWith(".github.com", StringComparison.OrdinalIgnoreCase);
-
-    [GeneratedRegex(@"(?<!\d)(?<core>\d+(?:\.\d+){1,3})(?:r(?<rev>\d+))?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex VersionRegex();
 
     [GeneratedRegex(@"/releases/tag/([^""'<>?\s/]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ReleaseTagPathRegex();

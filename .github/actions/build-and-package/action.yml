@@ -1,5 +1,5 @@
 name: Build and package Legacy IPA Manager
-description: Builds framework-dependent and self-contained Windows x64 archives (.tar.zst, zstd --ultra -22)
+description: Builds framework-dependent and self-contained Windows x64 archives (.zip, deflate -9)
 
 inputs:
   version:
@@ -9,25 +9,12 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Build and package (.tar.zst, zstd -22)
+    - name: Build and package (.zip, deflate -9)
       shell: pwsh
       env:
         PKG_VERSION: ${{ inputs.version }}
       run: |
         $ErrorActionPreference = 'Stop'
-        if (-not (Get-Command zstd -ErrorAction SilentlyContinue)) {
-          $installed = $false
-          for ($attempt = 1; $attempt -le 2 -and -not $installed; $attempt++) {
-            choco install zstandard -y --no-progress | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-              $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-              if (Get-Command zstd -ErrorAction SilentlyContinue) { $installed = $true }
-            } elseif ($attempt -lt 2) {
-              Start-Sleep -Seconds 5
-            }
-          }
-          if (-not $installed) { throw "Failed to install zstd via choco (exit=$LASTEXITCODE)" }
-        }
         $toolkit = if (Test-Path 'toolkit') { (Resolve-Path 'toolkit').Path } else { (Resolve-Path 'idevice-toolkit').Path }
         $dist = Join-Path $PWD 'dist'
         New-Item -ItemType Directory -Force -Path $dist | Out-Null
@@ -35,30 +22,63 @@ runs:
         $ver = $env:PKG_VERSION.Trim()
         if ([string]::IsNullOrWhiteSpace($ver)) { throw "Package version must not be empty." }
 
+        $launchersDir = Join-Path $PWD 'IdeviceGui/launcher/prebuilt'
+        if (-not (Test-Path $launchersDir)) { throw "Missing prebuilt launchers directory: $launchersDir" }
+        $sumsFile = Join-Path $launchersDir 'SHA256SUMS.txt'
+        if (-not (Test-Path $sumsFile)) { throw "Missing prebuilt launchers SHA256SUMS.txt: $sumsFile" }
+        Get-Content $sumsFile -Encoding UTF8 | ForEach-Object {
+          $line = $_.Trim()
+          if (-not $line) { return }
+          $parts = $line -split '  ', 2
+          if ($parts.Length -ne 2) { throw "Invalid SHA256SUMS.txt entry: $line" }
+          $target = Join-Path $launchersDir $parts[1]
+          if (-not (Test-Path $target)) { throw "Missing prebuilt launcher referenced by SHA256SUMS.txt: $($parts[1])" }
+          $actual = (Get-FileHash $target -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $parts[0].ToLower()) {
+            throw "Prebuilt launcher SHA256 mismatch for $($parts[1]): expected $($parts[0]), got $actual"
+          }
+        }
+
         function New-ReleaseArchive([string]$OutDir, [string]$ArchiveName) {
           $stage = Join-Path $dist "Legacy IPA Manager"
+          $binStage = Join-Path $stage "bin"
           Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "$OutDir\*" $stage -Recurse -Force
-          @('data','logs','cydownload','web','library') | ForEach-Object {
-            Remove-Item (Join-Path $stage $_) -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $binStage | Out-Null
+          Copy-Item "$OutDir\*" $binStage -Recurse -Force
+          @('data','logs','cydownload','web','library','index','backups','ssh') | ForEach-Object {
+            Remove-Item (Join-Path $binStage $_) -Recurse -Force -ErrorAction SilentlyContinue
           }
-          Get-ChildItem $stage -Recurse -File -Filter '*.pdb' | Remove-Item -Force
-          Copy-Item "$toolkit\*" $stage -Recurse -Force
-          Remove-Item (Join-Path $stage 'README.md'), (Join-Path $stage 'SHA256SUMS.txt') -Force -ErrorAction SilentlyContinue
-          @('LICENSE','COPYRIGHT','THIRD_PARTY_NOTICES.md','CHANGELOG.md','README.md','README.en.md','USER-GUIDE.md','使用指南.md','ASSETS.md') | ForEach-Object {
+          Copy-Item "$toolkit\*" $binStage -Recurse -Force
+          Remove-Item (Join-Path $binStage 'README.md'), (Join-Path $binStage 'SHA256SUMS.txt') -Force -ErrorAction SilentlyContinue
+          Get-ChildItem $binStage -Recurse -File | Where-Object {
+            $_.Name -match '\.(pdb|zip|db|db-wal|db-shm|sqlite|sqlite3|log|tmp)$|\.bak|^sshdeb\.tar$'
+          } | Remove-Item -Force
+          Set-Content (Join-Path $binStage 'portable-root.marker') -Value '' -NoNewline -Encoding UTF8
+          Copy-Item "$launchersDir\*.exe" $stage -Force
+          @('LICENSE','THIRD_PARTY_NOTICES.md','CHANGELOG.md','README.md','快速上手.md','QUICK-START.md','使用指南.md','USER-GUIDE.md') | ForEach-Object {
             if (Test-Path $_) { Copy-Item $_ $stage -Force }
           }
           if (Test-Path 'assets') { Copy-Item 'assets' (Join-Path $stage 'assets') -Recurse -Force }
           @(
-            'IdeviceGui.exe','IdeviceIndex.exe','CyDownloadRefresh.exe','SHSHChecker.exe','IdeviceWeb.exe','IdeviceUpdater.exe',
-            'IdeviceShared.Core.dll','IdeviceShared.Wpf.dll',
-            'AfcHelper.exe','IdeviceIconHelper.exe','e_sqlite3.dll','SharpCompress.dll',
-            'ideviceinstaller.exe','aria2c.exe','aria2.manifest.json','README.md','zh-CN\IdeviceGui.resources.dll',
-            'zh-CN\IdeviceIndex.resources.dll','zh-CN\CyDownloadRefresh.resources.dll',
-            'zh-CN\SHSHChecker.resources.dll','zh-CN\IdeviceWeb.resources.dll','zh-CN\IdeviceUpdater.resources.dll'
+            'Legacy IPA Manager.exe','IPA Browser.exe','CyDownload.exe','SHSH Checker.exe','LAN Service.exe','Update Checker.exe','README.md'
           ) | ForEach-Object {
-            if (-not (Test-Path (Join-Path $stage $_))) { throw "Missing staged release file: $_" }
+            if (-not (Test-Path (Join-Path $stage $_))) { throw "Missing staged root file: $_" }
+          }
+          @(
+            'IdeviceGui.exe','IdeviceIndex.exe','CyDownloadRefresh.exe','SHSHChecker.exe','IdeviceWeb.exe','IdeviceUpdater.exe',
+            'lim.exe','lim.dll','lim.runtimeconfig.json','lim.deps.json','System.CommandLine.dll',
+            'IdeviceShared.Core.dll','IdeviceShared.Wpf.dll','portable-root.marker',
+            'AfcHelper.exe','IdeviceIconHelper.exe','e_sqlite3.dll','SharpCompress.dll',
+            'Renci.SshNet.dll','BouncyCastle.Cryptography.dll',
+            'Microsoft.Extensions.Logging.Abstractions.dll','Microsoft.Extensions.DependencyInjection.Abstractions.dll',
+            'ideviceinstaller.exe','idevice_id.exe','ideviceinfo.exe','idevicename.exe','idevicediagnostics.exe',
+            'aria2c.exe','aria2.manifest.json','zh-CN\IdeviceGui.resources.dll',
+            'zh-CN\IdeviceIndex.resources.dll','zh-CN\CyDownloadRefresh.resources.dll',
+            'zh-CN\SHSHChecker.resources.dll','zh-CN\IdeviceWeb.resources.dll','zh-CN\IdeviceUpdater.resources.dll',
+            'zh-CN\lim.resources.dll',
+            'LICENSES\aria2-LICENSE.txt','LICENSES\aria2-SOURCE.txt','LICENSES\ideviceinstaller-COPYING'
+          ) | ForEach-Object {
+            if (-not (Test-Path (Join-Path $binStage $_))) { throw "Missing staged bin file: bin\$_" }
           }
           if ((Get-Content (Join-Path $stage 'README.md') -First 1 -Encoding UTF8) -match 'Bundled idevice toolkit') {
             throw "Staged README.md was overwritten by toolkit/README.md"
@@ -68,29 +88,19 @@ runs:
             $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
             "$hash  $rel"
           } | Sort-Object | Set-Content (Join-Path $stage 'SHA256SUMS.txt') -Encoding UTF8
-          $tarFile = Join-Path $dist "$ArchiveName.tar"
           $outFile = Join-Path $dist $ArchiveName
-          $verifyTar = Join-Path $dist "$ArchiveName.verify.tar"
-          python -c "import tarfile; tf = tarfile.open(r'$tarFile', 'w', format=tarfile.PAX_FORMAT); tf.add(r'$stage', arcname='Legacy IPA Manager'); tf.close()"
-          if ($LASTEXITCODE -ne 0) { throw "Failed creating tar for $ArchiveName" }
-          zstd --ultra -22 -T2 -f $tarFile -o $outFile
-          if ($LASTEXITCODE -ne 0) { throw "Failed creating $ArchiveName" }
-          Remove-Item $tarFile -Force
-          zstd -d -f $outFile -o $verifyTar
-          if ($LASTEXITCODE -ne 0) { throw "Failed zstd verify for $ArchiveName" }
-          python -c "import tarfile; tf = tarfile.open(r'$verifyTar', 'r:'); members = tf.getmembers(); tf.close(); print(f'Verified {len(members)} tar entries')"
-          if ($LASTEXITCODE -ne 0) { throw "Failed tar verify for $ArchiveName" }
-          Remove-Item $verifyTar -Force
+          python -c "import pathlib, zipfile; stage=pathlib.Path(r'$stage'); out=pathlib.Path(r'$outFile'); out.unlink(missing_ok=True); zf=zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=9); [zf.write(p, arcname=p.relative_to(stage.parent).as_posix()) for p in sorted(stage.rglob('*')) if p.is_file()]; zf.close(); vz=zipfile.ZipFile(out,'r'); bad=vz.testzip(); assert bad is None, bad; names=vz.namelist(); vz.close(); print(f'Verified {len(names)} zip entries')"
+          if ($LASTEXITCODE -ne 0) { throw "Failed creating/verifying zip for $ArchiveName" }
         }
 
         # 1. Recommended (framework-dependent)
         dotnet build $proj -c Release --nologo -p:ToolkitDir="$toolkit"
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        New-ReleaseArchive "IdeviceGui/prototype/IdeviceGui/bin/Release/net10.0-windows" "Legacy-IPA-Manager-$ver.tar.zst"
+        New-ReleaseArchive "IdeviceGui/prototype/IdeviceGui/bin/Release/net10.0-windows" "Legacy-IPA-Manager-$ver.zip"
 
         # 2. Self-contained (.NET 10 runtime bundled)
         $scOut = Join-Path $dist "_sc_out"
         dotnet publish $proj -c Release -r win-x64 --self-contained true --nologo -p:ToolkitDir="$toolkit" -o $scOut
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        New-ReleaseArchive $scOut "Legacy-IPA-Manager-$ver--self-contained.tar.zst"
+        New-ReleaseArchive $scOut "Legacy-IPA-Manager-$ver--self-contained.zip"
         Remove-Item $scOut -Recurse -Force -ErrorAction SilentlyContinue

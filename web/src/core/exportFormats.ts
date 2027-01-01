@@ -1,9 +1,13 @@
-import { buildDebUrl } from './sourceUrl.ts';
+import { buildDebUrl, stripControlChars } from './sourceUrl.ts';
 import { type PackageRow, type RepoMeta } from './types.ts';
 
 export type ExportFormat = 'urls' | 'aria2c' | 'curl' | 'powershell';
 
 const CYDIA_UA = 'Telesphoreo APT-HTTP/1.0.592';
+
+function sanitizeUrlForScript(rawUrl: string): string {
+  return stripControlChars(rawUrl).trim().replace(/\s/g, (ch) => encodeURIComponent(ch));
+}
 
 export function buildDownloadItems(
   ordered: readonly PackageRow[],
@@ -11,10 +15,11 @@ export function buildDownloadItems(
 ): Array<{ pkg: PackageRow; url: string; fileName: string }> {
   return ordered.map((pkg, idx) => {
     const repo = repoMap.get(pkg.repo);
-    const url = repo ? buildDebUrl(repo.baseUrl, pkg.filename) : pkg.filename;
+    const rawUrl = repo ? buildDebUrl(repo.baseUrl, pkg.filename) : stripControlChars(pkg.filename).trim();
+    const url = sanitizeUrlForScript(rawUrl);
     const prefix = String(idx + 1).padStart(2, '0');
-    const safeId = pkg.packageId.replace(/[^A-Za-z0-9._+-]/g, '_');
-    const safeVer = pkg.version.replace(/[^A-Za-z0-9._+~-]/g, '_');
+    const safeId = stripControlChars(pkg.packageId).replace(/[^A-Za-z0-9._+-]/g, '_');
+    const safeVer = stripControlChars(pkg.version).replace(/[^A-Za-z0-9._+~-]/g, '_');
     const fileName = `${prefix}_${safeId}_${safeVer}.deb`;
     return { pkg, url, fileName };
   });

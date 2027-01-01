@@ -66,20 +66,7 @@ internal static class UpdaterSettings
         get
         {
             if (!AllowDataDirectoryOverride) return null;
-            var raw = Environment.GetEnvironmentVariable(DataDirectoryEnvVar);
-            if (string.IsNullOrWhiteSpace(raw)) return null;
-            try
-            {
-                var trimmed = raw.Trim().Trim('"');
-                if (!Path.IsPathFullyQualified(trimmed)) return null;
-                var full = Path.GetFullPath(trimmed);
-                if (full.StartsWith(@"\\", StringComparison.Ordinal)) return null;
-                return full;
-            }
-            catch
-            {
-                return null;
-            }
+            return LocalPathOverride.GetValidatedEnvDirectory(DataDirectoryEnvVar);
         }
     }
 
@@ -105,8 +92,7 @@ internal static class UpdaterSettings
                 }
             }
 
-            Environment.SetEnvironmentVariable("TEMP", tmpDir);
-            Environment.SetEnvironmentVariable("TMP", tmpDir);
+            _ = TempDirectoryRedirect.Apply(tmpDir, createDirectory: false);
             return true;
         }
         catch (Exception ex)
@@ -122,12 +108,12 @@ internal static class UpdaterSettings
         var targetPath = ResolvePath(path);
         lock (FileLock)
         {
-            if (File.Exists(targetPath))
+            var read = JsonSettingsFile.Read(targetPath);
+            if (read.Status == JsonSettingsReadStatus.Ok)
             {
                 try
                 {
-                    var text = File.ReadAllText(targetPath);
-                    var loaded = JsonSerializer.Deserialize<UpdaterPersistedDocument>(text, JsonOptions);
+                    var loaded = read.Object!.Deserialize<UpdaterPersistedDocument>(JsonOptions);
                     if (loaded is not null)
                     {
                         var normalizedConfig = (loaded.Config ?? UpdaterConfig.Default).Normalize();
@@ -154,13 +140,21 @@ internal static class UpdaterSettings
         var targetPath = ResolvePath(path);
         lock (FileLock)
         {
-            var hadCorrupt = false;
-            if (File.Exists(targetPath))
-            {
+            return LoadOrMigrateCoreLocked(targetPath, out _);
+        }
+    }
+
+    private static UpdaterPersistedDocument LoadOrMigrateCoreLocked(string targetPath, out bool ioError)
+    {
+        ioError = false;
+        var hadCorrupt = false;
+        var read = JsonSettingsFile.Read(targetPath);
+        switch (read.Status)
+        {
+            case JsonSettingsReadStatus.Ok:
                 try
                 {
-                    var text = File.ReadAllText(targetPath);
-                    var loaded = JsonSerializer.Deserialize<UpdaterPersistedDocument>(text, JsonOptions);
+                    var loaded = read.Object!.Deserialize<UpdaterPersistedDocument>(JsonOptions);
                     if (loaded is not null)
                     {
                         var normalizedConfig = (loaded.Config ?? UpdaterConfig.Default).Normalize();
@@ -171,30 +165,41 @@ internal static class UpdaterSettings
                         };
                     }
                     hadCorrupt = true;
-                    BackupCorruptFile(targetPath);
+                    JsonSettingsFile.BackupCorrupt(targetPath, move: true);
                 }
                 catch (Exception ex)
                 {
                     hadCorrupt = true;
                     WriteCrashLog("UpdaterSettings.Load", ex);
-                    BackupCorruptFile(targetPath);
+                    JsonSettingsFile.BackupCorrupt(targetPath, move: true);
                 }
-            }
-
-            if (!hadCorrupt)
-            {
-                var migrated = TryMigrateFromIndexerJson(targetPath);
-                if (migrated is not null)
-                {
-                    WriteDocumentLocked(targetPath, migrated);
-                    return migrated;
-                }
-            }
-
-            var initial = new UpdaterPersistedDocument(UpdaterConfig.Default, null, null, 0);
-            TryWriteInitialDocument(targetPath, initial);
-            return initial;
+                break;
+            case JsonSettingsReadStatus.Corrupt:
+                hadCorrupt = true;
+                if (read.Error is not null)
+                    WriteCrashLog("UpdaterSettings.Load", read.Error);
+                JsonSettingsFile.BackupCorrupt(targetPath, move: true);
+                break;
+            case JsonSettingsReadStatus.IoError:
+                ioError = true;
+                if (read.Error is not null)
+                    WriteCrashLog("UpdaterSettings.Load", read.Error);
+                return new UpdaterPersistedDocument(UpdaterConfig.Default, null, null, 0);
         }
+
+        if (!hadCorrupt)
+        {
+            var migrated = TryMigrateFromIndexerJson(targetPath);
+            if (migrated is not null)
+            {
+                WriteDocumentLocked(targetPath, migrated);
+                return migrated;
+            }
+        }
+
+        var initial = new UpdaterPersistedDocument(UpdaterConfig.Default, null, null, 0);
+        TryWriteInitialDocument(targetPath, initial);
+        return initial;
     }
 
     public static UpdaterPersistedDocument SaveConfig(UpdaterConfig config, string? path = null)
@@ -203,7 +208,9 @@ internal static class UpdaterSettings
         var normalized = (config ?? UpdaterConfig.Default).Normalize();
         lock (FileLock)
         {
-            var current = LoadOrMigrate(targetPath);
+            var current = LoadOrMigrateCoreLocked(targetPath, out var ioError);
+            if (ioError)
+                throw new IOException($"Cannot read existing updater settings at '{targetPath}' due to I/O error; refusing to overwrite.");
             var updated = current with
             {
                 Config = normalized,
@@ -222,7 +229,9 @@ internal static class UpdaterSettings
         var targetPath = ResolvePath(path);
         lock (FileLock)
         {
-            var current = LoadOrMigrate(targetPath);
+            var current = LoadOrMigrateCoreLocked(targetPath, out var ioError);
+            if (ioError)
+                throw new IOException($"Cannot read existing updater settings at '{targetPath}' due to I/O error; refusing to overwrite.");
             var nextLastChecked = result.Ok ? checkedAtUtc : current.LastCheckedUtc;
             var updated = current with
             {
@@ -331,28 +340,8 @@ internal static class UpdaterSettings
 
     private static void WriteDocumentLocked(string path, UpdaterPersistedDocument doc)
     {
-        var dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrWhiteSpace(dir))
-            Directory.CreateDirectory(dir);
-
-        var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
-        var json = JsonSerializer.Serialize(doc, JsonOptions);
-        File.WriteAllText(tempPath, json);
-        File.Move(tempPath, path, overwrite: true);
-    }
-
-    private static void BackupCorruptFile(string path)
-    {
-        try
-        {
-            var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
-            var backup = $"{path}.corrupt.{stamp}";
-            File.Move(path, backup, overwrite: true);
-        }
-        catch
-        {
-            // best-effort backup
-        }
+        var obj = JsonSerializer.SerializeToNode(doc, JsonOptions) as JsonObject ?? new JsonObject();
+        JsonSettingsFile.WriteAtomic(path, obj, JsonOptions);
     }
 
     private static string ResolvePath(string? path)

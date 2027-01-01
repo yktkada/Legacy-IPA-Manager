@@ -31,7 +31,7 @@ internal static class Program
 
         if (!StartupOptions.TryParse(args, out var options, out var parseError))
         {
-            MessageBox.Show(parseError ?? "Invalid arguments.", "SHSHChecker", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(parseError ?? "Invalid arguments.", "SHSH Checker", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 2;
         }
 

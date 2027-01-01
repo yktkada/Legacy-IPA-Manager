@@ -7,39 +7,54 @@ export function buildSearchText(pkg: PackageRow): string {
 }
 
 export function decodeCompactRepo(data: CompactRepoFile): { meta: RepoMeta; packages: PackageRow[] } {
-  const packages: PackageRow[] = new Array(data.packages.length);
-  const archDefault = data.architecture || 'iphoneos-arm';
+  if (!data || typeof data !== 'object' || !Array.isArray(data.packages)) {
+    throw new Error('Invalid compact JSON index: missing packages array');
+  }
+  if (typeof data.repo !== 'string' || !data.repo.trim()) {
+    throw new Error('Invalid compact JSON index: missing repo name');
+  }
+  if (typeof data.baseUrl !== 'string' || !data.baseUrl.trim()) {
+    throw new Error('Invalid compact JSON index: missing baseUrl');
+  }
+
+  const packages: PackageRow[] = [];
+  const archDefault = typeof data.architecture === 'string' && data.architecture ? data.architecture : 'iphoneos-arm';
   for (let i = 0; i < data.packages.length; i++) {
     const t = data.packages[i];
+    if (!Array.isArray(t) || t.length < 11) continue;
+    const pkgId = typeof t[0] === 'string' ? t[0] : '';
+    const ver = typeof t[2] === 'string' ? t[2] : '';
+    if (!pkgId || !ver) continue;
+    const rawSize = typeof t[9] === 'number' && Number.isFinite(t[9]) && t[9] > 0 ? t[9] : 0;
     const row: PackageRow = {
-      packageId: t[0] || '',
-      name: t[1] || '',
-      version: t[2] || '',
-      section: t[3] || '',
-      description: t[4] || '',
-      depends: t[5] || '',
-      preDepends: t[6] || '',
-      provides: t[7] || '',
-      filename: t[8] || '',
-      size: t[9] || 0,
-      sha256: t[10] || '',
+      packageId: pkgId,
+      name: typeof t[1] === 'string' && t[1] ? t[1] : pkgId,
+      version: ver,
+      section: typeof t[3] === 'string' ? t[3] : '',
+      description: typeof t[4] === 'string' ? t[4] : '',
+      depends: typeof t[5] === 'string' ? t[5] : '',
+      preDepends: typeof t[6] === 'string' ? t[6] : '',
+      provides: typeof t[7] === 'string' ? t[7] : '',
+      filename: typeof t[8] === 'string' ? t[8] : '',
+      size: rawSize,
+      sha256: typeof t[10] === 'string' ? t[10] : '',
       repo: data.repo,
-      minIos: t[11] || '',
-      architecture: t[12] || archDefault,
+      minIos: typeof t[11] === 'string' ? t[11] : '',
+      architecture: typeof t[12] === 'string' && t[12] ? t[12] : archDefault,
     };
     row.searchText = buildSearchText(row);
-    packages[i] = row;
+    packages.push(row);
   }
 
   return {
     meta: {
       name: data.repo,
       baseUrl: data.baseUrl,
-      layout: data.layout,
+      layout: data.layout === 'dists' ? 'dists' : 'flat',
       suite: data.suite,
       component: data.component,
       architecture: archDefault,
-      priority: data.priority,
+      priority: typeof data.priority === 'number' && Number.isFinite(data.priority) ? data.priority : 100,
       pkgCount: packages.length,
       fetchedAt: data.fetchedAt,
       enabled: true,

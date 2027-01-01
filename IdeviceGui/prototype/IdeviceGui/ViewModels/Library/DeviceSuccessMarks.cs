@@ -80,6 +80,19 @@ internal sealed class DeviceSuccessMarks
         if (set.Count == 0) _byDevice.Remove(udid);
     }
 
+    /// <summary>返回指定设备上所有带成功绿标记的 BundleId（供增量标记重算 O(脏行) 定位）。</summary>
+    public void CollectBundleIds(string? udid, HashSet<string> target)
+    {
+        if (string.IsNullOrWhiteSpace(udid)) return;
+        if (!_byDevice.TryGetValue(udid, out var set) || set.Count == 0) return;
+
+        foreach (var key in set)
+        {
+            var sep = key.IndexOf('\u0001');
+            if (sep > 0) target.Add(key[..sep]);
+        }
+    }
+
     /// <summary>该设备当前记了几条（日志/测试用）。</summary>
     public int Count(string? udid)
         => !string.IsNullOrWhiteSpace(udid) && _byDevice.TryGetValue(udid, out var set) ? set.Count : 0;

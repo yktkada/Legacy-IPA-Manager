@@ -80,7 +80,7 @@ internal sealed class CertManager : IDisposable
             var newThumbprint = ShortThumbprint(_rootCa.Thumbprint);
             if (!string.Equals(regenReason, "missing", StringComparison.Ordinal))
             {
-                _log?.Invoke($"[Cert] Root CA regenerated ({regenReason}, old={oldThumbprint}, new={newThumbprint}). Existing .mobileconfig profiles must be reinstalled.");
+                _log?.Invoke($"[证书] 已重新生成根 CA（原因={regenReason}，旧={oldThumbprint}，新={newThumbprint}），请重新安装 .mobileconfig 描述文件。");
             }
             return _rootCa;
         }
@@ -209,11 +209,9 @@ internal sealed class CertManager : IDisposable
         var pass = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
         var pfxBytes = transientCa.Export(X509ContentType.Pfx, pass);
 
-        WriteProtectedPassphrase(passPath, pass);
-        RestrictFileToCurrentUser(passPath);
-
-        File.WriteAllBytes(pfxPath, pfxBytes);
-        RestrictFileToCurrentUser(pfxPath);
+        var passBytes = EncodeProtectedPassphrase(pass);
+        WriteFileAtomicWithCurrentUserAcl(passPath, passBytes);
+        WriteFileAtomicWithCurrentUserAcl(pfxPath, pfxBytes);
 
         var loaded = X509CertificateLoader.LoadPkcs12(
             pfxBytes,
@@ -284,7 +282,7 @@ internal sealed class CertManager : IDisposable
         }
         catch (Exception ex)
         {
-            _log?.Invoke($"[Security][Warning] Failed to restrict directory ACL ({path}): {ex.Message}");
+            _log?.Invoke($"[安全][警告] 限制目录 ACL 失败（{path}）：{ex.Message}");
         }
     }
 
@@ -306,11 +304,77 @@ internal sealed class CertManager : IDisposable
         }
         catch (Exception ex)
         {
-            _log?.Invoke($"[Security][Warning] Failed to restrict file ACL ({path}): {ex.Message}");
+            _log?.Invoke($"[安全][警告] 限制文件 ACL 失败（{path}）：{ex.Message}");
         }
     }
 
-    private void WriteProtectedPassphrase(string passPath, string passphrase)
+    private void WriteFileAtomicWithCurrentUserAcl(string targetPath, byte[] data)
+    {
+        var dir = Path.GetDirectoryName(targetPath) ?? _certsDirectory;
+        var tmpPath = Path.Combine(dir, $".tmp-{Guid.NewGuid():N}");
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var security = BuildCurrentUserFileSecurity();
+                if (security is not null)
+                {
+                    try
+                    {
+                        var tmpInfo = new FileInfo(tmpPath);
+                        using (var fs = tmpInfo.Create(
+                            FileMode.CreateNew,
+                            FileSystemRights.FullControl,
+                            FileShare.None,
+                            bufferSize: 4096,
+                            FileOptions.None,
+                            security))
+                        {
+                            fs.Write(data, 0, data.Length);
+                            fs.Flush(flushToDisk: true);
+                        }
+                        File.Move(tmpPath, targetPath, overwrite: true);
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        TryDeleteQuietly(tmpPath);
+                        _log?.Invoke($"[安全][警告] 原子创建并设置 ACL 失败（{targetPath}），降级为常规写入后设置 ACL：{ex.Message}");
+                    }
+                }
+            }
+
+            File.WriteAllBytes(tmpPath, data);
+            RestrictFileToCurrentUser(tmpPath);
+            File.Move(tmpPath, targetPath, overwrite: true);
+        }
+        catch
+        {
+            TryDeleteQuietly(tmpPath);
+            throw;
+        }
+    }
+
+    private static FileSecurity? BuildCurrentUserFileSecurity()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var sid = WindowsIdentity.GetCurrent().User;
+        if (sid is null) return null;
+        var security = new FileSecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new FileSystemAccessRule(
+            sid,
+            FileSystemRights.FullControl,
+            AccessControlType.Allow));
+        return security;
+    }
+
+    private static void TryDeleteQuietly(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { /* best-effort temp cleanup */ }
+    }
+
+    private byte[] EncodeProtectedPassphrase(string passphrase)
     {
         if (OperatingSystem.IsWindows())
         {
@@ -318,16 +382,15 @@ internal sealed class CertManager : IDisposable
             {
                 var raw = Encoding.UTF8.GetBytes(passphrase);
                 var protectedBytes = ProtectedData.Protect(raw, null, DataProtectionScope.CurrentUser);
-                File.WriteAllText(passPath, "DPAPI:" + Convert.ToBase64String(protectedBytes), Encoding.UTF8);
-                return;
+                return Encoding.UTF8.GetBytes("DPAPI:" + Convert.ToBase64String(protectedBytes));
             }
             catch (Exception ex)
             {
-                _log?.Invoke($"[Security][Warning] DPAPI protect failed, falling back to ACL-protected file: {ex.Message}");
+                _log?.Invoke($"[安全][警告] DPAPI 加密失败，降级为仅 ACL 保护文件：{ex.Message}");
             }
         }
 
-        File.WriteAllText(passPath, passphrase, Encoding.UTF8);
+        return Encoding.UTF8.GetBytes(passphrase);
     }
 
     private static string ReadProtectedPassphrase(string passPath)

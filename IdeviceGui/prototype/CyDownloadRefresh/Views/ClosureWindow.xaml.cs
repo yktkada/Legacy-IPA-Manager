@@ -12,6 +12,8 @@ public enum ClosureActionResult
     None,
     EnqueueOnly,
     DownloadAndExport,
+    DownloadAndPackTar,
+    PushToDevice,
 }
 
 public partial class ClosureWindow : Window
@@ -19,6 +21,7 @@ public partial class ClosureWindow : Window
     internal ClosureWindow(TargetProfile target, ResolutionResult resolution, string? defaultExportDir = null)
     {
         AppTheme.EnsureForWindow(this);
+        AppTheme.EnsureDeferredThemeMerged(this);
         InitializeComponent();
 
         DefaultExportDirectory = defaultExportDir;
@@ -44,8 +47,10 @@ public partial class ClosureWindow : Window
         }
 
         var canDownload = resolution.Success && resolution.ToDownload.Count > 0;
+        PushToDeviceButton.IsEnabled = canDownload;
         EnqueueButton.IsEnabled = canDownload;
         DownloadAndExportButton.IsEnabled = canDownload;
+        DownloadAndPackTarButton.IsEnabled = canDownload;
 
         CdPackageId.Header = Strings.Col_PackageId;
         CdVersion.Header = Strings.Col_Version;
@@ -78,6 +83,12 @@ public partial class ClosureWindow : Window
     public string? SelectedExportDirectory { get; private set; }
     private string? DefaultExportDirectory { get; }
 
+    private void OnPushToDeviceClick(object sender, RoutedEventArgs e)
+    {
+        ActionResult = ClosureActionResult.PushToDevice;
+        DialogResult = true;
+    }
+
     private void OnEnqueueClick(object sender, RoutedEventArgs e)
     {
         ActionResult = ClosureActionResult.EnqueueOnly;
@@ -96,6 +107,12 @@ public partial class ClosureWindow : Window
         if (dlg.ShowDialog(this) != true) return;
         SelectedExportDirectory = dlg.FolderName;
         ActionResult = ClosureActionResult.DownloadAndExport;
+        DialogResult = true;
+    }
+
+    private void OnDownloadAndPackTarClick(object sender, RoutedEventArgs e)
+    {
+        ActionResult = ClosureActionResult.DownloadAndPackTar;
         DialogResult = true;
     }
 

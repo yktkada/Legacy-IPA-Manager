@@ -3,6 +3,7 @@ using System.IO.Pipes;
 using System.Text;
 using System.Threading;
 using System.Windows;
+using IdeviceShared;
 using IdeviceUpdater.Infrastructure;
 using IdeviceUpdater.Resources;
 using IdeviceUpdater.Views;
@@ -139,6 +140,9 @@ public partial class App : Application
         window.Show();
     }
 
+    private const int MaxActivationPayloadChars = 4096;
+    private static readonly TimeSpan ActivationReadTimeout = TimeSpan.FromSeconds(2);
+
     private async Task RunUiActivationServerAsync(SettingsWindow window, string activatePipe, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -154,8 +158,20 @@ public partial class App : Application
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
                 await stream.WaitForConnectionAsync(ct).ConfigureAwait(false);
-                using var reader = new StreamReader(stream, Encoding.UTF8);
-                _ = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+                using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    readCts.CancelAfter(ActivationReadTimeout);
+                    using var reader = new StreamReader(stream, Encoding.UTF8);
+                    var buffer = new char[MaxActivationPayloadChars];
+                    var total = 0;
+                    while (total < buffer.Length)
+                    {
+                        var read = await reader.ReadAsync(buffer.AsMemory(total, buffer.Length - total), readCts.Token).ConfigureAwait(false);
+                        if (read <= 0)
+                            break;
+                        total += read;
+                    }
+                }
 
                 await Dispatcher.InvokeAsync(() =>
                 {
@@ -164,14 +180,17 @@ public partial class App : Application
                     window.Activate();
                 });
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
             catch (OperationCanceledException)
             {
-                stream?.Dispose();
-                break;
+                // Per-client activation read timed out; keep server loop alive.
             }
             catch
             {
-                stream?.Dispose();
+                // Keep activation listener alive across transient pipe errors.
             }
             finally
             {
@@ -236,7 +255,7 @@ public partial class App : Application
         Shutdown(0);
     }
 
-    private static bool TryAcquireMutex(string name, out Mutex? mutex)
+    internal static bool TryAcquireMutex(string name, out Mutex? mutex)
     {
         mutex = null;
         try
@@ -250,11 +269,12 @@ public partial class App : Application
             mutex = created;
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            UpdaterSettings.WriteCrashLog("App.TryAcquireMutex", ex);
             mutex?.Dispose();
             mutex = null;
-            return true;
+            return false;
         }
     }
 
@@ -329,30 +349,20 @@ public partial class App : Application
             {
                 // Default UI mode when neither --daemon nor --self-check is passed.
             }
-            else if (string.Equals(arg, "--self-check", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(arg, SatelliteCliArgs.SelfCheckFlag, StringComparison.OrdinalIgnoreCase))
                 selfCheck = true;
             else if (string.Equals(arg, UpdaterSettings.AllowTestDataDirArg, StringComparison.OrdinalIgnoreCase))
                 allowTestDataDir = true;
-            else if (string.Equals(arg, "--lang", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-                lang = args[++i];
-            else if (arg.StartsWith("--lang=", StringComparison.OrdinalIgnoreCase))
-                lang = arg[7..];
-            else if (string.Equals(arg, "--theme", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-                theme = args[++i];
-            else if (arg.StartsWith("--theme=", StringComparison.OrdinalIgnoreCase))
-                theme = arg[8..];
-            else if (string.Equals(arg, "--color", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-                color = args[++i];
-            else if (arg.StartsWith("--color=", StringComparison.OrdinalIgnoreCase))
-                color = arg[8..];
-            else if (string.Equals(arg, "--pipe-name", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-                pipeName = args[++i].Trim().Trim('"');
-            else if (arg.StartsWith("--pipe-name=", StringComparison.OrdinalIgnoreCase))
-                pipeName = arg[12..].Trim().Trim('"');
-            else if (string.Equals(arg, "--idle-seconds", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length && int.TryParse(args[++i], out var idleVal))
+            else if (SatelliteCliArgs.TryReadOption(args, ref i, SatelliteCliArgs.LangFlag, out var vLang))
+                lang = vLang;
+            else if (SatelliteCliArgs.TryReadOption(args, ref i, "--theme", out var vTheme))
+                theme = vTheme;
+            else if (SatelliteCliArgs.TryReadOption(args, ref i, "--color", out var vColor))
+                color = vColor;
+            else if (SatelliteCliArgs.TryReadOption(args, ref i, "--pipe-name", out var vPipe))
+                pipeName = vPipe.Trim().Trim('"');
+            else if (SatelliteCliArgs.TryReadOption(args, ref i, "--idle-seconds", out var vIdle) && int.TryParse(vIdle, out var idleVal))
                 idleSeconds = idleVal;
-            else if (arg.StartsWith("--idle-seconds=", StringComparison.OrdinalIgnoreCase) && int.TryParse(arg[15..], out var idleEqVal))
-                idleSeconds = idleEqVal;
         }
 
         return new StartupArgs(daemon, selfCheck, allowTestDataDir, lang, theme, color, pipeName, idleSeconds);

@@ -8,9 +8,21 @@ internal static class ShshStatusService
     public const string ExecutableFileName = "SHSHChecker.exe";
     public const string GuiSingleInstanceMutexName = @"Local\LegacyIpaManager.SHSHChecker.SingleInstance.v1";
 
+    /// <summary>与 SHSHChecker.Core.DeviceCatalog.ExcludedProductTypes 保持一致：无 SHSH 机制的老设备。</summary>
+    internal static readonly HashSet<string> ExcludedProductTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "iPhone1,1",
+        "iPhone1,2",
+        "iPod1,1",
+        "iPod2,1",
+    };
+
+    public static bool IsUnsupportedProductType(string? productType) =>
+        !string.IsNullOrWhiteSpace(productType) && ExcludedProductTypes.Contains(productType.Trim());
+
     public static string? TryResolveEcidArgument(DeviceInfo? device)
     {
-        if (device is null)
+        if (device is null || IsUnsupportedProductType(device.Product))
         {
             return null;
         }
@@ -32,7 +44,7 @@ internal static class ShshStatusService
             string.IsNullOrWhiteSpace(language) ? UiLanguage.CurrentLanguage : language,
         };
 
-        if (device is null)
+        if (device is null || IsUnsupportedProductType(device.Product))
         {
             return args;
         }

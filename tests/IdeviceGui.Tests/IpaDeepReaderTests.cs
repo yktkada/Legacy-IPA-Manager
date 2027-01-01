@@ -497,4 +497,33 @@ public sealed class IpaDeepReaderTests
         Assert.Equal("", result.Arch);
         Assert.Contains("无法识别可执行文件", result.Warning ?? "", StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void SubdirectoryDefaultPng_IsExcludedFromLaunchEvidence()
+    {
+        // A-2 / A-6：只认 .app 根目录启动图，子目录下同名 Default.png 不应计入 LaunchImageJson。
+        using var ws = new TestWorkspace("deep-subdir-launch");
+        var path = ws.Full("SubdirLaunch.ipa");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            void Add(string entry, byte[] bytes)
+            {
+                var e = zip.CreateEntry(entry, CompressionLevel.NoCompression);
+                using var s = e.Open();
+                s.Write(bytes);
+            }
+
+            Add("Payload/Deep.app/Info.plist", Encoding.UTF8.GetBytes(InfoPlistXml));
+            Add("Payload/Deep.app/Deep", new byte[8]);
+            Add("Payload/Deep.app/Default.png", Png(320, 10, 10, 10));
+            Add("Payload/Deep.app/sub/Default-568h@2x.png", Png(640, 10, 10, 10));
+        }
+
+        var result = IpaDeepReader.Read(path);
+        Assert.Null(result.Error);
+        var evidence = LaunchEvidenceCodec.Parse(result.LaunchImageJson);
+        Assert.NotNull(evidence);
+        Assert.Contains(evidence!.L, s => s is [320, 320]);
+        Assert.DoesNotContain(evidence.L, s => s is [640, 640]);
+    }
 }

@@ -27,14 +27,30 @@ export function topologicalSort(packages: readonly PackageRow[], index: PackageI
     a.packageId < b.packageId ? -1 : a.packageId > b.packageId ? 1 : 0,
   );
   const byKey = new Map<string, PackageRow>();
+  const byProviderName = new Map<string, PackageRow[]>();
   const dependencies = new Map<string, Set<string>>();
   const depsCache = new Map<PackageRow, DependencyExpr>();
+
+  const registerProvider = (name: string, pkg: PackageRow): void => {
+    let list = byProviderName.get(name);
+    if (!list) {
+      list = [];
+      byProviderName.set(name, list);
+    }
+    list.push(pkg);
+  };
 
   for (const pkg of rows) {
     const key = packageRowKey(pkg);
     byKey.set(key, pkg);
     dependencies.set(key, new Set());
     depsCache.set(pkg, index.getDependencies(pkg));
+    registerProvider(pkg.packageId, pkg);
+    if (pkg.provides) {
+      for (const item of index.getProvided(pkg.provides)) {
+        if (item.name !== pkg.packageId) registerProvider(item.name, pkg);
+      }
+    }
   }
 
   for (const pkg of rows) {
@@ -42,9 +58,18 @@ export function topologicalSort(packages: readonly PackageRow[], index: PackageI
     const depsSet = dependencies.get(key)!;
     for (const clause of depsCache.get(pkg)!.clauses) {
       for (const alt of clause.alternatives) {
-        const provider = rows.find((cand) => cand !== pkg && index.satisfies(cand, alt.name, alt.constraint));
-        if (!provider) continue;
-        depsSet.add(packageRowKey(provider));
+        const candidates = byProviderName.get(alt.name);
+        if (!candidates) continue;
+        let matched: PackageRow | undefined;
+        for (let i = 0; i < candidates.length; i++) {
+          const cand = candidates[i];
+          if (cand !== pkg && index.satisfies(cand, alt.name, alt.constraint)) {
+            matched = cand;
+            break;
+          }
+        }
+        if (!matched) continue;
+        depsSet.add(packageRowKey(matched));
         break;
       }
     }
@@ -152,8 +177,9 @@ function findNodesInCycles(nodes: readonly PackageRow[], edges: ReadonlyMap<stri
       if (member === node) break;
     }
 
-    const selfLoop = component.length === 1 && (edges.get(component[0])?.has(component[0]) ?? false);
-    if (component.length > 1 || selfLoop) {
+    // Self-dependencies are ignored during edge construction (`cand !== pkg`), matching
+    // desktop `TopologicalSorter`; only SCCs with size > 1 can form cycles here.
+    if (component.length > 1) {
       for (const m of component) inCycle.add(m);
     }
   };

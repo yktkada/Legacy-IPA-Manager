@@ -12,6 +12,7 @@ namespace IdeviceWeb.Views;
 public partial class MainWindow : Window
 {
     private readonly WebStatusViewModel _viewModel;
+    private readonly CancellationTokenSource _windowCts = new();
     private readonly Action? _onExitRequested;
     private UpdaterStateSnapshot? _latestUpdateState;
     private bool _allowExit;
@@ -32,7 +33,12 @@ public partial class MainWindow : Window
             if (autoCheckForUpdates)
                 _ = RunStartupUpdateCheckAsync();
         };
-        Closed += (_, _) => _closed = true;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            try { _windowCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort */ }
+            _windowCts.Dispose();
+        };
     }
 
     private async Task RunStartupUpdateCheckAsync()
@@ -42,8 +48,8 @@ public partial class MainWindow : Window
 
         try
         {
-            var resp = await UpdaterClient.AutoCheckAsync();
-            if (_closed || !resp.Ok || resp.State is null)
+            var resp = await UpdaterClient.AutoCheckAsync(ct: _windowCts.Token);
+            if (_closed || _exitDispatched || !resp.Ok || resp.State is null)
                 return;
 
             _latestUpdateState = resp.State;
@@ -54,7 +60,7 @@ public partial class MainWindow : Window
             {
                 await Dispatcher.InvokeAsync(() =>
                 {
-                    if (_closed) return;
+                    if (_closed || _exitDispatched) return;
                     var msg = Strings.Format(
                         nameof(Strings.Update_Dialog_MessageFormat),
                         result.LatestVersion,

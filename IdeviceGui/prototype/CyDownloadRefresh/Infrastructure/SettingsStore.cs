@@ -51,8 +51,10 @@ public sealed record AppSettings
     public string ColorMode { get; init; } = ThemeConfig.ColorSystem;
     public bool MicaEnabled { get; init; } = true;
     public bool ClickSpringEnabled { get; init; }
+    public double FontSize { get; init; } = ThemeConfig.DefaultFontSize;
 
     public string BaseMode { get; init; } = "preset";
+    public bool AutoTargetEnabled { get; init; } = true;
     public TargetSettings Target { get; init; } = new();
     public int MaxNodes { get; init; } = 500;
     public int MaxCandidatesPerName { get; init; } = 3;
@@ -69,12 +71,20 @@ public sealed record AppSettings
     public bool BrowseSortDescending { get; init; }
     public Dictionary<string, double> BrowseColumnWidths { get; init; } = new(StringComparer.Ordinal);
     public Dictionary<string, double> LibraryColumnWidths { get; init; } = new(StringComparer.Ordinal);
+    public Dictionary<string, double> DeviceDebColumnWidths { get; init; } = new(StringComparer.Ordinal);
+    public string BrowseColumnLayout { get; init; } = "";
+    public string LibraryColumnLayout { get; init; } = "";
+    public string DeviceTabOrder { get; init; } = "";
     public bool ShowDisabledSources { get; init; } = true;
     public bool DisabledSourcesCollapsed { get; init; }
     public bool SourcesSeeded { get; init; }
     public int BuiltInSourcesVersion { get; init; }
-    public bool LogHidden { get; init; }
-    public bool QueueCollapsed { get; init; }
+    public bool LogHidden { get; init; } = true;
+    public bool QueueCollapsed { get; init; } = true;
+    public bool SuppressLowIntegrityWarning { get; init; }
+    public bool DevicePushRunUiCache { get; init; } = true;
+    public bool DevicePushAutoRestart { get; init; } = true;
+    public string BrowseDoubleClickAction { get; init; } = "download_deps";
     public double WindowWidth { get; init; } = 1220;
     public double WindowHeight { get; init; } = 780;
     public string? LastExportDirectory { get; init; }
@@ -86,7 +96,7 @@ public sealed record AppSettings
     public TargetProfile TargetProfile => Target.ToProfile();
 
     internal ThemeConfig ToThemeConfig()
-        => new ThemeConfig(ThemeStyle, ColorMode, MicaEnabled, ClickSpringEnabled).Normalize();
+        => new ThemeConfig(ThemeStyle, ColorMode, MicaEnabled, ClickSpringEnabled, FontSize).Normalize();
 
     public AppSettings Normalize()
     {
@@ -98,6 +108,7 @@ public sealed record AppSettings
             ColorMode = theme.ColorMode,
             MicaEnabled = theme.MicaEnabled,
             ClickSpringEnabled = theme.ClickSpringEnabled,
+            FontSize = theme.FontSize,
             BaseMode = string.Equals(BaseMode, "none", StringComparison.OrdinalIgnoreCase) ? "none" : "preset",
             MaxNodes = Math.Clamp(MaxNodes, 50, 5000),
             MaxCandidatesPerName = Math.Clamp(MaxCandidatesPerName, 1, 10),
@@ -110,8 +121,13 @@ public sealed record AppSettings
             LibraryBundleMode = NormalizeBundleMode(LibraryBundleMode, MergeSameGroups),
             LibrarySortField = NormalizeSortField(LibrarySortField),
             BrowseSortField = NormalizeBrowseSortField(BrowseSortField),
+            BrowseDoubleClickAction = NormalizeDoubleClickAction(BrowseDoubleClickAction),
             BrowseColumnWidths = NormalizeColumnWidths(BrowseColumnWidths),
             LibraryColumnWidths = NormalizeColumnWidths(LibraryColumnWidths),
+            DeviceDebColumnWidths = NormalizeColumnWidths(DeviceDebColumnWidths),
+            BrowseColumnLayout = BrowseColumnLayout ?? "",
+            LibraryColumnLayout = LibraryColumnLayout ?? "",
+            DeviceTabOrder = DeviceTabOrder ?? "",
             Target = Target ?? new TargetSettings(),
         };
     }
@@ -127,7 +143,7 @@ public sealed record AppSettings
     private static string NormalizeSortField(string? field)
     {
         var lower = (field ?? "").Trim().ToLowerInvariant();
-        return lower is "name" or "version" or "repo" or "size" or "time" ? lower : "time";
+        return lower is "name" or "version" or "repo" or "compatibility" or "size" or "time" ? lower : "time";
     }
 
     private static string NormalizeBrowseSortField(string? field)
@@ -136,6 +152,14 @@ public sealed record AppSettings
         return lower is "name" or "id" or "version" or "versions" or "section" or "minios" or "size" or "repo"
             ? lower
             : "name";
+    }
+
+    private static string NormalizeDoubleClickAction(string? action)
+    {
+        var lower = (action ?? "").Trim().ToLowerInvariant();
+        return lower is "download_deps" or "preview_closure" or "show_detail"
+            ? lower
+            : "download_deps";
     }
 
     private static Dictionary<string, double> NormalizeColumnWidths(Dictionary<string, double>? widths)
@@ -175,17 +199,10 @@ internal static class SettingsStore
         }
         catch (Exception ex)
         {
-            var backup = Path.Combine(
-                Path.GetDirectoryName(settingsPath) ?? "",
-                $"settings.bad-{DateTime.Now:yyyyMMdd-HHmmss-fff}.json");
-            warning = $"{ex.GetType().Name}: {ex.Message}";
-            try
-            {
-                if (!string.IsNullOrEmpty(backup))
-                    File.Copy(settingsPath, backup, overwrite: false);
-            }
-            catch (IOException) { /* best-effort: ignore transient backup deletion error */ }
-
+            var backupPath = IdeviceShared.JsonSettingsFile.BackupCorrupt(settingsPath, move: false);
+            warning = backupPath is not null
+                ? $"设置文件损坏，已备份为 {Path.GetFileName(backupPath)}：{ex.GetType().Name}: {ex.Message}"
+                : $"{ex.GetType().Name}: {ex.Message}";
             return new AppSettings();
         }
     }
@@ -193,28 +210,18 @@ internal static class SettingsStore
     public static bool Save(AppSettings settings, string settingsPath, out string? error)
     {
         error = null;
-        string? temp = null;
         try
         {
             var normalized = settings.Normalize();
             var json = JsonSerializer.Serialize(normalized, JsonOptions);
             lock (SaveGate)
             {
-                var dir = Path.GetDirectoryName(settingsPath);
-                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                temp = $"{settingsPath}.{Guid.NewGuid():N}.tmp";
-                File.WriteAllText(temp, json);
-                File.Move(temp, settingsPath, overwrite: true);
-                temp = null;
+                IdeviceShared.AtomicFileWriter.WriteAllTextUtf8(settingsPath, json, ensureParentDirectory: true);
             }
             return true;
         }
         catch (Exception ex)
         {
-            if (temp is not null)
-            {
-                try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best-effort: temp settings cleanup must not mask write outcome */ }
-            }
             error = $"{ex.GetType().Name}: {ex.Message}";
             return false;
         }

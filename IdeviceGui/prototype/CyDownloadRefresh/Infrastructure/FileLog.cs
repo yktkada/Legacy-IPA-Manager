@@ -21,28 +21,63 @@ internal sealed record LogEntry(DateTime Timestamp, LogLevel Level, string Text)
 /// </summary>
 internal sealed class FileLog : ILogSink, IDisposable
 {
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private readonly string _logPath;
+    private readonly long _maxBytes;
     private readonly object _gate = new();
     private StreamWriter? _writer;
-    private bool _disposed;
+    private long _currentBytes;
+    private int _disposed;
+
+    public const long DefaultMaxBytes = 2 * 1024 * 1024;
+    private const long MinMaxBytes = 64 * 1024;
 
     public event Action<LogEntry>? EntryLogged;
 
-    public FileLog(string logPath)
+    public FileLog(string logPath, long maxBytes = DefaultMaxBytes)
     {
         _logPath = logPath;
+        _maxBytes = Math.Max(MinMaxBytes, maxBytes);
         try
         {
             var dir = Path.GetDirectoryName(logPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            _writer = new StreamWriter(new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite), Encoding.UTF8)
-            {
-                AutoFlush = true,
-            };
+            if (File.Exists(logPath) && new FileInfo(logPath).Length >= _maxBytes)
+                File.Move(logPath, logPath + ".1", overwrite: true);
+            OpenWriter();
         }
         catch
         {
             _writer = null;
+            _currentBytes = 0;
+        }
+    }
+
+    private void OpenWriter()
+    {
+        var stream = new FileStream(_logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        _currentBytes = stream.Length;
+        _writer = new StreamWriter(stream, Utf8NoBom)
+        {
+            AutoFlush = true,
+        };
+    }
+
+    private void RotateWriter()
+    {
+        try
+        {
+            _writer?.Dispose();
+            _writer = null;
+            _currentBytes = 0;
+            if (File.Exists(_logPath))
+                File.Move(_logPath, _logPath + ".1", overwrite: true);
+            OpenWriter();
+        }
+        catch
+        {
+            // 轮转失败时尽力重新打开原文件继续写，不得丢日志或拖垮主流程
+            try { OpenWriter(); } catch { _writer = null; _currentBytes = 0; }
         }
     }
 
@@ -62,10 +97,21 @@ internal sealed class FileLog : ILogSink, IDisposable
         var entry = new LogEntry(DateTime.Now, level, line.TrimEnd('\r', '\n'));
         lock (_gate)
         {
-            if (_disposed) return;
+            if (Volatile.Read(ref _disposed) != 0) return;
             try
             {
-                _writer?.WriteLine($"[{entry.Timestamp:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {entry.Text}");
+                if (_writer is not null)
+                {
+                    var formatted = $"[{entry.Timestamp:yyyy-MM-dd HH:mm:ss.fff}] [{level}] {entry.Text}";
+                    var lineBytes = Utf8NoBom.GetByteCount(formatted) + Utf8NoBom.GetByteCount(Environment.NewLine);
+                    if (_currentBytes > 0 && _currentBytes + lineBytes > _maxBytes)
+                        RotateWriter();
+                    if (_writer is not null)
+                    {
+                        _writer.WriteLine(formatted);
+                        _currentBytes += lineBytes;
+                    }
+                }
             }
             catch
             {
@@ -80,8 +126,7 @@ internal sealed class FileLog : ILogSink, IDisposable
     {
         lock (_gate)
         {
-            if (_disposed) return;
-            _disposed = true;
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
             _writer?.Dispose();
             _writer = null;
         }

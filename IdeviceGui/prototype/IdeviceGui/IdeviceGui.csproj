@@ -13,6 +13,8 @@
     <RootNamespace>IdeviceGui</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- 2026-12-24 用户拍板：仅主程序发布启用 ReadyToRun（+2.0 MB，冷/热启动实测省 32–68 ms）；不影响日常 dotnet build。 -->
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != ''">true</PublishReadyToRun>
     <!-- 工具链来源目录：构建时把 exe 与 DLL 一并复制到输出目录，
          运行时不需要 msys2，也不依赖外部路径存在。可用 -p:ToolkitDir=... 覆盖（docs/10 §3.1）。 -->
     <ToolkitDir Condition="'$(ToolkitDir)' == '' and '$(RepoToolkitDir)' != '' and Exists('$(RepoToolkitDir)\ideviceinstaller.exe')">$(RepoToolkitDir)</ToolkitDir>
@@ -26,6 +28,7 @@
     <ShshCheckerOutputDir Condition="'$(ShshCheckerOutputDir)' == ''">$(MSBuildThisFileDirectory)..\SHSHCheckerWin\bin\$(Configuration)\net10.0-windows\</ShshCheckerOutputDir>
     <IdeviceWebOutputDir Condition="'$(IdeviceWebOutputDir)' == ''">$(MSBuildThisFileDirectory)..\IdeviceWeb\bin\$(Configuration)\net10.0-windows\</IdeviceWebOutputDir>
     <IdeviceUpdaterOutputDir Condition="'$(IdeviceUpdaterOutputDir)' == ''">$(MSBuildThisFileDirectory)..\IdeviceUpdater\bin\$(Configuration)\net10.0-windows\</IdeviceUpdaterOutputDir>
+    <LimCliOutputDir Condition="'$(LimCliOutputDir)' == ''">$(MSBuildThisFileDirectory)..\LimCli\bin\$(Configuration)\net10.0\</LimCliOutputDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -37,7 +40,7 @@
   <ItemGroup>
     <Resource Include="app.ico" />
     <None Include="$(ToolkitDir)\*.dll" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="$(ToolkitDir)\ideviceinstaller.exe;$(ToolkitDir)\idevice_id.exe;$(ToolkitDir)\ideviceinfo.exe;$(ToolkitDir)\idevicediagnostics.exe;$(ToolkitDir)\aria2c.exe;$(ToolkitDir)\aria2.manifest.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(ToolkitDir)\ideviceinstaller.exe;$(ToolkitDir)\idevice_id.exe;$(ToolkitDir)\ideviceinfo.exe;$(ToolkitDir)\idevicediagnostics.exe;$(ToolkitDir)\idevicename.exe;$(ToolkitDir)\aria2c.exe;$(ToolkitDir)\aria2.manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(ToolkitDir)\LICENSES\*" Condition="Exists('$(ToolkitDir)\LICENSES')" Link="LICENSES\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(MSBuildThisFileDirectory)..\..\..\LICENSE" Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\LICENSE')" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(MSBuildThisFileDirectory)..\..\..\COPYING" Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\COPYING')" CopyToOutputDirectory="PreserveNewest" />
@@ -49,6 +52,7 @@
        不依赖系统装 SQLite，也不写用户目录。 -->
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
   <Target Name="CopySqliteNativeToOutput" AfterTargets="Build">
@@ -77,9 +81,9 @@
       <DependentUpon>LicenseDialogWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="..\Shared\MenuShortcutIcons.cs" Link="Views\MenuShortcutIcons.cs" />
-    <Compile Include="..\Shared\MsixRuntime.cs" Link="Services\MsixRuntime.cs" />
     <Compile Include="..\Shared\ResponsiveToolbarWrapPanel.cs" Link="Views\ResponsiveToolbarWrapPanel.cs" />
     <Compile Include="..\Shared\ShellFolderOpener.cs" Link="Services\ShellFolderOpener.cs" />
+    <Compile Include="..\Shared\ProcessIntegrity.cs" Link="Services\ProcessIntegrity.cs" />
     <Compile Include="..\Shared\UpdaterAboutUiHelper.cs" Link="Services\UpdaterAboutUiHelper.cs" />
     <Compile Include="..\Shared\UpdaterClient.cs" Link="Services\UpdaterClient.cs" />
     <Page Include="..\Shared\LicenseDialogWindow.xaml" Link="Views\LicenseDialogWindow.xaml">
@@ -128,6 +132,10 @@
     <ProjectReference Include="..\IdeviceUpdater\IdeviceUpdater.csproj">
       <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
     </ProjectReference>
+    <!-- 统一 CLI（lim.exe）：只是构建顺序 + 打包依赖，不把 lim 当引用程序集。 -->
+    <ProjectReference Include="..\LimCli\LimCli.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+    </ProjectReference>
   </ItemGroup>
 
   <Target Name="PrepareBundledToolFiles">
@@ -148,6 +156,24 @@
            Text="Release 缺少 CyDownloadRefresh.exe（$(CyDownloadOutputDir)）：CyDownload Refresh 组件是必需依赖。" />
     <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(CyDownloadOutputDir)zh-CN\CyDownloadRefresh.resources.dll')"
            Text="Release 缺少 zh-CN\CyDownloadRefresh.resources.dll（$(CyDownloadOutputDir)zh-CN\）：中文资源卫星程序集是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(CyDownloadOutputDir)CyDownloadRefresh.dll')"
+           Text="Release 缺少 CyDownloadRefresh.dll（$(CyDownloadOutputDir)）：CyDownload Refresh 组件是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(CyDownloadOutputDir)CyDownload.Core.dll')"
+           Text="Release 缺少 CyDownload.Core.dll（$(CyDownloadOutputDir)）：CyDownload 核心类库是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(IndexOutputDir)IdeviceIndex.Core.dll')"
+           Text="Release 缺少 IdeviceIndex.Core.dll（$(IndexOutputDir)）：IdeviceIndex 无头核心库是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(LimCliOutputDir)IdeviceIndex.Core.dll')"
+           Text="Release 缺少 IdeviceIndex.Core.dll（$(LimCliOutputDir)）：统一 CLI 依赖的 IdeviceIndex 无头核心库是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(CyDownloadOutputDir)SharpCompress.dll')"
+           Text="Release 缺少 SharpCompress.dll（$(CyDownloadOutputDir)）：CyDownload 解压运行时依赖 SharpCompress。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(CyDownloadOutputDir)Renci.SshNet.dll')"
+           Text="Release 缺少 Renci.SshNet.dll（$(CyDownloadOutputDir)）：CyDownload Refresh SSH 引导依赖 SSH.NET。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(CyDownloadOutputDir)BouncyCastle.Cryptography.dll')"
+           Text="Release 缺少 BouncyCastle.Cryptography.dll（$(CyDownloadOutputDir)）：SSH.NET 运行时依赖 BouncyCastle.Cryptography。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(CyDownloadOutputDir)Microsoft.Extensions.Logging.Abstractions.dll')"
+           Text="Release 缺少 Microsoft.Extensions.Logging.Abstractions.dll（$(CyDownloadOutputDir)）：SSH.NET 运行时依赖 Microsoft.Extensions.Logging.Abstractions。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(CyDownloadOutputDir)Microsoft.Extensions.DependencyInjection.Abstractions.dll')"
+           Text="Release 缺少 Microsoft.Extensions.DependencyInjection.Abstractions.dll（$(CyDownloadOutputDir)）：SSH.NET 运行时依赖 Microsoft.Extensions.DependencyInjection.Abstractions。" />
     <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(CyDownloadOutputDir)CyDownloadRefresh.exe')"
              Text="CyDownloadRefresh.exe 未找到（$(CyDownloadOutputDir)）：Debug 允许缺失，但 CyDownload 功能不可用。" />
 
@@ -155,6 +181,10 @@
            Text="Release 缺少 SHSHChecker.exe（$(ShshCheckerOutputDir)）：SHSH 查询组件是必需依赖。" />
     <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(ShshCheckerOutputDir)zh-CN\SHSHChecker.resources.dll')"
            Text="Release 缺少 zh-CN\SHSHChecker.resources.dll（$(ShshCheckerOutputDir)zh-CN\）：SHSH 工具中文资源卫星程序集是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(ShshCheckerOutputDir)SHSHChecker.Core.dll')"
+           Text="Release 缺少 SHSHChecker.Core.dll（$(ShshCheckerOutputDir)）：SHSH 无头核心库是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(LimCliOutputDir)SHSHChecker.Core.dll')"
+           Text="Release 缺少 SHSHChecker.Core.dll（$(LimCliOutputDir)）：统一 CLI 依赖的 SHSH 核心库是必需依赖。" />
     <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(ShshCheckerOutputDir)SHSHChecker.exe')"
              Text="SHSHChecker.exe 未找到（$(ShshCheckerOutputDir)）：Debug 允许缺失，但 SHSH 功能不可用。" />
 
@@ -172,21 +202,42 @@
     <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(IdeviceUpdaterOutputDir)IdeviceUpdater.exe')"
              Text="IdeviceUpdater.exe 未找到（$(IdeviceUpdaterOutputDir)）：Debug 允许缺失，但更新检查功能不可用。" />
 
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(LimCliOutputDir)lim.exe')"
+           Text="Release 缺少 lim.exe（$(LimCliOutputDir)）：统一 CLI 是必需组件。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(LimCliOutputDir)lim.dll')"
+           Text="Release 缺少 lim.dll（$(LimCliOutputDir)）：统一 CLI 入口程序集是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(LimCliOutputDir)lim.deps.json')"
+           Text="Release 缺少 lim.deps.json（$(LimCliOutputDir)）：统一 CLI 依赖清单是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(LimCliOutputDir)lim.runtimeconfig.json')"
+           Text="Release 缺少 lim.runtimeconfig.json（$(LimCliOutputDir)）：统一 CLI 运行时配置是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(LimCliOutputDir)System.CommandLine.dll')"
+           Text="Release 缺少 System.CommandLine.dll（$(LimCliOutputDir)）：统一 CLI 运行时依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(LimCliOutputDir)IdeviceGui.Core.dll')"
+           Text="Release 缺少 IdeviceGui.Core.dll（$(LimCliOutputDir)）：统一 CLI 核心库是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(LimCliOutputDir)CyDownload.Core.dll')"
+           Text="Release 缺少 CyDownload.Core.dll（$(LimCliOutputDir)）：统一 CLI 依赖的 CyDownload 核心类库是必需依赖。" />
+    <Error Condition="'$(Configuration)' == 'Release' And !Exists('$(LimCliOutputDir)zh-CN\lim.resources.dll')"
+           Text="Release 缺少 zh-CN\lim.resources.dll（$(LimCliOutputDir)zh-CN\）：统一 CLI 中文资源卫星程序集是必需依赖。" />
+    <Warning Condition="'$(Configuration)' != 'Release' And !Exists('$(LimCliOutputDir)lim.exe')"
+             Text="lim.exe 未找到（$(LimCliOutputDir)）：Debug 允许缺失，但统一 CLI 不可用。" />
+
     <ItemGroup>
       <BundledToolRootFiles Include="$(IconHelperOutputDir)IdeviceIconHelper.exe;$(IconHelperOutputDir)IdeviceIconHelper.dll;$(IconHelperOutputDir)IdeviceIconHelper.runtimeconfig.json;$(IconHelperOutputDir)IdeviceIconHelper.deps.json"
                             Condition="Exists('$(IconHelperOutputDir)IdeviceIconHelper.exe')" />
       <BundledToolRootFiles Include="$(AfcHelperOutputDir)AfcHelper.exe;$(AfcHelperOutputDir)AfcHelper.dll;$(AfcHelperOutputDir)AfcHelper.runtimeconfig.json;$(AfcHelperOutputDir)AfcHelper.deps.json"
                             Condition="Exists('$(AfcHelperOutputDir)AfcHelper.exe')" />
-      <BundledToolRootFiles Include="$(IndexOutputDir)IdeviceIndex.exe;$(IndexOutputDir)IdeviceIndex.dll;$(IndexOutputDir)IdeviceIndex.runtimeconfig.json;$(IndexOutputDir)IdeviceIndex.deps.json;$(IndexOutputDir)e_sqlite3.dll"
+      <BundledToolRootFiles Include="$(IndexOutputDir)IdeviceIndex.exe;$(IndexOutputDir)IdeviceIndex.dll;$(IndexOutputDir)IdeviceIndex.runtimeconfig.json;$(IndexOutputDir)IdeviceIndex.deps.json;$(IndexOutputDir)e_sqlite3.dll;$(IndexOutputDir)IdeviceIndex.Core.dll"
                             Condition="Exists('$(IndexOutputDir)IdeviceIndex.exe')" />
-      <BundledToolRootFiles Include="$(CyDownloadOutputDir)CyDownloadRefresh.exe;$(CyDownloadOutputDir)CyDownloadRefresh.dll;$(CyDownloadOutputDir)CyDownloadRefresh.runtimeconfig.json;$(CyDownloadOutputDir)CyDownloadRefresh.deps.json;$(CyDownloadOutputDir)SharpCompress.dll"
+      <BundledToolRootFiles Include="$(CyDownloadOutputDir)CyDownloadRefresh.exe;$(CyDownloadOutputDir)CyDownloadRefresh.dll;$(CyDownloadOutputDir)CyDownloadRefresh.runtimeconfig.json;$(CyDownloadOutputDir)CyDownloadRefresh.deps.json;$(CyDownloadOutputDir)CyDownload.Core.dll;$(CyDownloadOutputDir)SharpCompress.dll;$(CyDownloadOutputDir)Renci.SshNet.dll;$(CyDownloadOutputDir)BouncyCastle.Cryptography.dll;$(CyDownloadOutputDir)Microsoft.Extensions.Logging.Abstractions.dll;$(CyDownloadOutputDir)Microsoft.Extensions.DependencyInjection.Abstractions.dll"
                             Condition="Exists('$(CyDownloadOutputDir)CyDownloadRefresh.exe')" />
-      <BundledToolRootFiles Include="$(ShshCheckerOutputDir)SHSHChecker.exe;$(ShshCheckerOutputDir)SHSHChecker.dll;$(ShshCheckerOutputDir)SHSHChecker.runtimeconfig.json;$(ShshCheckerOutputDir)SHSHChecker.deps.json"
+      <BundledToolRootFiles Include="$(ShshCheckerOutputDir)SHSHChecker.exe;$(ShshCheckerOutputDir)SHSHChecker.dll;$(ShshCheckerOutputDir)SHSHChecker.runtimeconfig.json;$(ShshCheckerOutputDir)SHSHChecker.deps.json;$(ShshCheckerOutputDir)SHSHChecker.Core.dll"
                             Condition="Exists('$(ShshCheckerOutputDir)SHSHChecker.exe')" />
       <BundledToolRootFiles Include="$(IdeviceWebOutputDir)IdeviceWeb.exe;$(IdeviceWebOutputDir)IdeviceWeb.dll;$(IdeviceWebOutputDir)IdeviceWeb.runtimeconfig.json;$(IdeviceWebOutputDir)IdeviceWeb.deps.json"
                             Condition="Exists('$(IdeviceWebOutputDir)IdeviceWeb.exe')" />
       <BundledToolRootFiles Include="$(IdeviceUpdaterOutputDir)IdeviceUpdater.exe;$(IdeviceUpdaterOutputDir)IdeviceUpdater.dll;$(IdeviceUpdaterOutputDir)IdeviceUpdater.runtimeconfig.json;$(IdeviceUpdaterOutputDir)IdeviceUpdater.deps.json"
                             Condition="Exists('$(IdeviceUpdaterOutputDir)IdeviceUpdater.exe')" />
+      <BundledToolRootFiles Include="$(LimCliOutputDir)lim.exe;$(LimCliOutputDir)lim.dll;$(LimCliOutputDir)lim.runtimeconfig.json;$(LimCliOutputDir)lim.deps.json;$(LimCliOutputDir)System.CommandLine.dll;$(LimCliOutputDir)IdeviceGui.Core.dll;$(LimCliOutputDir)CyDownload.Core.dll;$(LimCliOutputDir)IdeviceIndex.Core.dll;$(LimCliOutputDir)SHSHChecker.Core.dll"
+                            Condition="Exists('$(LimCliOutputDir)lim.exe')" />
       <!-- IdeviceGui 仅声明 UseWPF，输出默认不含 WinForms 框架 DLL；把 SHSHChecker 依赖的 WinForms 程序集随包补齐。 -->
       <BundledToolRootFiles Include="$(ShshCheckerOutputDir)System.Windows.Forms.dll;$(ShshCheckerOutputDir)System.Windows.Forms.Primitives.dll;$(ShshCheckerOutputDir)System.Windows.Forms.Design.dll;$(ShshCheckerOutputDir)System.Windows.Forms.Design.Editors.dll;$(ShshCheckerOutputDir)System.Design.dll;$(ShshCheckerOutputDir)System.Drawing.Design.dll;$(ShshCheckerOutputDir)Microsoft.VisualBasic.Forms.dll"
                             Condition="Exists('$(ShshCheckerOutputDir)System.Windows.Forms.dll')" />
@@ -201,6 +252,8 @@
                             Condition="Exists('$(IdeviceWebOutputDir)zh-CN\IdeviceWeb.resources.dll')" />
       <BundledToolZhCnFiles Include="$(IdeviceUpdaterOutputDir)zh-CN\IdeviceUpdater.resources.dll"
                             Condition="Exists('$(IdeviceUpdaterOutputDir)zh-CN\IdeviceUpdater.resources.dll')" />
+      <BundledToolZhCnFiles Include="$(LimCliOutputDir)zh-CN\lim.resources.dll"
+                            Condition="Exists('$(LimCliOutputDir)zh-CN\lim.resources.dll')" />
     </ItemGroup>
   </Target>
 
@@ -229,6 +282,7 @@
   </Target>
   <ItemGroup>
     <ProjectReference Include="..\IdeviceShared.Wpf\IdeviceShared.Wpf.csproj" />
+    <ProjectReference Include="..\IdeviceGui.Core\IdeviceGui.Core.csproj" />
   </ItemGroup>
 
 </Project>

@@ -44,6 +44,8 @@ public sealed class QueueServiceTests : IDisposable
             {
                 ReadbackRetryDelay = TimeSpan.Zero,
             };
+            // P2-A5：身份校验改为 fail-closed，夹具登记与假 CLI 探测一致的设备身份基线
+            Service.SetDeviceIdentity(Udid, Cli.DefaultProbe.ProductType, Cli.DefaultProbe.Version, Cli.DefaultProbe.Name);
         }
 
         public QueueItem EnqueueInstall(string ipaPath, string bundleId = BundleId, string? version = "1.0", long? appSize = null, bool? hadInstalledBefore = null)
@@ -552,8 +554,13 @@ public sealed class QueueServiceTests : IDisposable
         await using var h = new Harness();
         var install = h.EnqueueInstall(NewIpaFile());
 
-        // 安装任务：运行段 → 不能中止，排「装完自动卸载」
+        // 安装任务：未进入安装期的前置回读 → 直接取消；进入安装期后的回读 → 排「装完自动卸载」
         install.Status = QueueStatus.Readback;
+        install.InstallPhaseEntered = false;
+        Assert.Equal(QueueService.CancelOutcome.CancelledRunning, h.Service.Cancel(Harness.Udid, install.Id));
+
+        install.Status = QueueStatus.Readback;
+        install.InstallPhaseEntered = true;
         Assert.Equal(QueueService.CancelOutcome.ScheduledAfterInstall, h.Service.Cancel(Harness.Udid, install.Id));
         Assert.True(install.CancelAfterInstall);
 
@@ -757,8 +764,8 @@ public sealed class QueueServiceTests : IDisposable
         h.Service.StartPump(Harness.Udid);
 
         await WaitUntilAsync(
-            () => item.Status is QueueStatus.Paused or QueueStatus.Failed,
-            () => $"恢复回读失败应收敛到需确认/暂停：{h.Describe(item)}");
+            () => (item.Status is QueueStatus.Paused or QueueStatus.Failed) && h.Cli.InstallCalls >= 1,
+            () => $"恢复回读失败应收敛到需确认/暂停并自动再入队尝试一次：{h.Describe(item)} InstallCalls={h.Cli.InstallCalls}");
 
         Assert.Equal(QueueStatus.Failed, item.Status);                // 设备在线、3 次回读异常 → 失败
         Assert.Equal(1, h.Cli.InstallCalls);                          // 首次恢复失败不装；自动再入队后尝试一次
@@ -897,7 +904,7 @@ public sealed class QueueServiceTests : IDisposable
         await WaitUntilAsync(() => item.Status == QueueStatus.Suspended,
             () => $"应按压缩 ×2 判空间不足并挂起：{h.Describe(item)}");
 
-        Assert.Contains("× 2", item.Note);
+        Assert.Contains("按压缩包 2 倍估算", item.Note);
         Assert.Equal(0, h.Cli.InstallCalls);
         Assert.Contains(h.Log.Snapshot(), line => line.Text.Contains("解压体积未知"));
     }
@@ -1336,6 +1343,7 @@ public sealed class QueueServiceTests : IDisposable
         var events = new RecordingProgress<QueueEvent>();
         var log = new RecordingProgress<LogLine>();
         var service = new QueueService(cli, afc, readback, events, log) { ReadbackRetryDelay = TimeSpan.Zero };
+        service.SetDeviceIdentity(Harness.Udid, cli.DefaultProbe.ProductType, cli.DefaultProbe.Version, cli.DefaultProbe.Name);
 
         var probeEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1445,6 +1453,7 @@ public sealed class QueueServiceTests : IDisposable
         var events = new RecordingProgress<QueueEvent>();
         var logs = new RecordingProgress<LogLine>();
         var service = new QueueService(cli, afc, readback: null, events, logs) { AutoRetryAttempts = 0 };
+        service.SetDeviceIdentity(Harness.Udid, cli.DefaultProbe.ProductType, cli.DefaultProbe.Version, cli.DefaultProbe.Name);
 
         using var ws = new TestWorkspace("queue-noreadback");
         var ipa = ws.Full("demo.ipa");
@@ -1478,6 +1487,7 @@ public sealed class QueueServiceTests : IDisposable
         });
         var logs = new RecordingProgress<LogLine>();
         var service = new QueueService(cli, afc, readback, events, logs) { AutoRetryAttempts = 0 };
+        service.SetDeviceIdentity(Harness.Udid, cli.DefaultProbe.ProductType, cli.DefaultProbe.Version, cli.DefaultProbe.Name);
 
         using var ws = new TestWorkspace("queue-pump-catch-terminal");
         var ipa = ws.Full("boom.ipa");
@@ -1546,6 +1556,241 @@ public sealed class QueueServiceTests : IDisposable
         var brush2 = device.ColorBrush;
         Assert.NotNull(brush1);
         Assert.Same(brush1, brush2);
+    }
+
+    // ── P1-01（2026-12-23）：自动卸载阶段暂停 → 队列不能永挂 Running，且原条目不能残留"正在自动卸载…" ──
+    [Fact]
+    public async Task AutoUninstall_PausedDuringUninstallCli_EmitsPausedAndClearsInProgressNote()
+    {
+        await using var h = new Harness();
+        var uninstallStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var installedOnDevice = false;
+
+        h.Readback.ListFactory = (_, _) => Task.FromResult<IReadOnlyList<InstalledApp>>(
+            installedOnDevice
+                ? new[] { new InstalledApp(BundleId, "1.0", VersionKnown: true) }
+                : Array.Empty<InstalledApp>());
+
+        h.Cli.BlockInstall = true;
+        h.Cli.ResetInstallGate();
+        h.Cli.InstallResultFactory = (_, _) =>
+        {
+            installedOnDevice = true;
+            return new InstallOutcome(0, false, null, false);
+        };
+        h.Cli.UninstallAsyncFactory = async (_, _, ct) =>
+        {
+            uninstallStarted.TrySetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return new UninstallOutcome(0, false, null, false);
+        };
+
+        var ipa1 = NewIpaFile();
+        var ipa2 = NewIpaFile();
+        var item1 = h.EnqueueInstall(ipa1, BundleId, "1.0");
+        var item2 = h.EnqueueInstall(ipa2, "com.fake.second", "1.0");
+
+        h.Service.StartPump(Harness.Udid);
+        await h.Cli.InstallStarted.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        item1.Uploading = false;
+        Assert.Equal(QueueService.CancelOutcome.ScheduledAfterInstall, h.Service.Cancel(Harness.Udid, item1.Id));
+        h.Cli.ReleaseInstall();
+
+        await uninstallStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // 用户在自动卸载 CLI 等待点点击暂停
+        h.Service.Pause(Harness.Udid);
+
+        await WaitUntilAsync(
+            () => !h.Service.IsRunning(Harness.Udid),
+            () => "暂停后泵应退出：" + h.Describe(item1));
+
+        var runStates = h.Events.Snapshot()
+            .OfType<DeviceRunStateEvent>()
+            .Select(e => e.State)
+            .ToList();
+        Assert.Equal(QueueRunState.Paused, runStates[^1]);
+        Assert.DoesNotContain("正在自动卸载", item1.Note ?? string.Empty, StringComparison.Ordinal);
+        Assert.Contains("自动卸载被中断", item1.Note ?? string.Empty, StringComparison.Ordinal);
+        Assert.Equal(QueueStatus.Pending, item2.Status);
+
+        // 恢复后剩余 Pending 任务必须能继续被消费
+        h.Cli.BlockInstall = false;
+        h.Cli.UninstallAsyncFactory = null;
+        h.Service.Resume(Harness.Udid);
+        await WaitUntilAsync(
+            () => item2.Status is QueueStatus.Done or QueueStatus.Failed or QueueStatus.NeedsConfirm,
+            () => "恢复后剩余任务应继续执行：" + h.Describe(item2));
+    }
+
+    // ── P3-01（2026-12-23）：FileLog.DisposeAsync 多次调用幂等且不抛异常 ──
+    [Fact]
+    public async Task FileLog_DisposeAsync_WritesPendingLinesAndIsIdempotent()
+    {
+        using var ws = new TestWorkspace("filelog-dispose-async");
+        var log = new FileLog(ws.Root, enabled: true);
+        log.Write("line-1");
+        log.Write("line-2");
+        await log.DisposeAsync(TimeSpan.FromSeconds(2));
+        await log.DisposeAsync(TimeSpan.FromSeconds(2));
+
+        var logPath = Path.Combine(ws.Root, "app.log");
+        Assert.True(File.Exists(logPath));
+        var content = File.ReadAllText(logPath);
+        Assert.Contains("line-1", content, StringComparison.Ordinal);
+        Assert.Contains("line-2", content, StringComparison.Ordinal);
+    }
+
+    // ── B5（2026-12-23）：RefreshDevicesAsync 跳过重复 ListUdids 并按 UDID 并行探测 ──
+    [Fact]
+    public async Task RefreshDevicesAsync_UsesProbeKnownPresent_AndProbesDistinctDevicesInParallel()
+    {
+        var cli = new FakeCliRunner { Udids = new[] { "udid-a", "udid-b" } };
+        var entered = 0;
+        var bothEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cli.ProbeKnownPresentAsyncFactory = async (udid, ct) =>
+        {
+            if (Interlocked.Increment(ref entered) == 2)
+                bothEntered.TrySetResult();
+            // 若仍是串行探测，第二个设备永远不会进入，WaitAsync 会超时失败
+            await bothEntered.Task.WaitAsync(TimeSpan.FromSeconds(3), ct);
+            return new DeviceProbe(
+                Present: true,
+                Name: "Dev-" + udid,
+                ProductType: "iPhone6,1",
+                Version: "7.1.2",
+                CpuArch: "arm64",
+                Build: "11D257");
+        };
+
+        var vm = new MainViewModel(cli, new FakeAfcHelper());
+        try
+        {
+            await vm.RefreshDevicesForInstallDialogAsync();
+            Assert.Equal(1, cli.ListUdidsCalls);
+            Assert.Equal(2, cli.ProbeKnownPresentCalls);
+            Assert.Equal(0, cli.ProbeCalls);
+            Assert.Equal(2, vm.Devices.Count);
+        }
+        finally
+        {
+            vm.DetachAppEvents();
+            await vm.ShutdownAsync();
+        }
+    }
+
+    // ── 独立 devices.db：严格五元组主键隔离双系统（CoolBooter），增量合并外壳色与总容量 ──
+    [Fact]
+    public void DeviceProfileDatabase_StrictFiveTupleKey_IsolatesDualBootAndPersistsAcrossReopen()
+    {
+        using var ws = new TestWorkspace("device-profiles-db");
+        var dbPath = ws.Full("devices.db");
+        var ios6Key = IdeviceGui.Services.Data.DeviceProfileKey.Create(
+            "udid-001", "123456789", "iPhone4,1", "C39TEST", "6.1.3");
+        var ios9Key = IdeviceGui.Services.Data.DeviceProfileKey.Create(
+            "udid-001", "123456789", "iPhone4,1", "C39TEST", "9.3.6");
+
+        using (var db = IdeviceGui.Services.Data.DeviceProfileDatabase.Open(dbPath))
+        {
+            Assert.True(db.Upsert(ios6Key, enclosureColor: "1", totalBytes: 8L * 1024 * 1024 * 1024));
+            // 仅更新 TotalBytes（如 CoolBooter 重划分区）不能冲掉 EnclosureColor
+            Assert.True(db.Upsert(ios6Key, enclosureColor: null, totalBytes: 12L * 1024 * 1024 * 1024));
+            // 不同系统版本必须按新条目算
+            Assert.Null(db.TryGet(ios9Key));
+            Assert.True(db.Upsert(ios9Key, enclosureColor: "1", totalBytes: 24L * 1024 * 1024 * 1024));
+        }
+
+        using (var reopened = IdeviceGui.Services.Data.DeviceProfileDatabase.Open(dbPath))
+        {
+            var r6 = reopened.TryGet(ios6Key);
+            var r9 = reopened.TryGet(ios9Key);
+            Assert.NotNull(r6);
+            Assert.NotNull(r9);
+            Assert.Equal("1", r6!.EnclosureColor);
+            Assert.Equal(12L * 1024 * 1024 * 1024, r6.TotalBytes);
+            Assert.Equal("1", r9!.EnclosureColor);
+            Assert.Equal(24L * 1024 * 1024 * 1024, r9.TotalBytes);
+        }
+    }
+
+    [Fact]
+    public void DeviceSuccessMarks_CollectBundleIds_IsolatesDevices()
+    {
+        var marks = new IdeviceGui.ViewModels.Library.DeviceSuccessMarks();
+        marks.Add("u1", "com.alpha", "1.0");
+        marks.Add("u1", "com.beta", "");
+        marks.Add("u2", "com.gamma", "2.0");
+
+        var u1Set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        marks.CollectBundleIds("u1", u1Set);
+        Assert.Equal(new[] { "com.alpha", "com.beta" }, u1Set.OrderBy(x => x, StringComparer.Ordinal));
+
+        marks.Clear("u1", "com.alpha");
+        u1Set.Clear();
+        marks.CollectBundleIds("u1", u1Set);
+        Assert.Equal(new[] { "com.beta" }, u1Set);
+    }
+
+    // ── S-1：CompareWithBuckets 与 CompareNames 排序结果完全一致 ──
+    [Fact]
+    public void AlphabetBuckets_CompareWithBuckets_MatchesCompareNames()
+    {
+        var names = new[] { "alpha", "Alpha", "beta", "宝可梦", "部落冲突", "阿狸", "123", "#tag", "" };
+        foreach (var a in names)
+        {
+            var ba = IdeviceGui.ViewModels.Library.AlphabetBuckets.ClassifyIndex(a);
+            foreach (var b in names)
+            {
+                var bb = IdeviceGui.ViewModels.Library.AlphabetBuckets.ClassifyIndex(b);
+                Assert.Equal(
+                    IdeviceGui.ViewModels.Library.AlphabetBuckets.CompareNames(a, b),
+                    IdeviceGui.ViewModels.Library.AlphabetBuckets.CompareWithBuckets(a, ba, b, bb));
+            }
+        }
+    }
+
+    // ── 增补-3：DeviceProfileDatabase 并发 Dispose 与 Upsert 不抛异常 ──
+    [Fact]
+    public async Task DeviceProfileDatabase_ConcurrentDisposeAndUpsert_DoesNotThrow()
+    {
+        using var ws = new TestWorkspace("device-profiles-concurrent");
+        var dbPath = ws.Full("devices.db");
+        var db = IdeviceGui.Services.Data.DeviceProfileDatabase.Open(dbPath);
+        var key = IdeviceGui.Services.Data.DeviceProfileKey.Create(
+            "udid-c", "999", "iPhone6,1", "SER1", "10.3.3");
+
+        var t1 = Task.Run(() => db.Upsert(key, "1", 16L * 1024 * 1024 * 1024), TestContext.Current.CancellationToken);
+        var t2 = Task.Run(() => db.Dispose(), TestContext.Current.CancellationToken);
+        var t3 = Task.Run(() => db.Dispose(), TestContext.Current.CancellationToken);
+
+        await Task.WhenAll(t1, t2, t3);
+    }
+
+    // ── 增-01：ArchiveDatabase 并发双 Dispose 等首个完成且不抛异常 ──
+    [Fact]
+    public async Task ArchiveDatabase_ConcurrentDoubleDispose_DoesNotThrow()
+    {
+        using var ws = new TestWorkspace("archive-concurrent-dispose");
+        var db = CyDownloadRefresh.Core.Index.ArchiveDatabase.Open(ws.Full("archive.db"));
+        var d1 = Task.Run(() => db.Dispose(), TestContext.Current.CancellationToken);
+        var d2 = Task.Run(() => db.Dispose(), TestContext.Current.CancellationToken);
+        await Task.WhenAll(d1, d2);
+    }
+
+    // ── B-2：AfcHelperRunner ParseStdout 正确解析 clean-space 新增的 space_error= 键 ──
+    [Fact]
+    public void AfcHelperRunner_ParseStdout_HandlesCleanSpaceAndSpaceError()
+    {
+        var ok = AfcHelperRunner.ParseStdout(new[] { "progress=50", "removed=12", "total=64000000000", "free=16000000000" });
+        Assert.Equal(12, ok.Removed);
+        Assert.Equal(64000000000L, ok.Total);
+        Assert.Equal(16000000000L, ok.Free);
+        Assert.Null(ok.SpaceError);
+
+        var err = AfcHelperRunner.ParseStdout(new[] { "removed=3", "space_error=no media space" });
+        Assert.Equal(3, err.Removed);
+        Assert.Equal("no media space", err.SpaceError);
+        Assert.Null(err.Total);
     }
 
     private sealed class DelegatingProgress<T>(Action<T> onReport) : IProgress<T>

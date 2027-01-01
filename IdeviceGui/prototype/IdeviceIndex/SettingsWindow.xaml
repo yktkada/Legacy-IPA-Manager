@@ -66,6 +66,23 @@
                         <CheckBox x:Name="LoadIconsWhileDraggingCheck"
                                   Content="{x:Static res:Strings.Settings_General_LoadIconsWhileDragging}"
                                   Margin="0,8,0,0" />
+                        <CheckBox x:Name="HighPerformanceScrollingCheck"
+                                  Content="{x:Static res:Strings.Settings_General_HighPerfScrolling}"
+                                  ToolTip="{x:Static res:Strings.Settings_General_HighPerfScrollingToolTip}"
+                                  Margin="0,4,0,0" />
+                        <StackPanel Orientation="Horizontal" Margin="20,4,0,0">
+                            <TextBlock Text="{x:Static res:Strings.Settings_General_ScrollPreviewThreshold}" Style="{StaticResource RowLabel}" Margin="0,0,8,0" />
+                            <TextBox x:Name="ScrollPreviewThresholdBox" Width="80" VerticalContentAlignment="Center"
+                                     ToolTip="{x:Static res:Strings.Settings_General_ScrollPreviewThresholdToolTip}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="20,4,0,0">
+                            <TextBlock Text="{x:Static res:Strings.Settings_General_ScrollPreviewInterval}" Style="{StaticResource RowLabel}" Margin="0,0,8,0" />
+                            <TextBox x:Name="ScrollPreviewIntervalBox" Width="80" VerticalContentAlignment="Center"
+                                     ToolTip="{x:Static res:Strings.Settings_General_ScrollPreviewIntervalToolTip}" />
+                        </StackPanel>
+                        <CheckBox x:Name="ShowLowIntegrityWarningCheck"
+                                  Content="{x:Static res:Strings.Settings_General_ShowLowIntegrityWarning}"
+                                  Margin="0,4,0,0" />
 
                         <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
@@ -105,15 +122,10 @@
                             <ListBox x:Name="RightSectionsList"
                                      MinHeight="54"
                                      Style="{DynamicResource Theme_CardListBoxStyle}"
+                                     ItemTemplate="{DynamicResource Theme_SortableCheckListItemTemplate}"
+                                     CheckBox.Click="OnListCheckBoxClick"
                                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Hidden">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox Content="{Binding Label}" IsChecked="{Binding Visible, Mode=TwoWay}"
-                                                  Click="OnListCheckBoxClick" />
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
+                                     ScrollViewer.HorizontalScrollBarVisibility="Hidden" />
                             <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Top">
                                 <Button Content="{x:Static res:Strings.Settings_Button_MoveUp}" Width="76" Padding="0,2" Click="OnSectionMoveUpClick" />
                                 <Button Content="{x:Static res:Strings.Settings_Button_MoveDown}" Width="76" Padding="0,2" Margin="0,6,0,0" Click="OnSectionMoveDownClick" />
@@ -129,15 +141,10 @@
                             <ListBox x:Name="QueueColumnsList"
                                      MinHeight="54"
                                      Style="{DynamicResource Theme_CardListBoxStyle}"
+                                     ItemTemplate="{DynamicResource Theme_SortableCheckListItemTemplate}"
+                                     CheckBox.Click="OnListCheckBoxClick"
                                      ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Hidden">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox Content="{Binding Label}" IsChecked="{Binding Visible, Mode=TwoWay}"
-                                                  Click="OnListCheckBoxClick" />
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
+                                     ScrollViewer.HorizontalScrollBarVisibility="Hidden" />
                             <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Top">
                                 <Button Content="{x:Static res:Strings.Settings_Button_MoveUp}" Width="76" Padding="0,2" Click="OnQueueColumnMoveUpClick" />
                                 <Button Content="{x:Static res:Strings.Settings_Button_MoveDown}" Width="76" Padding="0,2" Margin="0,6,0,0" Click="OnQueueColumnMoveDownClick" />
@@ -159,20 +166,8 @@
                                         <ColumnDefinition Width="170" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{x:Static res:Strings.Settings_Appearance_ThemeStyle}" Style="{StaticResource RowLabel}" />
-                                    <ComboBox x:Name="ThemeStyleCombo" Grid.Column="1" SelectionChanged="OnThemeStyleChanged">
-                                        <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_StyleFluent}" Tag="fluent" />
-                                        <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_StyleLegacy}" Tag="legacy" />
-                                    </ComboBox>
-                                </Grid>
-
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="170" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Static res:Strings.Settings_Appearance_ColorMode}" Style="{StaticResource RowLabel}" />
-                                    <ComboBox x:Name="ColorModeCombo" Grid.Column="1" SelectionChanged="OnColorModeChanged">
+                                    <ComboBox x:Name="ColorModeCombo" Grid.Column="1">
                                         <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_ColorSystem}" Tag="system" />
                                         <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_ColorLight}" Tag="light" />
                                         <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_ColorDark}" Tag="dark" />
@@ -194,18 +189,24 @@
                                 <TextBlock Text="{x:Static res:Strings.Settings_General_LanguageHint}"
                                            Foreground="{DynamicResource Theme_TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" Margin="170,4,0,0" />
 
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="170" />
+                                        <ColumnDefinition Width="80" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{x:Static res:Strings.Settings_Appearance_FontSize}" Style="{StaticResource RowLabel}" />
+                                    <TextBox x:Name="FontSizeBox" Grid.Column="1" />
+                                    <TextBlock Grid.Column="2" Text="{x:Static res:Strings.Settings_Appearance_FontSizeHint}"
+                                               Foreground="{DynamicResource Theme_TextSecondaryBrush}" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0" TextWrapping="Wrap" />
+                                </Grid>
+
                                 <CheckBox x:Name="MicaBackdropCheck"
                                           Content="{x:Static res:Strings.Settings_Appearance_MicaBackdrop}"
                                           Margin="170,10,0,0" />
                                 <CheckBox x:Name="ClickSpringCheck"
                                           Content="{x:Static res:Strings.Settings_Appearance_ClickSpring}"
                                           Margin="170,6,0,0" />
-
-                                <TextBlock x:Name="AppearanceLegacyHintText"
-                                           Text="{x:Static res:Strings.Settings_Appearance_LegacyHint}"
-                                           Foreground="{DynamicResource Theme_TextMutedBrush}"
-                                           FontSize="11" TextWrapping="Wrap"
-                                           Margin="170,8,0,0" Visibility="Collapsed" />
                             </StackPanel>
                         </Border>
 
@@ -231,6 +232,18 @@
                             <TextBox x:Name="DownloadDirBox" Grid.Column="1" VerticalContentAlignment="Center" />
                             <Button Grid.Column="2" Content="{x:Static res:Strings.DownloadDir_Browse}"
                                     Padding="10,2" Margin="6,0,0,0" Click="OnBrowseDownloadDirClick" />
+                        </Grid>
+                        <Grid Margin="0,6,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="210" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{x:Static res:Strings.DownloadDir_Label}" Style="{StaticResource RowLabel}"
+                                       Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                            <ComboBox x:Name="DownloadDirHistoryCombo" Grid.Column="1"
+                                      VerticalContentAlignment="Center"
+                                      DisplayMemberPath="DisplayText" SelectedValuePath="FullPath"
+                                      SelectionChanged="OnDownloadDirHistorySelectionChanged" />
                         </Grid>
                         <CheckBox x:Name="RememberLastDirCheck" Content="{x:Static res:Strings.Settings_Download_RememberLastDir}"
                                   Margin="210,6,0,8" />
@@ -318,6 +331,21 @@
 
                         <CheckBox x:Name="ContinueCheck" Content="{x:Static res:Strings.Settings_Download_Continue}"
                                   Margin="210,10,0,0" />
+
+                        <Grid Margin="0,12,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="210" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{x:Static res:Strings.Settings_Download_ExternalDownloader}" Style="{StaticResource RowLabel}" />
+                            <TextBox x:Name="ExternalDownloaderPathBox" Grid.Column="1" VerticalContentAlignment="Center" />
+                            <Button Grid.Column="2" Content="{x:Static res:Strings.DownloadDir_Browse}"
+                                    Padding="10,2" Margin="6,0,0,0" Click="OnBrowseExternalDownloaderClick" />
+                            <Button Grid.Column="3" Content="{x:Static res:Strings.Settings_General_ClearProgram}"
+                                    Padding="10,2" Margin="6,0,0,0" Click="OnClearExternalDownloaderClick" />
+                        </Grid>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

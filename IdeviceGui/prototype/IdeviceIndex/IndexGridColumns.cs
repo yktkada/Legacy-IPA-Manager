@@ -1,5 +1,5 @@
-using System.Text.Json;
 using IdeviceIndex.Resources;
+using IdeviceShared;
 
 namespace IdeviceIndex;
 
@@ -19,10 +19,11 @@ internal static class IndexGridColumns
     public const string GridRowHeightKey = "Grid.RowHeight";
 
     public const double RowHeightSmall = 24d;
-    public const double RowHeightMedium = 32d;
+    public const double RowHeightMedium = GridPrefsCore.DefaultRowHeight;
     public const double RowHeightLarge = 42d;
-    public const double MinRowHeight = 16d;
-    public const double MaxRowHeight = 48d;
+    public const double MinRowHeight = GridPrefsCore.MinRowHeight;
+    public const double MaxRowHeight = GridPrefsCore.MaxRowHeight;
+    private const double MaxColumnWidth = 800d;
 
     public const string Icon = "icon";
     public const string Title = "title";
@@ -45,97 +46,36 @@ internal static class IndexGridColumns
         new IndexColumnSpec(Category, static () => Strings.Column_Category, 130, 70),
     };
 
+    private static readonly IReadOnlyList<GridColumnSpec> SharedDefaults =
+        Defaults.Select(s => new GridColumnSpec(s.Key, s.HeaderProvider, s.DefaultWidth, s.MinWidth)).ToArray();
+
     public static IReadOnlyList<IndexGridColumnState> DefaultStates =>
-        Defaults.Select(spec => new IndexGridColumnState(spec.Key, spec.DefaultWidth, true)).ToArray();
+        ToLocal(GridColumnLayout.DefaultStates(SharedDefaults));
 
     public static IndexColumnSpec? Find(string key) => Defaults.FirstOrDefault(s => s.Key == key);
 
     public static IReadOnlyList<IndexGridColumnState> OrderForSave(IEnumerable<IndexGridColumnEntry> entries) =>
-        entries.OrderBy(entry => entry.DisplayIndex)
-               .Select(entry => new IndexGridColumnState(entry.Key, entry.Width, entry.Visible))
-               .ToList();
+        ToLocal(GridColumnLayout.OrderForSave(
+            entries.Select(e => new GridColumnEntry(e.Key, e.DisplayIndex, e.Width, e.Visible))));
 
     public static IReadOnlyList<IndexGridColumnState> SetVisible(
         IReadOnlyList<IndexGridColumnState> states, string key, bool visible)
     {
         ArgumentNullException.ThrowIfNull(states);
-        if (Find(key) is null) return states.ToList();
-        return states
-            .Select(state => string.Equals(state.Key, key, StringComparison.Ordinal)
-                ? state with { Visible = visible }
-                : state)
-            .ToList();
+        return ToLocal(GridColumnLayout.SetVisible(ToShared(states), SharedDefaults, key, visible));
     }
 
-    public static double ClampRowHeight(double value)
-    {
-        if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0)
-            return RowHeightMedium;
-        return Math.Clamp(value, MinRowHeight, MaxRowHeight);
-    }
+    public static double ClampRowHeight(double value) => GridPrefsCore.ClampRowHeight(value, RowHeightMedium);
 
     internal static string Serialize(IReadOnlyList<IndexGridColumnState> states)
-    {
-        var items = states.Select(s => new ColumnDto
-        {
-            key = s.Key,
-            width = Math.Round(s.Width, 1),
-            visible = s.Visible,
-        });
-        return JsonSerializer.Serialize(items.ToArray(), JsonOptions);
-    }
+        => GridColumnLayout.Serialize(ToShared(states));
 
     internal static IReadOnlyList<IndexGridColumnState> Parse(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return DefaultStates;
+        => ToLocal(GridColumnLayout.Parse(raw, SharedDefaults, maxWidth: MaxColumnWidth));
 
-        ColumnDto[]? items;
-        try
-        {
-            items = JsonSerializer.Deserialize<ColumnDto[]>(raw, JsonOptions);
-        }
-        catch
-        {
-            return DefaultStates;
-        }
+    private static IReadOnlyList<GridColumnState> ToShared(IReadOnlyList<IndexGridColumnState> states)
+        => states.Select(s => new GridColumnState(s.Key, s.Width, s.Visible)).ToArray();
 
-        if (items is null || items.Length == 0) return DefaultStates;
-
-        var result = new List<IndexGridColumnState>(Defaults.Count);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var item in items)
-        {
-            var key = item.key?.Trim();
-            if (string.IsNullOrEmpty(key)) continue;
-            if (!seen.Add(key)) continue;
-            var spec = Find(key);
-            if (spec is null) continue;
-            var width = double.IsNaN(item.width) || double.IsInfinity(item.width) || item.width <= 0
-                ? spec.DefaultWidth
-                : item.width;
-            result.Add(new IndexGridColumnState(key, Math.Clamp(width, spec.MinWidth, 800), item.visible));
-        }
-
-        foreach (var spec in Defaults)
-        {
-            if (seen.Contains(spec.Key)) continue;
-            result.Add(new IndexGridColumnState(spec.Key, spec.DefaultWidth, true));
-        }
-
-        return result.Count == 0 ? DefaultStates : result;
-    }
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = false,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    };
-
-    private sealed class ColumnDto
-    {
-        public string? key { get; set; }
-        public double width { get; set; }
-        public bool visible { get; set; } = true;
-    }
+    private static IReadOnlyList<IndexGridColumnState> ToLocal(IReadOnlyList<GridColumnState> states)
+        => states.Select(s => new IndexGridColumnState(s.Key, s.Width, s.Visible)).ToArray();
 }

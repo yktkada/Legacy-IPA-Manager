@@ -382,6 +382,103 @@ public sealed class LibraryStoreTests
         Assert.Equal(0, result.DeletedFiles);
         Assert.True(File.Exists(full));
     }
+
+    [Fact]
+    public void DeleteUnreferencedPool_MissingFileDoesNotCountAsDeletedFile()
+    {
+        using var workspace = new CyTestWorkspace();
+        using var database = ArchiveDatabase.Open(workspace.Full("archive.db"));
+        var store = new LibraryStore(database);
+        var poolDir = Path.Combine(workspace.Root, "pool");
+        Directory.CreateDirectory(Path.Combine(poolDir, "objects"));
+
+        store.UpsertPool([new LibraryPoolEntry("ghost.pkg", "1.0", "iphoneos-arm", "saurik", @"objects\missing.deb", 1024, null, null)]);
+
+        var result = store.DeleteUnreferencedPool(poolDir);
+
+        Assert.Equal(1, result.DeletedRows);
+        Assert.Equal(0, result.DeletedFiles);
+        Assert.Equal(0, result.DeletedBytes);
+    }
+
+    [Fact]
+    public void DeleteUnreferencedPool_RemovesDiskOrphanDebInObjectsFolder()
+    {
+        using var workspace = new CyTestWorkspace();
+        using var database = ArchiveDatabase.Open(workspace.Full("archive.db"));
+        var store = new LibraryStore(database);
+        var poolDir = Path.Combine(workspace.Root, "pool");
+        var objectsDir = Path.Combine(poolDir, "objects");
+        Directory.CreateDirectory(objectsDir);
+
+        var orphanDeb = Path.Combine(objectsDir, new string('b', 64) + ".deb");
+        File.WriteAllBytes(orphanDeb, [1, 2, 3, 4, 5]);
+        var stalePart = Path.Combine(objectsDir, "stale.part");
+        File.WriteAllBytes(stalePart, [9, 9]);
+        File.SetLastWriteTimeUtc(stalePart, DateTime.UtcNow.AddMinutes(-10));
+        var freshPart = Path.Combine(objectsDir, "fresh.part");
+        File.WriteAllBytes(freshPart, [8, 8]);
+
+        var shaKeep = new string('c', 64);
+        var (relKeep, fullKeep, _) = PoolStore.SaveObject(poolDir, shaKeep, [7, 7, 7], TestContext.Current.CancellationToken);
+        var items = new[] { new LibraryGroupItem("keep.pkg", "1.0", "iphoneos-arm", "saurik", true, 0) };
+        store.SaveRun("target", null, [new LibraryGroupDraft("keep.pkg", "1.0", items)],
+            [new LibraryPoolEntry("keep.pkg", "1.0", "iphoneos-arm", "saurik", relKeep, 3, shaKeep, null)], DateTimeOffset.Now);
+
+        var result = store.DeleteUnreferencedPool(poolDir);
+
+        Assert.Equal(0, result.DeletedRows);
+        Assert.Equal(2, result.DeletedFiles);
+        Assert.Equal(7, result.DeletedBytes);
+        Assert.False(File.Exists(orphanDeb));
+        Assert.False(File.Exists(stalePart));
+        Assert.True(File.Exists(freshPart));
+        Assert.True(File.Exists(fullKeep));
+    }
+
+    [Fact]
+    public void DeleteUnreferencedPool_DeletesRowWithNullRepo()
+    {
+        using var workspace = new CyTestWorkspace();
+        using var database = ArchiveDatabase.Open(workspace.Full("archive.db"));
+        var store = new LibraryStore(database);
+        var poolDir = Path.Combine(workspace.Root, "pool");
+        var sha = new string('d', 64);
+        var (rel, full, _) = PoolStore.SaveObject(poolDir, sha, [4, 5, 6], TestContext.Current.CancellationToken);
+
+        database.Write(conn =>
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                DROP TABLE archive_pool;
+                CREATE TABLE archive_pool (
+                    package_id TEXT NOT NULL,
+                    version TEXT NOT NULL,
+                    architecture TEXT NOT NULL,
+                    repo TEXT,
+                    rel_path TEXT NOT NULL,
+                    bytes INTEGER NOT NULL,
+                    sha256 TEXT,
+                    acquired_at TEXT,
+                    display_name TEXT
+                );
+                INSERT INTO archive_pool(package_id, version, architecture, repo, rel_path, bytes, sha256)
+                VALUES('null.repo.pkg', '1.0', 'iphoneos-arm', NULL, $rel, 3, $sha);
+                """;
+            cmd.Parameters.AddWithValue("$rel", rel);
+            cmd.Parameters.AddWithValue("$sha", sha);
+            cmd.ExecuteNonQuery();
+            return 0;
+        });
+
+        var result = store.DeleteUnreferencedPool(poolDir);
+
+        Assert.Equal(1, result.DeletedRows);
+        Assert.Equal(1, result.DeletedFiles);
+        Assert.Equal(3, result.DeletedBytes);
+        Assert.False(File.Exists(full));
+        Assert.Empty(store.LoadPool());
+    }
 }
 
 

@@ -102,6 +102,9 @@ internal sealed class FakeCliRunner : ICliRunner
 
     public int ListUdidsCalls => Volatile.Read(ref _listUdidsCalls);
     public int ProbeCalls => Volatile.Read(ref _probeCalls);
+    private int _probeKnownPresentCalls;
+    public int ProbeKnownPresentCalls => Volatile.Read(ref _probeKnownPresentCalls);
+    public Func<string, CancellationToken, Task<DeviceProbe>>? ProbeKnownPresentAsyncFactory { get; set; }
     public int InstallCalls => Volatile.Read(ref _installCalls);
     public int UninstallCalls => Volatile.Read(ref _uninstallCalls);
     public int QueryDiskUsageCalls => Volatile.Read(ref _diskUsageCalls);
@@ -141,6 +144,14 @@ internal sealed class FakeCliRunner : ICliRunner
         return Task.FromResult(Udids);
     }
 
+    public Task<DeviceProbe> ProbeKnownPresentAsync(string udid, CancellationToken ct)
+    {
+        Interlocked.Increment(ref _probeKnownPresentCalls);
+        if (ProbeKnownPresentAsyncFactory is not null)
+            return ProbeKnownPresentAsyncFactory(udid, ct);
+        return ProbeAsync(udid, ct);
+    }
+
     public Task<DeviceProbe> ProbeAsync(string udid, CancellationToken ct)
     {
         Interlocked.Increment(ref _probeCalls);
@@ -154,7 +165,8 @@ internal sealed class FakeCliRunner : ICliRunner
         string ipaPath,
         IProgress<string>? log,
         IProgress<double>? percent,
-        CancellationToken ct)
+        CancellationToken ct,
+        TimeSpan? idleTimeout = null)
     {
         Interlocked.Increment(ref _installCalls);
         lock (_gate) _installInvocations.Add((udid, ipaPath));
@@ -188,6 +200,9 @@ internal sealed class FakeCliRunner : ICliRunner
         return InstallResultFactory?.Invoke(udid, ipaPath) ?? new InstallOutcome(0, false, null, false);
     }
 
+    /// <summary>异步卸载钩子（供需要阻塞在卸载 CLI 等待点的取消/暂停测试使用）。</summary>
+    public Func<string, string, CancellationToken, Task<UninstallOutcome>>? UninstallAsyncFactory { get; set; }
+
     public Task<UninstallOutcome> UninstallAsync(
         string udid,
         string bundleId,
@@ -196,6 +211,8 @@ internal sealed class FakeCliRunner : ICliRunner
     {
         Interlocked.Increment(ref _uninstallCalls);
         lock (_gate) _uninstallInvocations.Add((udid, bundleId));
+        if (UninstallAsyncFactory is not null)
+            return UninstallAsyncFactory(udid, bundleId, ct);
         if (ct.IsCancellationRequested) return Task.FromCanceled<UninstallOutcome>(ct);
         log?.Report($"[fake] 卸载完成 {bundleId}");
         return Task.FromResult(

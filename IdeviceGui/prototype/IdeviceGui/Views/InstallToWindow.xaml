@@ -15,17 +15,55 @@
         </Grid>
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal"
                     HorizontalAlignment="Right" Margin="{DynamicResource Theme_DialogButtonBarMargin}">
-            <Button Content="{x:Static res:Strings.InstallTo_Install}" Style="{DynamicResource Theme_AccentButtonStyle}" Width="82" IsDefault="True" Click="OnInstallClick" />
+            <Button Content="{x:Static res:Strings.InstallTo_Install}" Style="{DynamicResource Theme_AccentButtonStyle}" Width="82" IsDefault="True" IsEnabled="{Binding HasSelectedDevices}" Click="OnInstallClick" />
             <Button Content="{x:Static res:Strings.InstallTo_Cancel}" Width="82" Margin="8,0,0,0"
                     IsCancel="True" Click="OnCancelClick" />
         </StackPanel>
-        <ListBox ItemsSource="{Binding Choices}" Style="{DynamicResource Theme_CardListBoxStyle}" BorderBrush="{DynamicResource Theme_BorderBrush}" BorderThickness="1">
-            <ListBox.ItemTemplate>
-                <DataTemplate>
-                    <CheckBox Content="{Binding Display}" Margin="4,3"
-                              IsChecked="{Binding IsChecked, Mode=TwoWay}" />
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
+        <Grid>
+            <ListBox ItemsSource="{Binding Choices}" Style="{DynamicResource Theme_CardListBoxStyle}"
+                     BorderBrush="{DynamicResource Theme_BorderBrush}" BorderThickness="1"
+                     HorizontalContentAlignment="Stretch"
+                     SelectionMode="Single">
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Focusable" Value="False" />
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                      VerticalAlignment="Center" />
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <CheckBox Content="{Binding Display}" Margin="6,4"
+                                  HorizontalAlignment="Stretch"
+                                  IsChecked="{Binding IsChecked, Mode=TwoWay}" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Text="{x:Static res:Strings.Main_Status_NoOnlineDevices}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                       IsHitTestVisible="False"
+                       Foreground="{DynamicResource Theme_TextMutedBrush}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Choices.Count}" Value="0">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
     </DockPanel>
 </Window>

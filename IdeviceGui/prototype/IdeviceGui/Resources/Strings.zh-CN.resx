@@ -34,19 +34,19 @@
     <value>添加扫描根…</value>
   </data>
   <data name="Main_Toolbar_AddRootToolTip" xml:space="preserve">
-    <value>将整个目录加入扫描根</value>
+    <value>将整个目录加入扫描根 (Alt+A)</value>
   </data>
   <data name="Main_Toolbar_OpenIndex" xml:space="preserve">
-    <value>IPA 索引…</value>
+    <value>获取 IPA…</value>
   </data>
   <data name="Main_Toolbar_OpenIndexToolTip" xml:space="preserve">
-    <value>打开索引浏览/下载工具 IdeviceIndex</value>
+    <value>打开索引浏览/下载工具 IPA Browser (Alt+I)</value>
   </data>
   <data name="Main_Toolbar_OpenCyDownload" xml:space="preserve">
     <value>Cydia 插件…</value>
   </data>
   <data name="Main_Toolbar_OpenCyDownloadToolTip" xml:space="preserve">
-    <value>打开 Cydia 源同步与 deb 下载工具 CyDownload Refresh</value>
+    <value>打开 Cydia 源同步与 deb 下载工具 CyDownload (Alt+C)</value>
   </data>
   <data name="Main_Toolbar_InstallTo" xml:space="preserve">
     <value>安装到…</value>
@@ -55,16 +55,16 @@
     <value>设置</value>
   </data>
   <data name="Main_Toolbar_SettingsToolTip" xml:space="preserve">
-    <value>设置：资料库 / 扫描 / 图标 / 日志 / 布局 / 设备</value>
+    <value>设置：资料库 / 扫描 / 图标 / 日志 / 布局 / 设备 (Alt+S)</value>
   </data>
   <data name="Main_Device_MoreInfoToolTip" xml:space="preserve">
-    <value>更多设备信息</value>
+    <value>更多设备信息 (Alt+M)</value>
   </data>
   <data name="Main_Device_Refresh" xml:space="preserve">
     <value>刷新</value>
   </data>
   <data name="Main_Device_RefreshToolTip" xml:space="preserve">
-    <value>重新枚举设备并刷新信息</value>
+    <value>重新枚举设备并刷新信息 (Alt+D)</value>
   </data>
   <data name="Main_Device_OfflineToolTip" xml:space="preserve">
     <value>设备离线</value>
@@ -75,8 +75,17 @@
   <data name="Main_Device_NoOnlineDevices" xml:space="preserve">
     <value>没有在线设备</value>
   </data>
+  <data name="Main_Device_NoSupportedDevicesIgnoredFormat" xml:space="preserve">
+    <value>无支持设备，已忽略 {0} 台：{1}</value>
+  </data>
+  <data name="Main_Status_UnsupportedLegacyDeviceFormat" xml:space="preserve">
+    <value>已忽略不支持的早期设备（Protocol v1）：{0}</value>
+  </data>
   <data name="Main_Library_ModeTitle" xml:space="preserve">
     <value>资料库</value>
+  </data>
+  <data name="Main_Library_ModeToolTip" xml:space="preserve">
+    <value>资料库 (Alt+1)</value>
   </data>
   <data name="Main_Library_RowHeightSmall" xml:space="preserve">
     <value>行高 小（24）</value>
@@ -91,19 +100,19 @@
     <value>此设备</value>
   </data>
   <data name="Main_DeviceApps_ModeToolTip" xml:space="preserve">
-    <value>已安装到当前设备的 App</value>
+    <value>已安装到当前设备的 App (Alt+2)</value>
   </data>
   <data name="Main_Library_MultiSelectToolTip" xml:space="preserve">
     <value>多选模式：单击文件行选中/取消，右键可安装到设备</value>
   </data>
   <data name="Main_Library_SwitchGroupToolTip" xml:space="preserve">
-    <value>切换分组</value>
+    <value>切换分组 (Alt+G)</value>
   </data>
   <data name="Main_Library_IncrementalScan" xml:space="preserve">
     <value>扫描改动</value>
   </data>
   <data name="Main_Library_IncrementalScanToolTip" xml:space="preserve">
-    <value>扫描参与增量扫描的根目录中新增或改动的文件</value>
+    <value>扫描参与增量扫描的根目录中新增或改动的文件 (Alt+R)</value>
   </data>
   <data name="Main_Library_FullRescan" xml:space="preserve">
     <value>全量重扫</value>
@@ -115,7 +124,7 @@
     <value>兼容性筛选: 关  / 可安装到该设备 / 已适配该设备</value>
   </data>
   <data name="Main_Library_SearchToolTip" xml:space="preserve">
-    <value>按所选字段过滤；使用 ▾ 选择搜索范围与匹配方式</value>
+    <value>按所选字段过滤；使用 ▾ 选择搜索范围与匹配方式 (Alt+E)</value>
   </data>
   <data name="Main_Library_SearchOptionsToolTip" xml:space="preserve">
     <value>搜索范围与匹配方式</value>
@@ -142,16 +151,16 @@
     <value>总开关：关闭后仍保留高级筛选条件</value>
   </data>
   <data name="Main_Library_AdvancedFilterToolTip" xml:space="preserve">
-    <value>编辑高级筛选条件</value>
+    <value>快捷筛选菜单，或打开高级筛选窗口 (Alt+F)</value>
   </data>
   <data name="Main_Library_BundleModeCollapsed" xml:space="preserve">
-    <value>同 ID: 折叠</value>
+    <value>折叠</value>
   </data>
   <data name="Main_Library_BundleModeAdjacent" xml:space="preserve">
-    <value>同 ID: 相邻</value>
+    <value>相邻</value>
   </data>
   <data name="Main_Library_BundleModeOff" xml:space="preserve">
-    <value>同 ID: 关</value>
+    <value>关</value>
   </data>
   <data name="Main_Library_BundleModeToolTip" xml:space="preserve">
     <value>同 BundleId 显示方式：折叠、相邻或关</value>
@@ -178,7 +187,7 @@
     <value>来源</value>
   </data>
   <data name="Main_Column_AppSize" xml:space="preserve">
-    <value>安装后占用</value>
+    <value>解压占用</value>
   </data>
   <data name="Main_Column_Version" xml:space="preserve">
     <value>版本</value>
@@ -250,10 +259,7 @@
     <value>删除不存在文件的记录</value>
   </data>
   <data name="Main_Menu_NoGroups" xml:space="preserve">
-    <value>（无分组）</value>
-  </data>
-  <data name="Main_Menu_AllDevices" xml:space="preserve">
-    <value>全部设备</value>
+    <value>无分组</value>
   </data>
   <data name="Main_Menu_Install" xml:space="preserve">
     <value>安装</value>
@@ -334,13 +340,13 @@
     <value>未能启动 IPA 索引工具：{0}</value>
   </data>
   <data name="Main_CyDownload_DialogTitle" xml:space="preserve">
-    <value>CyDownload Refresh</value>
+    <value>CyDownload</value>
   </data>
   <data name="Main_CyDownload_MissingExe" xml:space="preserve">
     <value>CyDownloadRefresh.exe 缺失，安装不完整。请重新安装或把 CyDownloadRefresh.exe 放回程序目录。</value>
   </data>
   <data name="Main_CyDownload_LaunchFailedFormat" xml:space="preserve">
-    <value>未能启动 CyDownload Refresh：{0}</value>
+    <value>未能启动 CyDownload：{0}</value>
   </data>
   <data name="Main_Dialog_AddScanRootTitle" xml:space="preserve">
     <value>选择要加入扫描根的目录</value>
@@ -373,7 +379,7 @@
     <value>Legacy IPA Manager 仅允许一个实例。</value>
   </data>
   <data name="App_SingleInstance_UnknownContinue" xml:space="preserve">
-    <value>未能确认单实例互斥锁状态（详情已写入 crash.log）。程序将继续启动，请避免与已有实例同时操作同一设备或资料库。</value>
+    <value>未能确认单实例互斥锁状态，详情已写入 crash.log。程序将继续启动，请避免与已有实例同时操作同一设备或资料库。</value>
   </data>
   <data name="App_SingleInstance_SessionFallbackLog" xml:space="preserve">
     <value>全局单实例互斥体创建被拒，已回退到当前会话级锁；若混合提权或跨会话启动，仍可能双开写入同一资料库。</value>
@@ -399,17 +405,11 @@
   <data name="Group_Common_Cancel" xml:space="preserve">
     <value>取消</value>
   </data>
-  <data name="Group_Name_WindowTitle" xml:space="preserve">
-    <value>分组名称</value>
-  </data>
   <data name="Group_Name_Label" xml:space="preserve">
     <value>分组名称：</value>
   </data>
   <data name="Group_Name_EmptyWarning" xml:space="preserve">
     <value>分组名不能为空。</value>
-  </data>
-  <data name="Group_Name_EmptyWarningTitle" xml:space="preserve">
-    <value>分组</value>
   </data>
   <data name="Group_Manager_Title" xml:space="preserve">
     <value>管理分组</value>
@@ -471,17 +471,17 @@
   <data name="Filter_Col_Compatibility" xml:space="preserve">
     <value>兼容性</value>
   </data>
-  <data name="Filter_Arch_Multiple" xml:space="preserve">
-    <value>多种</value>
-  </data>
   <data name="Filter_Origin_AppStore" xml:space="preserve">
-    <value>原始 App Store</value>
+    <value>原始</value>
   </data>
   <data name="Filter_Origin_Resigned" xml:space="preserve">
-    <value>已重签名</value>
+    <value>重签名</value>
   </data>
   <data name="Filter_Origin_Decrypted" xml:space="preserve">
     <value>已解密</value>
+  </data>
+  <data name="Filter_Origin_NoCredential" xml:space="preserve">
+    <value>无凭证</value>
   </data>
   <data name="Filter_State_Normal" xml:space="preserve">
     <value>正常</value>
@@ -526,7 +526,10 @@
     <value> iPad 侧 </value>
   </data>
   <data name="Filter_Family_Unselected" xml:space="preserve">
-    <value>（未选择）</value>
+    <value>未选择</value>
+  </data>
+  <data name="Filter_Family_Any" xml:space="preserve">
+    <value>任意</value>
   </data>
   <data name="Filter_Compat_Off" xml:space="preserve">
     <value>不过滤</value>
@@ -558,6 +561,9 @@
   <data name="Settings_Status_Applied" xml:space="preserve">
     <value>设置已应用。</value>
   </data>
+  <data name="Settings_Status_SavedWithNewEdits" xml:space="preserve">
+    <value>上一批设置已保存，但保存期间又有新的修改。窗口将保持打开，以免丢失新修改。</value>
+  </data>
   <data name="Settings_Button_MoveUp" xml:space="preserve">
     <value>上移</value>
   </data>
@@ -571,7 +577,7 @@
     <value>扫描</value>
   </data>
   <data name="Settings_Tab_Icons" xml:space="preserve">
-    <value>图标</value>
+    <value>图标与性能</value>
   </data>
   <data name="Settings_Tab_LogLayout" xml:space="preserve">
     <value>日志与布局</value>
@@ -713,7 +719,7 @@
     <value>内存图标缓冲 (MB)：</value>
   </data>
   <data name="Settings_Icons_MemoryCacheLimitToolTip" xml:space="preserve">
-    <value>内存中已解码图标的 LRU 环形缓冲（256-8192 MB，默认 2048 MB）；内存不足时自动清空降档。</value>
+    <value>内存中已解码图标的 LRU 环形缓冲，范围 256–8192 MB，默认 2048 MB；内存不足时自动清空降档。</value>
   </data>
   <data name="Settings_Icons_EvictButton" xml:space="preserve">
     <value>淘汰未引用图标</value>
@@ -722,7 +728,7 @@
     <value>磁盘图标库：{0} 条（{1:F1} MB），可回收未引用：{2} 条（{3:F1} MB）</value>
   </data>
   <data name="Settings_Icons_EvictConfirmFormat" xml:space="preserve">
-    <value>确定从 icons.db 清理 {0} 条未引用图标（可释放约 {1:F1} MB）？当前资料库在用图标不受影响。</value>
+    <value>确定从 icons.db 清理 {0} 条未引用图标？可释放约 {1:F1} MB。当前资料库在用图标不受影响。</value>
   </data>
   <data name="Settings_Icons_EvictDoneFormat" xml:space="preserve">
     <value>已淘汰 {0} 条未引用图标，释放 {1:F1} MB。</value>
@@ -738,6 +744,9 @@
   </data>
   <data name="Settings_Layout_HideLog" xml:space="preserve">
     <value>隐藏日志栏</value>
+  </data>
+  <data name="Settings_Layout_ShowHorizontalScrollBar" xml:space="preserve">
+    <value>显示横向滚动条</value>
   </data>
   <data name="Settings_Layout_OverlayWidth" xml:space="preserve">
     <value>最大化日志浮层宽度</value>
@@ -755,7 +764,7 @@
     <value>队列行字段</value>
   </data>
   <data name="Settings_Queue_FieldsNote" xml:space="preserve">
-    <value>“状态 / 备注 / 名称 / 版本 / 安装后大小”默认显示；备注只在失败 / 已暂停 / 已挂起时显示；全部隐藏时回落到状态列。</value>
+    <value>“状态 / 备注 / 名称 / 版本 / 解压占用”默认显示；备注只在失败 / 已暂停 / 已挂起时显示；全部隐藏时回落到状态列。</value>
   </data>
   <data name="Settings_Queue_ColStatus" xml:space="preserve">
     <value>状态</value>
@@ -764,7 +773,7 @@
     <value>备注</value>
   </data>
   <data name="Settings_Queue_ColInstalledSize" xml:space="preserve">
-    <value>安装后大小</value>
+    <value>解压占用</value>
   </data>
   <data name="Settings_Device_PollSeconds" xml:space="preserve">
     <value>在线轮询间隔（秒）</value>
@@ -940,6 +949,9 @@
   <data name="Queue_Note_ErrorFormat" xml:space="preserve">
     <value>队列出现问题：{0}</value>
   </data>
+  <data name="Queue_Note_WaitingForBackup" xml:space="preserve">
+    <value>设备正在备份/恢复/提取，等待其完成后继续…</value>
+  </data>
   <data name="Queue_Note_RetryAttemptFormat" xml:space="preserve">
     <value>第{0}次尝试</value>
   </data>
@@ -995,13 +1007,13 @@
     <value>CPU：{0}</value>
   </data>
   <data name="Device_Battery_ChargingFormat" xml:space="preserve">
-    <value>{0}%（充电中）</value>
+    <value>{0}% · 充电中</value>
   </data>
   <data name="Device_Battery_FullyChargedFormat" xml:space="preserve">
-    <value>{0}%（已充满）</value>
+    <value>{0}% · 已充满</value>
   </data>
   <data name="Device_Battery_UnreliablePercentFormat" xml:space="preserve">
-    <value>{0}%(不可信)</value>
+    <value>{0}% · 不可信</value>
   </data>
   <data name="Device_Battery_HealthUnknown" xml:space="preserve">
     <value>健康度未知</value>
@@ -1010,7 +1022,7 @@
     <value> · 循环 {0} 次</value>
   </data>
   <data name="Device_Battery_UnreliableWarningSuffix" xml:space="preserve">
-    <value>（数据可能不可信）</value>
+    <value>；数据可能不可信</value>
   </data>
   <data name="Device_Battery_HealthTooltipFormat" xml:space="preserve">
     <value>健康度 {0}%（{1} / {2} mAh）{3}{4}</value>
@@ -1036,6 +1048,42 @@
   <data name="Main_DeviceApps_CountFormat" xml:space="preserve">
     <value>设备应用：{0} 个</value>
   </data>
+  <data name="Main_DeviceApps_EmptyNoDevice" xml:space="preserve">
+    <value>请先连接或选择一台设备</value>
+  </data>
+  <data name="Main_DeviceApps_EmptyReading" xml:space="preserve">
+    <value>读取中…</value>
+  </data>
+  <data name="Main_DeviceApps_EmptyNone" xml:space="preserve">
+    <value>此设备没有已安装的用户应用</value>
+  </data>
+  <data name="Main_DeviceApps_ColTotalSize" xml:space="preserve">
+    <value>总大小</value>
+  </data>
+  <data name="Main_DeviceApps_ColAppSize" xml:space="preserve">
+    <value>App 大小</value>
+  </data>
+  <data name="Main_DeviceApps_ColDataSize" xml:space="preserve">
+    <value>数据大小</value>
+  </data>
+  <data name="Main_DeviceApps_ColCryptStatus" xml:space="preserve">
+    <value>加密状态</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_Decrypted" xml:space="preserve">
+    <value>已解密</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_Unencrypted" xml:space="preserve">
+    <value>未加密</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_Encrypted" xml:space="preserve">
+    <value>加密</value>
+  </data>
+  <data name="Main_DeviceApps_InLibrary_ExactTip" xml:space="preserve">
+    <value>资料库已有同版本</value>
+  </data>
+  <data name="Main_DeviceApps_InLibrary_OtherTip" xml:space="preserve">
+    <value>资料库已有其他版本：{0}</value>
+  </data>
   <data name="Main_DeviceApps_VersionUnknown" xml:space="preserve">
     <value>版本未知</value>
   </data>
@@ -1058,7 +1106,7 @@
     <value>已适配该设备</value>
   </data>
   <data name="Main_Library_AdvancedFilterButton" xml:space="preserve">
-    <value>筛选选项…</value>
+    <value>筛选 ▾</value>
   </data>
   <data name="Main_Log_SwitchToDetail" xml:space="preserve">
     <value>切换到详细视图</value>
@@ -1133,7 +1181,7 @@
     <value>请将程序复制到可写位置后重试。</value>
   </data>
   <data name="App_Paths_ProbeDeleteFailedFormat" xml:space="preserve">
-    <value>写入成功，但无法删除探测文件“{0}”（目录可能禁止删除子文件）：{1}</value>
+    <value>写入成功，但无法删除探测文件“{0}”，该目录可能禁止删除子文件：{1}</value>
   </data>
   <data name="Device_Product_China" xml:space="preserve">
     <value>（中国大陆）</value>
@@ -1170,6 +1218,63 @@
   </data>
   <data name="Settings_Security_RiskNote" xml:space="preserve">
     <value>风险说明：开启后程序缺陷可能损坏程序目录外的数据，风险由使用者承担。</value>
+  </data>
+  <data name="Settings_Security_BackupFlushToDisk" xml:space="preserve">
+    <value>备份数据文件时逐文件强制刷盘</value>
+  </data>
+  <data name="Settings_Security_BackupFlushToDiskNote" xml:space="preserve">
+    <value>默认开启以防突然掉电丢数据尾部缓存。关闭可提速机械盘/外置盘的小文件备份；manifest.json 与设置文件始终强制刷盘。</value>
+  </data>
+  <data name="Settings_Security_SimpleCryptDisplay" xml:space="preserve">
+    <value>简洁模式，仅显示加密 / 已解密</value>
+  </data>
+  <data name="Settings_Security_SimpleCryptDisplayNote" xml:space="preserve">
+    <value>开启后，资料库与设备应用页仅显示「加密」或「已解密」，部分加密归为「加密」；悬停仍可查看完整切片与来源详情。</value>
+  </data>
+  <data name="Settings_Security_MyAppleIds" xml:space="preserve">
+    <value>我的 Apple ID / 邮箱，每行一个，使用 DPAPI 加密保存：</value>
+  </data>
+  <data name="Settings_Security_MyAppleIdsNote" xml:space="preserve">
+    <value>仅通过当前 Windows 账户 DPAPI 加密存于 &lt;exe&gt;\data\appleid.vault，不写入 library.db 或日志；悬停时自动比对购买者是否为本人账号。</value>
+  </data>
+  <data name="Settings_Security_VaultDecryptWarning" xml:space="preserve">
+    <value>当前 Windows 账户或电脑无法解密 appleid.vault，已回退为空；library.db 不受影响。</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_PartiallyEncrypted" xml:space="preserve">
+    <value>部分加密</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_Decrypted32Only" xml:space="preserve">
+    <value>仅32位解密</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_Decrypted64Only" xml:space="preserve">
+    <value>仅64位解密</value>
+  </data>
+  <data name="Main_DeviceApps_Origin_Original" xml:space="preserve">
+    <value>原始</value>
+  </data>
+  <data name="Main_DeviceApps_Origin_Resigned" xml:space="preserve">
+    <value>重签名</value>
+  </data>
+  <data name="Main_DeviceApps_Origin_Unknown" xml:space="preserve">
+    <value>未知</value>
+  </data>
+  <data name="Main_Security_Purchaser_MatchFormat" xml:space="preserve">
+    <value>购买者：{0} · ✓ 本人账号</value>
+  </data>
+  <data name="Main_Security_Purchaser_MismatchFormat" xml:space="preserve">
+    <value>购买者：{0} · ⚠ 非本人账号</value>
+  </data>
+  <data name="Main_Security_Purchaser_UnknownFormat" xml:space="preserve">
+    <value>购买者：{0}</value>
+  </data>
+  <data name="Main_Security_Purchaser_Missing" xml:space="preserve">
+    <value>购买者：无 iTunesMetadata.plist 记录</value>
+  </data>
+  <data name="Main_Security_PurchaseDateFormat" xml:space="preserve">
+    <value>购买日期：{0}</value>
+  </data>
+  <data name="Main_Security_MetadataReliabilityNote" xml:space="preserve">
+    <value>基于元数据记录，可能缺失或被修改。</value>
   </data>
   <data name="Settings_Security_SingleInstanceFallbackWarning" xml:space="preserve">
     <value>提示：检测到可能双开风险——全局单实例互斥体被拒，已回退会话级锁；请避免以不同权限或跨会话重复运行并同时写入同一 library.db。</value>
@@ -1224,6 +1329,9 @@
   <data name="Main_Status_HistoryTitle" xml:space="preserve">
     <value>重要提示历史</value>
   </data>
+  <data name="Main_Status_ClearHistory" xml:space="preserve">
+    <value>清除</value>
+  </data>
   <data name="Main_Status_NoHistory" xml:space="preserve">
     <value>暂无重要提示</value>
   </data>
@@ -1236,9 +1344,6 @@
   <data name="Main_Status_UnhandledErrorFormat" xml:space="preserve">
     <value>未处理异常：{0}</value>
   </data>
-  <data name="Main_Status_SaveLogModeFailedFormat" xml:space="preserve">
-    <value>未能保存日志模式：{0}</value>
-  </data>
   <data name="Main_Status_SaveGroupsFailedFormat" xml:space="preserve">
     <value>未能保存分组：{0}</value>
   </data>
@@ -1249,10 +1354,10 @@
     <value>未能导出日志：{0}</value>
   </data>
   <data name="Main_Status_OpenFileLogFailedFormat" xml:space="preserve">
-    <value>未能打开文件日志（已关闭）：{0}</value>
+    <value>未能打开文件日志，日志已关闭：{0}</value>
   </data>
   <data name="Main_Status_DbUnavailableFormat" xml:space="preserve">
-    <value>{0} —— 资料库扫描与持久化不可用（数据目录：{1}）</value>
+    <value>{0} —— 资料库扫描与持久化不可用，数据目录：{1}</value>
   </data>
   <data name="Main_Status_DbRecoveredFormat" xml:space="preserve">
     <value>检测到数据库损坏，已自动备份为 {0} 并重建新库。</value>
@@ -1273,7 +1378,7 @@
     <value>未能加载本地资料库：{0}</value>
   </data>
   <data name="Main_Status_LoadedLocalLibraryFormat" xml:space="preserve">
-    <value>已跳过启动扫描，直接加载本地资料库（{0} 条）</value>
+    <value>已跳过启动扫描，直接加载本地资料库，共 {0} 条</value>
   </data>
   <data name="Main_Status_ScanSkippedDbNotReadyFormat" xml:space="preserve">
     <value>跳过扫描：{0}</value>
@@ -1297,10 +1402,10 @@
     <value>扫描未完成：没有可用的扫描根（{0}）</value>
   </data>
   <data name="Main_Status_ScanIncompleteDbWritesFormat" xml:space="preserve">
-    <value>扫描未完成：{0} 批未能写入资料库（{1}）</value>
+    <value>扫描未完成：{0} 批未能写入资料库{1}</value>
   </data>
   <data name="Main_Status_ScanIncompleteRootsFormat" xml:space="preserve">
-    <value>扫描未完整：{0} 个扫描根失败（{1}）</value>
+    <value>扫描未完整：{0} 个扫描根失败；详情：{1}</value>
   </data>
   <data name="Main_Status_ScanFailedFormat" xml:space="preserve">
     <value>未能扫描 IPA：{0}</value>
@@ -1324,16 +1429,16 @@
     <value>[{0}] 已取消：{1}</value>
   </data>
   <data name="Main_Status_CancelledUploadFormat" xml:space="preserve">
-    <value>[{0}] 已取消（上传中断）：{1}</value>
+    <value>[{0}] 已取消，上传中断：{1}</value>
   </data>
   <data name="Main_Status_CancelledBeforeUploadFormat" xml:space="preserve">
-    <value>[{0}] 已取消（未开始执行）：{1}</value>
+    <value>[{0}] 已取消，未开始执行：{1}</value>
   </data>
   <data name="Main_Status_CancelAfterInstallFormat" xml:space="preserve">
     <value>[{0}] 装完自动卸载：{1}</value>
   </data>
   <data name="Main_Status_UninstallConflictFormat" xml:space="preserve">
-    <value>已拒绝卸载请求：[{0}]，该包还有安装任务（{1}）</value>
+    <value>已拒绝卸载请求：[{0}]，该包还有安装任务，当前状态：{1}</value>
   </data>
   <data name="Main_Status_UninstallQueuedFormat" xml:space="preserve">
     <value>[{0}] 已加入卸载队列：{1}</value>
@@ -1354,10 +1459,10 @@
     <value>[{0}] 强制安装：{1}</value>
   </data>
   <data name="Main_Status_SpaceInsufficientFormat" xml:space="preserve">
-    <value>空间不足，拒绝入队：{0} 需要 {1}，当前可用 {2}（读取于 {3}，含 10 MB 余量）</value>
+    <value>空间不足，拒绝入队：{0} 需要 {1}，当前可用 {2}；空间读取于 {3}，已含 10 MB 余量。</value>
   </data>
   <data name="Main_Status_InstallConflictFormat" xml:space="preserve">
-    <value>{0} 未入队：该包还有卸载任务（{1}）</value>
+    <value>{0} 未入队：该包还有卸载任务，当前状态：{1}</value>
   </data>
   <data name="Main_Status_RequeuedFormat" xml:space="preserve">
     <value>[{0}] 已重新排入队尾：{1}</value>
@@ -1369,7 +1474,7 @@
     <value>没有可安装的选中文件</value>
   </data>
   <data name="Main_Status_NoMissingFreeSelected" xml:space="preserve">
-    <value>没有可入队的文件（源文件均不存在）</value>
+    <value>没有可入队的文件，所选源文件均不存在</value>
   </data>
   <data name="Main_Status_BatchQueuedSingleFormat" xml:space="preserve">
     <value>[{0}] 已入队 {1} 个文件</value>
@@ -1378,7 +1483,7 @@
     <value>没有在线设备</value>
   </data>
   <data name="Main_Status_BatchQueuedMultiFormat" xml:space="preserve">
-    <value>已入队 {0} 个文件 × {1} 台设备（共 {2} 个任务）</value>
+    <value>已入队 {0} 个文件 × {1} 台设备，共 {2} 个任务</value>
   </data>
   <data name="Main_Status_NoDevicesSelected" xml:space="preserve">
     <value>没有选择设备</value>
@@ -1393,19 +1498,19 @@
     <value>[{0}] 批量卸载：已提交 {1} 个 App，拒绝 {2} 个</value>
   </data>
   <data name="Main_Status_InstallAlreadyQueuedFormat" xml:space="preserve">
-    <value>{0} 已在队列中（当前：{1}），本次点击已忽略</value>
+    <value>{0} 已在队列中，当前状态：{1}；本次点击已忽略</value>
   </data>
   <data name="Main_Status_UnknownValue" xml:space="preserve">
     <value>未知</value>
   </data>
   <data name="Main_Status_ScanIncompleteDbAbortedSuffixFormat" xml:space="preserve">
-    <value>（其中 {0} 批因连续失败提前放弃）</value>
+    <value>；其中 {0} 批因连续失败提前放弃</value>
   </data>
   <data name="Main_Queue_NoDeviceHint" xml:space="preserve">
     <value>当前未连接设备 — 请通过 USB 连接已越狱设备并点击「刷新」</value>
   </data>
   <data name="Main_Queue_NoDeviceHeader" xml:space="preserve">
-    <value>安装队列（未连接设备）</value>
+    <value>安装队列 · 未连接设备</value>
   </data>
   <data name="Main_Queue_SuspendFallback" xml:space="preserve">
     <value>挂起</value>
@@ -1418,15 +1523,6 @@
   </data>
   <data name="Settings_Tab_Appearance" xml:space="preserve">
     <value>外观</value>
-  </data>
-  <data name="Settings_Appearance_ThemeStyle" xml:space="preserve">
-    <value>界面风格</value>
-  </data>
-  <data name="Settings_Appearance_StyleFluent" xml:space="preserve">
-    <value>Fluent</value>
-  </data>
-  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve">
-    <value>Legacy</value>
   </data>
   <data name="Settings_Appearance_ColorMode" xml:space="preserve">
     <value>颜色模式</value>
@@ -1455,8 +1551,11 @@
   <data name="Settings_Appearance_ClickSpringDesc" xml:space="preserve">
     <value>可选启用 Fluent 按钮按下 0.97x 缩放回弹。</value>
   </data>
-  <data name="Settings_Appearance_LegacyLockedHint" xml:space="preserve">
-    <value>明暗颜色切换、Mica 云母与点击回弹仅在 Fluent 风格下可用；经典风格固定使用浅色。</value>
+  <data name="Settings_Appearance_FontSize" xml:space="preserve">
+    <value>界面字号 (DIP)</value>
+  </data>
+  <data name="Settings_Appearance_FontSizeDesc" xml:space="preserve">
+    <value>自定义界面与表格字号，范围 10–16 DIP、步长 0.5、默认 12；表格会按行高自动钳制，防止裁字。</value>
   </data>
   <data name="Settings_Appearance_RestartHint" xml:space="preserve">
     <value>切换界面语言需重启生效。</value>
@@ -1483,10 +1582,10 @@
     <value>恢复所有设置为默认</value>
   </data>
   <data name="Settings_Troubleshoot_ResetAllConfirm" xml:space="preserve">
-    <value>确定将全部配置项恢复为默认值？（扫描根目录与用户分组不会被删除；点「确定」或「应用」后保存生效。）</value>
+    <value>确定将全部配置项恢复为默认值？扫描根目录与用户分组不会被删除；点击「确定」或「应用」后保存生效。</value>
   </data>
   <data name="Settings_Troubleshoot_ResetAllNote" xml:space="preserve">
-    <value>将资料库、扫描、图标、日志、布局、外观、队列、设备及安全设置恢复为出厂默认值（不会删除已添加的扫描目录和用户分组）。</value>
+    <value>将资料库、扫描、图标、日志、布局、外观、队列、设备及安全设置恢复为出厂默认值，不会删除已添加的扫描目录和用户分组。</value>
   </data>
   <data name="Settings_Scan_HeaderStartup" xml:space="preserve">
     <value>启动</value>
@@ -1537,13 +1636,13 @@
     <value>正在枚举 {0} ({1}/{2})…</value>
   </data>
   <data name="Main_Scan_ProgressEnumeratingDoneFormat" xml:space="preserve">
-    <value>正在枚举 {0} ({1}/{2})…（共 {3} 项）</value>
+    <value>正在枚举 {0} ({1}/{2})… 已发现 {3} 项</value>
   </data>
   <data name="Main_Scan_ProgressRootPhaseFormat" xml:space="preserve">
     <value>正在扫描 {0} ({1}/{2})…（{3} {4} / {5}）</value>
   </data>
   <data name="Main_Scan_ProgressRootPhaseDoneFormat" xml:space="preserve">
-    <value>正在扫描 {0} ({1}/{2})…（{3}完成 {4} 项）</value>
+    <value>正在扫描 {0} ({1}/{2})… {3}完成 {4} 项</value>
   </data>
   <data name="Main_Status_ScanStoppedSaved" xml:space="preserve">
     <value>扫描已中止，已保存当前更改</value>
@@ -1591,7 +1690,7 @@
     <value>许可协议：</value>
   </data>
   <data name="Settings_About_IndexUpdateNote" xml:space="preserve">
-    <value>在线 IPA 索引在 IdeviceIndex 中提供。</value>
+    <value>在线 IPA 索引在 IPA Browser 中提供。</value>
   </data>
   <data name="Settings_About_OpenIndexButton" xml:space="preserve">
     <value>打开 IPA 索引..</value>
@@ -1659,22 +1758,22 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
     <value>SHSH 查询…</value>
   </data>
   <data name="Main_Toolbar_OpenShshCheckerToolTip" xml:space="preserve">
-    <value>打开 SHSHChecker 窗口；选中设备时自动填入机型与 ECID 并立即查询 SHSH 备份</value>
+    <value>打开 SHSH Checker 窗口；选中设备时自动填入机型与 ECID 并立即查询 SHSH 备份 (Alt+H)</value>
   </data>
   <data name="Main_Shsh_DialogTitle" xml:space="preserve">
-    <value>SHSHChecker</value>
+    <value>SHSH Checker</value>
   </data>
   <data name="Main_Shsh_MissingExe" xml:space="preserve">
     <value>SHSHChecker.exe 缺失，安装不完整。请重新安装或把 SHSHChecker.exe 放回程序目录。</value>
   </data>
   <data name="Main_Shsh_LaunchFailedFormat" xml:space="preserve">
-    <value>未能启动 SHSHChecker：{0}</value>
+    <value>未能启动 SHSH Checker：{0}</value>
   </data>
   <data name="Main_Toolbar_OpenIdeviceWeb" xml:space="preserve">
-    <value>局域网 Web…</value>
+    <value>局域网服务</value>
   </data>
   <data name="Main_Toolbar_OpenIdeviceWebToolTip" xml:space="preserve">
-    <value>打开局域网 Web 服务（资料库浏览、OTA 安装、Cydia 软件源与 Remote 下载）</value>
+    <value>打开局域网 Web 服务：资料库浏览、OTA 安装、Cydia 软件源与 Remote 下载 (Alt+W)</value>
   </data>
   <data name="Main_IdeviceWeb_DialogTitle" xml:space="preserve">
     <value>局域网 Web</value>
@@ -1683,7 +1782,7 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
     <value>IdeviceWeb.exe 缺失，安装不完整。请重新安装或把 IdeviceWeb.exe 放回程序目录。</value>
   </data>
   <data name="Main_IdeviceWeb_LaunchFailedFormat" xml:space="preserve">
-    <value>未能启动 IdeviceWeb：{0}</value>
+    <value>未能启动 LAN Service：{0}</value>
   </data>
   <data name="Settings_Status_SaveFailedRevertedFormat" xml:space="preserve">
     <value>设置未保存，已回退：{0}</value>
@@ -1726,5 +1825,1061 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
 当前版本：{1}
 
 是否立即打开发布页面查看更新？</value>
+  </data>
+  <data name="App_LowIntegrity_Title" xml:space="preserve">
+    <value>受限权限提醒</value>
+  </data>
+  <data name="App_LowIntegrity_Message" xml:space="preserve">
+    <value>当前程序运行在低完整性受限目录中，打开浏览器或文件目录可能失败。请将程序移至桌面或 C:\Tools\ 等普通目录；临时使用也可关闭程序后右键选择“以管理员身份运行”。</value>
+  </data>
+  <data name="Main_Status_OpenFilePathLowIntegrityFormat" xml:space="preserve">
+    <value>当前程序运行在低完整性受限目录中，无法打开文件目录：{0}。请将程序移至桌面或 C:\Tools\ 等普通目录；临时使用也可右键选择“以管理员身份运行”。</value>
+  </data>
+  <data name="Filter_Quick_Clear" xml:space="preserve">
+    <value>清空快捷筛选</value>
+  </data>
+  <data name="Filter_Quick_AdvancedDialog" xml:space="preserve">
+    <value>高级筛选…</value>
+  </data>
+  <data name="Filter_Quick_SizeAny" xml:space="preserve">
+    <value>不限大小</value>
+  </data>
+  <data name="Filter_Quick_SizeUnder50" xml:space="preserve">
+    <value>&lt; 50 MB</value>
+  </data>
+  <data name="Filter_Quick_Size50To200" xml:space="preserve">
+    <value>50 – 200 MB</value>
+  </data>
+  <data name="Filter_Quick_Size200To1024" xml:space="preserve">
+    <value>200 MB – 1 GB</value>
+  </data>
+  <data name="Filter_Quick_SizeOver1024" xml:space="preserve">
+    <value>&gt; 1 GB</value>
+  </data>
+  <data name="Filter_Quick_SizeMinHint" xml:space="preserve">
+    <value>最小</value>
+  </data>
+  <data name="Filter_Quick_SizeMaxHint" xml:space="preserve">
+    <value>最大</value>
+  </data>
+  <data name="Filter_Quick_SizeApply" xml:space="preserve">
+    <value>应用</value>
+  </data>
+  <data name="Filter_Quick_DeviceNone" xml:space="preserve">
+    <value>不限</value>
+  </data>
+  <data name="Filter_Quick_DeviceOnlyPhone" xml:space="preserve">
+    <value>仅 iPhone</value>
+  </data>
+  <data name="Filter_Quick_DeviceOnlyPad" xml:space="preserve">
+    <value>仅 iPad</value>
+  </data>
+  <data name="Filter_Quick_DeviceUniversal" xml:space="preserve">
+    <value>通用 (iPhone + iPad)</value>
+  </data>
+  <data name="Filter_Quick_DeviceModeContains" xml:space="preserve">
+    <value>包含匹配，未选侧不限</value>
+  </data>
+  <data name="Filter_Quick_DeviceModeExact" xml:space="preserve">
+    <value>精确匹配，未选侧须为空</value>
+  </data>
+  <data name="Filter_Quick_DeviceClear" xml:space="preserve">
+    <value>清除设备族筛选</value>
+  </data>
+  <data name="Filter_Quick_CompatSection" xml:space="preserve">
+    <value>兼容性筛选</value>
+  </data>
+  <data name="Filter_Quick_BundleModeSection" xml:space="preserve">
+    <value>同 ID 显示</value>
+  </data>
+  <data name="Filter_Quick_MasterSwitchOff" xml:space="preserve">
+    <value>总开关已关闭，添加条件后将自动开启</value>
+  </data>
+  <data name="Filter_Quick_ConfiguredInOtherGroup" xml:space="preserve">
+    <value>已在其他分组中配置</value>
+  </data>
+  <data name="Filter_Quick_InvalidSizeRange" xml:space="preserve">
+    <value>请输入有效的非负数字，单位为 MB</value>
+  </data>
+  <data name="Filter_Quick_Any" xml:space="preserve">
+    <value>不限</value>
+  </data>
+  <data name="Filter_Quick_InvalidCountRange" xml:space="preserve">
+    <value>请输入有效的非负整数</value>
+  </data>
+  <data name="Main_Status_CancelAfterInstallSwitchSkippedFormat" xml:space="preserve">
+    <value>[{0}] {1} 已进入安装段，完成后将自动卸载；新双击的包未入队，请完成后重试</value>
+  </data>
+  <data name="Settings_Icons_ShowLowIntegrityWarning" xml:space="preserve">
+    <value>启动时显示低完整性受限目录提示</value>
+  </data>
+  <data name="Settings_Icons_HighPerfScrolling" xml:space="preserve">
+    <value>高性能滚动</value>
+  </data>
+  <data name="Settings_Icons_HighPerfScrollingToolTip" xml:space="preserve">
+    <value>无白屏优化：拖动滑块时解耦行重排并显示右侧固定宽度位置气泡，超过速度阈值自动切入预览节流，并暂缓高速滚动期间的图标加载；取消勾选可回退更大预缓存。</value>
+  </data>
+  <data name="Settings_Icons_ScrollPreviewThreshold" xml:space="preserve">
+    <value>预览节流触发阈值（行 / 100 ms）</value>
+  </data>
+  <data name="Settings_Icons_ScrollPreviewThresholdToolTip" xml:space="preserve">
+    <value>慢于此速度时实时跟手刷新，达到或超过此速度切换为预览节流；填 0 表示拖动全程节流，范围 0–1000，默认 25。</value>
+  </data>
+  <data name="Settings_Icons_ScrollPreviewInterval" xml:space="preserve">
+    <value>预览刷新间隔（ms）</value>
+  </data>
+  <data name="Settings_Icons_ScrollPreviewIntervalToolTip" xml:space="preserve">
+    <value>高速拖动滑块时的列表预览刷新间隔，范围 16–1000 ms，默认 100 ms。</value>
+  </data>
+  <data name="Settings_Device_RelaxIphone6To4Inch" xml:space="preserve">
+    <value>将 iPhone 6 / 6+ 的「已适配」标准放宽至 4 英寸</value>
+  </data>
+  <data name="Settings_Device_RelaxIphone6To4InchToolTip" xml:space="preserve">
+    <value>启用后，筛选「已适配该设备」时，iPhone 6 / 6+ 等 4.7" / 5.5" 机型也会放行可 16:9 满屏等比放大的 4" 包；不改变列表显示的设备族文案。</value>
+  </data>
+  <data name="Main_DeviceApps_ExportToGroup" xml:space="preserve">
+    <value>导出为分组…</value>
+  </data>
+  <data name="Main_DeviceApps_ExportToGroupToolTip" xml:space="preserve">
+    <value>将当前设备已安装的应用一键导出为分组，严格匹配本地同 BundleId 且同版本的 IPA。</value>
+  </data>
+  <data name="Main_Group_InstallAll" xml:space="preserve">
+    <value>安装整组</value>
+  </data>
+  <data name="Main_Group_InstallAllToolTip" xml:space="preserve">
+    <value>将当前分组内所有可用 IPA 加入当前设备安装队列</value>
+  </data>
+  <data name="Group_Manager_Install" xml:space="preserve">
+    <value>安装到设备</value>
+  </data>
+  <data name="Group_Export_Title" xml:space="preserve">
+    <value>导出已装应用为分组</value>
+  </data>
+  <data name="Group_Export_NoDevice" xml:space="preserve">
+    <value>请先连接并选中一台设备。</value>
+  </data>
+  <data name="Group_Export_NoApps" xml:space="preserve">
+    <value>当前设备没有可导出的已安装应用，请先刷新设备应用列表。</value>
+  </data>
+  <data name="Group_Export_NoMatchesFormat" xml:space="preserve">
+    <value>未在本地资料库中找到与当前设备完全同版本的 IPA，共 {0} 个已装应用未匹配，未创建空分组。</value>
+  </data>
+  <data name="Group_Export_SummaryFormat" xml:space="preserve">
+    <value>已创建分组「{0}」：精确匹配导出 {1} 个，未找到同版本本地包 {2} 个。</value>
+  </data>
+  <data name="Group_Export_MissingListHeader" xml:space="preserve">
+    <value>未匹配应用示例：</value>
+  </data>
+  <data name="Group_Export_MoreSuffixFormat" xml:space="preserve">
+    <value>…另有 {0} 个未列出</value>
+  </data>
+  <data name="Group_Install_NoDevice" xml:space="preserve">
+    <value>请先连接并选中一台目标设备。</value>
+  </data>
+  <data name="Group_Install_Empty" xml:space="preserve">
+    <value>该分组没有可安装的本地 IPA 文件。</value>
+  </data>
+  <data name="Group_Install_ConfirmFormat" xml:space="preserve">
+    <value>将分组「{0}」中的 {1} 个可用 IPA 安装到「{2}」？ 
+ 另有 {3} 个文件缺失，将被跳过。</value>
+  </data>
+  <data name="Group_Install_SkipInstalledSameVersion" xml:space="preserve">
+    <value>跳过当前设备已安装同版本的应用</value>
+  </data>
+  <data name="Group_Install_SummaryFormat" xml:space="preserve">
+    <value>分组「{0}」安装入队完成：已入队 {1} 个，跳过缺失 {2} 个，跳过已装同版本 {3} 个，未入队/拒绝 {4} 个。</value>
+  </data>
+  <data name="Device_Color_Black" xml:space="preserve">
+    <value>黑色</value>
+  </data>
+  <data name="Device_Color_White" xml:space="preserve">
+    <value>白色</value>
+  </data>
+  <data name="Device_Color_SpaceGray" xml:space="preserve">
+    <value>深空灰</value>
+  </data>
+  <data name="Device_Color_Silver" xml:space="preserve">
+    <value>银色</value>
+  </data>
+  <data name="Device_Color_Gold" xml:space="preserve">
+    <value>金色</value>
+  </data>
+  <data name="Device_Color_RoseGold" xml:space="preserve">
+    <value>玫瑰金</value>
+  </data>
+  <data name="Device_Color_JetBlack" xml:space="preserve">
+    <value>亮黑色</value>
+  </data>
+  <data name="Device_Color_Red" xml:space="preserve">
+    <value>红色特别版</value>
+  </data>
+  <data name="Main_Backups_ModeTitle" xml:space="preserve">
+    <value>备份</value>
+  </data>
+  <data name="Main_Backups_ModeToolTip" xml:space="preserve">
+    <value>查看并恢复本地应用数据备份</value>
+  </data>
+  <data name="Main_DeviceApps_MenuBackupData" xml:space="preserve">
+    <value>备份应用数据…</value>
+  </data>
+  <data name="Main_DeviceApps_MenuExtractIpa" xml:space="preserve">
+    <value>提取 IPA</value>
+  </data>
+  <data name="Backups_Toolbar_Refresh" xml:space="preserve">
+    <value>刷新</value>
+  </data>
+  <data name="Backups_Toolbar_FullBackup" xml:space="preserve">
+    <value>全量备份…</value>
+  </data>
+  <data name="Backups_Toolbar_FullBackupToolTip" xml:space="preserve">
+    <value>批量备份当前设备全部第三方应用，包含 IPA 与数据；资料库已有完全相同的 IPA 时免提取。</value>
+  </data>
+  <data name="Backups_Toolbar_Restore" xml:space="preserve">
+    <value>恢复到当前设备</value>
+  </data>
+  <data name="Backups_Toolbar_OpenFolder" xml:space="preserve">
+    <value>打开备份目录</value>
+  </data>
+  <data name="Backups_Toolbar_Delete" xml:space="preserve">
+    <value>删除备份</value>
+  </data>
+  <data name="Backups_Toolbar_Cancel" xml:space="preserve">
+    <value>取消</value>
+  </data>
+  <data name="Backups_Count_Format" xml:space="preserve">
+    <value>{0} 份备份</value>
+  </data>
+  <data name="Backups_Empty_None" xml:space="preserve">
+    <value>暂无本地应用数据备份。
+切换到「此设备」并右键应用即可备份。</value>
+  </data>
+  <data name="Backups_Empty_NoMatch" xml:space="preserve">
+    <value>没有匹配当前筛选条件的备份。</value>
+  </data>
+  <data name="Backups_Col_AppName" xml:space="preserve">
+    <value>应用名称</value>
+  </data>
+  <data name="Backups_Col_Version" xml:space="preserve">
+    <value>版本</value>
+  </data>
+  <data name="Backups_Col_BackupTime" xml:space="preserve">
+    <value>备份时间</value>
+  </data>
+  <data name="Backups_Col_SourceDevice" xml:space="preserve">
+    <value>源设备</value>
+  </data>
+  <data name="Backups_Col_Channel" xml:space="preserve">
+    <value>通道</value>
+  </data>
+  <data name="Backups_Col_Caches" xml:space="preserve">
+    <value>含缓存</value>
+  </data>
+  <data name="Backups_Col_Files" xml:space="preserve">
+    <value>文件数</value>
+  </data>
+  <data name="Backups_Col_Size" xml:space="preserve">
+    <value>总大小</value>
+  </data>
+  <data name="Backups_Value_Yes" xml:space="preserve">
+    <value>是</value>
+  </data>
+  <data name="Backups_Value_No" xml:space="preserve">
+    <value>否</value>
+  </data>
+  <data name="Backups_Dialog_FullBackupTitle" xml:space="preserve">
+    <value>全量备份应用</value>
+  </data>
+  <data name="Backups_Dialog_FullBackupBodyFormat" xml:space="preserve">
+    <value>即将备份 {0} 上的 {1} 个第三方应用，含数据与 IPA。
+• 库内已有同款（名称、BundleId、版本均匹配，与列表勾选口径一致）：{2} 个，免提取
+• 需自动提取 IPA：{3} 个；若设备无 AFC2/SSH，将自动跳过 IPA、仅备份数据
+• 本地可用空间：{4}
+
+确认开始吗？</value>
+  </data>
+  <data name="Backups_Dialog_FullBackupNoApps" xml:space="preserve">
+    <value>当前设备没有可备份的第三方应用。</value>
+  </data>
+  <data name="Backups_Status_FullBackupProbing" xml:space="preserve">
+    <value>正在盘点设备应用与库内匹配…</value>
+  </data>
+  <data name="Backups_Status_FullBackupProgressFormat" xml:space="preserve">
+    <value>正在全量备份 {0}/{1}：{2}</value>
+  </data>
+  <data name="Backups_Status_FullBackupDoneFormat" xml:space="preserve">
+    <value>全量备份完成：数据成功 {0} / 失败 {1}；IPA 命中免提取 {2} / 提取 {3} / 跳过 {4} / 失败 {5}</value>
+  </data>
+  <data name="Backups_Status_FullBackupCancelledFormat" xml:space="preserve">
+    <value>全量备份已取消，已完成 {0}/{1}</value>
+  </data>
+  <data name="Queue_External_FullBackupFormat" xml:space="preserve">
+    <value>全量备份：{0}</value>
+  </data>
+  <data name="Backups_Dialog_BackupTitle" xml:space="preserve">
+    <value>备份应用数据</value>
+  </data>
+  <data name="Backups_Dialog_BackupBodyFormat" xml:space="preserve">
+    <value>即将备份 {2} 上的「{0}」（{1}）沙盒数据。
+
+默认范围：Documents、Library/Preferences、Library/Cookies、Library/Documentation、Library/Application Support。
+符号链接（S_IFLNK）将严格跳过。</value>
+  </data>
+  <data name="Backups_Dialog_IncludeCaches" xml:space="preserve">
+    <value>包含 Library/Caches 缓存文件</value>
+  </data>
+  <data name="Backups_Dialog_DeleteTitle" xml:space="preserve">
+    <value>删除备份</value>
+  </data>
+  <data name="Backups_Dialog_DeleteConfirmFormat" xml:space="preserve">
+    <value>确定永久删除「{0}」（{1}）的备份吗？
+
+路径：{2}
+
+删除后无法恢复。</value>
+  </data>
+  <data name="Backups_Restore_Title" xml:space="preserve">
+    <value>恢复应用数据</value>
+  </data>
+  <data name="Backups_Restore_SummaryFormat" xml:space="preserve">
+    <value>应用：{0}（{1}）
+备份版本：{2}
+目标设备：{3}
+目标版本：{4}
+备份来源：{5}（{6}）</value>
+  </data>
+  <data name="Backups_Restore_TierExact" xml:space="preserve">
+    <value>版本完全一致，可以执行恢复。</value>
+  </data>
+  <data name="Backups_Restore_TierUpgradeFormat" xml:space="preserve">
+    <value>升级迁移：{0}。请确认后再继续。</value>
+  </data>
+  <data name="Backups_Restore_TierDowngradeFormat" xml:space="preserve">
+    <value>警告：降级或版本缺失（{0}）。旧版应用可能因无法读取新版数据而闪退，请勾选下方确认框后继续。</value>
+  </data>
+  <data name="Backups_Restore_AcknowledgeRisk" xml:space="preserve">
+    <value>我已了解降级或版本缺失风险，仍要继续恢复</value>
+  </data>
+  <data name="Backups_Restore_ClearBefore" xml:space="preserve">
+    <value>恢复前清空目标旧数据，并严格跳过符号链接</value>
+  </data>
+  <data name="Backups_Restore_ReopenHint" xml:space="preserve">
+    <value>提示：若应用正在后台运行，恢复后建议划掉重开以刷新偏好缓存。</value>
+  </data>
+  <data name="Backups_Restore_ConfirmButton" xml:space="preserve">
+    <value>开始恢复</value>
+  </data>
+  <data name="Backups_Error_NoDevice" xml:space="preserve">
+    <value>当前未选中设备。</value>
+  </data>
+  <data name="Backups_Error_Afc2Missing" xml:space="preserve">
+    <value>设备未安装 AFC2，iOS 8.4+ 需越狱并安装 AFC2 才能执行此操作。</value>
+  </data>
+  <data name="Backups_Error_DeviceBusy" xml:space="preserve">
+    <value>该设备队列正在运行，请等待当前安装/卸载任务完成后再执行。</value>
+  </data>
+  <data name="Backups_Error_DeviceOffline" xml:space="preserve">
+    <value>设备已离线或断开连接。</value>
+  </data>
+  <data name="Backups_Error_IdentityMismatch" xml:space="preserve">
+    <value>设备身份与预期不一致，已中止操作。</value>
+  </data>
+  <data name="Backups_Error_AppNotInstalledFormat" xml:space="preserve">
+    <value>目标设备未安装应用 {0}。</value>
+  </data>
+  <data name="Backups_Error_MissingPathInfo" xml:space="preserve">
+    <value>未能从设备获取应用容器或安装目录路径。</value>
+  </data>
+  <data name="Backups_Error_BundleMismatchFormat" xml:space="preserve">
+    <value>BundleId 不匹配：{0}</value>
+  </data>
+  <data name="Backups_Error_Cancelled" xml:space="preserve">
+    <value>操作已取消。</value>
+  </data>
+  <data name="Backups_Error_BackupFailedFormat" xml:space="preserve">
+    <value>备份失败：{0}</value>
+  </data>
+  <data name="Backups_Error_RestoreFailedFormat" xml:space="preserve">
+    <value>恢复失败：{0}</value>
+  </data>
+  <data name="Backups_Error_VersionDowngradeRejected" xml:space="preserve">
+    <value>已拒绝版本降级：allowDowngrade 为 false。</value>
+  </data>
+  <data name="Backups_Error_ExtractFailedFormat" xml:space="preserve">
+    <value>提取 IPA 失败：{0}</value>
+  </data>
+  <data name="Backups_Status_Probing" xml:space="preserve">
+    <value>正在探测 AFC2 通道…</value>
+  </data>
+  <data name="Backups_Status_BackingUpFormat" xml:space="preserve">
+    <value>正在备份 {0}…</value>
+  </data>
+  <data name="Backups_Status_BackupDoneFormat" xml:space="preserve">
+    <value>已备份 {0}：{1} 个文件，{2}</value>
+  </data>
+  <data name="Backups_Status_RefreshFailedFormat" xml:space="preserve">
+    <value>备份/恢复已完成，但刷新备份列表失败：{0}</value>
+  </data>
+  <data name="Backups_Status_RestoringFormat" xml:space="preserve">
+    <value>正在恢复 {0}…</value>
+  </data>
+  <data name="Backups_Status_RestoreDoneFormat" xml:space="preserve">
+    <value>已恢复 {0}：{1} 个文件。若应用在后台运行，建议划掉重开以刷新偏好缓存。</value>
+  </data>
+  <data name="Backups_Status_ExtractingFormat" xml:space="preserve">
+    <value>正在提取 {0} 的 IPA…</value>
+  </data>
+  <data name="Backups_Status_ExtractDoneFormat" xml:space="preserve">
+    <value>已提取 IPA：{0}，已导入资料库</value>
+  </data>
+  <data name="Backups_Status_ExtractDoneOutsideRootFormat" xml:space="preserve">
+    <value>已提取 IPA：{0}。默认资料库扫描根未启用，添加后即可自动入库浏览。</value>
+  </data>
+  <data name="Backups_Status_DeletedFormat" xml:space="preserve">
+    <value>已删除备份：{0}</value>
+  </data>
+  <data name="Backups_Status_DeleteFailedFormat" xml:space="preserve">
+    <value>删除备份失败：{0}</value>
+  </data>
+  <data name="Backups_Status_OpenFolderFailedFormat" xml:space="preserve">
+    <value>打开备份目录失败：{0}</value>
+  </data>
+  <data name="Backups_Progress_Format" xml:space="preserve">
+    <value>{0} 个文件 · {1}</value>
+  </data>
+  <data name="Queue_Note_CancelledByUserPending" xml:space="preserve">
+    <value>用户取消，未开始</value>
+  </data>
+  <data name="Queue_Note_OverwrittenNoAutoUninstall" xml:space="preserve">
+    <value>已覆盖更新并清除原数据，未自动卸载</value>
+  </data>
+  <data name="Queue_Note_InstalledUnknownBeforeNoAutoUninstall" xml:space="preserve">
+    <value>已装 · 装前状态未知，未自动卸载；请手动确认</value>
+  </data>
+  <data name="Queue_Note_CancelledDuplicateUninstall" xml:space="preserve">
+    <value>已取消，队列中已有卸载任务，未重复卸载</value>
+  </data>
+  <data name="Queue_Note_AutoUninstalling" xml:space="preserve">
+    <value>正在自动卸载…</value>
+  </data>
+  <data name="Queue_Note_AutoUninstallAbortedClosing" xml:space="preserve">
+    <value>已装 · 关闭时自动卸载被中断，未完成</value>
+  </data>
+  <data name="Queue_Note_AutoUninstallAborted" xml:space="preserve">
+    <value>已装 · 自动卸载被中断，未完成</value>
+  </data>
+  <data name="Queue_Note_AutoUninstallOffline" xml:space="preserve">
+    <value>已装但设备离线，自动卸载未完成</value>
+  </data>
+  <data name="Queue_Note_CancelledAutoUninstalled" xml:space="preserve">
+    <value>已取消，装完已卸载</value>
+  </data>
+  <data name="Queue_Note_AutoUninstallNotInstalledFormat" xml:space="preserve">
+    <value>{0}：已取消自动卸载，设备上未安装</value>
+  </data>
+  <data name="Queue_Note_AutoUninstallIncompleteFormat" xml:space="preserve">
+    <value>已装·自动卸载未完成：{0}</value>
+  </data>
+  <data name="Queue_Note_CancelledInInstallPhase" xml:space="preserve">
+    <value>已取消，进入安装阶段时被中止；请确认设备状态</value>
+  </data>
+  <data name="Queue_Note_CancelledUploadInterrupted" xml:space="preserve">
+    <value>已取消，上传中断</value>
+  </data>
+  <data name="Queue_Note_CancelledNotStarted" xml:space="preserve">
+    <value>已取消，未开始执行</value>
+  </data>
+  <data name="Queue_Note_ProbeFailedFormat" xml:space="preserve">
+    <value>未能探测设备：{0}</value>
+  </data>
+  <data name="Queue_Note_DeviceOffline" xml:space="preserve">
+    <value>设备已离线</value>
+  </data>
+  <data name="Queue_Note_BaselineMissing" xml:space="preserve">
+    <value>缺少设备身份基线（ProductType/ProductVersion），已拒绝执行；请刷新设备列表后点“继续”</value>
+  </data>
+  <data name="Queue_Note_IdentityMismatchFormat" xml:space="preserve">
+    <value>设备身份不符：记录 {0} / iOS {1}，实际 {2} / iOS {3}</value>
+  </data>
+  <data name="Queue_Note_RecoveryReadbackOffline" xml:space="preserve">
+    <value>恢复前回读未完成，设备已离线，结果未知</value>
+  </data>
+  <data name="Queue_Note_RecoveryReadbackFailed" xml:space="preserve">
+    <value>恢复前回读未完成，未能验证结果</value>
+  </data>
+  <data name="Queue_Note_MinOsNotMetFormat" xml:space="preserve">
+    <value>未满足版本要求：{0}；未上传，可尝试强制安装</value>
+  </data>
+  <data name="Queue_Note_MissingBundleId" xml:space="preserve">
+    <value>未解析出 BundleId，无法入队安装</value>
+  </data>
+  <data name="Queue_Note_NotInstalledNoUninstallFormat" xml:space="preserve">
+    <value>设备上没有 {0}，无需卸载</value>
+  </data>
+  <data name="Queue_Note_UninstallPreReadbackFailedFormat" xml:space="preserve">
+    <value>卸载前回读失败，无法确认 {0} 是否在设备上，已中止卸载：{1}</value>
+  </data>
+  <data name="Queue_Note_AfcCleanErrorFormat" xml:space="preserve">
+    <value>AFC 清理出现问题：{0}</value>
+  </data>
+  <data name="Queue_Note_AfcCleanTimedOut" xml:space="preserve">
+    <value>AFC 清理超时，可能仍有残留；已暂停该设备队列</value>
+  </data>
+  <data name="Queue_Note_AfcUnreachable" xml:space="preserve">
+    <value>AFC 未能连接到设备</value>
+  </data>
+  <data name="Queue_Note_AfcUnreachableDetailFormat" xml:space="preserve">
+    <value>AFC 未能连接到设备：{0}</value>
+  </data>
+  <data name="Queue_Note_WarningFormat" xml:space="preserve">
+    <value>警告：{0}</value>
+  </data>
+  <data name="Queue_Note_SpaceDetailEstimated" xml:space="preserve">
+    <value>；解压后大小未知，按压缩包 2 倍估算</value>
+  </data>
+  <data name="Queue_Note_SpaceDetailExactFormat" xml:space="preserve">
+    <value>；压缩包 {0} + 解压 {1}</value>
+  </data>
+  <data name="Queue_Note_SpaceInsufficientFormat" xml:space="preserve">
+    <value>空间不足：可用 {0}，需要 {1}{2}</value>
+  </data>
+  <data name="Queue_Note_FreeSpaceAndRetry" xml:space="preserve">
+    <value>请释放空间后重试</value>
+  </data>
+  <data name="Queue_Note_InstallErrorFormat" xml:space="preserve">
+    <value>安装出现问题：{0}</value>
+  </data>
+  <data name="Queue_Note_InstallTimeoutOffline" xml:space="preserve">
+    <value>安装超时，设备随后离线</value>
+  </data>
+  <data name="Queue_Note_InstallTimeoutFormat" xml:space="preserve">
+    <value>安装超时：{0} 秒无输出，已结束进程</value>
+  </data>
+  <data name="Queue_Note_ExitCodeFormat" xml:space="preserve">
+    <value>退出码 {0}</value>
+  </data>
+  <data name="Queue_Note_DeviceOfflineInstallFormat" xml:space="preserve">
+    <value>设备已离线，安装中断：{0}</value>
+  </data>
+  <data name="Queue_Note_InstallFailedFormat" xml:space="preserve">
+    <value>安装未完成：{0}</value>
+  </data>
+  <data name="Queue_Note_UninstallErrorFormat" xml:space="preserve">
+    <value>卸载出现问题：{0}</value>
+  </data>
+  <data name="Queue_Note_UninstallTimeoutOffline" xml:space="preserve">
+    <value>卸载超时，设备随后离线</value>
+  </data>
+  <data name="Queue_Note_UninstallTimeout" xml:space="preserve">
+    <value>卸载超时：180 秒无输出，已结束进程</value>
+  </data>
+  <data name="Queue_Note_DeviceOfflineUninstallFormat" xml:space="preserve">
+    <value>设备已离线，卸载中断：{0}</value>
+  </data>
+  <data name="Queue_Note_UninstallFailedFormat" xml:space="preserve">
+    <value>卸载未完成：{0}</value>
+  </data>
+  <data name="Queue_Note_ReadbackOfflineUnknown" xml:space="preserve">
+    <value>回读超时或出现问题，设备已离线，结果未知</value>
+  </data>
+  <data name="Queue_Note_VerifyFailed" xml:space="preserve">
+    <value>未能验证结果</value>
+  </data>
+  <data name="Queue_Note_ReadbackNotPassed" xml:space="preserve">
+    <value>回读确认未通过</value>
+  </data>
+  <data name="Queue_Note_ReadbackDeviceOffline" xml:space="preserve">
+    <value>设备已离线，未能验证结果</value>
+  </data>
+  <data name="Queue_Note_ReadbackNotInstalledFormat" xml:space="preserve">
+    <value>未能完成回读确认：设备上未安装 {0}</value>
+  </data>
+  <data name="Queue_Note_ReadbackVersionMismatchFormat" xml:space="preserve">
+    <value>设备已装版本 {0}，与包版本 {1} 不一致</value>
+  </data>
+  <data name="Queue_Note_ReadbackStillInstalledFormat" xml:space="preserve">
+    <value>回读确认未完成：{0} 仍在，版本 {1}</value>
+  </data>
+  <data name="Queue_Note_ReadbackIncomplete" xml:space="preserve">
+    <value>回读确认未完成</value>
+  </data>
+  <data name="Queue_Note_NoFilePath" xml:space="preserve">
+    <value>没有文件路径</value>
+  </data>
+  <data name="Queue_Note_SourceFileMissing" xml:space="preserve">
+    <value>源文件已不存在，可能已被删除或移动</value>
+  </data>
+  <data name="Queue_Note_SourceFileUnusableFormat" xml:space="preserve">
+    <value>源文件不可用，可能被占用或无读取权限：{0}</value>
+  </data>
+  <data name="Main_Error_DbUnavailableDetailFormat" xml:space="preserve">
+    <value>数据库不可用（{0}）：{1}</value>
+  </data>
+  <data name="Settings_Error_DbRecovering" xml:space="preserve">
+    <value>数据库正在恢复，设置暂未写入，请稍后重试。</value>
+  </data>
+  <data name="Main_Error_DbRecoveryRestartHintFormat" xml:space="preserve">
+    <value>{0}；请重启程序后修复</value>
+  </data>
+  <data name="Main_Error_DbRecoveryIpcImportTimeout" xml:space="preserve">
+    <value>IPC 导入请求未能按时结束</value>
+  </data>
+  <data name="Main_Error_DbRecoveryBackupTimeout" xml:space="preserve">
+    <value>备份/恢复操作未能按时结束</value>
+  </data>
+  <data name="Main_Error_DbRecoveryScanTimeout" xml:space="preserve">
+    <value>正在运行的扫描未能按时结束</value>
+  </data>
+  <data name="Main_Error_DbRecoveryDeleteMissingTimeout" xml:space="preserve">
+    <value>删除缺失记录任务未能按时结束</value>
+  </data>
+  <data name="Main_Error_DbRecoverySettingsWriteTimeout" xml:space="preserve">
+    <value>设置写入任务未能按时结束</value>
+  </data>
+  <data name="Main_Error_DbRecoveryGroupSaveTimeout" xml:space="preserve">
+    <value>分组保存任务未能按时结束</value>
+  </data>
+  <data name="Main_Error_DbRecoveryInFlightIpcTimeout" xml:space="preserve">
+    <value>在飞 IPC 请求未能按时结束</value>
+  </data>
+  <data name="Main_Error_DbRecoveryBackgroundDbTimeout" xml:space="preserve">
+    <value>后台数据库读写任务未能按时结束</value>
+  </data>
+  <data name="Main_Shsh_UnsupportedDeviceFormat" xml:space="preserve">
+    <value>[{0}] 该机型不支持 SHSH 查询，已在不传入设备的情况下打开 SHSH Checker。</value>
+  </data>
+  <data name="Settings_Security_IpaExtractMode" xml:space="preserve">
+    <value>IPA 提取传输策略：</value>
+  </data>
+  <data name="Settings_Security_IpaExtractMode_Afc" xml:space="preserve">
+    <value>AFC 逐文件拉取（默认，兼容）</value>
+  </data>
+  <data name="Settings_Security_IpaExtractMode_SshTar" xml:space="preserve">
+    <value>SSH tar 流式打包 — 更快、免额外空间，需 OpenSSH</value>
+  </data>
+  <data name="Settings_Security_IpaExtractModeNote" xml:space="preserve">
+    <value>AFC 模式兼容所有 AFC2 设备，无需 OpenSSH。SSH tar 流式模式将 .app 打包为单一连续流直传电脑，不占用设备额外磁盘空间；默认账号 root/alpine，密码仅在内存中使用，不落盘。</value>
+  </data>
+  <data name="Queue_External_ExtractIpaFormat" xml:space="preserve">
+    <value>提取 IPA：{0}</value>
+  </data>
+  <data name="Queue_External_BackupFormat" xml:space="preserve">
+    <value>备份数据：{0}</value>
+  </data>
+  <data name="Queue_External_RestoreFormat" xml:space="preserve">
+    <value>恢复数据：{0}</value>
+  </data>
+  <data name="Queue_External_Done" xml:space="preserve">
+    <value>完成</value>
+  </data>
+  <data name="Queue_External_Cancelled" xml:space="preserve">
+    <value>已取消</value>
+  </data>
+  <data name="Queue_External_Failed" xml:space="preserve">
+    <value>失败</value>
+  </data>
+  <data name="Backups_Ssh_Error_NoTar" xml:space="preserve">
+    <value>目标设备未安装 tar，请在设置中切换回 AFC 逐文件模式。</value>
+  </data>
+  <data name="Backups_Ssh_Error_ConnectFormat" xml:space="preserve">
+    <value>SSH 连接失败：{0}</value>
+  </data>
+  <data name="DeviceTab_Restart" xml:space="preserve">
+    <value>重启设备</value>
+  </data>
+  <data name="DeviceTab_Shutdown" xml:space="preserve">
+    <value>关机</value>
+  </data>
+  <data name="DeviceTab_Sleep" xml:space="preserve">
+    <value>休眠</value>
+  </data>
+  <data name="DeviceTab_Rename" xml:space="preserve">
+    <value>重命名…</value>
+  </data>
+  <data name="DeviceTab_CopyUdid" xml:space="preserve">
+    <value>复制 UDID</value>
+  </data>
+  <data name="DeviceTab_Refresh" xml:space="preserve">
+    <value>刷新设备</value>
+  </data>
+  <data name="DeviceTab_ConfirmRestart" xml:space="preserve">
+    <value>确定要重启设备「{0}」吗？</value>
+  </data>
+  <data name="DeviceTab_ConfirmShutdown" xml:space="preserve">
+    <value>确定要关机设备「{0}」吗？</value>
+  </data>
+  <data name="DeviceTab_RenameTitle" xml:space="preserve">
+    <value>重命名设备</value>
+  </data>
+  <data name="DeviceTab_RenamePrompt" xml:space="preserve">
+    <value>输入新的设备名称，并直接修改真机系统名称：</value>
+  </data>
+  <data name="DeviceTab_ActionSucceeded" xml:space="preserve">
+    <value>已发送{0}指令：{1}</value>
+  </data>
+  <data name="DeviceTab_ActionFailed" xml:space="preserve">
+    <value>{0}失败：{1}</value>
+  </data>
+  <data name="DeviceTab_OfflineActionDisabled" xml:space="preserve">
+    <value>设备离线</value>
+  </data>
+  <data name="DeviceTab_OpenSsh" xml:space="preserve">
+    <value>打开 SSH 终端</value>
+  </data>
+  <data name="DeviceTab_OpenSshSucceededFormat" xml:space="preserve">
+    <value>已启动 SSH 终端：{0}，端口 {1}，PID {2}</value>
+  </data>
+  <data name="Main_DeviceSubMode_Apps" xml:space="preserve">
+    <value>应用</value>
+  </data>
+  <data name="Main_DeviceSubMode_AppsToolTip" xml:space="preserve">
+    <value>查看此设备上已安装的应用</value>
+  </data>
+  <data name="Main_DeviceSubMode_Files" xml:space="preserve">
+    <value>文件</value>
+  </data>
+  <data name="Main_DeviceSubMode_FilesToolTip" xml:space="preserve">
+    <value>只读浏览此设备的文件系统</value>
+  </data>
+  <data name="DeviceFiles_Channel_Label" xml:space="preserve">
+    <value>通道</value>
+  </data>
+  <data name="DeviceFiles_Channel_Afc" xml:space="preserve">
+    <value>AFC</value>
+  </data>
+  <data name="DeviceFiles_Channel_Afc2" xml:space="preserve">
+    <value>AFC2</value>
+  </data>
+  <data name="DeviceFiles_Channel_HouseArrest" xml:space="preserve">
+    <value>应用沙盒</value>
+  </data>
+  <data name="DeviceFiles_App_ToolTip" xml:space="preserve">
+    <value>选择要浏览的已安装应用沙盒（house_arrest）</value>
+  </data>
+  <data name="DeviceFiles_Up_ToolTip" xml:space="preserve">
+    <value>返回上级目录</value>
+  </data>
+  <data name="DeviceFiles_Path_ToolTip" xml:space="preserve">
+    <value>远端路径，按回车跳转</value>
+  </data>
+  <data name="DeviceFiles_Refresh_ToolTip" xml:space="preserve">
+    <value>刷新当前目录</value>
+  </data>
+  <data name="DeviceFiles_Col_Name" xml:space="preserve">
+    <value>名称</value>
+  </data>
+  <data name="DeviceFiles_Col_Type" xml:space="preserve">
+    <value>类型 / 目标</value>
+  </data>
+  <data name="DeviceFiles_Col_Size" xml:space="preserve">
+    <value>大小</value>
+  </data>
+  <data name="DeviceFiles_Col_Modified" xml:space="preserve">
+    <value>修改时间</value>
+  </data>
+  <data name="DeviceFiles_Type_Directory" xml:space="preserve">
+    <value>目录</value>
+  </data>
+  <data name="DeviceFiles_Type_File" xml:space="preserve">
+    <value>文件</value>
+  </data>
+  <data name="DeviceFiles_Type_Symlink" xml:space="preserve">
+    <value>符号链接</value>
+  </data>
+  <data name="DeviceFiles_Type_SymlinkTargetFormat" xml:space="preserve">
+    <value>符号链接 → {0}</value>
+  </data>
+  <data name="DeviceFiles_Menu_OpenDir" xml:space="preserve">
+    <value>进入目录</value>
+  </data>
+  <data name="DeviceFiles_Menu_Export" xml:space="preserve">
+    <value>导出…</value>
+  </data>
+  <data name="DeviceFiles_Menu_CopyPath" xml:space="preserve">
+    <value>复制路径</value>
+  </data>
+  <data name="DeviceFiles_Menu_ExportSymlinkDisabled" xml:space="preserve">
+    <value>无法直接导出符号链接</value>
+  </data>
+  <data name="DeviceFiles_Empty_NoDevice" xml:space="preserve">
+    <value>尚未选择设备。</value>
+  </data>
+  <data name="DeviceFiles_Empty_Offline" xml:space="preserve">
+    <value>设备离线。</value>
+  </data>
+  <data name="DeviceFiles_Empty_NoApps" xml:space="preserve">
+    <value>暂无可用于应用沙盒的已安装应用，请先刷新设备应用列表。</value>
+  </data>
+  <data name="DeviceFiles_Empty_Folder" xml:space="preserve">
+    <value>此目录为空。</value>
+  </data>
+  <data name="DeviceFiles_Notice_Truncated" xml:space="preserve">
+    <value>目录条目过多，仅显示部分条目，列表已截断。</value>
+  </data>
+  <data name="DeviceFiles_Notice_InvalidPathFormat" xml:space="preserve">
+    <value>非法远端路径：{0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_SymlinkNotFollowedFormat" xml:space="preserve">
+    <value>不自动进入符号链接：{0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_SymlinkUnknownTarget" xml:space="preserve">
+    <value>符号链接目标未知，已跳过进入。</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportSymlinkRejectedFormat" xml:space="preserve">
+    <value>无法导出符号链接：{0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_InvalidExportFolderFormat" xml:space="preserve">
+    <value>无法为目录生成安全的本地子文件夹名称：{0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_Loading" xml:space="preserve">
+    <value>正在读取目录…</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportingFormat" xml:space="preserve">
+    <value>正在导出 {0}…</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportProgressFormat" xml:space="preserve">
+    <value>{0} 个文件 · {1}</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportSucceededFormat" xml:space="preserve">
+    <value>已导出 {0}（{1} 个文件，{2}）至 {3}</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportSucceededSkippedFormat" xml:space="preserve">
+    <value>已导出 {0}（{1} 个文件，{2}，跳过 {3} 个符号链接）至 {4}</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportCancelled" xml:space="preserve">
+    <value>已取消导出。</value>
+  </data>
+  <data name="DeviceFiles_Notice_LoadCancelled" xml:space="preserve">
+    <value>已取消读取目录。</value>
+  </data>
+  <data name="DeviceFiles_Notice_DeviceUnreachable" xml:space="preserve">
+    <value>设备不可达。</value>
+  </data>
+  <data name="DeviceFiles_Notice_TimedOut" xml:space="preserve">
+    <value>操作超时。</value>
+  </data>
+  <data name="DeviceFiles_Notice_LoadFailedFormat" xml:space="preserve">
+    <value>读取目录失败：{0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportFailedFormat" xml:space="preserve">
+    <value>导出失败：{0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_NoChannelSelected" xml:space="preserve">
+    <value>请先为应用沙盒选择一个已安装应用。</value>
+  </data>
+  <data name="DeviceFiles_Dialog_ExportFileTitle" xml:space="preserve">
+    <value>导出文件</value>
+  </data>
+  <data name="DeviceFiles_Dialog_ExportFolderTitle" xml:space="preserve">
+    <value>选择导出目标父文件夹</value>
+  </data>
+  <data name="DeviceFiles_Dialog_ExportFolderOverwriteFormat" xml:space="preserve">
+    <value>目标文件夹已存在：
+{0}
+
+是否合并到此文件夹并覆盖同名文件？</value>
+  </data>
+  <data name="Ipa_Warning_NoIconCandidates" xml:space="preserve">
+    <value>没有可用图标候选</value>
+  </data>
+  <data name="DeviceInfo_Menu_CheckEnvironment" xml:space="preserve">
+    <value>检测环境</value>
+  </data>
+  <data name="DeviceInfo_Env_Checking" xml:space="preserve">
+    <value>环境：检测中...</value>
+  </data>
+  <data name="DeviceInfo_Env_SummaryFormat" xml:space="preserve">
+    <value>环境：AFC2 {0} · OpenSSH {1} · AppSync {2}</value>
+  </data>
+  <data name="DeviceInfo_Env_StateInstalled" xml:space="preserve">
+    <value>已安装</value>
+  </data>
+  <data name="DeviceInfo_Env_StateNotInstalled" xml:space="preserve">
+    <value>未安装</value>
+  </data>
+  <data name="DeviceInfo_Env_StateUnknown" xml:space="preserve">
+    <value>未知</value>
+  </data>
+  <data name="DeviceInfo_Env_StateWithSourceFormat" xml:space="preserve">
+    <value>{0}（{1}）</value>
+  </data>
+  <data name="DeviceInfo_Env_SourceAfc2" xml:space="preserve">
+    <value>AFC2</value>
+  </data>
+  <data name="DeviceInfo_Env_SourceSsh" xml:space="preserve">
+    <value>SSH</value>
+  </data>
+  <data name="DeviceInfo_Env_SourceAuthFailed" xml:space="preserve">
+    <value>SSH 认证失败</value>
+  </data>
+  <data name="DeviceInfo_Env_SourceUnavailable" xml:space="preserve">
+    <value>需 AFC2/SSH</value>
+  </data>
+  <data name="DeviceInfo_Env_StatusFailedFormat" xml:space="preserve">
+    <value>环境检测失败：{0}</value>
+  </data>
+  <data name="Filter_Col_ScanRoot" xml:space="preserve">
+    <value>扫描根</value>
+  </data>
+  <data name="Filter_ScanRoot_HiddenSuffix" xml:space="preserve">
+    <value>已在设置中隐藏</value>
+  </data>
+  <data name="Settings_Tab_Stats" xml:space="preserve">
+    <value>统计</value>
+  </data>
+  <data name="Settings_Stats_Refresh" xml:space="preserve">
+    <value>刷新</value>
+  </data>
+  <data name="Settings_Stats_SelectAll" xml:space="preserve">
+    <value>全选</value>
+  </data>
+  <data name="Settings_Stats_SelectNone" xml:space="preserve">
+    <value>全不选</value>
+  </data>
+  <data name="Settings_Stats_Loading" xml:space="preserve">
+    <value>正在统计…</value>
+  </data>
+  <data name="Settings_Stats_Empty" xml:space="preserve">
+    <value>无匹配安装包。</value>
+  </data>
+  <data name="Settings_Stats_RootsSection" xml:space="preserve">
+    <value>扫描根</value>
+  </data>
+  <data name="Settings_Stats_UnassignedRoot" xml:space="preserve">
+    <value>未归属</value>
+  </data>
+  <data name="Settings_Stats_SummaryFormat" xml:space="preserve">
+    <value>在线：{0}  ·  缺失：{1}  ·  去重 BundleId：{2}  ·  IPA 体积：{3}  ·  解压占用：{4}</value>
+  </data>
+  <data name="Settings_Stats_RootSummaryFormat" xml:space="preserve">
+    <value>在线 {0}，缺失 {1}  ·  IPA {2}  ·  解压 {3}</value>
+  </data>
+  <data name="Settings_Stats_ColGroup" xml:space="preserve">
+    <value>分组</value>
+  </data>
+  <data name="Settings_Stats_ColCount" xml:space="preserve">
+    <value>数量</value>
+  </data>
+  <data name="Settings_Stats_ColRatio" xml:space="preserve">
+    <value>占比</value>
+  </data>
+  <data name="Settings_Stats_ColFileSize" xml:space="preserve">
+    <value>IPA 体积</value>
+  </data>
+  <data name="Settings_Stats_ColAppSize" xml:space="preserve">
+    <value>解压占用</value>
+  </data>
+  <data name="Settings_Stats_ArchNote" xml:space="preserve">
+    <value>按单架构 token 拆分计入；多架构安装包会分别计入所含的每个架构，各行合计可能高于总文件数。</value>
+  </data>
+  <data name="Settings_Stats_Section_State" xml:space="preserve">
+    <value>状态（含缺失）</value>
+  </data>
+  <data name="Settings_Stats_Section_FileSize" xml:space="preserve">
+    <value>IPA 体积分布</value>
+  </data>
+  <data name="Settings_Stats_Section_AppSize" xml:space="preserve">
+    <value>解压占用分布</value>
+  </data>
+  <data name="Settings_Stats_SizeUnknown" xml:space="preserve">
+    <value>未知</value>
+  </data>
+  <data name="Settings_Library_SimpleArchDisplay" xml:space="preserve">
+    <value>架构列简洁模式，将 v7/v7f/v7s 合并显示为 v7</value>
+  </data>
+  <data name="Settings_Library_SimpleArchDisplayToolTip" xml:space="preserve">
+    <value>仅在架构列展示时将 v7、v7f、v7s 合并去重显示为 v7，保留 v6 与 arm64；不影响筛选、统计和兼容性判定。</value>
+  </data>
+  <data name="Main_Confirm_ActionTitle" xml:space="preserve">
+    <value>确认操作</value>
+  </data>
+  <data name="Main_Confirm_UninstallSingleFormat" xml:space="preserve">
+    <value>确定从设备「{0}」卸载「{1}」？</value>
+  </data>
+  <data name="Main_Confirm_UninstallBatchFormat" xml:space="preserve">
+    <value>确定从设备「{0}」批量卸载选中的 {1} 个应用？</value>
+  </data>
+  <data name="Main_Confirm_ForceInstallFormat" xml:space="preserve">
+    <value>确定向设备「{0}」强制安装「{1}」？</value>
+  </data>
+  <data name="Main_Confirm_DeleteMissing" xml:space="preserve">
+    <value>确定删除资料库中所有“文件不存在”的记录？仅删除数据库记录，不会删除磁盘文件。</value>
+  </data>
+  <data name="Main_Confirm_RemoveFromGroupFormat" xml:space="preserve">
+    <value>确定从分组「{0}」移除选中的 {1} 项？</value>
+  </data>
+  <data name="Main_Library_SearchFieldPurchaserAccount" xml:space="preserve">
+    <value>购买账号</value>
+  </data>
+  <data name="Filter_Col_PurchaserAccountState" xml:space="preserve">
+    <value>购买账号状态</value>
+  </data>
+  <data name="Filter_Purchaser_MyAccount" xml:space="preserve">
+    <value>我的账号</value>
+  </data>
+  <data name="Filter_Purchaser_OtherAccount" xml:space="preserve">
+    <value>其他账号</value>
+  </data>
+  <data name="Filter_Purchaser_NoRecord" xml:space="preserve">
+    <value>无记录</value>
+  </data>
+  <data name="Main_Menu_AddPackageAccountToMine" xml:space="preserve">
+    <value>将此包账号添加为我的账号</value>
+  </data>
+  <data name="Main_Menu_AddPackageAccountToMineToolTip" xml:space="preserve">
+    <value>将此包的购买者 Apple ID 或 FairPlay DSID 添加到加密库。</value>
+  </data>
+  <data name="Main_Menu_AddPackageAccountAlreadyMine" xml:space="preserve">
+    <value>此包账号已在我的账号中。</value>
+  </data>
+  <data name="Main_Menu_AddPackageAccountNoRecord" xml:space="preserve">
+    <value>此包没有购买者账号或 FairPlay DSID 记录。</value>
+  </data>
+  <data name="Main_Status_AddedPackageAppleId" xml:space="preserve">
+    <value>已将此包的购买者 Apple ID 添加到加密库。</value>
+  </data>
+  <data name="Main_Status_AddedPackageAppleIdAndDsid" xml:space="preserve">
+    <value>已将此包的购买者 Apple ID 添加到加密库，并自动关联其 FairPlay DSID。</value>
+  </data>
+  <data name="Main_Status_AddedPackageDsid" xml:space="preserve">
+    <value>已将此包的 FairPlay DSID 添加到加密库。</value>
+  </data>
+  <data name="Main_Status_VaultDecryptFailedReadOnly" xml:space="preserve">
+    <value>Apple ID 加密库无法解密，已跳过写入以免覆盖原文件。</value>
+  </data>
+  <data name="Settings_Security_MyDsids" xml:space="preserve">
+    <value>我的 DSID（FairPlay）</value>
+  </data>
+  <data name="Settings_Security_MyDsidsNote" xml:space="preserve">
+    <value>手动 DSID 存储在 DPAPI 加密的 appleid.vault 中，绝不写入 library.db 或日志。支持十进制 uint32 或 0x 十六进制格式。</value>
+  </data>
+  <data name="Settings_Security_MyDsidInputHint" xml:space="preserve">
+    <value>十进制 uint32 或 0x 十六进制</value>
+  </data>
+  <data name="Settings_Security_MyDsidAdd" xml:space="preserve">
+    <value>添加</value>
+  </data>
+  <data name="Settings_Security_MyDsidRemove" xml:space="preserve">
+    <value>删除</value>
+  </data>
+  <data name="Settings_Security_MyDsidClear" xml:space="preserve">
+    <value>清空</value>
+  </data>
+  <data name="Settings_Security_MyDsidInvalid" xml:space="preserve">
+    <value>DSID 格式无效，请输入非零 32 位无符号整数（十进制或 0x 十六进制）。</value>
+  </data>
+  <data name="Settings_Security_MyDsidDuplicate" xml:space="preserve">
+    <value>该 DSID 已在手动列表中。</value>
+  </data>
+  <data name="Settings_Security_MyDsidsManualEmpty" xml:space="preserve">
+    <value>尚未添加手动 DSID。</value>
+  </data>
+  <data name="Settings_Security_MyAutoDsids" xml:space="preserve">
+    <value>自动关联 DSID（只读）</value>
+  </data>
+  <data name="Settings_Security_MyAutoDsidsEmpty" xml:space="preserve">
+    <value>暂无自动关联 DSID（由命中「我的 Apple ID」的已扫描包自动推导）。</value>
+  </data>
+  <data name="Main_Status_AutoRescanOutdatedFormat" xml:space="preserve">
+    <value>检测到 {0} 个安装包解析版本过期，正在后台自动补扫</value>
   </data>
 </root>

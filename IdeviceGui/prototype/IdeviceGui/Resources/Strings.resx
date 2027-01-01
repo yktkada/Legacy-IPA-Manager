@@ -34,19 +34,19 @@
     <value>Add Folder…</value>
   </data>
   <data name="Main_Toolbar_AddRootToolTip" xml:space="preserve">
-    <value>Add a folder as a scan root</value>
+    <value>Add a folder as a scan root (Alt+A)</value>
   </data>
   <data name="Main_Toolbar_OpenIndex" xml:space="preserve">
-    <value>IPA Index…</value>
+    <value>Get IPA…</value>
   </data>
   <data name="Main_Toolbar_OpenIndexToolTip" xml:space="preserve">
-    <value>Open the IPA index browser/downloader</value>
+    <value>Open the IPA index browser/downloader (Alt+I)</value>
   </data>
   <data name="Main_Toolbar_OpenCyDownload" xml:space="preserve">
     <value>Cydia Deb…</value>
   </data>
   <data name="Main_Toolbar_OpenCyDownloadToolTip" xml:space="preserve">
-    <value>Open CyDownload Refresh (Cydia APT source &amp; deb manager)</value>
+    <value>Open CyDownload; Cydia source sync and deb downloads (Alt+C)</value>
   </data>
   <data name="Main_Toolbar_InstallTo" xml:space="preserve">
     <value>Install To…</value>
@@ -55,16 +55,16 @@
     <value>Settings</value>
   </data>
   <data name="Main_Toolbar_SettingsToolTip" xml:space="preserve">
-    <value>Settings: Library / Scan / Icons / Log / Layout / Devices</value>
+    <value>Settings: Library / Scan / Icons / Log / Layout / Devices (Alt+S)</value>
   </data>
   <data name="Main_Device_MoreInfoToolTip" xml:space="preserve">
-    <value>More device info</value>
+    <value>More device info (Alt+M)</value>
   </data>
   <data name="Main_Device_Refresh" xml:space="preserve">
     <value>Refresh</value>
   </data>
   <data name="Main_Device_RefreshToolTip" xml:space="preserve">
-    <value>Re-enumerate devices and refresh info</value>
+    <value>Re-enumerate devices and refresh info (Alt+D)</value>
   </data>
   <data name="Main_Device_OfflineToolTip" xml:space="preserve">
     <value>Device offline</value>
@@ -75,8 +75,17 @@
   <data name="Main_Device_NoOnlineDevices" xml:space="preserve">
     <value>No online devices</value>
   </data>
+  <data name="Main_Device_NoSupportedDevicesIgnoredFormat" xml:space="preserve">
+    <value>No supported devices; ignored {0}: {1}</value>
+  </data>
+  <data name="Main_Status_UnsupportedLegacyDeviceFormat" xml:space="preserve">
+    <value>Ignored unsupported legacy device (Protocol v1): {0}</value>
+  </data>
   <data name="Main_Library_ModeTitle" xml:space="preserve">
     <value>Library</value>
+  </data>
+  <data name="Main_Library_ModeToolTip" xml:space="preserve">
+    <value>Library (Alt+1)</value>
   </data>
   <data name="Main_Library_RowHeightSmall" xml:space="preserve">
     <value>Row Height: Small (24)</value>
@@ -91,19 +100,19 @@
     <value>This Device</value>
   </data>
   <data name="Main_DeviceApps_ModeToolTip" xml:space="preserve">
-    <value>Apps installed on the selected device</value>
+    <value>Apps installed on the selected device (Alt+2)</value>
   </data>
   <data name="Main_Library_MultiSelectToolTip" xml:space="preserve">
     <value>Multi-select: click rows to toggle, right-click to install</value>
   </data>
   <data name="Main_Library_SwitchGroupToolTip" xml:space="preserve">
-    <value>Switch group</value>
+    <value>Switch group (Alt+G)</value>
   </data>
   <data name="Main_Library_IncrementalScan" xml:space="preserve">
     <value>Scan Changes</value>
   </data>
   <data name="Main_Library_IncrementalScanToolTip" xml:space="preserve">
-    <value>Scan included roots for new or changed IPA files</value>
+    <value>Scan included roots for new or changed IPA files (Alt+R)</value>
   </data>
   <data name="Main_Library_FullRescan" xml:space="preserve">
     <value>Full Rescan</value>
@@ -115,7 +124,7 @@
     <value>Compatibility filter: Off / Installable / Adapted</value>
   </data>
   <data name="Main_Library_SearchToolTip" xml:space="preserve">
-    <value>Filter by selected fields; use ▾ to choose scope and match mode</value>
+    <value>Filter by selected fields; use ▾ to choose scope and match mode (Alt+E)</value>
   </data>
   <data name="Main_Library_SearchOptionsToolTip" xml:space="preserve">
     <value>Search scope and match mode</value>
@@ -142,16 +151,16 @@
     <value>Master toggle: turning off keeps your filter criteria</value>
   </data>
   <data name="Main_Library_AdvancedFilterToolTip" xml:space="preserve">
-    <value>Edit advanced filter criteria</value>
+    <value>Quick filter menu, or open Advanced Filter (Alt+F)</value>
   </data>
   <data name="Main_Library_BundleModeCollapsed" xml:space="preserve">
-    <value>BundleId: Collapsed</value>
+    <value>Collapsed</value>
   </data>
   <data name="Main_Library_BundleModeAdjacent" xml:space="preserve">
-    <value>BundleId: Adjacent</value>
+    <value>Adjacent</value>
   </data>
   <data name="Main_Library_BundleModeOff" xml:space="preserve">
-    <value>BundleId: Off</value>
+    <value>Off</value>
   </data>
   <data name="Main_Library_BundleModeToolTip" xml:space="preserve">
     <value>BundleId display mode: Collapsed, Adjacent, or Off</value>
@@ -178,7 +187,7 @@
     <value>Origin</value>
   </data>
   <data name="Main_Column_AppSize" xml:space="preserve">
-    <value>Installed Size</value>
+    <value>Unpacked Size</value>
   </data>
   <data name="Main_Column_Version" xml:space="preserve">
     <value>Version</value>
@@ -250,10 +259,7 @@
     <value>Delete Missing File Records</value>
   </data>
   <data name="Main_Menu_NoGroups" xml:space="preserve">
-    <value>(No groups)</value>
-  </data>
-  <data name="Main_Menu_AllDevices" xml:space="preserve">
-    <value>All Devices</value>
+    <value>No groups</value>
   </data>
   <data name="Main_Menu_Install" xml:space="preserve">
     <value>Install</value>
@@ -334,13 +340,13 @@
     <value>Failed to launch IPA Index: {0}</value>
   </data>
   <data name="Main_CyDownload_DialogTitle" xml:space="preserve">
-    <value>CyDownload Refresh</value>
+    <value>CyDownload</value>
   </data>
   <data name="Main_CyDownload_MissingExe" xml:space="preserve">
     <value>CyDownloadRefresh.exe is missing and the installation is incomplete. Reinstall or place CyDownloadRefresh.exe back in the application folder.</value>
   </data>
   <data name="Main_CyDownload_LaunchFailedFormat" xml:space="preserve">
-    <value>Failed to launch CyDownload Refresh: {0}</value>
+    <value>Failed to launch CyDownload: {0}</value>
   </data>
   <data name="Main_Dialog_AddScanRootTitle" xml:space="preserve">
     <value>Select Folder to Add as Scan Root</value>
@@ -373,7 +379,7 @@
     <value>Only one instance of Legacy IPA Manager is allowed.</value>
   </data>
   <data name="App_SingleInstance_UnknownContinue" xml:space="preserve">
-    <value>Could not verify single-instance lock status (details written to crash.log). Startup will continue, but avoid running two instances against the same devices or library.</value>
+    <value>Could not verify the single-instance lock status; details were written to crash.log. Startup will continue, but avoid running two instances against the same devices or library.</value>
   </data>
   <data name="App_SingleInstance_SessionFallbackLog" xml:space="preserve">
     <value>Global single-instance mutex denied; fell back to session-scoped lock. Mixed-privilege or cross-session launch may run two instances against the same library.</value>
@@ -399,17 +405,11 @@
   <data name="Group_Common_Cancel" xml:space="preserve">
     <value>Cancel</value>
   </data>
-  <data name="Group_Name_WindowTitle" xml:space="preserve">
-    <value>Group Name</value>
-  </data>
   <data name="Group_Name_Label" xml:space="preserve">
     <value>Group name:</value>
   </data>
   <data name="Group_Name_EmptyWarning" xml:space="preserve">
     <value>Group name cannot be empty.</value>
-  </data>
-  <data name="Group_Name_EmptyWarningTitle" xml:space="preserve">
-    <value>Group</value>
   </data>
   <data name="Group_Manager_Title" xml:space="preserve">
     <value>Manage Groups</value>
@@ -471,17 +471,17 @@
   <data name="Filter_Col_Compatibility" xml:space="preserve">
     <value>Compatibility</value>
   </data>
-  <data name="Filter_Arch_Multiple" xml:space="preserve">
-    <value>Multiple</value>
-  </data>
   <data name="Filter_Origin_AppStore" xml:space="preserve">
-    <value>Original App Store</value>
+    <value>Original</value>
   </data>
   <data name="Filter_Origin_Resigned" xml:space="preserve">
     <value>Re-signed</value>
   </data>
   <data name="Filter_Origin_Decrypted" xml:space="preserve">
     <value>Decrypted</value>
+  </data>
+  <data name="Filter_Origin_NoCredential" xml:space="preserve">
+    <value>No Credential</value>
   </data>
   <data name="Filter_State_Normal" xml:space="preserve">
     <value>Normal</value>
@@ -526,7 +526,10 @@
     <value> iPad: </value>
   </data>
   <data name="Filter_Family_Unselected" xml:space="preserve">
-    <value>(None)</value>
+    <value>None</value>
+  </data>
+  <data name="Filter_Family_Any" xml:space="preserve">
+    <value>Any</value>
   </data>
   <data name="Filter_Compat_Off" xml:space="preserve">
     <value>No Filter</value>
@@ -558,6 +561,9 @@
   <data name="Settings_Status_Applied" xml:space="preserve">
     <value>Changes applied.</value>
   </data>
+  <data name="Settings_Status_SavedWithNewEdits" xml:space="preserve">
+    <value>Previous changes were saved, but you made additional edits while saving. The window will stay open so your new changes are not lost.</value>
+  </data>
   <data name="Settings_Button_MoveUp" xml:space="preserve">
     <value>Move Up</value>
   </data>
@@ -571,7 +577,7 @@
     <value>Scan</value>
   </data>
   <data name="Settings_Tab_Icons" xml:space="preserve">
-    <value>Icons</value>
+    <value>Icons &amp; Performance</value>
   </data>
   <data name="Settings_Tab_LogLayout" xml:space="preserve">
     <value>Log &amp; Layout</value>
@@ -713,7 +719,7 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>Memory cache (MB):</value>
   </data>
   <data name="Settings_Icons_MemoryCacheLimitToolTip" xml:space="preserve">
-    <value>In-memory decoded icon LRU cache (256-8192 MB, default 2048 MB). Auto-clears on low memory.</value>
+    <value>In-memory LRU ring buffer for decoded icons: 256–8192 MB, default 2048 MB. Auto-clears on low memory.</value>
   </data>
   <data name="Settings_Icons_EvictButton" xml:space="preserve">
     <value>Evict Unreferenced Icons</value>
@@ -722,7 +728,7 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>Disk icon cache: {0} entries ({1:F1} MB), reclaimable unreferenced: {2} ({3:F1} MB)</value>
   </data>
   <data name="Settings_Icons_EvictConfirmFormat" xml:space="preserve">
-    <value>Remove {0} unreferenced icon entries ({1:F1} MB) from icons.db? Active library icons are kept.</value>
+    <value>Remove {0} unreferenced icon entries from icons.db? Frees about {1:F1} MB. Active library icons are kept.</value>
   </data>
   <data name="Settings_Icons_EvictDoneFormat" xml:space="preserve">
     <value>Evicted {0} unreferenced icons, freed {1:F1} MB.</value>
@@ -738,6 +744,9 @@ This will remove {1} package(s) under this root from the library and run an incr
   </data>
   <data name="Settings_Layout_HideLog" xml:space="preserve">
     <value>Hide log panel</value>
+  </data>
+  <data name="Settings_Layout_ShowHorizontalScrollBar" xml:space="preserve">
+    <value>Show horizontal scrollbar</value>
   </data>
   <data name="Settings_Layout_OverlayWidth" xml:space="preserve">
     <value>Log overlay max width</value>
@@ -755,7 +764,7 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>Queue row fields</value>
   </data>
   <data name="Settings_Queue_FieldsNote" xml:space="preserve">
-    <value>Status, Note, Name, Version, and Installed Size are shown by default; Note is shown only when Failed / Paused / Suspended; hiding all falls back to Status.</value>
+    <value>Status, Note, Name, Version, and Unpacked Size are shown by default; Note is shown only when Failed / Paused / Suspended; hiding all falls back to Status.</value>
   </data>
   <data name="Settings_Queue_ColStatus" xml:space="preserve">
     <value>Status</value>
@@ -764,7 +773,7 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>Note</value>
   </data>
   <data name="Settings_Queue_ColInstalledSize" xml:space="preserve">
-    <value>Installed Size</value>
+    <value>Unpacked Size</value>
   </data>
   <data name="Settings_Device_PollSeconds" xml:space="preserve">
     <value>Online poll interval (s)</value>
@@ -940,6 +949,9 @@ This will remove {1} package(s) under this root from the library and run an incr
   <data name="Queue_Note_ErrorFormat" xml:space="preserve">
     <value>Queue error: {0}</value>
   </data>
+  <data name="Queue_Note_WaitingForBackup" xml:space="preserve">
+    <value>Device is busy with backup/restore/extraction; waiting for it to finish…</value>
+  </data>
   <data name="Queue_Note_RetryAttemptFormat" xml:space="preserve">
     <value>Attempt #{0}</value>
   </data>
@@ -995,13 +1007,13 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>CPU: {0}</value>
   </data>
   <data name="Device_Battery_ChargingFormat" xml:space="preserve">
-    <value>{0}% (Charging)</value>
+    <value>{0}% · Charging</value>
   </data>
   <data name="Device_Battery_FullyChargedFormat" xml:space="preserve">
-    <value>{0}% (Full)</value>
+    <value>{0}% · Full</value>
   </data>
   <data name="Device_Battery_UnreliablePercentFormat" xml:space="preserve">
-    <value>{0}% (Unreliable)</value>
+    <value>{0}% · Unreliable</value>
   </data>
   <data name="Device_Battery_HealthUnknown" xml:space="preserve">
     <value>Health unknown</value>
@@ -1010,7 +1022,7 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value> · {0} cycles</value>
   </data>
   <data name="Device_Battery_UnreliableWarningSuffix" xml:space="preserve">
-    <value> (Data may be unreliable)</value>
+    <value>; data may be unreliable</value>
   </data>
   <data name="Device_Battery_HealthTooltipFormat" xml:space="preserve">
     <value>Health {0}% ({1} / {2} mAh){3}{4}</value>
@@ -1036,6 +1048,42 @@ This will remove {1} package(s) under this root from the library and run an incr
   <data name="Main_DeviceApps_CountFormat" xml:space="preserve">
     <value>Device Apps: {0}</value>
   </data>
+  <data name="Main_DeviceApps_EmptyNoDevice" xml:space="preserve">
+    <value>Connect or select a device</value>
+  </data>
+  <data name="Main_DeviceApps_EmptyReading" xml:space="preserve">
+    <value>Loading…</value>
+  </data>
+  <data name="Main_DeviceApps_EmptyNone" xml:space="preserve">
+    <value>No user apps installed on this device</value>
+  </data>
+  <data name="Main_DeviceApps_ColTotalSize" xml:space="preserve">
+    <value>Total Size</value>
+  </data>
+  <data name="Main_DeviceApps_ColAppSize" xml:space="preserve">
+    <value>App Size</value>
+  </data>
+  <data name="Main_DeviceApps_ColDataSize" xml:space="preserve">
+    <value>Data Size</value>
+  </data>
+  <data name="Main_DeviceApps_ColCryptStatus" xml:space="preserve">
+    <value>Encryption</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_Decrypted" xml:space="preserve">
+    <value>Decrypted</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_Unencrypted" xml:space="preserve">
+    <value>No FairPlay</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_Encrypted" xml:space="preserve">
+    <value>Encrypted</value>
+  </data>
+  <data name="Main_DeviceApps_InLibrary_ExactTip" xml:space="preserve">
+    <value>In library, same version</value>
+  </data>
+  <data name="Main_DeviceApps_InLibrary_OtherTip" xml:space="preserve">
+    <value>In library, other version: {0}</value>
+  </data>
   <data name="Main_DeviceApps_VersionUnknown" xml:space="preserve">
     <value>Version unknown</value>
   </data>
@@ -1058,7 +1106,7 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>Adapted for Device</value>
   </data>
   <data name="Main_Library_AdvancedFilterButton" xml:space="preserve">
-    <value>Filter Options…</value>
+    <value>Filter ▾</value>
   </data>
   <data name="Main_Log_SwitchToDetail" xml:space="preserve">
     <value>Switch to Detail</value>
@@ -1133,7 +1181,7 @@ This will remove {1} package(s) under this root from the library and run an incr
     <value>Please copy the program to a writable location and try again.</value>
   </data>
   <data name="App_Paths_ProbeDeleteFailedFormat" xml:space="preserve">
-    <value>Write succeeded, but probe file '{0}' could not be deleted (the directory may deny deleting files): {1}</value>
+    <value>Write succeeded, but probe file '{0}' could not be deleted; the directory may deny deleting files: {1}</value>
   </data>
   <data name="Device_Product_China" xml:space="preserve">
     <value>(China)</value>
@@ -1170,6 +1218,63 @@ This will remove {1} package(s) under this root from the library and run an incr
   </data>
   <data name="Settings_Security_RiskNote" xml:space="preserve">
     <value>Risk notice: If enabled, program defects may accidentally modify or delete data outside the program directory. You assume this risk.</value>
+  </data>
+  <data name="Settings_Security_BackupFlushToDisk" xml:space="preserve">
+    <value>Force each backed-up data file to flush to disk</value>
+  </data>
+  <data name="Settings_Security_BackupFlushToDiskNote" xml:space="preserve">
+    <value>Enabled by default to protect against sudden power loss. Turning this off speeds up small-file backups on HDDs/external drives; manifest.json and settings always stay force-flushed.</value>
+  </data>
+  <data name="Settings_Security_SimpleCryptDisplay" xml:space="preserve">
+    <value>Simple mode: Encrypted / Decrypted only</value>
+  </data>
+  <data name="Settings_Security_SimpleCryptDisplayNote" xml:space="preserve">
+    <value>When enabled, both Library and Device Apps show only Encrypted or Decrypted, with partial/mixed binaries counted as Encrypted. Hover still shows full slice and origin details.</value>
+  </data>
+  <data name="Settings_Security_MyAppleIds" xml:space="preserve">
+    <value>My Apple IDs / emails, one per line; saved with DPAPI encryption:</value>
+  </data>
+  <data name="Settings_Security_MyAppleIdsNote" xml:space="preserve">
+    <value>Encrypted with the current Windows account in &lt;exe&gt;\data\appleid.vault (never written to library.db or logs). Used to highlight whether a package matches your account on hover.</value>
+  </data>
+  <data name="Settings_Security_VaultDecryptWarning" xml:space="preserve">
+    <value>appleid.vault could not be decrypted on this Windows account or PC; reverted to empty. library.db is unaffected.</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_PartiallyEncrypted" xml:space="preserve">
+    <value>Partial</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_Decrypted32Only" xml:space="preserve">
+    <value>32-bit Decrypted</value>
+  </data>
+  <data name="Main_DeviceApps_Crypt_Decrypted64Only" xml:space="preserve">
+    <value>64-bit Decrypted</value>
+  </data>
+  <data name="Main_DeviceApps_Origin_Original" xml:space="preserve">
+    <value>Original</value>
+  </data>
+  <data name="Main_DeviceApps_Origin_Resigned" xml:space="preserve">
+    <value>Re-signed</value>
+  </data>
+  <data name="Main_DeviceApps_Origin_Unknown" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="Main_Security_Purchaser_MatchFormat" xml:space="preserve">
+    <value>Purchaser: {0} · ✓ My account</value>
+  </data>
+  <data name="Main_Security_Purchaser_MismatchFormat" xml:space="preserve">
+    <value>Purchaser: {0} · ⚠ Other account</value>
+  </data>
+  <data name="Main_Security_Purchaser_UnknownFormat" xml:space="preserve">
+    <value>Purchaser: {0}</value>
+  </data>
+  <data name="Main_Security_Purchaser_Missing" xml:space="preserve">
+    <value>Purchaser: no iTunesMetadata.plist record</value>
+  </data>
+  <data name="Main_Security_PurchaseDateFormat" xml:space="preserve">
+    <value>Purchased: {0}</value>
+  </data>
+  <data name="Main_Security_MetadataReliabilityNote" xml:space="preserve">
+    <value>Based on metadata record (may be missing or modified).</value>
   </data>
   <data name="Settings_Security_SingleInstanceFallbackWarning" xml:space="preserve">
     <value>Notice: Potential dual-instance risk detected — Global single-instance lock was denied and fell back to the current session. Avoid running another elevated or cross-session instance against the same library.db.</value>
@@ -1224,6 +1329,9 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
   <data name="Main_Status_HistoryTitle" xml:space="preserve">
     <value>Important Notices</value>
   </data>
+  <data name="Main_Status_ClearHistory" xml:space="preserve">
+    <value>Clear</value>
+  </data>
   <data name="Main_Status_NoHistory" xml:space="preserve">
     <value>No important notices yet.</value>
   </data>
@@ -1236,9 +1344,6 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
   <data name="Main_Status_UnhandledErrorFormat" xml:space="preserve">
     <value>Unhandled error: {0}</value>
   </data>
-  <data name="Main_Status_SaveLogModeFailedFormat" xml:space="preserve">
-    <value>Failed to save log mode: {0}</value>
-  </data>
   <data name="Main_Status_SaveGroupsFailedFormat" xml:space="preserve">
     <value>Failed to save groups: {0}</value>
   </data>
@@ -1249,10 +1354,10 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
     <value>Failed to export log: {0}</value>
   </data>
   <data name="Main_Status_OpenFileLogFailedFormat" xml:space="preserve">
-    <value>Failed to open file log (disabled): {0}</value>
+    <value>Failed to open file log; logging disabled: {0}</value>
   </data>
   <data name="Main_Status_DbUnavailableFormat" xml:space="preserve">
-    <value>{0} — library scan and persistence unavailable (data dir: {1})</value>
+    <value>{0} — library scan and persistence unavailable; data dir: {1}</value>
   </data>
   <data name="Main_Status_DbRecoveredFormat" xml:space="preserve">
     <value>Corrupted database detected; backed up as {0} and created a new database.</value>
@@ -1273,7 +1378,7 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
     <value>Failed to load local library: {0}</value>
   </data>
   <data name="Main_Status_LoadedLocalLibraryFormat" xml:space="preserve">
-    <value>Loaded local library ({0} items)</value>
+    <value>Startup scan skipped; loaded local library with {0} items</value>
   </data>
   <data name="Main_Status_ScanSkippedDbNotReadyFormat" xml:space="preserve">
     <value>Scan skipped: {0}</value>
@@ -1297,10 +1402,10 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
     <value>Scan incomplete: no accessible scan roots ({0})</value>
   </data>
   <data name="Main_Status_ScanIncompleteDbWritesFormat" xml:space="preserve">
-    <value>Scan incomplete: {0} batch(es) failed to write to library ({1})</value>
+    <value>Scan incomplete: {0} batch(es) failed to write to library{1}</value>
   </data>
   <data name="Main_Status_ScanIncompleteRootsFormat" xml:space="preserve">
-    <value>Scan incomplete: {0} root(s) failed ({1})</value>
+    <value>Scan incomplete: {0} root(s) failed; details: {1}</value>
   </data>
   <data name="Main_Status_ScanFailedFormat" xml:space="preserve">
     <value>Scan failed: {0}</value>
@@ -1324,16 +1429,16 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
     <value>[{0}] Cancelled: {1}</value>
   </data>
   <data name="Main_Status_CancelledUploadFormat" xml:space="preserve">
-    <value>[{0}] Cancelled (transfer aborted): {1}</value>
+    <value>[{0}] Cancelled; upload interrupted: {1}</value>
   </data>
   <data name="Main_Status_CancelledBeforeUploadFormat" xml:space="preserve">
-    <value>[{0}] Cancelled (not started): {1}</value>
+    <value>[{0}] Cancelled before start: {1}</value>
   </data>
   <data name="Main_Status_CancelAfterInstallFormat" xml:space="preserve">
     <value>[{0}] Will uninstall after install completes: {1}</value>
   </data>
   <data name="Main_Status_UninstallConflictFormat" xml:space="preserve">
-    <value>Uninstall rejected [{0}]: install task active ({1})</value>
+    <value>Uninstall rejected [{0}]: an install task is still active, current state: {1}</value>
   </data>
   <data name="Main_Status_UninstallQueuedFormat" xml:space="preserve">
     <value>[{0}] Queued uninstall: {1}</value>
@@ -1354,10 +1459,10 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
     <value>[{0}] Force install: {1}</value>
   </data>
   <data name="Main_Status_SpaceInsufficientFormat" xml:space="preserve">
-    <value>Insufficient free space for {0}: needs {1}, available {2} (captured {3}, incl. 10 MB margin)</value>
+    <value>Insufficient free space for {0}: needs {1}, available {2}; captured {3}, including 10 MB margin.</value>
   </data>
   <data name="Main_Status_InstallConflictFormat" xml:space="preserve">
-    <value>{0} not queued: uninstall task active ({1})</value>
+    <value>{0} not queued: uninstall task still active, current state: {1}</value>
   </data>
   <data name="Main_Status_RequeuedFormat" xml:space="preserve">
     <value>[{0}] Re-queued at tail: {1}</value>
@@ -1369,7 +1474,7 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
     <value>No installable packages selected</value>
   </data>
   <data name="Main_Status_NoMissingFreeSelected" xml:space="preserve">
-    <value>No files enqueued (all selected source files are missing)</value>
+    <value>No files enqueued; all selected source files are missing</value>
   </data>
   <data name="Main_Status_BatchQueuedSingleFormat" xml:space="preserve">
     <value>[{0}] Queued {1} package(s)</value>
@@ -1378,7 +1483,7 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
     <value>No online devices connected</value>
   </data>
   <data name="Main_Status_BatchQueuedMultiFormat" xml:space="preserve">
-    <value>Queued {0} package(s) × {1} device(s) ({2} task(s))</value>
+    <value>Queued {0} package(s) × {1} device(s); {2} task(s) total</value>
   </data>
   <data name="Main_Status_NoDevicesSelected" xml:space="preserve">
     <value>No target devices selected</value>
@@ -1393,19 +1498,19 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
     <value>[{0}] Batch uninstall: queued {1}, rejected {2}</value>
   </data>
   <data name="Main_Status_InstallAlreadyQueuedFormat" xml:space="preserve">
-    <value>{0} already in queue ({1}), ignored</value>
+    <value>{0} is already in queue, current state: {1}; click ignored</value>
   </data>
   <data name="Main_Status_UnknownValue" xml:space="preserve">
     <value>unknown</value>
   </data>
   <data name="Main_Status_ScanIncompleteDbAbortedSuffixFormat" xml:space="preserve">
-    <value> ({0} batch(es) aborted early due to repeated failures)</value>
+    <value>; {0} batch(es) aborted early due to repeated failures</value>
   </data>
   <data name="Main_Queue_NoDeviceHint" xml:space="preserve">
     <value>No device connected — connect a jailbroken device via USB and click Refresh</value>
   </data>
   <data name="Main_Queue_NoDeviceHeader" xml:space="preserve">
-    <value>Install Queue (No Device)</value>
+    <value>Install Queue · No Device</value>
   </data>
   <data name="Main_Queue_SuspendFallback" xml:space="preserve">
     <value>Suspend</value>
@@ -1418,15 +1523,6 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
   </data>
   <data name="Settings_Tab_Appearance" xml:space="preserve">
     <value>Appearance</value>
-  </data>
-  <data name="Settings_Appearance_ThemeStyle" xml:space="preserve">
-    <value>Interface style</value>
-  </data>
-  <data name="Settings_Appearance_StyleFluent" xml:space="preserve">
-    <value>Fluent</value>
-  </data>
-  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve">
-    <value>Legacy</value>
   </data>
   <data name="Settings_Appearance_ColorMode" xml:space="preserve">
     <value>Color mode</value>
@@ -1455,8 +1551,11 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
   <data name="Settings_Appearance_ClickSpringDesc" xml:space="preserve">
     <value>Optional 0.97x press scale and spring release on Fluent buttons.</value>
   </data>
-  <data name="Settings_Appearance_LegacyLockedHint" xml:space="preserve">
-    <value>Light/Dark mode, Mica backdrop, and press animations are available in Fluent style only; Legacy stays light.</value>
+  <data name="Settings_Appearance_FontSize" xml:space="preserve">
+    <value>Font size (DIP)</value>
+  </data>
+  <data name="Settings_Appearance_FontSizeDesc" xml:space="preserve">
+    <value>Custom UI and table font size: 10–16 DIP, step 0.5, default 12. Tables auto-clamp to row height to prevent clipping.</value>
   </data>
   <data name="Settings_Appearance_RestartHint" xml:space="preserve">
     <value>Language changes require a restart.</value>
@@ -1537,13 +1636,13 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
     <value>Enumerating {0} ({1}/{2})…</value>
   </data>
   <data name="Main_Scan_ProgressEnumeratingDoneFormat" xml:space="preserve">
-    <value>Enumerating {0} ({1}/{2})… (found {3})</value>
+    <value>Enumerating {0} ({1}/{2})… found {3}</value>
   </data>
   <data name="Main_Scan_ProgressRootPhaseFormat" xml:space="preserve">
     <value>Scanning {0} ({1}/{2})… ({3} {4} / {5})</value>
   </data>
   <data name="Main_Scan_ProgressRootPhaseDoneFormat" xml:space="preserve">
-    <value>Scanning {0} ({1}/{2})… ({3} done: {4})</value>
+    <value>Scanning {0} ({1}/{2})… {3} done: {4}</value>
   </data>
   <data name="Main_Status_ScanStoppedSaved" xml:space="preserve">
     <value>Scan stopped; saved changes parsed so far</value>
@@ -1591,7 +1690,7 @@ Risk statement: If a program defect occurs, it could unexpectedly modify or dele
     <value>License: </value>
   </data>
   <data name="Settings_About_IndexUpdateNote" xml:space="preserve">
-    <value>Online IPA indexing is available in IdeviceIndex. </value>
+    <value>Online IPA indexing is available in IPA Browser. </value>
   </data>
   <data name="Settings_About_OpenIndexButton" xml:space="preserve">
     <value>Open IPA Index..</value>
@@ -1659,22 +1758,22 @@ Artwork:
     <value>SHSH Checker…</value>
   </data>
   <data name="Main_Toolbar_OpenShshCheckerToolTip" xml:space="preserve">
-    <value>Open SHSHChecker (auto-fills selected device &amp; ECID and queries SHSH blobs)</value>
+    <value>Open SHSH Checker; auto-fills the selected device and ECID, then queries SHSH blobs immediately (Alt+H)</value>
   </data>
   <data name="Main_Shsh_DialogTitle" xml:space="preserve">
-    <value>SHSHChecker</value>
+    <value>SHSH Checker</value>
   </data>
   <data name="Main_Shsh_MissingExe" xml:space="preserve">
     <value>SHSHChecker.exe is missing and the installation is incomplete. Reinstall or place SHSHChecker.exe back in the application folder.</value>
   </data>
   <data name="Main_Shsh_LaunchFailedFormat" xml:space="preserve">
-    <value>Failed to launch SHSHChecker: {0}</value>
+    <value>Failed to launch SHSH Checker: {0}</value>
   </data>
   <data name="Main_Toolbar_OpenIdeviceWeb" xml:space="preserve">
-    <value>LAN Web…</value>
+    <value>LAN Service</value>
   </data>
   <data name="Main_Toolbar_OpenIdeviceWebToolTip" xml:space="preserve">
-    <value>Open Legacy IPA Manager LAN Web (library browse, OTA, Cydia repo, and Remote download)</value>
+    <value>Open LAN Service: library browse, OTA, Cydia repo, and Remote download (Alt+W)</value>
   </data>
   <data name="Main_IdeviceWeb_DialogTitle" xml:space="preserve">
     <value>LAN Web</value>
@@ -1683,7 +1782,7 @@ Artwork:
     <value>IdeviceWeb.exe is missing and the installation is incomplete. Reinstall or place IdeviceWeb.exe back in the application folder.</value>
   </data>
   <data name="Main_IdeviceWeb_LaunchFailedFormat" xml:space="preserve">
-    <value>Failed to launch IdeviceWeb: {0}</value>
+    <value>Failed to launch LAN Service: {0}</value>
   </data>
   <data name="Settings_Status_SaveFailedRevertedFormat" xml:space="preserve">
     <value>Settings were not saved and were reverted: {0}</value>
@@ -1726,5 +1825,1061 @@ Artwork:
 Current version: {1}
 
 Open the release page now?</value>
+  </data>
+  <data name="App_LowIntegrity_Title" xml:space="preserve">
+    <value>Restricted Permissions Warning</value>
+  </data>
+  <data name="App_LowIntegrity_Message" xml:space="preserve">
+    <value>The app is running in a Low Integrity restricted folder, so opening browsers or folders may fail. Move the app to a regular folder such as Desktop or C:\Tools\; for temporary use, close it and choose "Run as administrator" from the right-click menu.</value>
+  </data>
+  <data name="Main_Status_OpenFilePathLowIntegrityFormat" xml:space="preserve">
+    <value>Cannot open folder while running in a Low Integrity restricted directory: {0}. Move the app to a regular folder such as Desktop or C:\Tools\; for temporary use, right-click and choose "Run as administrator".</value>
+  </data>
+  <data name="Filter_Quick_Clear" xml:space="preserve">
+    <value>Clear Quick Filters</value>
+  </data>
+  <data name="Filter_Quick_AdvancedDialog" xml:space="preserve">
+    <value>Advanced Filter...</value>
+  </data>
+  <data name="Filter_Quick_SizeAny" xml:space="preserve">
+    <value>Any size</value>
+  </data>
+  <data name="Filter_Quick_SizeUnder50" xml:space="preserve">
+    <value>&lt; 50 MB</value>
+  </data>
+  <data name="Filter_Quick_Size50To200" xml:space="preserve">
+    <value>50 – 200 MB</value>
+  </data>
+  <data name="Filter_Quick_Size200To1024" xml:space="preserve">
+    <value>200 MB – 1 GB</value>
+  </data>
+  <data name="Filter_Quick_SizeOver1024" xml:space="preserve">
+    <value>&gt; 1 GB</value>
+  </data>
+  <data name="Filter_Quick_SizeMinHint" xml:space="preserve">
+    <value>Min</value>
+  </data>
+  <data name="Filter_Quick_SizeMaxHint" xml:space="preserve">
+    <value>Max</value>
+  </data>
+  <data name="Filter_Quick_SizeApply" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="Filter_Quick_DeviceNone" xml:space="preserve">
+    <value>Any</value>
+  </data>
+  <data name="Filter_Quick_DeviceOnlyPhone" xml:space="preserve">
+    <value>iPhone only</value>
+  </data>
+  <data name="Filter_Quick_DeviceOnlyPad" xml:space="preserve">
+    <value>iPad only</value>
+  </data>
+  <data name="Filter_Quick_DeviceUniversal" xml:space="preserve">
+    <value>Universal (iPhone + iPad)</value>
+  </data>
+  <data name="Filter_Quick_DeviceModeContains" xml:space="preserve">
+    <value>Contains; unset side ignored</value>
+  </data>
+  <data name="Filter_Quick_DeviceModeExact" xml:space="preserve">
+    <value>Exact; unset side must be empty</value>
+  </data>
+  <data name="Filter_Quick_DeviceClear" xml:space="preserve">
+    <value>Clear device family filter</value>
+  </data>
+  <data name="Filter_Quick_CompatSection" xml:space="preserve">
+    <value>Compatibility</value>
+  </data>
+  <data name="Filter_Quick_BundleModeSection" xml:space="preserve">
+    <value>Same BundleId Display</value>
+  </data>
+  <data name="Filter_Quick_MasterSwitchOff" xml:space="preserve">
+    <value>Filter switch is off; adding a filter enables it</value>
+  </data>
+  <data name="Filter_Quick_ConfiguredInOtherGroup" xml:space="preserve">
+    <value>Configured in another group</value>
+  </data>
+  <data name="Filter_Quick_InvalidSizeRange" xml:space="preserve">
+    <value>Enter valid non-negative numbers in MB</value>
+  </data>
+  <data name="Filter_Quick_Any" xml:space="preserve">
+    <value>Any</value>
+  </data>
+  <data name="Filter_Quick_InvalidCountRange" xml:space="preserve">
+    <value>Enter valid non-negative integers</value>
+  </data>
+  <data name="Main_Status_CancelAfterInstallSwitchSkippedFormat" xml:space="preserve">
+    <value>[{0}] {1} is already installing and will auto-uninstall when done; the new package was not queued—please retry afterward</value>
+  </data>
+  <data name="Settings_Icons_ShowLowIntegrityWarning" xml:space="preserve">
+    <value>Show low-integrity restricted-folder warning on startup</value>
+  </data>
+  <data name="Settings_Icons_HighPerfScrolling" xml:space="preserve">
+    <value>High-performance scrolling</value>
+  </data>
+  <data name="Settings_Icons_HighPerfScrollingToolTip" xml:space="preserve">
+    <value>Decouples scrollbar thumb dragging from per-frame row recycling, shows a right-side position bubble, switches to throttled preview refreshes above the speed threshold, and defers icon loads during fast bursts. Uncheck to revert to a larger pre-cache.</value>
+  </data>
+  <data name="Settings_Icons_ScrollPreviewThreshold" xml:space="preserve">
+    <value>Preview throttle speed threshold (rows/100 ms)</value>
+  </data>
+  <data name="Settings_Icons_ScrollPreviewThresholdToolTip" xml:space="preserve">
+    <value>Drag slower than this speed for real-time updates; at or above it, switch to throttled preview refreshes. Set 0 to throttle throughout, range 0–1000, default 25.</value>
+  </data>
+  <data name="Settings_Icons_ScrollPreviewInterval" xml:space="preserve">
+    <value>Preview refresh interval (ms)</value>
+  </data>
+  <data name="Settings_Icons_ScrollPreviewIntervalToolTip" xml:space="preserve">
+    <value>List preview refresh interval during fast thumb dragging: 16–1000 ms, default 100 ms.</value>
+  </data>
+  <data name="Settings_Device_RelaxIphone6To4Inch" xml:space="preserve">
+    <value>Relax iPhone 6 / 6+ "Adapted" filter to accept 4" apps</value>
+  </data>
+  <data name="Settings_Device_RelaxIphone6To4InchToolTip" xml:space="preserve">
+    <value>When enabled, the "Adapted for Device" filter also accepts 4" packages that can scale up 16:9 full-screen on 4.7" / 5.5" devices such as iPhone 6 / 6+; displayed device family labels are unchanged.</value>
+  </data>
+  <data name="Main_DeviceApps_ExportToGroup" xml:space="preserve">
+    <value>Export to Group…</value>
+  </data>
+  <data name="Main_DeviceApps_ExportToGroupToolTip" xml:space="preserve">
+    <value>Export installed apps on the active device into a new group, matching local IPAs by exact BundleId and version.</value>
+  </data>
+  <data name="Main_Group_InstallAll" xml:space="preserve">
+    <value>Install Group</value>
+  </data>
+  <data name="Main_Group_InstallAllToolTip" xml:space="preserve">
+    <value>Queue all available IPA packages in the active group for the selected device</value>
+  </data>
+  <data name="Group_Manager_Install" xml:space="preserve">
+    <value>Install to Device</value>
+  </data>
+  <data name="Group_Export_Title" xml:space="preserve">
+    <value>Export Installed Apps to Group</value>
+  </data>
+  <data name="Group_Export_NoDevice" xml:space="preserve">
+    <value>Connect and select a device first.</value>
+  </data>
+  <data name="Group_Export_NoApps" xml:space="preserve">
+    <value>No installed apps available to export. Refresh the device app list first.</value>
+  </data>
+  <data name="Group_Export_NoMatchesFormat" xml:space="preserve">
+    <value>No exact-version matching IPAs were found in the local library; {0} installed app(s) unmatched. Group was not created.</value>
+  </data>
+  <data name="Group_Export_SummaryFormat" xml:space="preserve">
+    <value>Created group "{0}": exported {1} exact match(es); {2} installed app(s) had no exact-version local IPA.</value>
+  </data>
+  <data name="Group_Export_MissingListHeader" xml:space="preserve">
+    <value>Unmatched app examples:</value>
+  </data>
+  <data name="Group_Export_MoreSuffixFormat" xml:space="preserve">
+    <value>…and {0} more</value>
+  </data>
+  <data name="Group_Install_NoDevice" xml:space="preserve">
+    <value>Connect and select a target device first.</value>
+  </data>
+  <data name="Group_Install_Empty" xml:space="preserve">
+    <value>This group has no available local IPA files to install.</value>
+  </data>
+  <data name="Group_Install_ConfirmFormat" xml:space="preserve">
+    <value>Install {1} available IPA(s) from group "{0}" to "{2}"? 
+ {3} missing file(s) will be skipped.</value>
+  </data>
+  <data name="Group_Install_SkipInstalledSameVersion" xml:space="preserve">
+    <value>Skip apps already installed at the same version on this device</value>
+  </data>
+  <data name="Group_Install_SummaryFormat" xml:space="preserve">
+    <value>Group "{0}" queued: {1} enqueued, {2} missing skipped, {3} same-version installed skipped, {4} rejected/failed.</value>
+  </data>
+  <data name="Device_Color_Black" xml:space="preserve">
+    <value>Black</value>
+  </data>
+  <data name="Device_Color_White" xml:space="preserve">
+    <value>White</value>
+  </data>
+  <data name="Device_Color_SpaceGray" xml:space="preserve">
+    <value>Space Gray</value>
+  </data>
+  <data name="Device_Color_Silver" xml:space="preserve">
+    <value>Silver</value>
+  </data>
+  <data name="Device_Color_Gold" xml:space="preserve">
+    <value>Gold</value>
+  </data>
+  <data name="Device_Color_RoseGold" xml:space="preserve">
+    <value>Rose Gold</value>
+  </data>
+  <data name="Device_Color_JetBlack" xml:space="preserve">
+    <value>Jet Black</value>
+  </data>
+  <data name="Device_Color_Red" xml:space="preserve">
+    <value>(PRODUCT)RED</value>
+  </data>
+  <data name="Main_Backups_ModeTitle" xml:space="preserve">
+    <value>Backups</value>
+  </data>
+  <data name="Main_Backups_ModeToolTip" xml:space="preserve">
+    <value>View and restore local app data backups</value>
+  </data>
+  <data name="Main_DeviceApps_MenuBackupData" xml:space="preserve">
+    <value>Back Up App Data...</value>
+  </data>
+  <data name="Main_DeviceApps_MenuExtractIpa" xml:space="preserve">
+    <value>Extract IPA</value>
+  </data>
+  <data name="Backups_Toolbar_Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="Backups_Toolbar_FullBackup" xml:space="preserve">
+    <value>Full Backup…</value>
+  </data>
+  <data name="Backups_Toolbar_FullBackupToolTip" xml:space="preserve">
+    <value>Back up all user apps on the selected device, including IPA and data; skips extraction when an exact IPA already exists in the library.</value>
+  </data>
+  <data name="Backups_Toolbar_Restore" xml:space="preserve">
+    <value>Restore to Device</value>
+  </data>
+  <data name="Backups_Toolbar_OpenFolder" xml:space="preserve">
+    <value>Open Folder</value>
+  </data>
+  <data name="Backups_Toolbar_Delete" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="Backups_Toolbar_Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="Backups_Count_Format" xml:space="preserve">
+    <value>{0} backup(s)</value>
+  </data>
+  <data name="Backups_Empty_None" xml:space="preserve">
+    <value>No local app data backups yet.
+Switch to "This Device" and right-click an app to back up.</value>
+  </data>
+  <data name="Backups_Empty_NoMatch" xml:space="preserve">
+    <value>No backups match the current filter.</value>
+  </data>
+  <data name="Backups_Col_AppName" xml:space="preserve">
+    <value>App</value>
+  </data>
+  <data name="Backups_Col_Version" xml:space="preserve">
+    <value>Version</value>
+  </data>
+  <data name="Backups_Col_BackupTime" xml:space="preserve">
+    <value>Backup Time</value>
+  </data>
+  <data name="Backups_Col_SourceDevice" xml:space="preserve">
+    <value>Source Device</value>
+  </data>
+  <data name="Backups_Col_Channel" xml:space="preserve">
+    <value>Channel</value>
+  </data>
+  <data name="Backups_Col_Caches" xml:space="preserve">
+    <value>Caches</value>
+  </data>
+  <data name="Backups_Col_Files" xml:space="preserve">
+    <value>Files</value>
+  </data>
+  <data name="Backups_Col_Size" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="Backups_Value_Yes" xml:space="preserve">
+    <value>Yes</value>
+  </data>
+  <data name="Backups_Value_No" xml:space="preserve">
+    <value>No</value>
+  </data>
+  <data name="Backups_Dialog_FullBackupTitle" xml:space="preserve">
+    <value>Full Device App Backup</value>
+  </data>
+  <data name="Backups_Dialog_FullBackupBodyFormat" xml:space="preserve">
+    <value>Back up {1} user apps on {0}, including data and IPA.
+• Library matches (same Name, BundleId, and Version as the list checkmarks): {2}, no extraction needed
+• Need IPA extraction: {3}; if the device lacks AFC2/SSH, IPA is skipped and only data is backed up
+• Local free space: {4}
+
+Continue?</value>
+  </data>
+  <data name="Backups_Dialog_FullBackupNoApps" xml:space="preserve">
+    <value>No user apps found on the selected device to back up.</value>
+  </data>
+  <data name="Backups_Status_FullBackupProbing" xml:space="preserve">
+    <value>Inspecting device apps and matching library…</value>
+  </data>
+  <data name="Backups_Status_FullBackupProgressFormat" xml:space="preserve">
+    <value>Full backup {0}/{1}: {2}</value>
+  </data>
+  <data name="Backups_Status_FullBackupDoneFormat" xml:space="preserve">
+    <value>Full backup done: data ok {0} / failed {1}; IPA matched {2} / extracted {3} / skipped {4} / failed {5}</value>
+  </data>
+  <data name="Backups_Status_FullBackupCancelledFormat" xml:space="preserve">
+    <value>Full backup cancelled; {0}/{1} completed</value>
+  </data>
+  <data name="Queue_External_FullBackupFormat" xml:space="preserve">
+    <value>Full backup: {0}</value>
+  </data>
+  <data name="Backups_Dialog_BackupTitle" xml:space="preserve">
+    <value>Back Up App Data</value>
+  </data>
+  <data name="Backups_Dialog_BackupBodyFormat" xml:space="preserve">
+    <value>Back up sandbox data for "{0}" ({1}) from {2}?
+
+Default scope: Documents, Library/Preferences, Library/Cookies, Library/Documentation, Library/Application Support.
+Symbolic links (S_IFLNK) are strictly skipped.</value>
+  </data>
+  <data name="Backups_Dialog_IncludeCaches" xml:space="preserve">
+    <value>Include Library/Caches cache files</value>
+  </data>
+  <data name="Backups_Dialog_DeleteTitle" xml:space="preserve">
+    <value>Delete Backup</value>
+  </data>
+  <data name="Backups_Dialog_DeleteConfirmFormat" xml:space="preserve">
+    <value>Permanently delete backup for "{0}" ({1})?
+
+Path: {2}
+
+This cannot be undone.</value>
+  </data>
+  <data name="Backups_Restore_Title" xml:space="preserve">
+    <value>Restore App Data</value>
+  </data>
+  <data name="Backups_Restore_SummaryFormat" xml:space="preserve">
+    <value>App: {0} ({1})
+Backup version: {2}
+Target device: {3}
+Target version: {4}
+Source: {5} ({6})</value>
+  </data>
+  <data name="Backups_Restore_TierExact" xml:space="preserve">
+    <value>Version matches exactly. Ready to restore.</value>
+  </data>
+  <data name="Backups_Restore_TierUpgradeFormat" xml:space="preserve">
+    <value>Upgrade migration: {0}. Please confirm before continuing.</value>
+  </data>
+  <data name="Backups_Restore_TierDowngradeFormat" xml:space="preserve">
+    <value>Warning: downgrade or missing version ({0}). Older app versions may crash if they cannot read newer data. Check the box below to continue.</value>
+  </data>
+  <data name="Backups_Restore_AcknowledgeRisk" xml:space="preserve">
+    <value>I understand the risk of downgrade / missing version and want to continue</value>
+  </data>
+  <data name="Backups_Restore_ClearBefore" xml:space="preserve">
+    <value>Clear existing target data before restore; symlinks are strictly skipped</value>
+  </data>
+  <data name="Backups_Restore_ReopenHint" xml:space="preserve">
+    <value>Tip: If the app is running in the background, swipe it closed and reopen it to reload preferences.</value>
+  </data>
+  <data name="Backups_Restore_ConfirmButton" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="Backups_Error_NoDevice" xml:space="preserve">
+    <value>No device selected.</value>
+  </data>
+  <data name="Backups_Error_Afc2Missing" xml:space="preserve">
+    <value>AFC2 is not installed on this device. On iOS 8.4+, jailbreak and install AFC2 to use backup, restore, or IPA extraction.</value>
+  </data>
+  <data name="Backups_Error_DeviceBusy" xml:space="preserve">
+    <value>The device queue is currently running. Wait for it to finish before starting a backup, restore, or extraction.</value>
+  </data>
+  <data name="Backups_Error_DeviceOffline" xml:space="preserve">
+    <value>Device is offline or disconnected.</value>
+  </data>
+  <data name="Backups_Error_IdentityMismatch" xml:space="preserve">
+    <value>Device identity changed. Operation aborted for safety.</value>
+  </data>
+  <data name="Backups_Error_AppNotInstalledFormat" xml:space="preserve">
+    <value>App {0} is not installed on the target device.</value>
+  </data>
+  <data name="Backups_Error_MissingPathInfo" xml:space="preserve">
+    <value>Unable to locate app Bundle/Container path from device.</value>
+  </data>
+  <data name="Backups_Error_BundleMismatchFormat" xml:space="preserve">
+    <value>BundleId mismatch: {0}</value>
+  </data>
+  <data name="Backups_Error_Cancelled" xml:space="preserve">
+    <value>Operation cancelled.</value>
+  </data>
+  <data name="Backups_Error_BackupFailedFormat" xml:space="preserve">
+    <value>Backup failed: {0}</value>
+  </data>
+  <data name="Backups_Error_RestoreFailedFormat" xml:space="preserve">
+    <value>Restore failed: {0}</value>
+  </data>
+  <data name="Backups_Error_VersionDowngradeRejected" xml:space="preserve">
+    <value>Version downgrade rejected: allowDowngrade is false.</value>
+  </data>
+  <data name="Backups_Error_ExtractFailedFormat" xml:space="preserve">
+    <value>IPA extraction failed: {0}</value>
+  </data>
+  <data name="Backups_Status_Probing" xml:space="preserve">
+    <value>Probing AFC2 channel...</value>
+  </data>
+  <data name="Backups_Status_BackingUpFormat" xml:space="preserve">
+    <value>Backing up {0}...</value>
+  </data>
+  <data name="Backups_Status_BackupDoneFormat" xml:space="preserve">
+    <value>Backed up {0}: {1} file(s), {2}</value>
+  </data>
+  <data name="Backups_Status_RefreshFailedFormat" xml:space="preserve">
+    <value>Backup/restore finished, but refreshing the backup list failed: {0}</value>
+  </data>
+  <data name="Backups_Status_RestoringFormat" xml:space="preserve">
+    <value>Restoring {0}...</value>
+  </data>
+  <data name="Backups_Status_RestoreDoneFormat" xml:space="preserve">
+    <value>Restored {0}: {1} file(s). If running in background, swipe closed and reopen it.</value>
+  </data>
+  <data name="Backups_Status_ExtractingFormat" xml:space="preserve">
+    <value>Extracting IPA for {0}...</value>
+  </data>
+  <data name="Backups_Status_ExtractDoneFormat" xml:space="preserve">
+    <value>Extracted IPA: {0}; imported to library</value>
+  </data>
+  <data name="Backups_Status_ExtractDoneOutsideRootFormat" xml:space="preserve">
+    <value>Extracted IPA: {0}. The default library scan root is disabled; add it to enable automatic import and browsing.</value>
+  </data>
+  <data name="Backups_Status_DeletedFormat" xml:space="preserve">
+    <value>Deleted backup: {0}</value>
+  </data>
+  <data name="Backups_Status_DeleteFailedFormat" xml:space="preserve">
+    <value>Failed to delete backup: {0}</value>
+  </data>
+  <data name="Backups_Status_OpenFolderFailedFormat" xml:space="preserve">
+    <value>Failed to open folder: {0}</value>
+  </data>
+  <data name="Backups_Progress_Format" xml:space="preserve">
+    <value>{0} file(s) · {1}</value>
+  </data>
+  <data name="Queue_Note_CancelledByUserPending" xml:space="preserve">
+    <value>Cancelled by user, not started</value>
+  </data>
+  <data name="Queue_Note_OverwrittenNoAutoUninstall" xml:space="preserve">
+    <value>Overwritten; previous data cleared, auto-uninstall skipped</value>
+  </data>
+  <data name="Queue_Note_InstalledUnknownBeforeNoAutoUninstall" xml:space="preserve">
+    <value>Installed; pre-install state unknown, auto-uninstall skipped. Confirm manually.</value>
+  </data>
+  <data name="Queue_Note_CancelledDuplicateUninstall" xml:space="preserve">
+    <value>Cancelled; an uninstall job is already queued, duplicate skipped</value>
+  </data>
+  <data name="Queue_Note_AutoUninstalling" xml:space="preserve">
+    <value>Auto-uninstalling…</value>
+  </data>
+  <data name="Queue_Note_AutoUninstallAbortedClosing" xml:space="preserve">
+    <value>Installed; auto-uninstall interrupted during shutdown, incomplete</value>
+  </data>
+  <data name="Queue_Note_AutoUninstallAborted" xml:space="preserve">
+    <value>Installed; auto-uninstall interrupted, incomplete</value>
+  </data>
+  <data name="Queue_Note_AutoUninstallOffline" xml:space="preserve">
+    <value>Installed, but device went offline; auto-uninstall incomplete</value>
+  </data>
+  <data name="Queue_Note_CancelledAutoUninstalled" xml:space="preserve">
+    <value>Cancelled; uninstalled after install</value>
+  </data>
+  <data name="Queue_Note_AutoUninstallNotInstalledFormat" xml:space="preserve">
+    <value>{0}: auto-uninstall cancelled, app not installed on device</value>
+  </data>
+  <data name="Queue_Note_AutoUninstallIncompleteFormat" xml:space="preserve">
+    <value>Installed; auto-uninstall incomplete: {0}</value>
+  </data>
+  <data name="Queue_Note_CancelledInInstallPhase" xml:space="preserve">
+    <value>Cancelled; aborted when entering install phase. Check device state.</value>
+  </data>
+  <data name="Queue_Note_CancelledUploadInterrupted" xml:space="preserve">
+    <value>Cancelled; upload interrupted</value>
+  </data>
+  <data name="Queue_Note_CancelledNotStarted" xml:space="preserve">
+    <value>Cancelled, not started</value>
+  </data>
+  <data name="Queue_Note_ProbeFailedFormat" xml:space="preserve">
+    <value>Failed to probe device: {0}</value>
+  </data>
+  <data name="Queue_Note_DeviceOffline" xml:space="preserve">
+    <value>Device offline</value>
+  </data>
+  <data name="Queue_Note_BaselineMissing" xml:space="preserve">
+    <value>Missing device identity baseline (ProductType/ProductVersion); execution refused. Refresh devices and click Resume.</value>
+  </data>
+  <data name="Queue_Note_IdentityMismatchFormat" xml:space="preserve">
+    <value>Device identity mismatch: expected {0} / iOS {1}, actual {2} / iOS {3}</value>
+  </data>
+  <data name="Queue_Note_RecoveryReadbackOffline" xml:space="preserve">
+    <value>Recovery readback incomplete; device went offline, result unknown</value>
+  </data>
+  <data name="Queue_Note_RecoveryReadbackFailed" xml:space="preserve">
+    <value>Recovery readback incomplete; could not verify result</value>
+  </data>
+  <data name="Queue_Note_MinOsNotMetFormat" xml:space="preserve">
+    <value>Minimum iOS requirement not met: {0}; not uploaded, try Force Install</value>
+  </data>
+  <data name="Queue_Note_MissingBundleId" xml:space="preserve">
+    <value>BundleId could not be parsed; cannot install</value>
+  </data>
+  <data name="Queue_Note_NotInstalledNoUninstallFormat" xml:space="preserve">
+    <value>{0} is not installed on device; nothing to uninstall</value>
+  </data>
+  <data name="Queue_Note_UninstallPreReadbackFailedFormat" xml:space="preserve">
+    <value>Pre-uninstall readback failed; could not confirm whether {0} is installed, aborted: {1}</value>
+  </data>
+  <data name="Queue_Note_AfcCleanErrorFormat" xml:space="preserve">
+    <value>AFC cleanup error: {0}</value>
+  </data>
+  <data name="Queue_Note_AfcCleanTimedOut" xml:space="preserve">
+    <value>AFC cleanup timed out; staging files may remain. Device queue paused.</value>
+  </data>
+  <data name="Queue_Note_AfcUnreachable" xml:space="preserve">
+    <value>AFC could not connect to device</value>
+  </data>
+  <data name="Queue_Note_AfcUnreachableDetailFormat" xml:space="preserve">
+    <value>AFC could not connect to device: {0}</value>
+  </data>
+  <data name="Queue_Note_WarningFormat" xml:space="preserve">
+    <value>Warning: {0}</value>
+  </data>
+  <data name="Queue_Note_SpaceDetailEstimated" xml:space="preserve">
+    <value>; uncompressed size unknown; estimated at 2× archive</value>
+  </data>
+  <data name="Queue_Note_SpaceDetailExactFormat" xml:space="preserve">
+    <value>; archive {0} + uncompressed {1}</value>
+  </data>
+  <data name="Queue_Note_SpaceInsufficientFormat" xml:space="preserve">
+    <value>Insufficient space: {0} free, {1} required{2}</value>
+  </data>
+  <data name="Queue_Note_FreeSpaceAndRetry" xml:space="preserve">
+    <value>Free up space and retry</value>
+  </data>
+  <data name="Queue_Note_InstallErrorFormat" xml:space="preserve">
+    <value>Install error: {0}</value>
+  </data>
+  <data name="Queue_Note_InstallTimeoutOffline" xml:space="preserve">
+    <value>Install timed out; device subsequently went offline</value>
+  </data>
+  <data name="Queue_Note_InstallTimeoutFormat" xml:space="preserve">
+    <value>Install timed out: no output for {0}s, process terminated</value>
+  </data>
+  <data name="Queue_Note_ExitCodeFormat" xml:space="preserve">
+    <value>exit code {0}</value>
+  </data>
+  <data name="Queue_Note_DeviceOfflineInstallFormat" xml:space="preserve">
+    <value>Device offline; install interrupted: {0}</value>
+  </data>
+  <data name="Queue_Note_InstallFailedFormat" xml:space="preserve">
+    <value>Install failed: {0}</value>
+  </data>
+  <data name="Queue_Note_UninstallErrorFormat" xml:space="preserve">
+    <value>Uninstall error: {0}</value>
+  </data>
+  <data name="Queue_Note_UninstallTimeoutOffline" xml:space="preserve">
+    <value>Uninstall timed out; device subsequently went offline</value>
+  </data>
+  <data name="Queue_Note_UninstallTimeout" xml:space="preserve">
+    <value>Uninstall timed out: no output for 180s, process terminated</value>
+  </data>
+  <data name="Queue_Note_DeviceOfflineUninstallFormat" xml:space="preserve">
+    <value>Device offline; uninstall interrupted: {0}</value>
+  </data>
+  <data name="Queue_Note_UninstallFailedFormat" xml:space="preserve">
+    <value>Uninstall failed: {0}</value>
+  </data>
+  <data name="Queue_Note_ReadbackOfflineUnknown" xml:space="preserve">
+    <value>Readback timed out or failed; device went offline, result unknown</value>
+  </data>
+  <data name="Queue_Note_VerifyFailed" xml:space="preserve">
+    <value>Could not verify result</value>
+  </data>
+  <data name="Queue_Note_ReadbackNotPassed" xml:space="preserve">
+    <value>Readback verification failed</value>
+  </data>
+  <data name="Queue_Note_ReadbackDeviceOffline" xml:space="preserve">
+    <value>Device offline; could not verify result</value>
+  </data>
+  <data name="Queue_Note_ReadbackNotInstalledFormat" xml:space="preserve">
+    <value>Readback incomplete: {0} is not installed on device</value>
+  </data>
+  <data name="Queue_Note_ReadbackVersionMismatchFormat" xml:space="preserve">
+    <value>Installed version {0} does not match package version {1}</value>
+  </data>
+  <data name="Queue_Note_ReadbackStillInstalledFormat" xml:space="preserve">
+    <value>Readback incomplete: {0} is still installed, version {1}</value>
+  </data>
+  <data name="Queue_Note_ReadbackIncomplete" xml:space="preserve">
+    <value>Readback confirmation incomplete</value>
+  </data>
+  <data name="Queue_Note_NoFilePath" xml:space="preserve">
+    <value>No file path</value>
+  </data>
+  <data name="Queue_Note_SourceFileMissing" xml:space="preserve">
+    <value>Source file no longer exists; it may have been deleted or moved</value>
+  </data>
+  <data name="Queue_Note_SourceFileUnusableFormat" xml:space="preserve">
+    <value>Source file unavailable; it may be in use or lack read permission: {0}</value>
+  </data>
+  <data name="Main_Error_DbUnavailableDetailFormat" xml:space="preserve">
+    <value>Database unavailable ({0}): {1}</value>
+  </data>
+  <data name="Settings_Error_DbRecovering" xml:space="preserve">
+    <value>Database is recovering; settings were not saved yet. Please try again shortly.</value>
+  </data>
+  <data name="Main_Error_DbRecoveryRestartHintFormat" xml:space="preserve">
+    <value>{0}; restart the app to repair</value>
+  </data>
+  <data name="Main_Error_DbRecoveryIpcImportTimeout" xml:space="preserve">
+    <value>IPC import request did not finish in time</value>
+  </data>
+  <data name="Main_Error_DbRecoveryBackupTimeout" xml:space="preserve">
+    <value>Backup/restore operation did not finish in time</value>
+  </data>
+  <data name="Main_Error_DbRecoveryScanTimeout" xml:space="preserve">
+    <value>Running scan did not finish in time</value>
+  </data>
+  <data name="Main_Error_DbRecoveryDeleteMissingTimeout" xml:space="preserve">
+    <value>Delete missing records task did not finish in time</value>
+  </data>
+  <data name="Main_Error_DbRecoverySettingsWriteTimeout" xml:space="preserve">
+    <value>Settings write task did not finish in time</value>
+  </data>
+  <data name="Main_Error_DbRecoveryGroupSaveTimeout" xml:space="preserve">
+    <value>Group save task did not finish in time</value>
+  </data>
+  <data name="Main_Error_DbRecoveryInFlightIpcTimeout" xml:space="preserve">
+    <value>In-flight IPC request did not finish in time</value>
+  </data>
+  <data name="Main_Error_DbRecoveryBackgroundDbTimeout" xml:space="preserve">
+    <value>Background database task did not finish in time</value>
+  </data>
+  <data name="Main_Shsh_UnsupportedDeviceFormat" xml:space="preserve">
+    <value>[{0}] This device model does not support SHSH queries; opened SHSH Checker without passing device info.</value>
+  </data>
+  <data name="Settings_Security_IpaExtractMode" xml:space="preserve">
+    <value>IPA extraction transport:</value>
+  </data>
+  <data name="Settings_Security_IpaExtractMode_Afc" xml:space="preserve">
+    <value>AFC file-by-file (default, compatible)</value>
+  </data>
+  <data name="Settings_Security_IpaExtractMode_SshTar" xml:space="preserve">
+    <value>SSH tar streaming — faster, no extra space, requires OpenSSH</value>
+  </data>
+  <data name="Settings_Security_IpaExtractModeNote" xml:space="preserve">
+    <value>AFC works on any AFC2 device without extra tools. SSH tar streaming sends the .app as one continuous stream straight to the PC with no extra device disk space; defaults to root/alpine, keeps the password in memory only, and falls back to AFC only when changed manually.</value>
+  </data>
+  <data name="Queue_External_ExtractIpaFormat" xml:space="preserve">
+    <value>Extract IPA: {0}</value>
+  </data>
+  <data name="Queue_External_BackupFormat" xml:space="preserve">
+    <value>Backup Data: {0}</value>
+  </data>
+  <data name="Queue_External_RestoreFormat" xml:space="preserve">
+    <value>Restore Data: {0}</value>
+  </data>
+  <data name="Queue_External_Done" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="Queue_External_Cancelled" xml:space="preserve">
+    <value>Cancelled</value>
+  </data>
+  <data name="Queue_External_Failed" xml:space="preserve">
+    <value>Failed</value>
+  </data>
+  <data name="Backups_Ssh_Error_NoTar" xml:space="preserve">
+    <value>Remote device does not have tar installed. Switch IPA extraction transport back to AFC in Settings.</value>
+  </data>
+  <data name="Backups_Ssh_Error_ConnectFormat" xml:space="preserve">
+    <value>SSH connection failed: {0}</value>
+  </data>
+  <data name="DeviceTab_Restart" xml:space="preserve">
+    <value>Restart Device</value>
+  </data>
+  <data name="DeviceTab_Shutdown" xml:space="preserve">
+    <value>Shut Down</value>
+  </data>
+  <data name="DeviceTab_Sleep" xml:space="preserve">
+    <value>Sleep</value>
+  </data>
+  <data name="DeviceTab_Rename" xml:space="preserve">
+    <value>Rename...</value>
+  </data>
+  <data name="DeviceTab_CopyUdid" xml:space="preserve">
+    <value>Copy UDID</value>
+  </data>
+  <data name="DeviceTab_Refresh" xml:space="preserve">
+    <value>Refresh Devices</value>
+  </data>
+  <data name="DeviceTab_ConfirmRestart" xml:space="preserve">
+    <value>Restart device "{0}"?</value>
+  </data>
+  <data name="DeviceTab_ConfirmShutdown" xml:space="preserve">
+    <value>Shut down device "{0}"?</value>
+  </data>
+  <data name="DeviceTab_RenameTitle" xml:space="preserve">
+    <value>Rename Device</value>
+  </data>
+  <data name="DeviceTab_RenamePrompt" xml:space="preserve">
+    <value>Enter a new device name; this updates the device's system name:</value>
+  </data>
+  <data name="DeviceTab_ActionSucceeded" xml:space="preserve">
+    <value>Sent {0} command: {1}</value>
+  </data>
+  <data name="DeviceTab_ActionFailed" xml:space="preserve">
+    <value>{0} failed: {1}</value>
+  </data>
+  <data name="DeviceTab_OfflineActionDisabled" xml:space="preserve">
+    <value>Device is offline</value>
+  </data>
+  <data name="DeviceTab_OpenSsh" xml:space="preserve">
+    <value>Open SSH Terminal</value>
+  </data>
+  <data name="DeviceTab_OpenSshSucceededFormat" xml:space="preserve">
+    <value>SSH terminal started for {0} on port {1}, PID {2}</value>
+  </data>
+  <data name="Main_DeviceSubMode_Apps" xml:space="preserve">
+    <value>Apps</value>
+  </data>
+  <data name="Main_DeviceSubMode_AppsToolTip" xml:space="preserve">
+    <value>View installed apps on this device</value>
+  </data>
+  <data name="Main_DeviceSubMode_Files" xml:space="preserve">
+    <value>Files</value>
+  </data>
+  <data name="Main_DeviceSubMode_FilesToolTip" xml:space="preserve">
+    <value>Browse device files (read-only)</value>
+  </data>
+  <data name="DeviceFiles_Channel_Label" xml:space="preserve">
+    <value>Channel</value>
+  </data>
+  <data name="DeviceFiles_Channel_Afc" xml:space="preserve">
+    <value>AFC</value>
+  </data>
+  <data name="DeviceFiles_Channel_Afc2" xml:space="preserve">
+    <value>AFC2</value>
+  </data>
+  <data name="DeviceFiles_Channel_HouseArrest" xml:space="preserve">
+    <value>App Sandbox</value>
+  </data>
+  <data name="DeviceFiles_App_ToolTip" xml:space="preserve">
+    <value>Select an installed app container (house_arrest)</value>
+  </data>
+  <data name="DeviceFiles_Up_ToolTip" xml:space="preserve">
+    <value>Go to parent folder</value>
+  </data>
+  <data name="DeviceFiles_Path_ToolTip" xml:space="preserve">
+    <value>Remote path; press Enter to navigate</value>
+  </data>
+  <data name="DeviceFiles_Refresh_ToolTip" xml:space="preserve">
+    <value>Refresh current folder</value>
+  </data>
+  <data name="DeviceFiles_Col_Name" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="DeviceFiles_Col_Type" xml:space="preserve">
+    <value>Type / Target</value>
+  </data>
+  <data name="DeviceFiles_Col_Size" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="DeviceFiles_Col_Modified" xml:space="preserve">
+    <value>Modified</value>
+  </data>
+  <data name="DeviceFiles_Type_Directory" xml:space="preserve">
+    <value>Folder</value>
+  </data>
+  <data name="DeviceFiles_Type_File" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="DeviceFiles_Type_Symlink" xml:space="preserve">
+    <value>Symlink</value>
+  </data>
+  <data name="DeviceFiles_Type_SymlinkTargetFormat" xml:space="preserve">
+    <value>Symlink → {0}</value>
+  </data>
+  <data name="DeviceFiles_Menu_OpenDir" xml:space="preserve">
+    <value>Open Folder</value>
+  </data>
+  <data name="DeviceFiles_Menu_Export" xml:space="preserve">
+    <value>Export…</value>
+  </data>
+  <data name="DeviceFiles_Menu_CopyPath" xml:space="preserve">
+    <value>Copy Path</value>
+  </data>
+  <data name="DeviceFiles_Menu_ExportSymlinkDisabled" xml:space="preserve">
+    <value>Symbolic links cannot be exported directly</value>
+  </data>
+  <data name="DeviceFiles_Empty_NoDevice" xml:space="preserve">
+    <value>No device selected.</value>
+  </data>
+  <data name="DeviceFiles_Empty_Offline" xml:space="preserve">
+    <value>Device is offline.</value>
+  </data>
+  <data name="DeviceFiles_Empty_NoApps" xml:space="preserve">
+    <value>No installed apps available for App Sandbox. Refresh the app list first.</value>
+  </data>
+  <data name="DeviceFiles_Empty_Folder" xml:space="preserve">
+    <value>This folder is empty.</value>
+  </data>
+  <data name="DeviceFiles_Notice_Truncated" xml:space="preserve">
+    <value>Directory contains too many entries; only a partial list is shown.</value>
+  </data>
+  <data name="DeviceFiles_Notice_InvalidPathFormat" xml:space="preserve">
+    <value>Invalid remote path: {0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_SymlinkNotFollowedFormat" xml:space="preserve">
+    <value>Symbolic link is not opened automatically: {0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_SymlinkUnknownTarget" xml:space="preserve">
+    <value>Symbolic link target is unknown; navigation skipped.</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportSymlinkRejectedFormat" xml:space="preserve">
+    <value>Symbolic link cannot be exported: {0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_InvalidExportFolderFormat" xml:space="preserve">
+    <value>Cannot determine a safe local subfolder name for: {0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_Loading" xml:space="preserve">
+    <value>Loading directory…</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportingFormat" xml:space="preserve">
+    <value>Exporting {0}…</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportProgressFormat" xml:space="preserve">
+    <value>{0} files · {1}</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportSucceededFormat" xml:space="preserve">
+    <value>Exported {0} ({1} files, {2}) to {3}</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportSucceededSkippedFormat" xml:space="preserve">
+    <value>Exported {0} ({1} files, {2}, skipped {3} links) to {4}</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportCancelled" xml:space="preserve">
+    <value>Export cancelled.</value>
+  </data>
+  <data name="DeviceFiles_Notice_LoadCancelled" xml:space="preserve">
+    <value>Directory loading cancelled.</value>
+  </data>
+  <data name="DeviceFiles_Notice_DeviceUnreachable" xml:space="preserve">
+    <value>Device is unreachable.</value>
+  </data>
+  <data name="DeviceFiles_Notice_TimedOut" xml:space="preserve">
+    <value>Operation timed out.</value>
+  </data>
+  <data name="DeviceFiles_Notice_LoadFailedFormat" xml:space="preserve">
+    <value>Failed to list directory: {0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_ExportFailedFormat" xml:space="preserve">
+    <value>Export failed: {0}</value>
+  </data>
+  <data name="DeviceFiles_Notice_NoChannelSelected" xml:space="preserve">
+    <value>Select a valid installed app for App Sandbox.</value>
+  </data>
+  <data name="DeviceFiles_Dialog_ExportFileTitle" xml:space="preserve">
+    <value>Export File</value>
+  </data>
+  <data name="DeviceFiles_Dialog_ExportFolderTitle" xml:space="preserve">
+    <value>Select Parent Folder for Export</value>
+  </data>
+  <data name="DeviceFiles_Dialog_ExportFolderOverwriteFormat" xml:space="preserve">
+    <value>The target folder already exists:
+{0}
+
+Merge into this folder and overwrite files with the same name?</value>
+  </data>
+  <data name="Ipa_Warning_NoIconCandidates" xml:space="preserve">
+    <value>No usable icon candidates found</value>
+  </data>
+  <data name="DeviceInfo_Menu_CheckEnvironment" xml:space="preserve">
+    <value>Check environment</value>
+  </data>
+  <data name="DeviceInfo_Env_Checking" xml:space="preserve">
+    <value>Environment: Checking...</value>
+  </data>
+  <data name="DeviceInfo_Env_SummaryFormat" xml:space="preserve">
+    <value>Environment: AFC2 {0} · OpenSSH {1} · AppSync {2}</value>
+  </data>
+  <data name="DeviceInfo_Env_StateInstalled" xml:space="preserve">
+    <value>Installed</value>
+  </data>
+  <data name="DeviceInfo_Env_StateNotInstalled" xml:space="preserve">
+    <value>Not installed</value>
+  </data>
+  <data name="DeviceInfo_Env_StateUnknown" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="DeviceInfo_Env_StateWithSourceFormat" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="DeviceInfo_Env_SourceAfc2" xml:space="preserve">
+    <value>AFC2</value>
+  </data>
+  <data name="DeviceInfo_Env_SourceSsh" xml:space="preserve">
+    <value>SSH</value>
+  </data>
+  <data name="DeviceInfo_Env_SourceAuthFailed" xml:space="preserve">
+    <value>SSH auth failed</value>
+  </data>
+  <data name="DeviceInfo_Env_SourceUnavailable" xml:space="preserve">
+    <value>Need AFC2/SSH</value>
+  </data>
+  <data name="DeviceInfo_Env_StatusFailedFormat" xml:space="preserve">
+    <value>Environment check failed: {0}</value>
+  </data>
+  <data name="Filter_Col_ScanRoot" xml:space="preserve">
+    <value>Scan Root</value>
+  </data>
+  <data name="Filter_ScanRoot_HiddenSuffix" xml:space="preserve">
+    <value>hidden in settings</value>
+  </data>
+  <data name="Settings_Tab_Stats" xml:space="preserve">
+    <value>Statistics</value>
+  </data>
+  <data name="Settings_Stats_Refresh" xml:space="preserve">
+    <value>Refresh</value>
+  </data>
+  <data name="Settings_Stats_SelectAll" xml:space="preserve">
+    <value>Select All</value>
+  </data>
+  <data name="Settings_Stats_SelectNone" xml:space="preserve">
+    <value>Select None</value>
+  </data>
+  <data name="Settings_Stats_Loading" xml:space="preserve">
+    <value>Calculating statistics...</value>
+  </data>
+  <data name="Settings_Stats_Empty" xml:space="preserve">
+    <value>No matching packages.</value>
+  </data>
+  <data name="Settings_Stats_RootsSection" xml:space="preserve">
+    <value>Scan Roots</value>
+  </data>
+  <data name="Settings_Stats_UnassignedRoot" xml:space="preserve">
+    <value>Unassigned</value>
+  </data>
+  <data name="Settings_Stats_SummaryFormat" xml:space="preserve">
+    <value>Online: {0}  ·  Missing: {1}  ·  Unique BundleId: {2}  ·  IPA Size: {3}  ·  App Size: {4}</value>
+  </data>
+  <data name="Settings_Stats_RootSummaryFormat" xml:space="preserve">
+    <value>{0} online, {1} missing  ·  IPA {2}  ·  App {3}</value>
+  </data>
+  <data name="Settings_Stats_ColGroup" xml:space="preserve">
+    <value>Category</value>
+  </data>
+  <data name="Settings_Stats_ColCount" xml:space="preserve">
+    <value>Count</value>
+  </data>
+  <data name="Settings_Stats_ColRatio" xml:space="preserve">
+    <value>Share</value>
+  </data>
+  <data name="Settings_Stats_ColFileSize" xml:space="preserve">
+    <value>IPA Size</value>
+  </data>
+  <data name="Settings_Stats_ColAppSize" xml:space="preserve">
+    <value>App Size</value>
+  </data>
+  <data name="Settings_Stats_ArchNote" xml:space="preserve">
+    <value>Split by single architecture token; multi-arch packages count toward each architecture they include, so row totals may exceed the file count.</value>
+  </data>
+  <data name="Settings_Stats_Section_State" xml:space="preserve">
+    <value>State (incl. missing)</value>
+  </data>
+  <data name="Settings_Stats_Section_FileSize" xml:space="preserve">
+    <value>IPA Size Distribution</value>
+  </data>
+  <data name="Settings_Stats_Section_AppSize" xml:space="preserve">
+    <value>App Size Distribution</value>
+  </data>
+  <data name="Settings_Stats_SizeUnknown" xml:space="preserve">
+    <value>Unknown</value>
+  </data>
+  <data name="Settings_Library_SimpleArchDisplay" xml:space="preserve">
+    <value>Simplify architecture column: merge v7/v7f/v7s as v7</value>
+  </data>
+  <data name="Settings_Library_SimpleArchDisplayToolTip" xml:space="preserve">
+    <value>Collapses v7, v7f, and v7s into a single v7 in the Arch column while keeping v6 and arm64. Filtering, statistics, and compatibility checks remain unchanged.</value>
+  </data>
+  <data name="Main_Confirm_ActionTitle" xml:space="preserve">
+    <value>Confirm Action</value>
+  </data>
+  <data name="Main_Confirm_UninstallSingleFormat" xml:space="preserve">
+    <value>Uninstall "{1}" from device "{0}"?</value>
+  </data>
+  <data name="Main_Confirm_UninstallBatchFormat" xml:space="preserve">
+    <value>Uninstall {1} selected app(s) from device "{0}"?</value>
+  </data>
+  <data name="Main_Confirm_ForceInstallFormat" xml:space="preserve">
+    <value>Force install "{1}" onto device "{0}"?</value>
+  </data>
+  <data name="Main_Confirm_DeleteMissing" xml:space="preserve">
+    <value>Remove all library records whose files no longer exist? Only database records are removed; disk files are not touched.</value>
+  </data>
+  <data name="Main_Confirm_RemoveFromGroupFormat" xml:space="preserve">
+    <value>Remove {1} selected item(s) from group "{0}"?</value>
+  </data>
+  <data name="Main_Library_SearchFieldPurchaserAccount" xml:space="preserve">
+    <value>Purchaser account</value>
+  </data>
+  <data name="Filter_Col_PurchaserAccountState" xml:space="preserve">
+    <value>Purchaser Account Status</value>
+  </data>
+  <data name="Filter_Purchaser_MyAccount" xml:space="preserve">
+    <value>My account</value>
+  </data>
+  <data name="Filter_Purchaser_OtherAccount" xml:space="preserve">
+    <value>Other account</value>
+  </data>
+  <data name="Filter_Purchaser_NoRecord" xml:space="preserve">
+    <value>No record</value>
+  </data>
+  <data name="Main_Menu_AddPackageAccountToMine" xml:space="preserve">
+    <value>Add Package Account to My Accounts</value>
+  </data>
+  <data name="Main_Menu_AddPackageAccountToMineToolTip" xml:space="preserve">
+    <value>Add this package's purchaser Apple ID or FairPlay DSID to your encrypted vault.</value>
+  </data>
+  <data name="Main_Menu_AddPackageAccountAlreadyMine" xml:space="preserve">
+    <value>This package's account is already in your accounts.</value>
+  </data>
+  <data name="Main_Menu_AddPackageAccountNoRecord" xml:space="preserve">
+    <value>No purchaser account or FairPlay DSID found for this package.</value>
+  </data>
+  <data name="Main_Status_AddedPackageAppleId" xml:space="preserve">
+    <value>Added this package's Apple ID to your encrypted vault.</value>
+  </data>
+  <data name="Main_Status_AddedPackageAppleIdAndDsid" xml:space="preserve">
+    <value>Added this package's Apple ID to your encrypted vault and auto-linked its FairPlay DSID.</value>
+  </data>
+  <data name="Main_Status_AddedPackageDsid" xml:space="preserve">
+    <value>Added this package's FairPlay DSID to your encrypted vault.</value>
+  </data>
+  <data name="Main_Status_VaultDecryptFailedReadOnly" xml:space="preserve">
+    <value>Apple ID encrypted vault could not be decrypted; modification skipped to avoid overwriting it.</value>
+  </data>
+  <data name="Settings_Security_MyDsids" xml:space="preserve">
+    <value>My DSIDs (FairPlay)</value>
+  </data>
+  <data name="Settings_Security_MyDsidsNote" xml:space="preserve">
+    <value>Manual DSIDs are stored in the DPAPI-encrypted appleid.vault and never written to library.db or logs. Accepts decimal uint32 or 0x hex.</value>
+  </data>
+  <data name="Settings_Security_MyDsidInputHint" xml:space="preserve">
+    <value>Decimal uint32 or 0x hex</value>
+  </data>
+  <data name="Settings_Security_MyDsidAdd" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="Settings_Security_MyDsidRemove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="Settings_Security_MyDsidClear" xml:space="preserve">
+    <value>Clear</value>
+  </data>
+  <data name="Settings_Security_MyDsidInvalid" xml:space="preserve">
+    <value>Invalid DSID. Enter a non-zero 32-bit unsigned integer (decimal or 0x hex).</value>
+  </data>
+  <data name="Settings_Security_MyDsidDuplicate" xml:space="preserve">
+    <value>This DSID is already in the manual list.</value>
+  </data>
+  <data name="Settings_Security_MyDsidsManualEmpty" xml:space="preserve">
+    <value>No manual DSIDs configured.</value>
+  </data>
+  <data name="Settings_Security_MyAutoDsids" xml:space="preserve">
+    <value>Auto-associated DSIDs (read-only)</value>
+  </data>
+  <data name="Settings_Security_MyAutoDsidsEmpty" xml:space="preserve">
+    <value>No auto-associated DSIDs yet (derived from scanned packages matching My Apple IDs).</value>
+  </data>
+  <data name="Main_Status_AutoRescanOutdatedFormat" xml:space="preserve">
+    <value>Detected {0} package(s) from an older parser version; rescanning in the background.</value>
   </data>
 </root>

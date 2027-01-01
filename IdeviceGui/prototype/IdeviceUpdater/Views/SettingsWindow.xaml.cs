@@ -31,6 +31,7 @@ internal partial class SettingsWindow : Window
         _autoStartDaemon = autoStartDaemon;
 
         AppTheme.EnsureForWindow(this);
+        AppTheme.EnsureDeferredThemeMerged(this);
         InitializeComponent();
 
         AppIconImage.Source = AppTheme.LoadLargeAppIcon(typeof(SettingsWindow).Assembly, minLargePx: 48);
@@ -38,19 +39,36 @@ internal partial class SettingsWindow : Window
             nameof(Strings.Settings_CurrentVersionFormat),
             UpdaterClient.GetCurrentAppVersion());
 
+        SetControlsBusy(true);
         Loaded += OnLoadedAsync;
     }
 
     private async void OnLoadedAsync(object sender, RoutedEventArgs e)
     {
-        if (MsixRuntime.IsStoreMode)
+        SetControlsBusy(true);
+        try
         {
-            ApplyStoreModeUi();
-            _loading = false;
-            return;
-        }
+            if (MsixRuntime.IsStoreMode)
+            {
+                ApplyStoreModeUi();
+                _loading = false;
+                return;
+            }
 
-        await RefreshFromDaemonAsync(overwriteEdits: true);
+            await RefreshFromDaemonAsync(overwriteEdits: true);
+        }
+        catch (Exception ex)
+        {
+            UpdaterSettings.WriteCrashLog("SettingsWindow.OnLoadedAsync", ex);
+            _loading = false;
+            if (!_closed)
+                SaveStatusText.Text = Strings.Format(nameof(Strings.Settings_CheckFailedFormat), ex.Message);
+        }
+        finally
+        {
+            if (!_closed && !_applying)
+                SetControlsBusy(false);
+        }
     }
 
     private void ApplyStoreModeUi()
@@ -185,6 +203,18 @@ internal partial class SettingsWindow : Window
 
     private bool TryBuildConfigFromControls(out UpdaterConfig config, out string? errorMessage)
     {
+        if (!int.TryParse(IntervalDaysBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var intervalDays) ||
+            intervalDays < UpdaterConfig.MinIntervalDays ||
+            intervalDays > UpdaterConfig.MaxIntervalDays)
+        {
+            config = _savedConfig;
+            errorMessage = Strings.Format(
+                nameof(Strings.Settings_InvalidIntervalDaysFormat),
+                UpdaterConfig.MinIntervalDays,
+                UpdaterConfig.MaxIntervalDays);
+            return false;
+        }
+
         var mode = SelectedProxyMode();
         var rawProxyUrl = ProxyUrlBox.Text;
         if (string.Equals(mode, UpdaterConfig.ProxyManual, StringComparison.Ordinal) &&
@@ -197,7 +227,7 @@ internal partial class SettingsWindow : Window
 
         config = new UpdaterConfig(
             Enabled: EnabledCheck.IsChecked == true,
-            IntervalDays: UpdaterConfig.ParseIntervalDays(IntervalDaysBox.Text, _savedConfig.IntervalDays),
+            IntervalDays: intervalDays,
             Url: UpdaterConfig.NormalizeUrl(UpdateUrlBox.Text),
             ProxyMode: mode,
             ProxyUrl: UpdaterConfig.NormalizeProxyUrl(rawProxyUrl),
@@ -210,9 +240,12 @@ internal partial class SettingsWindow : Window
     private void UpdateDirtyState()
     {
         if (_loading) return;
+        var intervalValid = int.TryParse(IntervalDaysBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedInterval)
+            && parsedInterval >= UpdaterConfig.MinIntervalDays
+            && parsedInterval <= UpdaterConfig.MaxIntervalDays;
         var currentRaw = new UpdaterConfig(
             Enabled: EnabledCheck.IsChecked == true,
-            IntervalDays: UpdaterConfig.ParseIntervalDays(IntervalDaysBox.Text, _savedConfig.IntervalDays),
+            IntervalDays: intervalValid ? parsedInterval : -1,
             Url: UpdaterConfig.NormalizeUrl(UpdateUrlBox.Text),
             ProxyMode: SelectedProxyMode(),
             ProxyUrl: (ProxyUrlBox.Text ?? "").Trim(),
@@ -289,7 +322,7 @@ internal partial class SettingsWindow : Window
 
             SaveStatusText.Text = Strings.Format(
                 nameof(Strings.Settings_SaveFailedFormat),
-                resp.Error ?? "Updater daemon unavailable");
+                resp.Error ?? Strings.Settings_DaemonUnavailable);
             return false;
         }
         catch (Exception ex)
@@ -331,6 +364,11 @@ internal partial class SettingsWindow : Window
 
     private void OnCancelClick(object sender, RoutedEventArgs e)
     {
+        if (_applying)
+        {
+            SaveStatusText.Text = Strings.Settings_BusyWaitHint;
+            return;
+        }
         _hasUnsavedChanges = false;
         Close();
     }
@@ -365,7 +403,7 @@ internal partial class SettingsWindow : Window
 
             CheckStatusText.Text = Strings.Format(
                 nameof(Strings.Settings_CheckFailedFormat),
-                resp.Error ?? "Updater daemon unavailable");
+                resp.Error ?? Strings.Settings_DaemonUnavailable);
         }
         catch (Exception ex)
         {
@@ -387,16 +425,25 @@ internal partial class SettingsWindow : Window
 
     private async void OnOpenReleasePageClick(object sender, RoutedEventArgs e)
     {
-        var url = _latestResult?.ReleaseUrl;
-        if (string.IsNullOrWhiteSpace(url))
-            url = UpdaterConfig.NormalizeUrl(UpdateUrlBox.Text);
-
-        var (ok, err) = await UpdaterClient.TryOpenReleasePageAsync(url, openProgram: null);
-        if (!ok && !_closed)
+        try
         {
-            SaveStatusText.Text = string.IsNullOrWhiteSpace(err)
-                ? Strings.Settings_LinkInvalid
-                : Strings.Format(nameof(Strings.Settings_OpenLinkFailedFormat), err);
+            var url = _latestResult?.ReleaseUrl;
+            if (string.IsNullOrWhiteSpace(url))
+                url = UpdaterConfig.NormalizeUrl(UpdateUrlBox.Text);
+
+            var (ok, err) = await UpdaterClient.TryOpenReleasePageAsync(url, openProgram: null);
+            if (!ok && !_closed)
+            {
+                SaveStatusText.Text = string.IsNullOrWhiteSpace(err)
+                    ? Strings.Settings_LinkInvalid
+                    : Strings.Format(nameof(Strings.Settings_OpenLinkFailedFormat), err);
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdaterSettings.WriteCrashLog("SettingsWindow.OnOpenReleasePageClick", ex);
+            if (!_closed)
+                SaveStatusText.Text = Strings.Format(nameof(Strings.Settings_OpenLinkFailedFormat), ex.Message);
         }
     }
 
@@ -404,6 +451,7 @@ internal partial class SettingsWindow : Window
     {
         if (_applying)
         {
+            SaveStatusText.Text = Strings.Settings_BusyWaitHint;
             e.Cancel = true;
             return;
         }

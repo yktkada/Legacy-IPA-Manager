@@ -17,15 +17,17 @@ public partial class SettingsWindow : Window
     private readonly Action<IndexSettingsDraft>? _onApplied;
     private readonly Action<string>? _onIndexImported;
     private readonly Action<UpdaterStateSnapshot>? _onUpdateStateChanged;
+    private readonly IReadOnlyList<string> _knownScanRoots;
     private readonly string _programDir;
     private readonly string? _settingsPath;
     private readonly ObservableCollection<SectionItem> _sectionItems = [];
     private readonly ObservableCollection<QueueColumnItem> _queueColumnItems = [];
     private string? _currentDbPath;
     private IndexSettingsDraft _draft;
-    private string _savedFluentColorMode = ThemeConfig.ColorSystem;
     private UpdaterStateSnapshot? _latestUpdateState;
+    private readonly AboutSyncCoordinator _aboutSync = new();
     private bool _loading;
+    private bool _suppressDownloadDirHistoryChanged;
     private bool _applying;
     private bool _dirty;
     private bool _hasAppliedChanges;
@@ -38,18 +40,22 @@ public partial class SettingsWindow : Window
         string? settingsPath = null,
         string? programDir = null,
         UpdaterStateSnapshot? initialUpdateState = null,
-        Action<UpdaterStateSnapshot>? onUpdateStateChanged = null)
+        Action<UpdaterStateSnapshot>? onUpdateStateChanged = null,
+        IReadOnlyList<string>? knownScanRoots = null)
     {
         AppTheme.EnsureForWindow(this);
+        AppTheme.EnsureDeferredThemeMerged(this);
         InitializeComponent();
         _onApplied = onApplied;
         _currentDbPath = string.IsNullOrWhiteSpace(currentDbPath) ? null : currentDbPath;
         _onIndexImported = onIndexImported;
         _onUpdateStateChanged = onUpdateStateChanged;
+        _knownScanRoots = knownScanRoots ?? [];
         _settingsPath = settingsPath;
         _programDir = string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir;
         _draft = IndexSettingsDraft.Load(_settingsPath, _programDir);
         _latestUpdateState = initialUpdateState;
+        _aboutSync.SeedRevision(_latestUpdateState?.StateRevision);
 
         RightSectionsList.ItemsSource = _sectionItems;
         QueueColumnsList.ItemsSource = _queueColumnItems;
@@ -66,10 +72,14 @@ public partial class SettingsWindow : Window
             src => _loading || _closed || ReferenceEquals(src, AllowOutsideWriteCheck) || (src is DependencyObject d && IsInsideListBox(d)),
             MarkDirty);
         UpdateFooterState();
-        Loaded += (_, _) => _ = RefreshUpdateStateFromDaemonAsync();
-        Activated += (_, _) => _ = RefreshUpdateStateFromDaemonAsync();
+        Loaded += (_, _) => _ = RefreshUpdateStateFromDaemonAsync(ignoreThrottle: true);
+        Activated += (_, _) => _ = RefreshUpdateStateFromDaemonAsync(ignoreThrottle: false);
         Closing += OnWindowClosing;
-        Closed += (_, _) => _closed = true;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _aboutSync.Dispose();
+        };
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
@@ -83,13 +93,18 @@ public partial class SettingsWindow : Window
         try
         {
             SelectComboTag(LanguageCombo, UiLanguage.NormalizeSetting(_draft.UiLanguageSetting));
-            _savedFluentColorMode = ThemeConfig.NormalizeColorMode(_draft.Theme.ColorMode);
-            SelectComboTag(ThemeStyleCombo, ThemeConfig.NormalizeStyle(_draft.Theme.Style));
+            SelectComboTag(ColorModeCombo, ThemeConfig.NormalizeColorMode(_draft.Theme.ColorMode));
+            FontSizeBox.Text = ThemeConfig.FormatFontSize(_draft.Theme.FontSize);
             MicaBackdropCheck.IsChecked = _draft.Theme.MicaEnabled;
             ClickSpringCheck.IsChecked = _draft.Theme.ClickSpringEnabled;
             DisplayLimitBox.Text = _draft.DisplayLimit.ToString(CultureInfo.InvariantCulture);
             LoadIconsWhileDraggingCheck.IsChecked = _draft.LoadIconsWhileDragging;
+            HighPerformanceScrollingCheck.IsChecked = _draft.HighPerformanceScrolling;
+            ScrollPreviewThresholdBox.Text = _draft.ScrollPreviewThresholdRows.ToString(CultureInfo.InvariantCulture);
+            ScrollPreviewIntervalBox.Text = _draft.ScrollPreviewIntervalMs.ToString(CultureInfo.InvariantCulture);
+            ShowLowIntegrityWarningCheck.IsChecked = !_draft.SuppressLowIntegrityWarning;
             OpenLinkProgramBox.Text = _draft.OpenLinkProgram;
+            ExternalDownloaderPathBox.Text = _draft.ExternalDownloaderPath;
             CurrentDbPathBox.Text = string.IsNullOrWhiteSpace(_currentDbPath)
                 ? Strings.Status_NoIndexLoaded
                 : _currentDbPath;
@@ -104,6 +119,7 @@ public partial class SettingsWindow : Window
 
             var dl = _draft.Download;
             DownloadDirBox.Text = dl.Dir;
+            RefreshDownloadDirHistoryCombo(dl.Dir);
             RememberLastDirCheck.IsChecked = dl.RememberLastDir;
             ConnectionsBox.Text = dl.Connections.ToString(CultureInfo.InvariantCulture);
             SplitsBox.Text = dl.Splits.ToString(CultureInfo.InvariantCulture);
@@ -144,22 +160,69 @@ public partial class SettingsWindow : Window
         UpdateDependentControlsState();
     }
 
+    private bool TryValidateNumericInputs(out string? errorMessage)
+    {
+        static bool ValidateMin(string? raw, string label, int min, out string? error)
+        {
+            if (int.TryParse(raw?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value >= min)
+            {
+                error = null;
+                return true;
+            }
+            error = Strings.Format(nameof(Strings.Settings_Validation_IntMinFormat), label, min);
+            return false;
+        }
+
+        static bool ValidateRange(string? raw, string label, int min, int max, out string? error)
+        {
+            if (int.TryParse(raw?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value >= min && value <= max)
+            {
+                error = null;
+                return true;
+            }
+            error = Strings.Format(nameof(Strings.Settings_Validation_IntRangeFormat), label, min, max);
+            return false;
+        }
+
+        if (!ValidateMin(DisplayLimitBox.Text, Strings.Settings_General_DisplayLimit, 0, out errorMessage)) return false;
+        if (!ThemeConfig.TryParseFontSize(FontSizeBox.Text, out var fontSizeVal))
+        {
+            errorMessage = Strings.Format(nameof(Strings.Settings_Validation_IntRangeFormat), Strings.Settings_Appearance_FontSize, (int)ThemeConfig.MinFontSize, (int)ThemeConfig.MaxFontSize);
+            return false;
+        }
+        if (!ValidateRange(ScrollPreviewThresholdBox.Text, Strings.Settings_General_ScrollPreviewThreshold, DeferredScrollPreviewController.MinSpeedThreshold, DeferredScrollPreviewController.MaxSpeedThreshold, out errorMessage)) return false;
+        if (!ValidateRange(ScrollPreviewIntervalBox.Text, Strings.Settings_General_ScrollPreviewInterval, DeferredScrollPreviewController.MinPreviewIntervalMs, DeferredScrollPreviewController.MaxPreviewIntervalMs, out errorMessage)) return false;
+        if (!ValidateRange(ConnectionsBox.Text, Strings.Settings_Download_Connections, 1, 16, out errorMessage)) return false;
+        if (!ValidateRange(SplitsBox.Text, Strings.Settings_Download_Splits, 1, 16, out errorMessage)) return false;
+        if (!ValidateRange(ConcurrencyBox.Text, Strings.Settings_Download_Concurrency, DownloadSettings.MinConcurrency, DownloadSettings.MaxConcurrency, out errorMessage)) return false;
+        if (!ValidateRange(RetryTimesBox.Text, Strings.Settings_Download_RetryTimes, 0, 10, out errorMessage)) return false;
+        if (!ValidateRange(RetryWaitBox.Text, Strings.Settings_Download_RetryWait, 1, 120, out errorMessage)) return false;
+        if (!ValidateRange(TimeoutBox.Text, Strings.Settings_Download_Timeout, DownloadSettings.MinTimeoutSeconds, DownloadSettings.MaxTimeoutSeconds, out errorMessage)) return false;
+        if (!ValidateRange(PartTtlHoursBox.Text, Strings.Settings_Storage_PartTtlHours, 1, 720, out errorMessage)) return false;
+        if (!ValidateRange(SpaceMarginMbBox.Text, Strings.Settings_Storage_SpaceMarginMb, 0, 1024, out errorMessage)) return false;
+        if (!ValidateMin(MaxFileSizeMbBox.Text, Strings.Settings_Storage_MaxFileSizeMb, 0, out errorMessage)) return false;
+
+        errorMessage = null;
+        return true;
+    }
+
     private void ReadControlsToDraft()
     {
         _draft.UiLanguageSetting = UiLanguage.NormalizeSetting(GetSelectedComboTag(LanguageCombo, UiLanguage.SystemSetting));
-        var selectedStyle = ThemeConfig.NormalizeStyle(
-            GetSelectedComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent));
-        var selectedColorMode = string.Equals(selectedStyle, ThemeConfig.StyleFluent, StringComparison.Ordinal)
-            ? ThemeConfig.NormalizeColorMode(GetSelectedComboTag(ColorModeCombo, _savedFluentColorMode))
-            : _savedFluentColorMode;
         _draft.Theme = new ThemeConfig(
-            selectedStyle,
-            selectedColorMode,
+            ThemeConfig.StyleFluent,
+            ThemeConfig.NormalizeColorMode(GetSelectedComboTag(ColorModeCombo, ThemeConfig.ColorSystem)),
             MicaBackdropCheck.IsChecked == true,
-            ClickSpringCheck.IsChecked == true).Normalize();
+            ClickSpringCheck.IsChecked == true,
+            ThemeConfig.ParseFontSize(FontSizeBox.Text, _draft.Theme.FontSize)).Normalize();
         _draft.DisplayLimit = IndexerSettings.ParseDisplayLimit(DisplayLimitBox.Text);
         _draft.LoadIconsWhileDragging = LoadIconsWhileDraggingCheck.IsChecked == true;
+        _draft.HighPerformanceScrolling = HighPerformanceScrollingCheck.IsChecked == true;
+        _draft.ScrollPreviewThresholdRows = IndexerSettings.ParseScrollPreviewThreshold(ScrollPreviewThresholdBox.Text, _draft.ScrollPreviewThresholdRows);
+        _draft.ScrollPreviewIntervalMs = IndexerSettings.ParseScrollPreviewInterval(ScrollPreviewIntervalBox.Text, _draft.ScrollPreviewIntervalMs);
+        _draft.SuppressLowIntegrityWarning = ShowLowIntegrityWarningCheck.IsChecked != true;
         _draft.OpenLinkProgram = (OpenLinkProgramBox.Text ?? "").Trim();
+        _draft.ExternalDownloaderPath = (ExternalDownloaderPathBox.Text ?? "").Trim();
 
         var sections = new List<RightSectionSetting>(_sectionItems.Count);
         for (var i = 0; i < _sectionItems.Count; i++)
@@ -197,15 +260,14 @@ public partial class SettingsWindow : Window
             maxFileSizeMbText: MaxFileSizeMbBox.Text,
             autoImport: AutoImportCheck.IsChecked == true,
             autoRefreshFallback: AutoRefreshFallbackCheck.IsChecked == true,
-            openFolderWhenDone: OpenFolderWhenDoneCheck.IsChecked == true);
+            openFolderWhenDone: OpenFolderWhenDoneCheck.IsChecked == true,
+            programDir: _programDir);
 
         _draft.AllowOutsideProgramDirWrite = AllowOutsideWriteCheck.IsChecked == true;
     }
 
     private void UpdateDependentControlsState()
     {
-        UpdateAppearanceControlsState();
-
         var proxyMode = GetSelectedComboTag(ProxyModeCombo, DownloadSettings.ProxySystem);
         ProxyUrlBox.IsEnabled = string.Equals(proxyMode, DownloadSettings.ProxyManual, StringComparison.Ordinal);
 
@@ -213,44 +275,6 @@ public partial class SettingsWindow : Window
         var isCustomSession = string.Equals(sessionMode, DownloadSettings.SessionCustom, StringComparison.Ordinal);
         SessionDirCustomBox.IsEnabled = isCustomSession;
         BrowseSessionDirButton.IsEnabled = isCustomSession;
-    }
-
-    private void UpdateAppearanceControlsState()
-    {
-        var style = GetSelectedComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
-        var isFluent = string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal);
-
-        ColorModeCombo.IsEnabled = isFluent;
-        MicaBackdropCheck.IsEnabled = isFluent;
-        ClickSpringCheck.IsEnabled = isFluent;
-        AppearanceLegacyHintText.Visibility = isFluent ? Visibility.Collapsed : Visibility.Visible;
-
-        var wasLoading = _loading;
-        _loading = true;
-        try
-        {
-            SelectComboTag(ColorModeCombo, isFluent ? _savedFluentColorMode : ThemeConfig.ColorLight);
-        }
-        finally
-        {
-            _loading = wasLoading;
-        }
-    }
-
-    private void OnThemeStyleChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_loading) UpdateAppearanceControlsState();
-    }
-
-    private void OnColorModeChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading) return;
-        var style = GetSelectedComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
-        if (string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal))
-        {
-            _savedFluentColorMode = ThemeConfig.NormalizeColorMode(
-                GetSelectedComboTag(ColorModeCombo, ThemeConfig.ColorSystem));
-        }
     }
 
     private void OnProxyModeChanged(object sender, SelectionChangedEventArgs e)
@@ -298,7 +322,38 @@ public partial class SettingsWindow : Window
             InitialDirectory = string.IsNullOrWhiteSpace(DownloadDirBox.Text) ? fallbackRoot : DownloadDirBox.Text,
         };
         if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
+        {
             DownloadDirBox.Text = dialog.FolderName;
+            RefreshDownloadDirHistoryCombo(dialog.FolderName);
+        }
+    }
+
+    private void OnDownloadDirHistorySelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || _suppressDownloadDirHistoryChanged) return;
+        if (DownloadDirHistoryCombo.SelectedItem is not MainWindow.DownloadDirOption chosen || string.IsNullOrWhiteSpace(chosen.FullPath))
+            return;
+        DownloadDirBox.Text = chosen.FullPath;
+        MarkDirty();
+    }
+
+    private void RefreshDownloadDirHistoryCombo(string activeDir)
+    {
+        var choices = MainWindow.BuildDownloadDirChoices(activeDir, _knownScanRoots, _programDir);
+        var options = choices
+            .Select(c => new MainWindow.DownloadDirOption(c, MainWindow.FormatDownloadDirDisplay(c, _programDir)))
+            .ToList();
+        _suppressDownloadDirHistoryChanged = true;
+        try
+        {
+            DownloadDirHistoryCombo.ItemsSource = options;
+            var match = options.FirstOrDefault(c => string.Equals(c.FullPath, activeDir, StringComparison.OrdinalIgnoreCase));
+            DownloadDirHistoryCombo.SelectedItem = match ?? options.FirstOrDefault();
+        }
+        finally
+        {
+            _suppressDownloadDirHistoryChanged = false;
+        }
     }
 
     private void OnBrowseSessionDirClick(object sender, RoutedEventArgs e)
@@ -345,6 +400,39 @@ public partial class SettingsWindow : Window
         OpenLinkProgramBox.Text = "";
     }
 
+    private void OnBrowseExternalDownloaderClick(object sender, RoutedEventArgs e)
+    {
+        var initialDir = AppContext.BaseDirectory;
+        var current = (ExternalDownloaderPathBox.Text ?? "").Trim();
+        if (!string.IsNullOrWhiteSpace(current))
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(Path.GetFullPath(current));
+                if (!string.IsNullOrWhiteSpace(dir)) initialDir = dir;
+            }
+            catch
+            {
+                // Keep default directory
+            }
+        }
+
+        var dialog = new OpenFileDialog
+        {
+            Title = Strings.Links_ChooseExternalDownloaderDialogTitle,
+            Filter = Strings.Links_ExecutableFilter,
+            CheckFileExists = true,
+            InitialDirectory = initialDir,
+        };
+        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FileName))
+            ExternalDownloaderPathBox.Text = dialog.FileName;
+    }
+
+    private void OnClearExternalDownloaderClick(object sender, RoutedEventArgs e)
+    {
+        ExternalDownloaderPathBox.Text = "";
+    }
+
     private void OnImportIndexClick(object sender, RoutedEventArgs e)
     {
         var defaultPath = IndexImporter.DefaultDbPath(_programDir);
@@ -386,19 +474,22 @@ public partial class SettingsWindow : Window
         _onUpdateStateChanged?.Invoke(state);
     }
 
-    private Task RefreshUpdateStateFromDaemonAsync()
+    private Task RefreshUpdateStateFromDaemonAsync(bool ignoreThrottle)
         => UpdaterAboutUiHelper.RefreshStateAsync(
             CreateUpdateTargets(),
             CreateUpdateLabels(),
             () => !_closed,
-            UpdateSyncedState);
+            UpdateSyncedState,
+            coordinator: _aboutSync,
+            ignoreThrottle: ignoreThrottle);
 
     private async void OnCheckUpdateNowClick(object sender, RoutedEventArgs e)
         => await UpdaterAboutUiHelper.CheckNowAsync(
             CreateUpdateTargets(),
             CreateUpdateLabels(),
             () => !_closed,
-            UpdateSyncedState);
+            UpdateSyncedState,
+            coordinator: _aboutSync);
 
     private async void OnOpenUpdaterSettingsClick(object sender, RoutedEventArgs e)
         => await UpdaterAboutUiHelper.OpenUpdaterSettingsAsync(
@@ -413,30 +504,11 @@ public partial class SettingsWindow : Window
         => UpdaterAboutUiHelper.ApplyState(CreateUpdateTargets(), CreateUpdateLabels(), state);
 
     private async void OnOpenReleasePageClick(object sender, RoutedEventArgs e)
-    {
-        var url = _latestUpdateState?.LastResult?.ReleaseUrl;
-        if (string.IsNullOrWhiteSpace(url))
-            url = _latestUpdateState?.Config.Url;
-        if (string.IsNullOrWhiteSpace(url))
-            url = UpdaterConfig.DefaultUrl;
-
-        var launch = ExternalLinkOpener.TryBuildStartInfo(url, OpenLinkProgramBox.Text);
-        if (!launch.Ok || launch.StartInfo is null)
-        {
-            AboutUpdateStatusText.Text = launch.ErrorMessage ?? Strings.Status_SourceLinkInvalid;
-            return;
-        }
-
-        try
-        {
-            await Task.Run(() => Process.Start(launch.StartInfo));
-        }
-        catch (Exception ex)
-        {
-            if (!_closed)
-                AboutUpdateStatusText.Text = ex.Message;
-        }
-    }
+        => await UpdaterAboutUiHelper.OpenReleasePageAsync(
+            CreateUpdateTargets(),
+            () => !_closed,
+            _latestUpdateState,
+            openProgram: OpenLinkProgramBox.Text);
 
     private void OnOpenPrimaryLicenseLinkClick(object sender, RoutedEventArgs e)
         => IdeviceShared.LicenseDialogWindow.ShowPrimaryLicense(
@@ -461,7 +533,9 @@ public partial class SettingsWindow : Window
             Strings.License_Dialog_Close,
             Strings.License_Dialog_MissingPathFormat,
             Strings.License_Dialog_CopyAll,
-            Strings.License_Dialog_Copied);
+            Strings.License_Dialog_Copied,
+            Strings.Main_Status_OpenFilePathLowIntegrityFormat,
+            Strings.Main_Status_OpenFilePathFailedFormat);
 
     private void OnListCheckBoxClick(object sender, RoutedEventArgs e)
     {
@@ -530,7 +604,8 @@ public partial class SettingsWindow : Window
         SetButtonsEnabled(false);
         try
         {
-            await ApplyAndSaveAsync();
+            if (!await ApplyAndSaveAsync())
+                return;
             _applying = false;
             _closed = true;
             if (IsVisible) Close();
@@ -568,13 +643,20 @@ public partial class SettingsWindow : Window
 
     private void OnCancelClick(object sender, RoutedEventArgs e) => Close();
 
-    private async Task ApplyAndSaveAsync()
+    private async Task<bool> ApplyAndSaveAsync()
     {
-        if (_closed) return;
+        if (_closed) return false;
+        if (!TryValidateNumericInputs(out var validationError))
+        {
+            ApplyStatusText.Text = validationError ?? "";
+            ApplyStatusText.SetResourceReference(TextBlock.ForegroundProperty, "Theme_ErrorTextBrush");
+            ApplyStatusText.Visibility = Visibility.Visible;
+            return false;
+        }
         ReadControlsToDraft();
         var snapshot = _draft.Clone();
         await Task.Run(() => snapshot.Save(_settingsPath, _programDir));
-        if (_closed) return;
+        if (_closed) return false;
 
         _draft = snapshot;
         LoadDraftToControls();
@@ -590,13 +672,16 @@ public partial class SettingsWindow : Window
         }
         _dirty = false;
         _hasAppliedChanges = true;
+        ApplyStatusText.SetResourceReference(TextBlock.ForegroundProperty, "Theme_TextSecondaryBrush");
         UpdateFooterState();
+        return true;
     }
 
     private void MarkDirty()
     {
         if (_loading || _closed) return;
         _dirty = true;
+        ApplyStatusText.SetResourceReference(TextBlock.ForegroundProperty, "Theme_TextSecondaryBrush");
         UpdateFooterState();
     }
 
@@ -648,6 +733,7 @@ public partial class SettingsWindow : Window
         public RightSection Section { get; } = section;
         public bool Visible { get; set; } = visible;
         public string Label => IndexLayoutStore.Header(Section);
+        public string Name => Label;
     }
 
     private sealed class QueueColumnItem(DownloadQueueColumn column, bool visible)
@@ -655,5 +741,6 @@ public partial class SettingsWindow : Window
         public DownloadQueueColumn Column { get; } = column;
         public bool Visible { get; set; } = visible;
         public string Label => DownloadQueueColumns.Header(Column);
+        public string Name => Label;
     }
 }

@@ -4,7 +4,6 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using IdeviceIndex;
@@ -65,10 +64,9 @@ public sealed class IdeviceWebBatch3Tests
         try
         {
             var ct = TestContext.Current.CancellationToken;
-            var httpPort = GetFreeTcpPort();
-            var httpsPort = GetFreeTcpPort(excludePort: httpPort);
-            var start = await host.StartAsync(
-                new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: false, EnableRepo: true, EnableOta: false, EnableRemote: false),
+            var start = await TestBoundaryHelpers.StartKestrelWithRetryAsync(
+                host,
+                (httpPort, httpsPort) => new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: false, EnableRepo: true, EnableOta: false, EnableRemote: false),
                 "127.0.0.1",
                 ct);
             Assert.True(start.Ok, start.ErrorMessage);
@@ -171,10 +169,9 @@ public sealed class IdeviceWebBatch3Tests
         try
         {
             var ct = TestContext.Current.CancellationToken;
-            var httpPort = GetFreeTcpPort();
-            var httpsPort = GetFreeTcpPort(excludePort: httpPort);
-            var start = await host.StartAsync(
-                new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: false, EnableRepo: false, EnableOta: false, EnableRemote: true),
+            var start = await TestBoundaryHelpers.StartKestrelWithRetryAsync(
+                host,
+                (httpPort, httpsPort) => new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: false, EnableRepo: false, EnableOta: false, EnableRemote: true),
                 "127.0.0.1",
                 ct);
             Assert.True(start.Ok, start.ErrorMessage);
@@ -188,11 +185,17 @@ public sealed class IdeviceWebBatch3Tests
             Assert.Contains("/remote/app-101", listHtml);
 
             // Unauthenticated POST rejected.
-            var unauth = await client.PostAsync("/remote/download", new FormUrlEncodedContent(new Dictionary<string, string>
+            var origin = $"http://127.0.0.1:{start.HttpPort}";
+            using var unauthReq = new HttpRequestMessage(HttpMethod.Post, "/remote/download")
             {
-                ["entryId"] = "app-101",
-                ["csrf"] = "bad"
-            }), ct);
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["entryId"] = "app-101",
+                    ["csrf"] = "bad"
+                })
+            };
+            unauthReq.Headers.TryAddWithoutValidation("Origin", origin);
+            var unauth = await client.SendAsync(unauthReq, ct);
             Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
 
             // Fetch login CSRF token from detail login form and login via PIN.
@@ -201,12 +204,17 @@ public sealed class IdeviceWebBatch3Tests
             Assert.True(loginCsrfMatch.Success);
             var loginCsrf = WebUtility.HtmlDecode(loginCsrfMatch.Groups[1].Value);
 
-            var login = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var loginReq = new HttpRequestMessage(HttpMethod.Post, "/login")
             {
-                ["pin"] = security.CurrentPin,
-                ["csrf"] = loginCsrf,
-                ["returnUrl"] = "/remote/app-101"
-            }), ct);
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["pin"] = security.CurrentPin,
+                    ["csrf"] = loginCsrf,
+                    ["returnUrl"] = "/remote/app-101"
+                })
+            };
+            loginReq.Headers.TryAddWithoutValidation("Origin", origin);
+            var login = await client.SendAsync(loginReq, ct);
             Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
 
             var detailHtml = await client.GetStringAsync("/remote/app-101", ct);
@@ -215,19 +223,29 @@ public sealed class IdeviceWebBatch3Tests
             var csrf = WebUtility.HtmlDecode(csrfMatch.Groups[1].Value);
 
             // Bad CSRF rejected.
-            var badCsrf = await client.PostAsync("/remote/download", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var badCsrfReq = new HttpRequestMessage(HttpMethod.Post, "/remote/download")
             {
-                ["entryId"] = "app-101",
-                ["csrf"] = "forged"
-            }), ct);
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["entryId"] = "app-101",
+                    ["csrf"] = "forged"
+                })
+            };
+            badCsrfReq.Headers.TryAddWithoutValidation("Origin", origin);
+            var badCsrf = await client.SendAsync(badCsrfReq, ct);
             Assert.Equal(HttpStatusCode.Forbidden, badCsrf.StatusCode);
 
             // Valid CSRF triggers named pipe enqueue.
-            var okResp = await client.PostAsync("/remote/download", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var okReq = new HttpRequestMessage(HttpMethod.Post, "/remote/download")
             {
-                ["entryId"] = "app-101",
-                ["csrf"] = csrf
-            }), ct);
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["entryId"] = "app-101",
+                    ["csrf"] = csrf
+                })
+            };
+            okReq.Headers.TryAddWithoutValidation("Origin", origin);
+            var okResp = await client.SendAsync(okReq, ct);
             Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
             var okHtml = await okResp.Content.ReadAsStringAsync(ct);
             Assert.Contains("Queued on PC: Retro &lt;App&gt;", okHtml);
@@ -254,27 +272,6 @@ public sealed class IdeviceWebBatch3Tests
         public bool IsAria2Ready => true;
         public Task<WebPipeEnqueueResult> EnqueueByIdAsync(string entryId, CancellationToken ct) =>
             Task.FromResult(onEnqueue(entryId));
-    }
-
-    private static int GetFreeTcpPort(int? excludePort = null)
-    {
-        for (var i = 0; i < 64; i++)
-        {
-            var candidate = Random.Shared.Next(20_000, 39_000);
-            if (excludePort.HasValue && candidate == excludePort.Value)
-                continue;
-            try
-            {
-                using var listener = new TcpListener(IPAddress.Loopback, candidate);
-                listener.Start();
-                listener.Stop();
-                return candidate;
-            }
-            catch (SocketException)
-            {
-            }
-        }
-        throw new InvalidOperationException("Unable to allocate a free TCP port for test.");
     }
 
     private static void CreateTestArchiveDb(string dbPath, Action<SqliteConnection> seed)

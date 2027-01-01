@@ -51,6 +51,7 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{DynamicResource Theme_SettingsScrollPadding}">
                     <StackPanel>
                         <TextBlock Text="{x:Static res:Strings.Settings_Target_Header}" Style="{StaticResource FirstSectionTitle}" />
+                        <CheckBox x:Name="AutoTargetCheck" Content="{x:Static res:Strings.Settings_Target_AutoEnabled}" Margin="0,0,0,8" />
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="160" />
@@ -77,7 +78,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="{x:Static res:Strings.Settings_Target_IosVersion}" Style="{StaticResource RowLabel}" />
                             <TextBox x:Name="IosVersionBox" Grid.Column="1" TextChanged="OnTargetFieldTextChanged" />
-                            <TextBlock Grid.Column="3" Text="Build:" Style="{StaticResource RowLabel}" Margin="0,0,8,0" />
+                            <TextBlock Grid.Column="3" Text="{x:Static res:Strings.Settings_Target_BuildVersion}" Style="{StaticResource RowLabel}" Margin="0,0,8,0" />
                             <TextBox x:Name="BuildVersionBox" Grid.Column="4" TextChanged="OnTargetFieldTextChanged" />
                         </Grid>
                         <Grid Margin="0,0,0,8">
@@ -90,7 +91,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="{x:Static res:Strings.Settings_Target_CfVersion}" Style="{StaticResource RowLabel}" />
                             <TextBox x:Name="CfVersionBox" Grid.Column="1" TextChanged="OnTargetFieldTextChanged" />
-                            <TextBlock Grid.Column="3" Text="Darwin:" Style="{StaticResource RowLabel}" Margin="0,0,8,0" />
+                            <TextBlock Grid.Column="3" Text="{x:Static res:Strings.Settings_Target_KernelVersion}" Style="{StaticResource RowLabel}" Margin="0,0,8,0" />
                             <TextBox x:Name="KernelVersionBox" Grid.Column="4" TextChanged="OnTargetFieldTextChanged" />
                         </Grid>
                         <Grid Margin="0,0,0,8">
@@ -204,7 +205,25 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{DynamicResource Theme_SettingsScrollPadding}">
                     <StackPanel>
                         <TextBlock Text="{x:Static res:Strings.Settings_Library_Header}" Style="{StaticResource FirstSectionTitle}" />
-                        <CheckBox x:Name="MergeSameGroupsCheck" Content="{x:Static res:Strings.Settings_Library_MergeGroups}" Margin="0,0,0,12" />
+                        <CheckBox x:Name="MergeSameGroupsCheck" Content="{x:Static res:Strings.Settings_Library_MergeGroups}" Margin="0,0,0,6" />
+                        <CheckBox x:Name="ShowLowIntegrityWarningCheck" Content="{x:Static res:Strings.Settings_Library_ShowLowIntegrityWarning}" Margin="0,0,0,12" />
+
+                        <TextBlock Text="{x:Static res:Strings.Settings_Behavior_Header}" Style="{StaticResource SectionTitle}" />
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="180" />
+                                <ColumnDefinition Width="260" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{x:Static res:Strings.Settings_Behavior_DoubleClick}" Style="{StaticResource RowLabel}" />
+                            <ComboBox x:Name="BrowseDoubleClickCombo" Grid.Column="1">
+                                <ComboBoxItem Content="{x:Static res:Strings.Settings_Behavior_DoubleClick_DownloadDeps}" Tag="download_deps" />
+                                <ComboBoxItem Content="{x:Static res:Strings.Settings_Behavior_DoubleClick_PreviewClosure}" Tag="preview_closure" />
+                                <ComboBoxItem Content="{x:Static res:Strings.Settings_Behavior_DoubleClick_ShowDetail}" Tag="show_detail" />
+                            </ComboBox>
+                        </Grid>
+                        <CheckBox x:Name="DevicePushUiCacheCheck" Content="{x:Static res:Strings.Settings_Behavior_PushRunUiCache}" Margin="0,0,0,6" />
+                        <CheckBox x:Name="DevicePushAutoRestartCheck" Content="{x:Static res:Strings.Settings_Behavior_PushAutoRestart}" Margin="0,0,0,12" />
 
                         <TextBlock Text="{x:Static res:Strings.Settings_Library_PathsHeader}" Style="{StaticResource SectionTitle}" />
                         <Grid Margin="0,0,0,8">
@@ -249,29 +268,26 @@
                                 <ColumnDefinition Width="220" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="{x:Static res:Strings.Settings_Appearance_Style}" Style="{StaticResource RowLabel}" />
-                            <ComboBox x:Name="ThemeStyleCombo" Grid.Column="1" SelectionChanged="OnThemeStyleChanged">
-                                <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_StyleFluent}" Tag="fluent" />
-                                <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_StyleLegacy}" Tag="legacy" />
-                            </ComboBox>
-                        </Grid>
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="150" />
-                                <ColumnDefinition Width="220" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
                             <TextBlock Text="{x:Static res:Strings.Settings_Appearance_ColorMode}" Style="{StaticResource RowLabel}" />
-                            <ComboBox x:Name="ColorModeCombo" Grid.Column="1" SelectionChanged="OnColorModeChanged">
+                            <ComboBox x:Name="ColorModeCombo" Grid.Column="1">
                                 <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_ColorSystem}" Tag="system" />
                                 <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_ColorLight}" Tag="light" />
                                 <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_ColorDark}" Tag="dark" />
                             </ComboBox>
                         </Grid>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="100" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{x:Static res:Strings.Settings_Appearance_FontSize}" Style="{StaticResource RowLabel}" />
+                            <TextBox x:Name="FontSizeBox" Grid.Column="1" />
+                            <TextBlock Grid.Column="2" Text="{x:Static res:Strings.Settings_Appearance_FontSizeHint}"
+                                       Foreground="{DynamicResource Theme_TextSecondaryBrush}" FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0" />
+                        </Grid>
                         <CheckBox x:Name="MicaBackdropCheck" Content="{x:Static res:Strings.Settings_Appearance_Mica}" Margin="0,4,0,6" />
                         <CheckBox x:Name="ClickSpringCheck" Content="{x:Static res:Strings.Settings_Appearance_ClickSpring}" Margin="0,0,0,6" />
-                        <TextBlock x:Name="LegacyHintText" Text="{x:Static res:Strings.Settings_Appearance_LegacyHint}"
-                                   Foreground="{DynamicResource Theme_TextSecondaryBrush}" FontSize="11" Visibility="Collapsed" Margin="0,0,0,8" />
 
                         <TextBlock Text="{x:Static res:Strings.Settings_Appearance_LangHeader}" Style="{StaticResource SectionTitle}" />
                         <Grid Margin="0,0,0,4">
@@ -301,7 +317,7 @@
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
                             <Image x:Name="AboutIconImage" Width="48" Height="48" RenderOptions.BitmapScalingMode="HighQuality" />
                             <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="Legacy IPA Manager — CyDownload Refresh" FontSize="15" FontWeight="SemiBold" />
+                                <TextBlock Text="CyDownload" FontSize="15" FontWeight="SemiBold" />
                                 <TextBlock x:Name="AboutVersionText" Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="0,2,0,0" />
                             </StackPanel>
                         </StackPanel>

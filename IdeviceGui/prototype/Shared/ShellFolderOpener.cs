@@ -1,8 +1,6 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Security.Principal;
 using System.Text;
 
 namespace IdeviceShared;
@@ -11,18 +9,18 @@ internal readonly record struct ShellRevealResult(
     bool Ok,
     bool Selected,
     bool FolderOpened,
-    bool ElevatedFallbackUsed);
+    bool LowIntegrityBlocked = false,
+    bool SkippedBusy = false);
 
 /// <summary>
 /// Opens a folder or selects a file in Windows Explorer on a dedicated STA thread,
-/// suppressing native permission error popups via SEE_MASK_FLAG_NO_UI and falling back
-/// to an on-demand elevated helper launch only when non-elevated shell access fails.
+/// suppressing native permission error popups via SEE_MASK_FLAG_NO_UI.
+/// Never requests UAC elevation automatically.
 /// </summary>
 internal static class ShellFolderOpener
 {
     private const uint SeeMaskFlagNoUi = 0x00000400;
     private const int SwShowNormal = 1;
-    private const int ErrorCancelled = 1223;
     private static int _revealInFlight;
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
@@ -68,7 +66,7 @@ internal static class ShellFolderOpener
         public IntPtr hProcess;
     }
 
-    public static Task<ShellRevealResult> RevealAsync(string path, string elevatedSwitch)
+    public static Task<ShellRevealResult> RevealAsync(string path)
     {
         var tcs = new TaskCompletionSource<ShellRevealResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (string.IsNullOrWhiteSpace(path))
@@ -80,7 +78,7 @@ internal static class ShellFolderOpener
         // M7-6：防止用户连点触发并发 STA 线程堆叠
         if (Interlocked.CompareExchange(ref _revealInFlight, 1, 0) != 0)
         {
-            tcs.SetResult(default);
+            tcs.SetResult(new ShellRevealResult(false, false, false, LowIntegrityBlocked: false, SkippedBusy: true));
             return tcs.Task;
         }
 
@@ -90,25 +88,12 @@ internal static class ShellFolderOpener
             {
                 if (RevealDirect(path, out var selected, out var folderOpened))
                 {
-                    tcs.TrySetResult(new ShellRevealResult(true, selected, folderOpened, false));
+                    tcs.TrySetResult(new ShellRevealResult(true, selected, folderOpened));
                     return;
                 }
 
-#if IDEVICEINDEX
-                if (!global::IdeviceIndex.MsixRuntime.IsPackaged && !IsElevated() && TryRevealElevated(path, elevatedSwitch))
-#elif CYDOWNLOADREFRESH
-                if (!global::CyDownloadRefresh.Infrastructure.MsixRuntime.IsPackaged && !IsElevated() && TryRevealElevated(path, elevatedSwitch))
-#elif IDEVICEWEB
-                if (!global::IdeviceWeb.Infrastructure.MsixRuntime.IsPackaged && !IsElevated() && TryRevealElevated(path, elevatedSwitch))
-#else
-                if (!global::IdeviceGui.Services.MsixRuntime.IsPackaged && !IsElevated() && TryRevealElevated(path, elevatedSwitch))
-#endif
-                {
-                    tcs.TrySetResult(new ShellRevealResult(true, false, true, true));
-                    return;
-                }
-
-                tcs.TrySetResult(default);
+                // 永不自动请求 UAC（Verb="runas"）；若处于 Low Integrity 仅标记受限原因由 UI 提示用户。
+                tcs.TrySetResult(CreateFailureResult());
             }
             catch (Exception ex)
             {
@@ -124,6 +109,9 @@ internal static class ShellFolderOpener
         thread.Start();
         return tcs.Task;
     }
+
+    internal static ShellRevealResult CreateFailureResult(Func<bool>? isLowIntegrityProbe = null)
+        => new(false, false, false, LowIntegrityBlocked: (isLowIntegrityProbe ?? ProcessIntegrity.IsLowIntegrityProcess)());
 
     /// <summary>
     /// Must be invoked on an STA thread (either the dedicated STA worker or App.OnStartup).
@@ -211,75 +199,6 @@ internal static class ShellFolderOpener
             }
         }
         return false;
-    }
-
-    private static bool TryRevealElevated(string path, string elevatedSwitch)
-    {
-        var exe = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(exe) || string.IsNullOrWhiteSpace(elevatedSwitch))
-            return false;
-
-        string fullPath;
-        try { fullPath = Path.GetFullPath(path); }
-        catch (Exception) { return false; }
-
-        try
-        {
-            var psi = new ProcessStartInfo(exe)
-            {
-                UseShellExecute = true,
-                Verb = "runas",
-                WorkingDirectory = AppContext.BaseDirectory,
-                Arguments = BuildRevealArguments(elevatedSwitch, fullPath),
-            };
-            using var proc = Process.Start(psi);
-            if (proc is null) return false;
-            if (!proc.WaitForExit(5000))
-            {
-                try
-                {
-                    proc.Kill(entireProcessTree: true);
-                }
-                catch (Exception killEx)
-                {
-                    LogHelperKillFailure(killEx);
-                }
-                return false;
-            }
-            return proc.ExitCode == 0;
-        }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
-        {
-            return false;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
-
-    private static void LogHelperKillFailure(Exception ex)
-    {
-#if CYDOWNLOADREFRESH
-        global::CyDownloadRefresh.Infrastructure.CrashReporter.Write("ShellFolderOpener.KillElevated", ex);
-#elif IDEVICEINDEX || IDEVICEWEB
-        Trace.WriteLine($"[ShellFolderOpener] Failed to kill timed-out elevated helper: {ex.GetType().Name}: {ex.Message}");
-#else
-        global::IdeviceGui.Services.CrashReporter.Write("ShellFolderOpener.KillElevated", ex);
-#endif
-    }
-
-    internal static bool IsElevated()
-    {
-        try
-        {
-            using var identity = WindowsIdentity.GetCurrent();
-            return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
-        }
-        catch (Exception)
-        {
-            return false;
-        }
     }
 
     internal static string BuildRevealArguments(string switchName, string path)

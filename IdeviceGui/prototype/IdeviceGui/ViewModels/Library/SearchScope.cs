@@ -1,4 +1,5 @@
 using IdeviceGui.ViewModels;
+using IdeviceShared;
 
 namespace IdeviceGui.ViewModels.Library;
 
@@ -17,6 +18,7 @@ internal enum SearchField
     State,
     AppSize,
     FileSize,
+    PurchaserAccount,
 }
 
 /// <summary>匹配方式（2026-11-01 用户定：要给"精确匹配 / 前缀"这类开关）。</summary>
@@ -48,6 +50,7 @@ internal sealed class SearchScope : ObservableObject
     private bool _state;
     private bool _appSize;
     private bool _fileSize;
+    private bool _purchaserAccount;
 
     public bool IsName { get => _name; set => SetProperty(ref _name, value); }
     public bool IsBundleId { get => _bundleId; set => SetProperty(ref _bundleId, value); }
@@ -61,10 +64,12 @@ internal sealed class SearchScope : ObservableObject
     public bool IsState { get => _state; set => SetProperty(ref _state, value); }
     public bool IsAppSize { get => _appSize; set => SetProperty(ref _appSize, value); }
     public bool IsFileSize { get => _fileSize; set => SetProperty(ref _fileSize, value); }
+    public bool IsPurchaserAccount { get => _purchaserAccount; set => SetProperty(ref _purchaserAccount, value); }
 
-    /// <summary>一个字段都没勾 = 不按字段过滤（返回全部）。</summary>
+    /// <summary>一个字段都没勾（空范围）——按用户拍板口径 A，搜索时回退为匹配全部可搜字段。</summary>
     public bool IsEmpty => !(_name || _bundleId || _fileName || _version || _minOs ||
-                             _deviceFamily || _origin || _arch || _filePath || _state || _appSize || _fileSize);
+                             _deviceFamily || _origin || _arch || _filePath || _state ||
+                             _appSize || _fileSize || _purchaserAccount);
 
     public IEnumerable<SearchField> Fields
     {
@@ -82,6 +87,7 @@ internal sealed class SearchScope : ObservableObject
             if (_state) yield return SearchField.State;
             if (_appSize) yield return SearchField.AppSize;
             if (_fileSize) yield return SearchField.FileSize;
+            if (_purchaserAccount) yield return SearchField.PurchaserAccount;
         }
     }
 
@@ -99,6 +105,7 @@ internal sealed class SearchScope : ObservableObject
         SearchField.State => _state,
         SearchField.AppSize => _appSize,
         SearchField.FileSize => _fileSize,
+        SearchField.PurchaserAccount => _purchaserAccount,
         _ => false,
     };
 
@@ -118,6 +125,7 @@ internal sealed class SearchScope : ObservableObject
             case SearchField.State: IsState = value; break;
             case SearchField.AppSize: IsAppSize = value; break;
             case SearchField.FileSize: IsFileSize = value; break;
+            case SearchField.PurchaserAccount: IsPurchaserAccount = value; break;
             default: throw new ArgumentOutOfRangeException(nameof(field), field, null);
         }
     }
@@ -138,6 +146,7 @@ internal sealed class SearchScope : ObservableObject
         _state = source.IsState;
         _appSize = source.IsAppSize;
         _fileSize = source.IsFileSize;
+        _purchaserAccount = source.IsPurchaserAccount;
 
         OnPropertyChanged(nameof(IsName));
         OnPropertyChanged(nameof(IsBundleId));
@@ -151,6 +160,7 @@ internal sealed class SearchScope : ObservableObject
         OnPropertyChanged(nameof(IsState));
         OnPropertyChanged(nameof(IsAppSize));
         OnPropertyChanged(nameof(IsFileSize));
+        OnPropertyChanged(nameof(IsPurchaserAccount));
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(Fields));
     }
@@ -170,6 +180,7 @@ internal sealed class SearchScope : ObservableObject
         SearchField.State => "state",
         SearchField.AppSize => "appSize",
         SearchField.FileSize => "fileSize",
+        SearchField.PurchaserAccount => "purchaserAccount",
         _ => field.ToString().ToLowerInvariant(),
     };
 
@@ -214,17 +225,14 @@ internal sealed class SearchScope : ObservableObject
     }
 }
 
-/// <summary>单字段匹配：包含 / 前缀 / 精确（都不分大小写）。</summary>
+/// <summary>单字段匹配：包含 / 前缀 / 精确（委托共享层 <see cref="TextSearchMatcher"/>）。</summary>
 internal static class SearchMatch
 {
     public static bool IsMatch(string? text, string query, SearchMatchMode mode)
-    {
-        if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(query)) return false;
-        return mode switch
+        => TextSearchMatcher.Matches(text, query, mode switch
         {
-            SearchMatchMode.Exact => string.Equals(text, query, StringComparison.OrdinalIgnoreCase),
-            SearchMatchMode.Prefix => text.StartsWith(query, StringComparison.OrdinalIgnoreCase),
-            _ => text.Contains(query, StringComparison.OrdinalIgnoreCase),
-        };
-    }
+            SearchMatchMode.Exact => TextSearchMatchMode.Exact,
+            SearchMatchMode.Prefix => TextSearchMatchMode.Prefix,
+            _ => TextSearchMatchMode.Contains,
+        });
 }

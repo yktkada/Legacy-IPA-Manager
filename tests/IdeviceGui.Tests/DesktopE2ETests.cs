@@ -95,8 +95,8 @@ public sealed class DesktopE2ETests
                 await Task.Delay(200, ct);
             }
 
-            // Capture Fluent Dark, verify persistence in isolated DB & UIA state, then switch to Legacy Light.
-            await SwitchIdeviceGuiThemeAsync(host, fluent: true, dark: true);
+            // Capture Fluent Dark, verify persistence in isolated DB & UIA state, then switch to Fluent Light.
+            await SwitchIdeviceGuiThemeAsync(host, dark: true);
             await Task.Delay(350, ct);
             AssertGuiThemeInDatabase(Path.Combine(dataDir, "library.db"), expectedStyle: "fluent", expectedColorMode: "dark");
 
@@ -104,12 +104,12 @@ public sealed class DesktopE2ETests
             var darkStats = WindowCaptureHelper.CaptureToPng(host.Hwnd, darkShotPath);
             Assert.True(darkStats.Width >= 800 && darkStats.Height >= 500, $"Unexpected dark capture size {darkStats.Width}x{darkStats.Height}");
 
-            // Live switch to Legacy Light and verify persisted theme & UIA state.
-            await SwitchIdeviceGuiThemeAsync(host, fluent: false, dark: false);
+            // Live switch to Fluent Light and verify persisted theme & UIA state.
+            await SwitchIdeviceGuiThemeAsync(host, dark: false);
             await Task.Delay(350, ct);
-            AssertGuiThemeInDatabase(Path.Combine(dataDir, "library.db"), expectedStyle: "legacy", expectedColorMode: "dark");
+            AssertGuiThemeInDatabase(Path.Combine(dataDir, "library.db"), expectedStyle: "fluent", expectedColorMode: "light");
 
-            var lightShotPath = Path.Combine(verifyDir, "e2e-idevicegui-legacy-light.png");
+            var lightShotPath = Path.Combine(verifyDir, "e2e-idevicegui-fluent-light.png");
             var lightStats = WindowCaptureHelper.CaptureToPng(host.Hwnd, lightShotPath);
             Assert.True(lightStats.Width >= 800 && lightStats.Height >= 500, $"Unexpected light capture size {lightStats.Width}x{lightStats.Height}");
             if (WindowCaptureHelper.HasDesktopScanout(host.Hwnd))
@@ -185,7 +185,7 @@ public sealed class DesktopE2ETests
             DesktopInputDriver.TrySelectDataItem(host.Hwnd, row);
 
             // Switch live theme to Fluent Dark, capture & verify isolated indexer.json.
-            await SwitchIdeviceIndexThemeAsync(host, fluent: true, dark: true);
+            await SwitchIdeviceIndexThemeAsync(host, dark: true);
             await Task.Delay(350, ct);
             var settingsJson = Path.Combine(dataDir, "indexer.json");
             Assert.True(File.Exists(settingsJson), $"Expected isolated indexer.json under {dataDir}");
@@ -195,12 +195,12 @@ public sealed class DesktopE2ETests
             var darkStats = WindowCaptureHelper.CaptureToPng(host.Hwnd, darkShotPath);
             Assert.True(darkStats.Width >= 800 && darkStats.Height >= 500, $"Unexpected dark capture size {darkStats.Width}x{darkStats.Height}");
 
-            // Switch live theme to Legacy Light, verify persisted config & capture.
-            await SwitchIdeviceIndexThemeAsync(host, fluent: false, dark: false);
+            // Switch live theme to Fluent Light, verify persisted config & capture.
+            await SwitchIdeviceIndexThemeAsync(host, dark: false);
             await Task.Delay(350, ct);
-            AssertIndexThemeInJson(settingsJson, expectedStyle: "legacy", expectedColorMode: "dark");
+            AssertIndexThemeInJson(settingsJson, expectedStyle: "fluent", expectedColorMode: "light");
 
-            var lightShotPath = Path.Combine(verifyDir, "e2e-ideviceindex-legacy-light.png");
+            var lightShotPath = Path.Combine(verifyDir, "e2e-ideviceindex-fluent-light.png");
             var lightStats = WindowCaptureHelper.CaptureToPng(host.Hwnd, lightShotPath);
             Assert.True(lightStats.Width >= 800 && lightStats.Height >= 500, $"Unexpected light capture size {lightStats.Width}x{lightStats.Height}");
             if (WindowCaptureHelper.HasDesktopScanout(host.Hwnd))
@@ -272,7 +272,7 @@ public sealed class DesktopE2ETests
         }
     }
 
-    private static async Task SwitchIdeviceGuiThemeAsync(OutOfProcessAppHost host, bool fluent, bool dark)
+    private static async Task SwitchIdeviceGuiThemeAsync(OutOfProcessAppHost host, bool dark)
     {
         var settingsBtn = WaitUntil(
             () => FindByAutomationId(host.RootElement, "SettingsButton"),
@@ -292,20 +292,11 @@ public sealed class DesktopE2ETests
         DesktopInputDriver.SelectTabItem(settingsWin.Hwnd, appearanceTab);
         await Task.Delay(150);
 
-        var styleCombo = WaitUntil(
-            () => FindByAutomationId(settingsWin.RootElement, "SettingsThemeStyleCombo"),
+        var colorCombo = WaitUntil(
+            () => FindByAutomationId(settingsWin.RootElement, "SettingsColorModeCombo"),
             TimeSpan.FromSeconds(5),
-            "SettingsThemeStyleCombo not found");
-        await DesktopInputDriver.SelectComboItemByIndexAsync(settingsWin.Hwnd, styleCombo, fluent ? 0 : 1);
-
-        if (fluent)
-        {
-            var colorCombo = WaitUntil(
-                () => FindByAutomationId(settingsWin.RootElement, "SettingsColorModeCombo"),
-                TimeSpan.FromSeconds(5),
-                "SettingsColorModeCombo not found");
-            await DesktopInputDriver.SelectComboItemByIndexAsync(settingsWin.Hwnd, colorCombo, dark ? 2 : 1);
-        }
+            "SettingsColorModeCombo not found");
+        await DesktopInputDriver.SelectComboItemByIndexAsync(settingsWin.Hwnd, colorCombo, dark ? 2 : 1);
 
         var okBtn = WaitUntil(
             () => FindByAutomationId(settingsWin.RootElement, "OkButton"),
@@ -319,7 +310,7 @@ public sealed class DesktopE2ETests
             "IdeviceGui SettingsWindow did not close after clicking OK");
     }
 
-    private static async Task SwitchIdeviceIndexThemeAsync(OutOfProcessAppHost host, bool fluent, bool dark)
+    private static async Task SwitchIdeviceIndexThemeAsync(OutOfProcessAppHost host, bool dark)
     {
         var settingsBtn = WaitUntil(
             () => FindByAutomationId(host.RootElement, "SettingsButton"),
@@ -341,20 +332,11 @@ public sealed class DesktopE2ETests
         DesktopInputDriver.SelectTabItem(settingsWin.Hwnd, tabs[1]); // 0=General, 1=Appearance
         await Task.Delay(150);
 
-        var styleCombo = WaitUntil(
-            () => FindByAutomationId(settingsWin.RootElement, "ThemeStyleCombo"),
+        var colorCombo = WaitUntil(
+            () => FindByAutomationId(settingsWin.RootElement, "ColorModeCombo"),
             TimeSpan.FromSeconds(5),
-            "ThemeStyleCombo not found in IdeviceIndex SettingsWindow");
-        await DesktopInputDriver.SelectComboItemByIndexAsync(settingsWin.Hwnd, styleCombo, fluent ? 0 : 1);
-
-        if (fluent)
-        {
-            var colorCombo = WaitUntil(
-                () => FindByAutomationId(settingsWin.RootElement, "ColorModeCombo"),
-                TimeSpan.FromSeconds(5),
-                "ColorModeCombo not found in IdeviceIndex SettingsWindow");
-            await DesktopInputDriver.SelectComboItemByIndexAsync(settingsWin.Hwnd, colorCombo, dark ? 2 : 1);
-        }
+            "ColorModeCombo not found in IdeviceIndex SettingsWindow");
+        await DesktopInputDriver.SelectComboItemByIndexAsync(settingsWin.Hwnd, colorCombo, dark ? 2 : 1);
 
         var okBtn = WaitUntil(
             () => FindByAutomationId(settingsWin.RootElement, "OkButton"),

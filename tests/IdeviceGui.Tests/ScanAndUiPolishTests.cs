@@ -13,6 +13,7 @@ using IdeviceGui.ViewModels;
 using IdeviceGui.ViewModels.Library;
 using IdeviceGui.Views;
 using Xunit;
+using IdeviceShared;
 
 namespace IdeviceGui.Tests;
 
@@ -343,7 +344,12 @@ public sealed class ScanAndUiPolishTests
         Assert.Equal("#FF26282E", Hex(darkResources[IdeviceGui.Views.AppTheme.WindowCanvasBrushKey]));
         Assert.Equal("#FF30333A", Hex(darkResources[IdeviceGui.Views.AppTheme.SurfaceCardBrushKey]));
         Assert.Equal("#FFD2D5DC", Hex(darkResources[IdeviceGui.Views.AppTheme.TextPrimaryBrushKey]));
-        Assert.Equal("#FF464D5B", Hex(darkResources[IdeviceGui.Views.AppTheme.SelectedRowBrushKey]));
+        Assert.Equal("#FF4B4F57", Hex(darkResources[IdeviceGui.Views.AppTheme.SelectedRowBrushKey]));
+        Assert.Equal("#28000000", Hex(darkResources[IdeviceGui.Views.AppTheme.ControlPressedBrushKey]));
+        Assert.Equal("#10FFFFFF", Hex(darkResources[IdeviceGui.Views.AppTheme.GridRowHoverBrushKey]));
+        Assert.Equal("#10FFFFFF", Hex(darkResources[IdeviceGui.Views.AppTheme.MenuItemHoverBrushKey]));
+        Assert.True(((System.Windows.Media.SolidColorBrush)darkResources[IdeviceGui.Views.AppTheme.JumpBarHoverBrushKey]).Color.A < 255);
+        Assert.True(((System.Windows.Media.SolidColorBrush)darkResources[IdeviceGui.Views.AppTheme.JumpBarPressedBrushKey]).Color.A < 255);
         Assert.Equal("#FF314B66", Hex(darkResources[IdeviceGui.Views.AppTheme.ArmedRowBrushKey]));
         Assert.Equal("#FF3A3C42", Hex(darkResources[IdeviceGui.Views.AppTheme.PausedRowBrushKey]));
         Assert.NotEqual(
@@ -355,12 +361,13 @@ public sealed class ScanAndUiPolishTests
         Assert.Equal("#FFECEFF4", Hex(lightResources[IdeviceGui.Views.AppTheme.WindowCanvasBrushKey]));
         Assert.Equal("#FFF2F4F8", Hex(lightResources[IdeviceGui.Views.AppTheme.SurfaceSubtleBrushKey]));
         Assert.Equal("#FFF8F9FB", Hex(lightResources[IdeviceGui.Views.AppTheme.SurfaceCardBrushKey]));
-        Assert.Equal("#FFE1E5EE", Hex(lightResources[IdeviceGui.Views.AppTheme.SelectedRowBrushKey]));
+        Assert.Equal("#FFDDDFE4", Hex(lightResources[IdeviceGui.Views.AppTheme.SelectedRowBrushKey]));
+        Assert.Equal("#1C000000", Hex(lightResources[IdeviceGui.Views.AppTheme.ControlPressedBrushKey]));
+        Assert.Equal("#0C000000", Hex(lightResources[IdeviceGui.Views.AppTheme.GridRowHoverBrushKey]));
+        Assert.Equal("#0C000000", Hex(lightResources[IdeviceGui.Views.AppTheme.MenuItemHoverBrushKey]));
+        Assert.True(((System.Windows.Media.SolidColorBrush)lightResources[IdeviceGui.Views.AppTheme.JumpBarHoverBrushKey]).Color.A < 255);
+        Assert.True(((System.Windows.Media.SolidColorBrush)lightResources[IdeviceGui.Views.AppTheme.JumpBarPressedBrushKey]).Color.A < 255);
         Assert.Equal("#FF1E2229", Hex(lightResources[IdeviceGui.Views.AppTheme.TextPrimaryBrushKey]));
-
-        var legacyResources = new System.Windows.ResourceDictionary();
-        IdeviceGui.Views.AppTheme.ApplySemanticBrushes(legacyResources, isDark: false, isFluent: false);
-        Assert.Equal("#FFFFFFFF", Hex(legacyResources[IdeviceGui.Views.AppTheme.SurfaceCardBrushKey]));
     }
 
     [Fact]
@@ -411,8 +418,19 @@ public sealed class ScanAndUiPolishTests
                         Assert.Equal(guiVm.LibraryRowHeight, iconCol.Width.DisplayValue);
                         var minOsCol = guiMain.LibraryGrid.Columns.First(c => Equals(c.Header, "iOS"));
                         Assert.NotNull(minOsCol);
-                        var devIconCol = guiMain.DeviceAppsGrid.Columns[0];
+                        // P1-02：DeviceAppsGrid 启动期懒创建，首次切到设备应用模式时才实例化并挂载。
+                        Assert.Null(guiMain.DeviceAppsGrid);
+                        Assert.Null(guiMain.FindName("DeviceAppsGrid"));
+                        var deviceAppsModeBtn = Assert.IsType<System.Windows.Controls.Button>(guiMain.FindName("DeviceAppsModeButton"));
+                        deviceAppsModeBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        guiMain.UpdateLayout();
+                        Assert.NotNull(guiMain.DeviceAppsGrid);
+                        Assert.Same(guiMain.DeviceAppsGrid, guiMain.FindName("DeviceAppsGrid"));
+                        var devIconCol = guiMain.DeviceAppsGrid!.Columns[1];
                         Assert.Equal(guiMain.DeviceAppsGrid.RowHeight, devIconCol.Width.DisplayValue);
+                        Assert.Equal(9, guiMain.DeviceAppsGrid.Columns.Count);
+                        var libraryModeBtn = Assert.IsType<System.Windows.Controls.Button>(guiMain.FindName("LibraryModeButton"));
+                        libraryModeBtn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
                         Assert.Equal(new System.Windows.CornerRadius(6), guiMain.TryFindResource("Theme_ControlCornerRadius"));
                         Assert.Equal(new System.Windows.CornerRadius(6), guiMain.TryFindResource(IdeviceGui.Views.AppTheme.JumpBarCornerRadiusKey));
@@ -420,11 +438,12 @@ public sealed class ScanAndUiPolishTests
                         Assert.Equal(new System.Windows.CornerRadius(6), guiMain.JumpBar.CornerRadius);
                         Assert.Equal(new System.Windows.Thickness(1), guiMain.JumpBar.BorderThickness);
                         Assert.True(double.IsNaN(guiMain.AdvancedFilterButton.Width));
-                        Assert.Null(guiMain.RefreshDevicesButton.Content);
+                        Assert.Null(guiMain.DeviceTabs.RefreshButton.Content);
                         Assert.Equal(System.Windows.Visibility.Collapsed, guiMain.DeviceAppsBatchUninstallButton.Visibility);
-                        Assert.Equal(96, guiMain.LibrarySearchBorder.MinWidth);
+                        Assert.Equal(82, guiMain.LibrarySearchBorder.MinWidth);
                         Assert.Equal(160, guiMain.LibrarySearchBorder.MaxWidth);
-                        Assert.Equal(3, guiMain.BundleModeCombo.Items.Count);
+                        Assert.Null(guiMain.FindName("CompatFilterCombo"));
+                        Assert.Null(guiMain.FindName("BundleModeCombo"));
                         Assert.IsType<IdeviceGui.Views.ResponsiveToolbarWrapPanel>(guiMain.LibraryToolbar);
                         Assert.Equal(26, guiMain.AdvancedFilterToggle.Width);
                         Assert.Equal(26, guiMain.AdvancedFilterToggle.Height);
@@ -511,7 +530,9 @@ public sealed class ScanAndUiPolishTests
                         Assert.True(double.IsNaN(idxMain.AdvancedFilterButton.Width));
                         Assert.Equal(96, idxMain.SearchBorder.MinWidth);
                         Assert.Equal(160, idxMain.SearchBorder.MaxWidth);
-                        Assert.Equal(3, idxMain.BundleModeCombo.Items.Count);
+                        var idxQuickMenu = idxMain.BuildQuickFilterMenu();
+                        var idxBundleSub = idxQuickMenu.Items.OfType<System.Windows.Controls.MenuItem>().First(m => Equals(m.Tag, "B"));
+                        Assert.Equal(3, idxBundleSub.Items.OfType<System.Windows.Controls.MenuItem>().Count());
                         Assert.IsType<IdeviceIndex.ResponsiveToolbarWrapPanel>(idxMain.ToolbarWrapPanel);
                         Assert.Equal(26, idxMain.AdvancedFilterToggle.Width);
                         Assert.Equal(26, idxMain.AdvancedFilterToggle.Height);
@@ -601,8 +622,11 @@ public sealed class ScanAndUiPolishTests
             Version = "4.0",
             Build = "8A293",
         };
-        Assert.Equal("iPhone 4 · 4.0", info.TabShortName);
+        Assert.Equal("iPhone 4 · 4.0 · --GB", info.TabShortName);
         Assert.Equal("iPhone 4 · MyPhone · 4.0(8A293)", info.QueueDisplayName);
+
+        info.SetCachedTotalBytes(32L * 1024 * 1024 * 1024);
+        Assert.Equal("iPhone 4 · 4.0 · 32GB", info.TabShortName);
 
         info.SetSpace(new IdeviceGui.Services.DiskUsage(Ok: true, TotalBytes: 16L * 1024 * 1024 * 1024, FreeBytes: 4L * 1024 * 1024 * 1024));
         Assert.Equal("iPhone 4 · 4.0 · 16GB", info.TabShortName);
@@ -727,20 +751,20 @@ public sealed class ScanAndUiPolishTests
         var settingsPath = ws.Full("indexer.json");
 
         // Fresh default is Adjacent in both apps
-        Assert.Equal(IdeviceIndex.IndexBundleDisplayMode.Adjacent, IdeviceIndex.IndexerSettings.LoadBundleDisplayMode(settingsPath));
+        Assert.Equal(IdeviceIndex.IndexBundleDisplayMode.Adjacent, IdeviceIndex.IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).BundleDisplayMode);
         Assert.Equal(IdeviceGui.ViewModels.Library.LibraryBundleDisplayMode.Adjacent, new IdeviceGui.ViewModels.Library.LibraryView().BundleMode);
         Assert.Equal(IdeviceGui.ViewModels.Library.LibraryBundleDisplayMode.Adjacent, new SettingsDraft().BundleDisplayMode);
         Assert.Equal(IdeviceGui.ViewModels.Library.LibraryBundleDisplayMode.Adjacent, MainViewModel.ParseBundleMode(null));
 
         // Legacy boolean & string fallback
         System.IO.File.WriteAllText(settingsPath, """{"List.MergeSameBundle": true}""");
-        Assert.Equal(IdeviceIndex.IndexBundleDisplayMode.Collapsed, IdeviceIndex.IndexerSettings.LoadBundleDisplayMode(settingsPath));
+        Assert.Equal(IdeviceIndex.IndexBundleDisplayMode.Collapsed, IdeviceIndex.IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).BundleDisplayMode);
         System.IO.File.WriteAllText(settingsPath, """{"List.MergeSameBundle": false}""");
-        Assert.Equal(IdeviceIndex.IndexBundleDisplayMode.Off, IdeviceIndex.IndexerSettings.LoadBundleDisplayMode(settingsPath));
+        Assert.Equal(IdeviceIndex.IndexBundleDisplayMode.Off, IdeviceIndex.IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).BundleDisplayMode);
 
         // 3-state roundtrip
         IdeviceIndex.IndexerSettings.SaveBundleDisplayMode(IdeviceIndex.IndexBundleDisplayMode.Adjacent, settingsPath);
-        Assert.Equal(IdeviceIndex.IndexBundleDisplayMode.Adjacent, IdeviceIndex.IndexerSettings.LoadBundleDisplayMode(settingsPath));
+        Assert.Equal(IdeviceIndex.IndexBundleDisplayMode.Adjacent, IdeviceIndex.IndexerSettings.LoadStartupSnapshot(settingsPath, ws.Root).BundleDisplayMode);
 
         // Adjacent expansion in IndexDatabase
         var dbPath = ws.Full("idx.db");
@@ -881,7 +905,8 @@ public sealed class ScanAndUiPolishTests
                         Assert.True(aboutBmp.PixelWidth >= 64, $"Expected >=64px large icon frame, got {aboutBmp.PixelWidth}");
 
                         // 验证 RadioButton 悬停/选中动画与 ProgressBar Fluent 胶囊风格已补齐
-                        var rbStyle = Assert.IsType<System.Windows.Style>(guiWin.FindResource(typeof(System.Windows.Controls.RadioButton)));
+                        // P1-01：RadioButton / DialogCardStyle 已移入延迟主题字典，由设置窗口构造时按需合并到其资源链。
+                        var rbStyle = Assert.IsType<System.Windows.Style>(settingsWin.FindResource(typeof(System.Windows.Controls.RadioButton)));
                         var rbTemplate = Assert.IsType<System.Windows.Controls.ControlTemplate>(
                             rbStyle.Setters.OfType<System.Windows.Setter>().First(s => s.Property == System.Windows.Controls.Control.TemplateProperty).Value);
                         Assert.Contains(rbTemplate.Triggers.OfType<System.Windows.Trigger>(),
@@ -891,7 +916,7 @@ public sealed class ScanAndUiPolishTests
                         var pbTemplate = Assert.IsType<System.Windows.Controls.ControlTemplate>(
                             pbStyle.Setters.OfType<System.Windows.Setter>().First(s => s.Property == System.Windows.Controls.Control.TemplateProperty).Value);
                         Assert.NotNull(pbTemplate);
-                        Assert.IsType<System.Windows.Style>(guiWin.FindResource("Theme_DialogCardStyle"));
+                        Assert.IsType<System.Windows.Style>(settingsWin.FindResource("Theme_DialogCardStyle"));
 
                         // 验证 IdeviceIndex 设置窗大图标同样从 app.ico 解码 >=64px 帧且边距统一
                         var idxSettings = new IdeviceIndex.SettingsWindow
@@ -1050,6 +1075,10 @@ public sealed class ScanAndUiPolishTests
                     var guiVm = (MainViewModel)guiWin.DataContext;
                     guiWin.Show();
                     guiWin.UpdateLayout();
+                    // P1-02：DeviceAppsGrid 懒创建——先切到设备应用模式再检查网格属性。
+                    var guiDeviceModeBtn = Assert.IsType<Button>(guiWin.FindName("DeviceAppsModeButton"));
+                    guiDeviceModeBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.NotNull(guiWin.DeviceAppsGrid);
                     var settingsWin = new SettingsWindow(guiVm, guiWin)
                     {
                         Left = -32000,
@@ -1073,15 +1102,27 @@ public sealed class ScanAndUiPolishTests
                     };
                     try
                     {
-                        // 1. 主程序与 Index 列表全部隐藏横向滚动条，且网格保持 Item 按项滚动与列虚拟化
+                        // 1. 主程序资料库与设备应用网格默认 Auto（受 ShowHorizontalScrollBar 控制），其余列表隐藏横向滚动条，且网格保持 Item 按项滚动与列虚拟化
+                        Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetHorizontalScrollBarVisibility(guiWin.LibraryGrid));
+                        Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetHorizontalScrollBarVisibility(guiWin.DeviceAppsGrid));
+                        var offDraft = guiVm.CaptureSettings();
+                        offDraft.ShowHorizontalScrollBar = false;
+                        guiVm.ApplySettings(offDraft, persist: false);
                         Assert.Equal(ScrollBarVisibility.Hidden, ScrollViewer.GetHorizontalScrollBarVisibility(guiWin.LibraryGrid));
                         Assert.Equal(ScrollBarVisibility.Hidden, ScrollViewer.GetHorizontalScrollBarVisibility(guiWin.DeviceAppsGrid));
+                        var onDraft = guiVm.CaptureSettings();
+                        onDraft.ShowHorizontalScrollBar = true;
+                        guiVm.ApplySettings(onDraft, persist: false);
+                        Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetHorizontalScrollBarVisibility(guiWin.LibraryGrid));
+                        Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetHorizontalScrollBarVisibility(guiWin.DeviceAppsGrid));
                         Assert.Equal(ScrollBarVisibility.Hidden, ScrollViewer.GetHorizontalScrollBarVisibility(guiWin.LogList));
                         Assert.Equal(ScrollBarVisibility.Hidden, ScrollViewer.GetHorizontalScrollBarVisibility(guiWin.QueueList));
                         Assert.Equal(ScrollUnit.Item, VirtualizingPanel.GetScrollUnit(guiWin.LibraryGrid));
                         Assert.True(guiWin.LibraryGrid.EnableColumnVirtualization);
                         Assert.Equal(ScrollUnit.Item, VirtualizingPanel.GetScrollUnit(guiWin.DeviceAppsGrid));
                         Assert.True(guiWin.DeviceAppsGrid.EnableColumnVirtualization);
+                        var guiLibraryModeBtn = Assert.IsType<Button>(guiWin.FindName("LibraryModeButton"));
+                        guiLibraryModeBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         var guiThemeAsm = typeof(MainWindow).Assembly;
                         var idxThemeAsm = typeof(IdeviceIndex.MainWindow).Assembly;
                         Assert.True(GetAttachedThemeValue<bool>(guiWin.LibraryGrid, guiThemeAsm, "SmartWheelScrollingProperty"));
@@ -1089,7 +1130,8 @@ public sealed class ScanAndUiPolishTests
 
                         idxMain.ApplyTemplate();
                         idxMain.UpdateLayout();
-                        Assert.Equal(ScrollBarVisibility.Hidden, ScrollViewer.GetHorizontalScrollBarVisibility(idxMain.ResultsGrid));
+                        Assert.Equal(ScrollBarVisibility.Auto, ScrollViewer.GetHorizontalScrollBarVisibility(idxMain.ResultsGrid));
+                        Assert.Equal(new Thickness(1), idxMain.ResultsGrid.BorderThickness);
                         Assert.Equal(ScrollUnit.Item, VirtualizingPanel.GetScrollUnit(idxMain.ResultsGrid));
                         Assert.True(idxMain.ResultsGrid.EnableColumnVirtualization);
                         Assert.True(GetAttachedThemeValue<bool>(idxMain.ResultsGrid, idxThemeAsm, "SmartWheelScrollingProperty"));
@@ -1224,37 +1266,26 @@ public sealed class ScanAndUiPolishTests
                     win.Show();
                     PumpUntil(() => win.ResultsGrid.Items.OfType<IdeviceIndex.IndexRow>().Any(r => r.Id == "pkg-nodesc"));
 
-                    // 1. 设备直接做进下拉框首项、SearchBox 统一 12pt
-                    var allItem = Assert.IsType<ComboBoxItem>(win.DeviceFilter.Items[0]);
-                    Assert.Equal(IdeviceIndex.Resources.Strings.Filter_Device_MergedAll, allItem.Content);
+                    // 1. 设备/iOS 已收入主程序同款快捷筛选菜单、SearchBox 统一 12pt
+                    var quickMenu = win.BuildQuickFilterMenu();
+                    var deviceSub = quickMenu.Items.OfType<MenuItem>().First(m => Equals(m.Tag, "D"));
+                    var allItem = Assert.IsType<MenuItem>(deviceSub.Items[0]);
+                    Assert.Equal(IdeviceIndex.Resources.Strings.Filter_Device_MergedAll, allItem.Header);
                     Assert.Equal("设备: 全部", IdeviceIndex.Resources.Strings.Filter_Device_MergedAll);
                     Assert.Equal(12, win.SearchBox.FontSize);
                     Assert.Equal(12, win.SearchPlaceholder.FontSize);
 
-                    // 2. iOS 一体圆角框、固定宽度能完整显示 26.7.10，未输入显示灰字"版本"
+                    // 2. iOS 比较符 + 输入框已收入快捷筛选菜单（Tag="O"）
                     Assert.Equal("iOS", IdeviceIndex.Resources.Strings.Toolbar_MinIos);
-                    Assert.Equal("版本", win.MinOsPlaceholder.Text);
-                    Assert.Equal(Visibility.Visible, win.MinOsPlaceholder.Visibility);
-                    Assert.True(IsVisualDescendantOf(win.MinOsBorder, win.MinOsOpCombo));
-                    Assert.True(IsVisualDescendantOf(win.MinOsBorder, win.MinOsBox));
-                    Assert.True(IsVisualDescendantOf(win.MinOsBorder, win.MinOsDropdownButton));
-
-                    win.MinOsBox.Text = "26.7.10";
-                    win.UpdateLayout();
-                    Assert.Equal(Visibility.Collapsed, win.MinOsPlaceholder.Visibility);
-                    var formatted = new FormattedText(
-                        "26.7.10",
-                        CultureInfo.CurrentUICulture,
-                        FlowDirection.LeftToRight,
-                        new Typeface(win.MinOsBox.FontFamily, win.MinOsBox.FontStyle, win.MinOsBox.FontWeight, win.MinOsBox.FontStretch),
-                        win.MinOsBox.FontSize,
-                        Brushes.Black,
-                        VisualTreeHelper.GetDpi(win.MinOsBox).PixelsPerDip);
-                    Assert.True(win.MinOsBox.ActualWidth >= formatted.Width + 2,
-                        $"Expected MinOsBox width ({win.MinOsBox.ActualWidth}) >= 26.7.10 text width ({formatted.Width})");
-                    win.MinOsBox.Text = "";
-                    win.UpdateLayout();
-                    Assert.Equal(Visibility.Visible, win.MinOsPlaceholder.Visibility);
+                    var minOsSub = quickMenu.Items.OfType<MenuItem>().First(m => Equals(m.Tag, "O"));
+                    Assert.Equal("iOS", minOsSub.Header);
+                    var inputItem = Assert.IsType<MenuItem>(minOsSub.Items[0]);
+                    var inputRow = Assert.IsType<StackPanel>(inputItem.Header);
+                    var opCombo = Assert.IsType<ComboBox>(inputRow.Children[0]);
+                    Assert.Equal(5, opCombo.Items.Count);
+                    var minOsBox = Assert.IsType<TextBox>(inputRow.Children[1]);
+                    minOsBox.Text = "26.7.10";
+                    Assert.Equal("26.7.10", minOsBox.Text);
 
                     // 3. 未选中任何行时右下角详情整体折叠，不留空壳或提示行
                     Assert.Null(win.ResultsGrid.SelectedItem);
@@ -1417,16 +1448,18 @@ public sealed class ScanAndUiPolishTests
                     Assert.Empty(unhandledErrors);
                     var pathCol = Assert.IsType<DataGridTextColumn>(
                         guiWin.LibraryGrid.Columns.First(c => Equals(c.SortMemberPath, LibraryColumns.FilePath)));
-                    var setter = pathCol.ElementStyle!.Setters.OfType<Setter>()
-                        .First(s => s.Property == FrameworkElement.ToolTipProperty);
-                    Assert.Equal("", setter.Value);
-
-                    var tb = new TextBlock { DataContext = r, Style = pathCol.ElementStyle };
-                    Assert.Equal("", tb.ToolTip);
-                    var tipArgs = (ToolTipEventArgs)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(ToolTipEventArgs));
-                    tipArgs.RoutedEvent = FrameworkElement.ToolTipOpeningEvent;
-                    tb.RaiseEvent(tipArgs);
-                    Assert.Equal(@"D:\RootA\Sub\game.ipa", tb.ToolTip);
+                    Assert.Null(guiWin.LibraryGrid.ToolTip);
+                    var cellStyle = Assert.IsType<Style>(guiWin.FindResource("LibraryCellStyle"));
+                    Assert.Contains(cellStyle.Setters.OfType<Setter>(),
+                        s => s.Property == FrameworkElement.ToolTipProperty && Equals(s.Value, ""));
+                    Assert.Contains(cellStyle.Setters.OfType<EventSetter>(),
+                        s => s.Event == FrameworkElement.ToolTipOpeningEvent);
+                    var extractorField = typeof(IdeviceGui.Views.MainWindow)
+                        .GetField("LazyToolTipExtractorProperty", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                    Assert.NotNull(extractorField);
+                    var extractorProp = Assert.IsType<DependencyProperty>(extractorField!.GetValue(null));
+                    var extractor = Assert.IsAssignableFrom<Func<IdeviceGui.ViewModels.Library.LibraryRow, string?>>(pathCol.GetValue(extractorProp));
+                    Assert.Equal(@"D:\RootA\Sub\game.ipa", extractor(r));
 
                     // P2-3: 列重建中途抛出异常时必须保持原有可用列，不能退化成 0 列空表
                     var prevColumns = guiWin.LibraryGrid.Columns.ToArray();
@@ -1636,7 +1669,7 @@ public sealed class ScanAndUiPolishTests
     public void Batch5_ScrollPerf_PaginationThreshold_AddRange_And_ThemeRefresh_Hold()
     {
         // 1. BulkObservableCollection.AddRange 单次 Reset 通知
-        var bulk = new IdeviceIndex.BulkObservableCollection<int>();
+        var bulk = new IdeviceShared.BulkObservableCollection<int>();
         var events = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
         bulk.CollectionChanged += (_, e) => events.Add(e.Action);
         bulk.AddRange([1, 2, 3, 4]);
@@ -1719,15 +1752,17 @@ public sealed class ScanAndUiPolishTests
                     Assert.True(guiVm.IconLoadWhileDragging);
 
                     var idxCfgPath = ws.Full("idx-drag-settings.json");
-                    Assert.True(IdeviceIndex.IndexerSettings.LoadIconsLoadWhileDragging(idxCfgPath));
-                    IdeviceIndex.IndexerSettings.SaveIconsLoadWhileDragging(false, idxCfgPath);
-                    Assert.False(IdeviceIndex.IndexerSettings.LoadIconsLoadWhileDragging(idxCfgPath));
+                    Assert.True(IdeviceIndex.IndexerSettings.LoadStartupSnapshot(idxCfgPath, ws.Root).LoadIconsWhileDragging);
                     var idxDraft = IdeviceIndex.IndexSettingsDraft.Load(idxCfgPath, ws.Root);
+                    idxDraft.LoadIconsWhileDragging = false;
+                    idxDraft.Save(idxCfgPath, ws.Root);
+                    Assert.False(IdeviceIndex.IndexerSettings.LoadStartupSnapshot(idxCfgPath, ws.Root).LoadIconsWhileDragging);
+                    idxDraft = IdeviceIndex.IndexSettingsDraft.Load(idxCfgPath, ws.Root);
                     Assert.False(idxDraft.LoadIconsWhileDragging);
                     idxDraft.ResetGroup(IdeviceIndex.IndexSettingsGroup.General, ws.Root);
                     Assert.True(idxDraft.LoadIconsWhileDragging);
                     idxDraft.Save(idxCfgPath, ws.Root);
-                    Assert.True(IdeviceIndex.IndexerSettings.LoadIconsLoadWhileDragging(idxCfgPath));
+                    Assert.True(IdeviceIndex.IndexerSettings.LoadStartupSnapshot(idxCfgPath, ws.Root).LoadIconsWhileDragging);
 
                     try
                     {
@@ -1736,17 +1771,57 @@ public sealed class ScanAndUiPolishTests
                             () => guiWin.LibraryGrid.Columns.Any(c => Equals(c.SortMemberPath, LibraryColumns.FilePath)),
                             maxMs: 5000);
                         var cacheLen = VirtualizingPanel.GetCacheLength(guiWin.LibraryGrid);
-                        Assert.Equal(20.0, cacheLen.CacheBeforeViewport);
-                        Assert.Equal(40.0, cacheLen.CacheAfterViewport);
+                        Assert.Equal(2.0, cacheLen.CacheBeforeViewport);
+                        Assert.Equal(4.0, cacheLen.CacheAfterViewport);
                         Assert.Equal(VirtualizationCacheLengthUnit.Item, VirtualizingPanel.GetCacheLengthUnit(guiWin.LibraryGrid));
+                        Assert.True(ScrollViewer.GetIsDeferredScrollingEnabled(guiWin.LibraryGrid));
+                        draft.HighPerformanceScrolling = false;
+                        guiVm.ApplySettings(draft, persist: false);
+                        var fallbackCacheLen = VirtualizingPanel.GetCacheLength(guiWin.LibraryGrid);
+                        Assert.Equal(20.0, fallbackCacheLen.CacheBeforeViewport);
+                        Assert.Equal(40.0, fallbackCacheLen.CacheAfterViewport);
+                        Assert.False(ScrollViewer.GetIsDeferredScrollingEnabled(guiWin.LibraryGrid));
+                        draft.HighPerformanceScrolling = true;
+                        guiVm.ApplySettings(draft, persist: false);
                         var scrollBars = new List<System.Windows.Controls.Primitives.ScrollBar>();
                         CollectVisualDescendants(guiWin.LibraryGrid, scrollBars);
                         Assert.NotEmpty(scrollBars);
-                        var sb = scrollBars[0];
+                        var sb = Assert.Single(scrollBars, s => s.Orientation == Orientation.Vertical);
                         sb.ApplyTemplate();
                         var rootGrid = sb.Template.FindName("Root", sb) as Grid;
                         Assert.NotNull(rootGrid);
                         Assert.False(rootGrid!.UseLayoutRounding);
+
+                        var hsb = scrollBars.FirstOrDefault(s => s.Orientation == Orientation.Horizontal);
+                        if (hsb is not null)
+                        {
+                            hsb.ApplyTemplate();
+                            var hRoot = hsb.Template.FindName("Root", hsb) as Grid;
+                            Assert.NotNull(hRoot);
+                            Assert.False(hRoot!.UseLayoutRounding);
+
+                            // 回归：横向拖动在 DragStarted 关闭延迟滚动后不得被 DragDelta 用旧 hsb.Value 回写锁死在起点。
+                            var scrollViewers = new List<ScrollViewer>();
+                            CollectVisualDescendants(guiWin.LibraryGrid, scrollViewers);
+                            Assert.NotEmpty(scrollViewers);
+                            var innerSv = scrollViewers[0];
+                            Assert.True(innerSv.IsDeferredScrollingEnabled);
+                            if (hsb.Template.FindName("PART_Track", hsb) is System.Windows.Controls.Primitives.Track hTrack
+                                && hTrack.Thumb is not null
+                                && innerSv.ScrollableWidth > 20)
+                            {
+                                var before = innerSv.HorizontalOffset;
+                                hTrack.Thumb.RaiseEvent(new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0));
+                                Assert.False(ScrollViewer.GetIsDeferredScrollingEnabled(guiWin.LibraryGrid));
+                                hTrack.Thumb.RaiseEvent(new System.Windows.Controls.Primitives.DragDeltaEventArgs(40, 0));
+                                guiWin.LibraryGrid.UpdateLayout();
+                                Assert.True(innerSv.HorizontalOffset > before,
+                                    $"Expected horizontal drag to advance offset past {before}, got {innerSv.HorizontalOffset}");
+                                hTrack.Thumb.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(40, 0, false));
+                                Assert.True(ScrollViewer.GetIsDeferredScrollingEnabled(guiWin.LibraryGrid));
+                                innerSv.ScrollToHorizontalOffset(before);
+                            }
+                        }
 
                         // 卡片容器外层 DockPanel 不得再挂 RoundedClip 几何裁剪，避免整表滚动画蒙版
                         DependencyObject? cur = VisualTreeHelper.GetParent(guiWin.LibraryGrid);
@@ -1769,6 +1844,10 @@ public sealed class ScanAndUiPolishTests
                             guiSettingsWin.Show();
                             var dragIconCheck = Assert.IsType<CheckBox>(guiSettingsWin.FindName("IconLoadWhileDraggingCheck"));
                             Assert.True(dragIconCheck.IsChecked == true);
+                            var highPerfCheck = Assert.IsType<CheckBox>(guiSettingsWin.FindName("HighPerformanceScrollingCheck"));
+                            Assert.True(highPerfCheck.IsChecked == true);
+                            var showLowIntegrityCheck = Assert.IsType<CheckBox>(guiSettingsWin.FindName("ShowLowIntegrityWarningCheck"));
+                            Assert.True(showLowIntegrityCheck.IsChecked == true);
                         }
                         finally
                         {
@@ -2002,6 +2081,8 @@ public sealed class ScanAndUiPolishTests
         var quoteArg = guiShellType.GetMethod("QuoteArg", flags)!;
         var buildArgs = guiShellType.GetMethod("BuildRevealArguments", flags)!;
         var tryExtract = guiShellType.GetMethod("TryExtractPathArg", flags)!;
+        Assert.Null(guiShellType.GetMethod("TryRevealElevated", flags));
+        Assert.Null(idxShellType.GetMethod("TryRevealElevated", flags));
 
         Assert.Equal("\"C:\\a b\\\\\"", quoteArg.Invoke(null, new object[] { @"C:\a b\" }));
         Assert.Equal(
@@ -2208,7 +2289,7 @@ public sealed class ScanAndUiPolishTests
         idxJob.Status = IdeviceIndex.DownloadJobStatus.Succeeded;
         Assert.False(idxJob.HasQueueProgress);
 
-        // 3. Real STA visual tree & Storyboard verification across Fluent + Legacy
+        // 3. Real STA visual tree & Storyboard verification in Fluent theme
         using var ws = new TestWorkspace("queue-item-progress-ui");
         var idxDbPath = CreateTestIndexDbWithAndWithoutDescriptions(ws);
         Exception? failure = null;
@@ -2224,12 +2305,8 @@ public sealed class ScanAndUiPolishTests
                 Environment.SetEnvironmentVariable(IdeviceGui.Services.AppPaths.DataDirectoryEnvVar, ws.Full("data"));
                 try
                 {
-                    foreach (var isFluent in new[] { true, false })
-                    {
-                        var styleName = isFluent
-                            ? IdeviceGui.Views.ThemeConfig.StyleFluent
-                            : IdeviceGui.Views.ThemeConfig.StyleLegacy;
-                        var guiWin = new MainWindow(new FakeCliRunner(), new FakeAfcHelper(), scanRootOverride: ws.Root)
+                    var styleName = IdeviceGui.Views.ThemeConfig.StyleFluent;
+                    var guiWin = new MainWindow(new FakeCliRunner(), new FakeAfcHelper(), scanRootOverride: ws.Root)
                         {
                             Left = -32000,
                             Top = -32000,
@@ -2347,14 +2424,14 @@ public sealed class ScanAndUiPolishTests
                             dlJob.Status = IdeviceIndex.DownloadJobStatus.Succeeded;
                             PumpDispatcher(TimeSpan.FromMilliseconds(80));
                             Assert.Equal(Visibility.Collapsed, idxTrack.Visibility);
-                            Assert.Equal(Visibility.Collapsed, idxSelBorder.Visibility);
+                            // 2026-12-21：选中态仅保留浅描边（不再叠加底色/左竖条），即使任务已完成仍显示描边直至取消选中
+                            Assert.Equal(Visibility.Visible, idxSelBorder.Visibility);
                         }
                         finally
                         {
                             CloseWindowAndPump(idxWin);
                             CloseWindowAndPump(guiWin);
                         }
-                    }
                 }
                 finally
                 {

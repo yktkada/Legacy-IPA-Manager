@@ -46,7 +46,7 @@ internal static class RemoteRoutes
         var sessionCookie = ctx.Request.Cookies[LanSecurityService.SessionCookieName];
         var isAuthed = security.TryValidateSessionToken(sessionCookie, out var sessionId);
         var csrfToken = isAuthed ? security.CreateCsrfToken(sessionId) : null;
-        var loginCsrf = isAuthed ? null : security.CreateLoginCsrfToken();
+        var loginCsrf = isAuthed ? null : KestrelServerHost.IssueLoginCsrfToken(ctx, security);
 
         return Results.Content(BuildDetailHtml(detail, isAuthed, csrfToken, loginCsrf, feedback: null, isError: false), "text/html; charset=utf-8");
     }
@@ -58,6 +58,12 @@ internal static class RemoteRoutes
         LanSecurityService security,
         Action<string> log)
     {
+        if (!KestrelServerHost.IsSameOriginBrowserPost(ctx))
+        {
+            log($"[安全] 已拦截跨站 /remote/download POST（来源 {ctx.Connection.RemoteIpAddress}）");
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+        }
+
         var sessionCookie = ctx.Request.Cookies[LanSecurityService.SessionCookieName];
         if (!security.TryValidateSessionToken(sessionCookie, out var sessionId))
             return Results.Unauthorized();
@@ -83,7 +89,7 @@ internal static class RemoteRoutes
         }
         catch (Exception ex)
         {
-            log($"[Remote] Unexpected pipe error id={detail.Id} err={ex.Message}");
+            log($"[Remote] 管道通信异常 id={detail.Id}：{ex.Message}");
             result = new IndexEnqueueResult(false, false, "pipe_io_error");
         }
         var nextCsrf = security.CreateCsrfToken(sessionId);
@@ -91,7 +97,7 @@ internal static class RemoteRoutes
         if (!result.Ok)
         {
             var errText = MapPipeError(result.Error);
-            log($"[Remote] Download failed id={detail.Id} err={result.Error} from {ctx.Connection.RemoteIpAddress}");
+            log($"[Remote] 推送下载失败 id={detail.Id} err={result.Error}（来源 {ctx.Connection.RemoteIpAddress}）");
             ctx.Response.StatusCode = string.Equals(result.Error, "pipe_io_error", StringComparison.Ordinal)
                 ? StatusCodes.Status502BadGateway
                 : StatusCodes.Status200OK;
@@ -101,13 +107,14 @@ internal static class RemoteRoutes
         var okText = result.Enqueued
             ? Strings.Format(nameof(Strings.Web_Remote_EnqueuedFormat), detail.Title)
             : Strings.Format(nameof(Strings.Web_Remote_AlreadyQueuedFormat), detail.Title);
-        log($"[Remote] Enqueued id={detail.Id} ({detail.Title}) by {ctx.Connection.RemoteIpAddress}");
+        log($"[Remote] 已加入下载队列 id={detail.Id}（{detail.Title}），来源 {ctx.Connection.RemoteIpAddress}");
         return Results.Content(BuildDetailHtml(detail, true, nextCsrf, null, okText, isError: false), "text/html; charset=utf-8");
     }
 
     private static string MapPipeError(string? code) => code switch
     {
         "index_not_running" => Strings.Web_Remote_ErrIndexNotRunning,
+        "index_timeout" => Strings.Web_Remote_ErrIndexTimeout,
         "aria2_not_ready" => Strings.Web_Remote_ErrAria2NotReady,
         _ => Strings.Format(nameof(Strings.Web_Remote_ErrPipeFailedFormat), code ?? "unknown"),
     };
@@ -296,10 +303,5 @@ internal static class RemoteRoutes
     }
 
     private static string FormatBytes(long bytes)
-    {
-        if (bytes <= 0) return "-";
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
-        return $"{bytes / (1024.0 * 1024.0):F1} MB";
-    }
+        => bytes <= 0 ? "-" : IdeviceShared.ByteSizeFormatter.FormatUpToMb(bytes);
 }

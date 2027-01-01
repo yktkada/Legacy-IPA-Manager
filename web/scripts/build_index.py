@@ -11,11 +11,13 @@ import argparse
 import bz2
 import gzip
 import hashlib
+import io
 import json
 import pathlib
 import re
 import sqlite3
 import sys
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -127,14 +129,50 @@ def parse_control_stanzas(text: str) -> list[dict[str, str]]:
     return stanzas
 
 
-def decompress_auto(data: bytes) -> str:
+MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024
+
+
+def decompress_auto(data: bytes, max_bytes: int = MAX_DECOMPRESSED_BYTES) -> str:
     if data[:3] == b"BZh":
-        raw = bz2.decompress(data)
+        dec = bz2.BZ2Decompressor()
+        chunks: list[bytes] = []
+        total = 0
+        pos = 0
+        step = 64 * 1024
+        while not dec.eof:
+            if dec.needs_input:
+                if pos >= len(data):
+                    break
+                inp = data[pos : pos + step]
+                pos += step
+            else:
+                inp = b""
+            out = dec.decompress(inp, max_length=step)
+            total += len(out)
+            if total > max_bytes:
+                raise RuntimeError(f"Decompressed bzip2 exceeds limit ({max_bytes} bytes)")
+            chunks.append(out)
+        if not dec.eof:
+            raise RuntimeError("Truncated bzip2 stream")
+        raw = b"".join(chunks)
     elif data[:2] == b"\x1f\x8b":
-        raw = gzip.decompress(data)
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as gz:
+            chunks = []
+            total = 0
+            while True:
+                part = gz.read(64 * 1024)
+                if not part:
+                    break
+                total += len(part)
+                if total > max_bytes:
+                    raise RuntimeError(f"Decompressed gzip exceeds limit ({max_bytes} bytes)")
+                chunks.append(part)
+        raw = b"".join(chunks)
     else:
+        if len(data) > max_bytes:
+            raise RuntimeError(f"Plain index exceeds limit ({max_bytes} bytes)")
         raw = data
-    return raw.decode("utf-8", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
 
 
 def candidate_urls(repo: dict) -> list[str]:
@@ -146,53 +184,64 @@ def candidate_urls(repo: dict) -> list[str]:
     return [f"{stem}/Packages.bz2", f"{stem}/Packages.gz", f"{stem}/Packages"]
 
 
-def fetch_repo_live(repo: dict, timeout: int = 120) -> list[list]:
+def fetch_repo_live(repo: dict, timeout: int = 120, retries: int = 3) -> list[list]:
     last_err: Exception | None = None
     for url in candidate_urls(repo):
-        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = resp.read()
-            text = decompress_auto(data)
-            stanzas = parse_control_stanzas(text)
-            tuples: list[list] = []
-            for s in stanzas:
-                pkg_id = s.get("package", "")
-                ver = s.get("version", "")
-                if not pkg_id or not ver:
-                    continue
-                depends = s.get("depends", "")
-                predepends = s.get("pre-depends", "")
-                size_raw = s.get("size", "")
-                try:
-                    size_num = max(0, int(size_raw)) if size_raw else 0
-                except ValueError:
-                    size_num = 0
-                dep_combined = f"{predepends}, {depends}" if predepends else depends
-                tuples.append([
-                    pkg_id,
-                    s.get("name") or pkg_id,
-                    ver,
-                    s.get("section", ""),
-                    s.get("description", ""),
-                    depends,
-                    predepends,
-                    s.get("provides", ""),
-                    s.get("filename", ""),
-                    size_num,
-                    s.get("sha256", ""),
-                    parse_min_ios(dep_combined),
-                    s.get("architecture") or repo["architecture"],
-                ])
-            return tuples
-        except Exception as exc:  # noqa: BLE001
-            last_err = exc
-            print(f"  [warn] {url}: {exc}", file=sys.stderr)
+        for attempt in range(1, retries + 1):
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    data = resp.read()
+                text = decompress_auto(data)
+                stanzas = parse_control_stanzas(text)
+                tuples: list[list] = []
+                for s in stanzas:
+                    pkg_id = s.get("package", "")
+                    ver = s.get("version", "")
+                    if not pkg_id or not ver:
+                        continue
+                    depends = s.get("depends", "")
+                    predepends = s.get("pre-depends", "")
+                    size_raw = s.get("size", "")
+                    try:
+                        size_num = max(0, int(size_raw)) if size_raw else 0
+                    except ValueError:
+                        size_num = 0
+                    dep_combined = f"{predepends}, {depends}" if predepends else depends
+                    tuples.append([
+                        pkg_id,
+                        s.get("name") or pkg_id,
+                        ver,
+                        s.get("section", ""),
+                        s.get("description", ""),
+                        depends,
+                        predepends,
+                        s.get("provides", ""),
+                        s.get("filename", ""),
+                        size_num,
+                        s.get("sha256", ""),
+                        parse_min_ios(dep_combined),
+                        s.get("architecture") or repo["architecture"],
+                    ])
+                if not tuples:
+                    raise RuntimeError(f"No valid packages parsed from {url}")
+                return tuples
+            except urllib.error.HTTPError as exc:
+                last_err = exc
+                print(f"  [warn] {url} (attempt {attempt}/{retries}): {exc}", file=sys.stderr)
+                if exc.code in (404, 403, 410):
+                    break  # Don't retry permanent client errors; move to next candidate URL
+            except Exception as exc:  # noqa: BLE001
+                last_err = exc
+                print(f"  [warn] {url} (attempt {attempt}/{retries}): {exc}", file=sys.stderr)
+            if attempt < retries:
+                time.sleep(attempt * 2)
     raise RuntimeError(f"Failed to fetch repo {repo['name']}: {last_err}")
 
 
 def export_from_db(db_path: pathlib.Path) -> tuple[list[dict], dict[str, tuple[list[list], str | None]]]:
-    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    uri = db_path.resolve().as_uri() + "?mode=ro"
+    con = sqlite3.connect(uri, uri=True)
     try:
         repo_rows = con.execute(
             "SELECT name, base_url, layout, suite, component, priority, last_fetch "
@@ -246,6 +295,7 @@ def write_outputs(
     out_dir: pathlib.Path,
     repos: list[dict],
     payloads: dict[str, tuple[list[list], str | None]],
+    missing_repos: list[str] | None = None,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest_repos = []
@@ -300,6 +350,8 @@ def write_outputs(
         "schemaVersion": SCHEMA_VERSION,
         "generatedAt": now_iso,
         "totalPackages": total_pkgs,
+        "partial": bool(missing_repos),
+        "missingRepos": missing_repos or [],
         "repos": manifest_repos,
     }
     manifest_bytes = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
@@ -332,6 +384,7 @@ def main() -> int:
     now_iso = datetime.now(timezone.utc).isoformat()
     payloads: dict[str, tuple[list[list], str | None]] = {}
     ok_repos: list[dict] = []
+    missing_repos: list[str] = []
     for repo in DEFAULT_REPOS:
         print(f"Fetching {repo['name']} ({repo['baseUrl']})...", flush=True)
         try:
@@ -348,10 +401,12 @@ def main() -> int:
                 ok_repos.append(repo)
             elif not args.allow_partial:
                 return 1
+            else:
+                missing_repos.append(repo["name"])
     if not ok_repos:
         print("No repositories succeeded.", file=sys.stderr)
         return 1
-    write_outputs(args.out, ok_repos, payloads)
+    write_outputs(args.out, ok_repos, payloads, missing_repos=missing_repos)
     return 0
 
 

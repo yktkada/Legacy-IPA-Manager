@@ -72,8 +72,6 @@ public sealed class XamlHandlerTests
             root, "IdeviceGui", "prototype", "IdeviceGui", "Views", "MainWindow.xaml"));
         var fluentXaml = File.ReadAllText(Path.Combine(
             root, "IdeviceGui", "prototype", "IdeviceShared.Wpf", "Themes", "Theme.Fluent.xaml"));
-        var legacyXaml = File.ReadAllText(Path.Combine(
-            root, "IdeviceGui", "prototype", "IdeviceShared.Wpf", "Themes", "Theme.Legacy.xaml"));
 
         var tabStart = fluentXaml.IndexOf("<ControlTemplate x:Key=\"Theme_DeviceTabTemplate\"", StringComparison.Ordinal);
         var tabEnd = fluentXaml.IndexOf("</ControlTemplate>", tabStart, StringComparison.Ordinal);
@@ -85,18 +83,15 @@ public sealed class XamlHandlerTests
         Assert.Contains("VerticalAlignment=\"Stretch\"", mainXaml, StringComparison.Ordinal);
         Assert.Contains("Property=\"Visibility\" Value=\"Hidden\"", mainXaml, StringComparison.Ordinal);
         Assert.Contains("ItemsSource=\"{Binding TabBlocks}\"", fluentXaml, StringComparison.Ordinal);
-        Assert.Contains("ItemsSource=\"{Binding TabBlocks}\"", legacyXaml, StringComparison.Ordinal);
         Assert.Contains("Margin=\"15,2,2,2\"", fluentDeviceTab, StringComparison.Ordinal);
         Assert.Contains("Margin=\"6,0,0,0\"", fluentDeviceTab, StringComparison.Ordinal);
         Assert.Contains("Width=\"3\"", fluentDeviceTab, StringComparison.Ordinal);
         Assert.Contains("Height=\"14\"", fluentDeviceTab, StringComparison.Ordinal);
-        Assert.Contains("Margin=\"15,2,2,2\"", legacyXaml, StringComparison.Ordinal);
         Assert.Contains("Theme_MenuItemHoverBrush", fluentXaml, StringComparison.Ordinal);
         Assert.DoesNotContain("StrokeThickness=\"0.5\"", fluentDeviceTab, StringComparison.Ordinal);
-        Assert.DoesNotContain("StrokeThickness=\"0.5\"", legacyXaml, StringComparison.Ordinal);
         Assert.DoesNotContain("RoundedClip=\"6\"", fluentDeviceTab, StringComparison.Ordinal);
         Assert.DoesNotContain("AncestorType=TabItem", mainXaml, StringComparison.Ordinal);
-        foreach (var xaml in new[] { mainXaml, fluentXaml, legacyXaml })
+        foreach (var xaml in new[] { mainXaml, fluentXaml })
         {
             Assert.DoesNotContain("ProgressFillFraction", xaml, StringComparison.Ordinal);
             Assert.DoesNotContain("ProgressFillWidth", xaml, StringComparison.Ordinal);

@@ -7,6 +7,7 @@ using CyDownloadRefresh.Core.Repos;
 using CyDownloadRefresh.Core.Resolve;
 using CyDownloadRefresh.Infrastructure;
 using CyDownloadRefresh.Resources;
+using IdeviceShared;
 
 namespace CyDownloadRefresh.ViewModels;
 
@@ -14,20 +15,23 @@ internal enum CyWorkspaceTab
 {
     Browse,
     Library,
+    Device,
 }
 
 internal sealed class TargetPresetOption
 {
-    public TargetPresetOption(string label, TargetProfile? profile, bool isCustom = false)
+    public TargetPresetOption(string label, TargetProfile? profile, bool isCustom = false, bool isAuto = false)
     {
         Label = label;
         Profile = profile;
         IsCustom = isCustom;
+        IsAuto = isAuto;
     }
 
     public string Label { get; }
     public TargetProfile? Profile { get; }
     public bool IsCustom { get; }
+    public bool IsAuto { get; }
 
     public override string ToString() => Label;
 }
@@ -51,7 +55,7 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
     private CyWorkspaceTab _activeTab = CyWorkspaceTab.Browse;
     private string _statusText = "";
     private TargetPresetOption? _selectedTargetPreset;
-    private bool _disposed;
+    private int _disposed;
 
     public CyDownloadMainViewModel(
         ArchiveDatabase database,
@@ -71,7 +75,29 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
         _statusText = Strings.Main_Status_Ready;
 
         Browse = new BrowseViewModel(_database, _repository, _libraryStore, _log, _timer, () => _settings, SetStatus, update => UpdateSettings(update(_settings)));
-        Library = new LibraryViewModel(_repository, _libraryStore, AppPaths.ArchiveDirectory, AppPaths.PoolDirectory, _log, _timer, () => _settings, update => UpdateSettings(update(_settings)), SetStatus);
+        Library = new LibraryViewModel(
+            _repository,
+            _libraryStore,
+            AppPaths.ArchiveDirectory,
+            AppPaths.PoolDirectory,
+            _log,
+            _timer,
+            () => _settings,
+            update => UpdateSettings(update(_settings)),
+            SetStatus,
+            BroadcastLibraryMarkersAsync);
+        Device = new DeviceDebViewModel(
+            _libraryStore,
+            AppPaths.PoolDirectory,
+            _log,
+            () => Library.RawExistingPool,
+            async () =>
+            {
+                await Library.ReloadAsync().ConfigureAwait(false);
+                await BroadcastLibraryMarkersAsync().ConfigureAwait(false);
+            },
+            SetStatus);
+
         Queue = new DownloadQueueViewModel(
             _repository,
             _libraryStore,
@@ -81,8 +107,8 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
             SetStatus,
             async () =>
             {
-                await Library.ReloadAsync();
-                Browse.RefreshCachedMarkers(Library.GetCachedPairs());
+                await Library.ReloadAsync().ConfigureAwait(false);
+                await BroadcastLibraryMarkersAsync().ConfigureAwait(false);
             },
             (groupName, packageIds) => Library.AddPackagesToGroupAsync(groupName, packageIds));
 
@@ -105,8 +131,10 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
 
     public BrowseViewModel Browse { get; }
     public LibraryViewModel Library { get; }
+    public DeviceDebViewModel Device { get; }
     public DownloadQueueViewModel Queue { get; }
     public PackageRepository Repository => _repository;
+    public LibraryStore LibraryStore => _libraryStore;
     public FileLog Log => _log;
 
     public ObservableCollection<LogEntry> Logs { get; } = [];
@@ -122,8 +150,10 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
             if (!SetProperty(ref _activeTab, value)) return;
             OnPropertyChanged(nameof(IsBrowseTab));
             OnPropertyChanged(nameof(IsLibraryTab));
+            OnPropertyChanged(nameof(IsDeviceTab));
             OnPropertyChanged(nameof(BrowseVisibility));
             OnPropertyChanged(nameof(LibraryVisibility));
+            OnPropertyChanged(nameof(DeviceVisibility));
         }
     }
 
@@ -139,8 +169,15 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
         set { if (value) ActiveTab = CyWorkspaceTab.Library; }
     }
 
+    public bool IsDeviceTab
+    {
+        get => _activeTab == CyWorkspaceTab.Device;
+        set { if (value) ActiveTab = CyWorkspaceTab.Device; }
+    }
+
     public Visibility BrowseVisibility => IsBrowseTab ? Visibility.Visible : Visibility.Collapsed;
     public Visibility LibraryVisibility => IsLibraryTab ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DeviceVisibility => IsDeviceTab ? Visibility.Visible : Visibility.Collapsed;
 
     public bool IsQueueCollapsed
     {
@@ -196,19 +233,34 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
         set
         {
             if (!SetProperty(ref _selectedTargetPreset, value) || value is null) return;
+            if (value.IsAuto)
+            {
+                if (!_settings.AutoTargetEnabled)
+                {
+                    UpdateSettings(_settings with { AutoTargetEnabled = true });
+                    _log.Info("切换目标环境：自动（按包兼容性自动拼装）");
+                }
+                return;
+            }
             if (value.IsCustom)
             {
                 CustomTargetRequested?.Invoke();
                 return;
             }
             if (value.Profile is null) return;
-            UpdateSettings(_settings with { Target = TargetSettings.FromProfile(value.Profile) });
+            UpdateSettings(_settings with
+            {
+                AutoTargetEnabled = false,
+                Target = TargetSettings.FromProfile(value.Profile),
+            });
             OnPropertyChanged(nameof(TargetSummaryText));
             _log.Info($"切换目标环境：{value.Profile.Describe()}");
         }
     }
 
-    public string TargetSummaryText => _settings.TargetProfile.Describe();
+    public string TargetSummaryText => _settings.AutoTargetEnabled
+        ? Strings.Target_AutoSummary
+        : _settings.TargetProfile.Describe();
 
     public async Task InitializeAsync()
     {
@@ -238,7 +290,7 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
 
     private void ScheduleSettingsSave()
     {
-        if (_disposed) return;
+        if (Volatile.Read(ref _disposed) != 0) return;
         _settingsDirty = true;
         _settingsSaveDebounce?.Dispose();
         _settingsSaveDebounce = _timer.ScheduleOnce(TimeSpan.FromMilliseconds(350), FlushSettingsSaveAsync);
@@ -246,7 +298,7 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
 
     private void FlushSettingsSaveAsync()
     {
-        if (_disposed || !_settingsDirty) return;
+        if (Volatile.Read(ref _disposed) != 0 || !_settingsDirty) return;
         var snapshot = _settings;
         _settingsDirty = false;
         SafeFireAndForget.Run(() => Task.Run(() => SaveSettingsCore(snapshot)), "SaveSettings", _log, SetStatus);
@@ -283,8 +335,27 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
         BuildTargetPresets();
         Browse.RefreshLocalized();
         Library.RefreshLocalized();
+        Device.RefreshLocalized();
         Queue.RefreshLocalized();
         OnPropertyChanged(nameof(QueueTabLabel));
+    }
+
+    private Task BroadcastLibraryMarkersAsync()
+    {
+        void Apply()
+        {
+            Browse.RefreshCachedMarkers(Library.GetCachedPairs());
+            Device.RefreshLibraryMarkers();
+        }
+
+        if (Application.Current?.Dispatcher is { } d && !d.CheckAccess())
+        {
+            if (d.HasShutdownStarted || d.HasShutdownFinished)
+                return Task.CompletedTask;
+            return d.InvokeAsync(Apply).Task;
+        }
+        Apply();
+        return Task.CompletedTask;
     }
 
     public void ClearLogs() => Logs.Clear();
@@ -311,6 +382,7 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
     private void BuildTargetPresets()
     {
         TargetPresets.Clear();
+        TargetPresets.Add(new TargetPresetOption(Strings.Target_AutoLabel, null, isAuto: true));
         foreach (var preset in BuiltInTargets.All())
             TargetPresets.Add(new TargetPresetOption($"{preset.Name}", preset));
         TargetPresets.Add(new TargetPresetOption(Strings.Target_CustomLabel, null, isCustom: true));
@@ -319,10 +391,17 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
 
     internal void SyncTargetPresetSelection()
     {
-        var matched = BuiltInTargets.Match(_settings.TargetProfile);
-        _selectedTargetPreset = matched is not null
-            ? TargetPresets.FirstOrDefault(p => p.Profile == matched)
-            : TargetPresets.LastOrDefault();
+        if (_settings.AutoTargetEnabled)
+        {
+            _selectedTargetPreset = TargetPresets.FirstOrDefault(p => p.IsAuto);
+        }
+        else
+        {
+            var matched = BuiltInTargets.Match(_settings.TargetProfile);
+            _selectedTargetPreset = matched is not null
+                ? TargetPresets.FirstOrDefault(p => p.Profile == matched)
+                : TargetPresets.LastOrDefault();
+        }
         OnPropertyChanged(nameof(SelectedTargetPreset));
     }
 
@@ -342,13 +421,14 @@ internal sealed class CyDownloadMainViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
+        if (Volatile.Read(ref _disposed) != 0) return;
         FlushPendingSettingsSave();
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _settingsSaveDebounce?.Dispose();
         _logTimer.Stop();
         Browse.Dispose();
         Library.Dispose();
+        Device.Dispose();
         Queue.Dispose();
     }
 }

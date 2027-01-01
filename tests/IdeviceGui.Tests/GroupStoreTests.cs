@@ -97,7 +97,7 @@ public sealed class GroupStoreTests
         var file = GroupStore.Load(ws.Root, out var warning);
         Assert.Empty(file.Groups);
         Assert.NotNull(warning);
-        Assert.Single(Directory.GetFiles(ws.Root, "groups.bad-*.json"));
+        Assert.Single(Directory.GetFiles(ws.Root, "groups.json.corrupt.*"));
     }
 
     [Fact]

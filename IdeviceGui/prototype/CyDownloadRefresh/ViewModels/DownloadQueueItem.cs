@@ -15,7 +15,7 @@ internal enum DownloadVisualState
     Canceled,
 }
 
-internal sealed class DownloadQueueItem : ObservableObject
+internal sealed class DownloadQueueItem : ObservableObject, IDisposable
 {
     private DownloadVisualState _visualState = DownloadVisualState.Waiting;
     private long _bytesReceived;
@@ -26,6 +26,10 @@ internal sealed class DownloadQueueItem : ObservableObject
     private bool _fromCache;
     private int _attempts;
     private QueueProgressVisualState _progressVisual;
+    private int _disposed;
+    private int _inFlight;
+    private int _disposePending;
+    private int _ctsDisposed;
 
     public DownloadQueueItem(ResolvedPackage package, long batchId, bool isRootTarget)
     {
@@ -40,6 +44,8 @@ internal sealed class DownloadQueueItem : ObservableObject
     public long BatchId { get; }
     public bool IsRootTarget { get; }
     public CancellationTokenSource Cancellation { get; } = new();
+    internal Action<DownloadVisualState, DownloadVisualState>? StateChanged { get; set; }
+    internal bool IsCancellationDisposed => Volatile.Read(ref _ctsDisposed) != 0;
 
     public string PackageId => Package.PackageId;
     public string DisplayName => string.IsNullOrWhiteSpace(Package.Package.Name) ? Package.PackageId : Package.Package.Name!;
@@ -82,7 +88,9 @@ internal sealed class DownloadQueueItem : ObservableObject
         get => _visualState;
         set
         {
+            var previous = _visualState;
             if (!SetProperty(ref _visualState, value)) return;
+            StateChanged?.Invoke(previous, value);
             RefreshProgressVisual();
             OnPropertyChanged(nameof(Visual));
             OnPropertyChanged(nameof(CanCancel));
@@ -223,11 +231,41 @@ internal sealed class DownloadQueueItem : ObservableObject
         if (Math.Abs(next.Ratio - prev.Ratio) > 1e-6) OnPropertyChanged(nameof(QueueProgressRatio));
     }
 
+    internal void BeginExecution() => Interlocked.Exchange(ref _inFlight, 1);
+
+    internal void EndExecution()
+    {
+        if (Interlocked.Exchange(ref _inFlight, 0) == 0) return;
+        if (Volatile.Read(ref _disposePending) != 0)
+            DisposeCancellationCore();
+    }
+
     public void Cancel()
     {
         if (!CanCancel) return;
-        try { Cancellation.Cancel(); } catch { /* best-effort: download CTS may already be disposed */ }
+        try { Cancellation.Cancel(); } catch (ObjectDisposedException) { /* CTS already disposed */ }
         VisualState = DownloadVisualState.Canceled;
         StatusText = Strings.Queue_State_Canceled;
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        StateChanged = null;
+        try { Cancellation.Cancel(); } catch (ObjectDisposedException) { /* CTS already disposed */ }
+        if (Volatile.Read(ref _inFlight) != 0)
+        {
+            Volatile.Write(ref _disposePending, 1);
+            if (Volatile.Read(ref _inFlight) == 0)
+                DisposeCancellationCore();
+            return;
+        }
+        DisposeCancellationCore();
+    }
+
+    private void DisposeCancellationCore()
+    {
+        if (Interlocked.Exchange(ref _ctsDisposed, 1) != 0) return;
+        Cancellation.Dispose();
     }
 }

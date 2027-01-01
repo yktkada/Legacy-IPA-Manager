@@ -163,5 +163,56 @@ public sealed class ArchiveDatabaseTests
         db.Checkpoint();
         Assert.True(File.Exists(workspace.Full("archive.db")));
     }
+
+    [Fact]
+    public async Task Dispose_ConcurrentAndBusyWriteLock_DoesNotThrowOrCorruptWriter()
+    {
+        using var workspace = new CyTestWorkspace();
+        var db = ArchiveDatabase.Open(workspace.Full("archive.db"));
+        var originalWait = ArchiveDatabase.WriteWaitMs;
+        var writeEntered = new ManualResetEventSlim(false);
+        var allowWriteExit = new ManualResetEventSlim(false);
+        Exception? writerError = null;
+        var ct = TestContext.Current.CancellationToken;
+        try
+        {
+            ArchiveDatabase.WriteWaitMs = 50;
+            var writerTask = Task.Run(() =>
+            {
+                try
+                {
+                    db.Write(conn =>
+                    {
+                        writeEntered.Set();
+                        allowWriteExit.Wait(TimeSpan.FromSeconds(5), ct);
+                        using var cmd = conn.CreateCommand();
+                        cmd.CommandText = "INSERT INTO repos(name, base_url, layout, priority) VALUES('busy', 'http://busy/', 'flat', 1);";
+                        return cmd.ExecuteNonQuery();
+                    });
+                }
+                catch (Exception ex)
+                {
+                    writerError = ex;
+                }
+            }, ct);
+
+            Assert.True(writeEntered.Wait(TimeSpan.FromSeconds(5), ct));
+
+            // 写锁占用超 WriteWaitMs 时 Dispose 必须安全放弃，不能在在飞写入期间释放 _writer
+            db.Dispose();
+            allowWriteExit.Set();
+            await writerTask;
+            Assert.Null(writerError);
+
+            // 并发二次 Dispose 不应抛 ObjectDisposedException
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(db.Dispose)));
+            Assert.Throws<ObjectDisposedException>(() => db.Read(_ => 0));
+        }
+        finally
+        {
+            allowWriteExit.Set();
+            ArchiveDatabase.WriteWaitMs = originalWait;
+        }
+    }
 }
 

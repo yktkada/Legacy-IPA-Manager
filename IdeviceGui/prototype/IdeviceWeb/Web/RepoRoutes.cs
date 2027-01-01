@@ -17,44 +17,52 @@ internal static class RepoRoutes
         int httpPort,
         Action<string> log)
     {
-        app.MapGet("/repo", (HttpContext ctx) => HandleRepoBrowse(ctx, store, lanIp, httpPort));
+        app.MapGet("/repo", (HttpContext ctx) =>
+            ExecuteWithFallback(ctx, "浏览页", log, () => HandleRepoBrowse(ctx, store, lanIp, httpPort)));
 
         app.MapGet("/repo/Release", (HttpContext ctx) =>
-        {
-            var snap = store.BuildAptSnapshot();
-            if (TryMatchETag(ctx, snap.ETag))
-                return Results.StatusCode(StatusCodes.Status304NotModified);
-            ctx.Response.Headers.ETag = snap.ETag;
-            return Results.Text(snap.ReleaseText, "text/plain; charset=utf-8");
-        });
+            ExecuteWithFallback(ctx, "Release 索引", log, () =>
+            {
+                var snap = store.BuildAptSnapshot();
+                if (TryMatchETag(ctx, snap.ReleaseETag))
+                    return Results.StatusCode(StatusCodes.Status304NotModified);
+                ctx.Response.Headers.ETag = snap.ReleaseETag;
+                return Results.Text(snap.ReleaseText, "text/plain; charset=utf-8");
+            }));
 
         app.MapGet("/repo/Packages", (HttpContext ctx) =>
-        {
-            var snap = store.BuildAptSnapshot();
-            if (TryMatchETag(ctx, snap.ETag))
-                return Results.StatusCode(StatusCodes.Status304NotModified);
-            ctx.Response.Headers.ETag = snap.ETag;
-            return Results.Bytes(snap.PackagesBytes, "text/plain; charset=utf-8");
-        });
+            ExecuteWithFallback(ctx, "Packages 索引", log, () =>
+            {
+                var snap = store.BuildAptSnapshot();
+                if (TryMatchETag(ctx, snap.PackagesETag))
+                    return Results.StatusCode(StatusCodes.Status304NotModified);
+                ctx.Response.Headers.ETag = snap.PackagesETag;
+                return Results.Bytes(snap.PackagesBytes, "text/plain; charset=utf-8");
+            }));
 
         app.MapGet("/repo/Packages.gz", (HttpContext ctx) =>
-        {
-            var snap = store.BuildAptSnapshot();
-            if (TryMatchETag(ctx, snap.ETag))
-                return Results.StatusCode(StatusCodes.Status304NotModified);
-            ctx.Response.Headers.ETag = snap.ETag;
-            return Results.Bytes(snap.PackagesGzipBytes, "application/x-gzip");
-        });
+            ExecuteWithFallback(ctx, "Packages.gz 索引", log, () =>
+            {
+                var snap = store.BuildAptSnapshot();
+                if (TryMatchETag(ctx, snap.ETag))
+                    return Results.StatusCode(StatusCodes.Status304NotModified);
+                ctx.Response.Headers.ETag = snap.ETag;
+                return Results.Bytes(snap.PackagesGzipBytes, "application/x-gzip");
+            }));
 
         app.MapGet("/repo/debs/{id:long}.deb", (HttpContext ctx, long id) =>
-        {
-            if (!store.TryGetDebFile(id, out var fullPath, out var fileName))
-                return Results.NotFound();
+            ExecuteWithFallback(ctx, $"下载 deb #{id}", log, () =>
+            {
+                if (!store.TryGetDebFile(id, out var fullPath, out var fileName))
+                    return Results.NotFound();
 
-            log($"[Repo] Download deb id={id} ({fileName}) -> {ctx.Connection.RemoteIpAddress}");
-            return Results.File(fullPath, "application/vnd.debian.binary-package", fileName, enableRangeProcessing: true);
-        });
+                log($"[Repo] 下载 deb id={id}（{fileName}）-> {ctx.Connection.RemoteIpAddress}");
+                return Results.File(fullPath, "application/vnd.debian.binary-package", fileName, enableRangeProcessing: true);
+            }));
     }
+
+    internal static IResult ExecuteWithFallback(HttpContext ctx, string operation, Action<string> log, Func<IResult> action)
+        => LibraryRoutes.ExecuteWithFallbackCore(ctx, "Repo", operation, log, action);
 
     private static IResult HandleRepoBrowse(HttpContext ctx, RepoReadStore store, string lanIp, int httpPort)
     {
@@ -174,16 +182,50 @@ internal static class RepoRoutes
         return sb.ToString();
     }
 
-    private static bool TryMatchETag(HttpContext ctx, string etag)
+    internal static bool TryMatchETag(HttpContext ctx, string etag)
     {
-        var inm = ctx.Request.Headers.IfNoneMatch.ToString();
-        return !string.IsNullOrWhiteSpace(inm) && string.Equals(inm.Trim(), etag, StringComparison.Ordinal);
+        var headers = ctx.Request.Headers.IfNoneMatch;
+        if (headers.Count == 0 || string.IsNullOrWhiteSpace(etag))
+            return false;
+
+        var target = StripWeakPrefix(etag.Trim());
+        for (var h = 0; h < headers.Count; h++)
+        {
+            var raw = headers[h];
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+
+            var span = raw.AsSpan();
+            var start = 0;
+            var inQuotes = false;
+            for (var i = 0; i <= span.Length; i++)
+            {
+                if (i < span.Length && span[i] == '"' && (i == 0 || span[i - 1] != '\\'))
+                {
+                    inQuotes = !inQuotes;
+                    continue;
+                }
+
+                if (i == span.Length || (!inQuotes && span[i] == ','))
+                {
+                    var token = span[start..i].Trim();
+                    start = i + 1;
+                    if (token.IsEmpty)
+                        continue;
+                    if (token.Equals("*", StringComparison.Ordinal))
+                        return true;
+                    if (StripWeakPrefix(token).Equals(target, StringComparison.Ordinal))
+                        return true;
+                }
+            }
+        }
+
+        return false;
     }
 
+    private static ReadOnlySpan<char> StripWeakPrefix(ReadOnlySpan<char> tag)
+        => tag.StartsWith("W/", StringComparison.Ordinal) ? tag[2..].TrimStart() : tag;
+
     private static string FormatBytes(long bytes)
-    {
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
-        return $"{bytes / (1024.0 * 1024.0):F1} MB";
-    }
+        => IdeviceShared.ByteSizeFormatter.FormatUpToMb(bytes);
 }

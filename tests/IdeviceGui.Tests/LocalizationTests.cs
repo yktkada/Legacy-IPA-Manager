@@ -120,7 +120,9 @@ public sealed class LocalizationTests
 
         Assert.Equal("en", IndexerSettings.LoadLanguage(configPath));
 
-        IndexerSettings.SaveLanguage("zh-CN", configPath);
+        var draft = IndexerSettings.LoadDraft(configPath, ws.Root);
+        draft.UiLanguageSetting = "zh-CN";
+        draft.Save(configPath, ws.Root);
         Assert.Equal("zh-CN", IndexerSettings.LoadLanguage(configPath));
 
         var raw = File.ReadAllText(configPath);
@@ -149,7 +151,7 @@ public sealed class LocalizationTests
             resDir,
             typeof(IndexStrings),
             IndexStrings.ResourceManager,
-            mustDifferKey: "App_Title");
+            mustDifferKey: "Settings_Tab_About");
     }
 
     private static void AssertResourceSetMatches<TUnused>(

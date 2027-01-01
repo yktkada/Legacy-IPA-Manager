@@ -195,7 +195,7 @@ public sealed class MainViewModelStatusTests
             Assert.Empty(unhandledReports);
 
             var pendingField = typeof(MainViewModel).GetField("_pendingSettingsWrites", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-            var pending = (List<KeyValuePair<string, string>>)pendingField.GetValue(vm)!;
+            var pending = (List<MainViewModel.PendingSettingWrite>)pendingField.GetValue(vm)!;
             Assert.Contains(pending, kv => kv.Key == "Grid.RowHeight" && kv.Value == "40");
         }
         finally

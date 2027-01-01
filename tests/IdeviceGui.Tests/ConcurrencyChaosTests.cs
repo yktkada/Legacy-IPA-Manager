@@ -32,6 +32,7 @@ using IndexAppTheme = IdeviceIndex.AppTheme;
 using IndexLanguage = IdeviceIndex.UiLanguage;
 using IndexThemeConfig = IdeviceIndex.ThemeConfig;
 using IndexWindow = IdeviceIndex.MainWindow;
+using IdeviceShared;
 
 namespace IdeviceGui.Tests;
 
@@ -63,12 +64,14 @@ public sealed class ConcurrencyChaosTests
         var dataDir = Directory.CreateDirectory(ws.Full("data")).FullName;
         var libDir = Directory.CreateDirectory(ws.Full("library")).FullName;
         var prevDataEnv = Environment.GetEnvironmentVariable(AppPaths.DataDirectoryEnvVar);
+        var prevAutoStartUpdater = IdeviceGui.Services.UpdaterClient.OverrideAutoStartDaemonForTests.Value;
         var prevCulture = CultureInfo.CurrentCulture;
         var prevUiCulture = CultureInfo.CurrentUICulture;
         var prevLang = GuiLanguage.CurrentLanguage;
         var prevTheme = GuiAppTheme.SetActiveConfigForTesting(GuiThemeConfig.Default);
 
         Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, dataDir);
+        IdeviceGui.Services.UpdaterClient.OverrideAutoStartDaemonForTests.Value = false;
         try
         {
             GuiLanguage.Apply(null, "zh-CN");
@@ -280,7 +283,7 @@ public sealed class ConcurrencyChaosTests
                 var themes = new[]
                 {
                     new GuiThemeConfig(GuiThemeConfig.StyleFluent, GuiThemeConfig.ColorDark, true, true),
-                    new GuiThemeConfig(GuiThemeConfig.StyleLegacy, GuiThemeConfig.ColorLight, false, false),
+                    new GuiThemeConfig(GuiThemeConfig.StyleFluent, GuiThemeConfig.ColorLight, false, false),
                     new GuiThemeConfig(GuiThemeConfig.StyleFluent, GuiThemeConfig.ColorLight, true, false),
                 };
 
@@ -290,7 +293,7 @@ public sealed class ConcurrencyChaosTests
                     ct.ThrowIfCancellationRequested();
 
                     vm.SelectedDevice = vm.Devices[tick % vm.Devices.Count];
-                    win.DeviceTabs.SelectedIndex = tick % win.DeviceTabs.Items.Count;
+                    win.DeviceTabs.TabControl.SelectedIndex = tick % win.DeviceTabs.TabControl.Items.Count;
 
                     vm.LibrarySearchText = keywords[tick % keywords.Length];
                     win.SearchBox.Text = vm.LibrarySearchText;
@@ -445,6 +448,7 @@ public sealed class ConcurrencyChaosTests
             GuiLanguage.Apply(null, prevLang);
             CultureInfo.CurrentCulture = prevCulture;
             CultureInfo.CurrentUICulture = prevUiCulture;
+            IdeviceGui.Services.UpdaterClient.OverrideAutoStartDaemonForTests.Value = prevAutoStartUpdater;
             Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevDataEnv);
         }
     }
@@ -468,7 +472,6 @@ public sealed class ConcurrencyChaosTests
             settingsWin.Show();
             PumpDispatcher(TimeSpan.FromMilliseconds(20));
 
-            SelectComboByTag(settingsWin.ThemeStyleCombo, targetTheme.Style);
             SelectComboByTag(settingsWin.ColorModeCombo, targetTheme.ColorMode);
             SelectComboByTag(settingsWin.LanguageCombo, langSetting);
             settingsWin.AutoRetryAttemptsBox.Text = retryAttempts.ToString(CultureInfo.InvariantCulture);
@@ -540,9 +543,11 @@ public sealed class ConcurrencyChaosTests
                 MaxFileSizeMB = 0,
             };
 
-            IndexerSettings.SaveDownloadSettings(initialDownloadSettings, defaultSettingsPath, AppContext.BaseDirectory);
-            IndexerSettings.SaveMergeSameBundle(true, defaultSettingsPath);
-            IndexerSettings.SaveDisplayLimit(0, defaultSettingsPath);
+            var initDraft = IndexerSettings.LoadDraft(defaultSettingsPath, AppContext.BaseDirectory);
+            initDraft.DisplayLimit = 0;
+            initDraft.Download = initialDownloadSettings;
+            initDraft.Save(defaultSettingsPath, AppContext.BaseDirectory);
+            IndexerSettings.SaveBundleDisplayMode(IndexBundleDisplayMode.Collapsed, defaultSettingsPath);
             if (File.Exists(deadLinksPath))
                 File.Delete(deadLinksPath);
 
@@ -701,7 +706,7 @@ public sealed class ConcurrencyChaosTests
                 var indexThemes = new[]
                 {
                     new IndexThemeConfig(IndexThemeConfig.StyleFluent, IndexThemeConfig.ColorDark, true, true),
-                    new IndexThemeConfig(IndexThemeConfig.StyleLegacy, IndexThemeConfig.ColorLight, false, false),
+                    new IndexThemeConfig(IndexThemeConfig.StyleFluent, IndexThemeConfig.ColorLight, false, false),
                     new IndexThemeConfig(IndexThemeConfig.StyleFluent, IndexThemeConfig.ColorLight, true, false),
                 };
 
@@ -711,7 +716,7 @@ public sealed class ConcurrencyChaosTests
                     ct.ThrowIfCancellationRequested();
 
                     window.SearchBox.Text = searchQueries[tick % searchQueries.Length];
-                    window.BundleModeCombo.SelectedIndex = tick % 3;
+                    window.SetBundleDisplayMode((IndexBundleDisplayMode)(tick % 3));
 
                     if (window.RowsForTests.Count >= 3)
                     {
@@ -719,7 +724,7 @@ public sealed class ConcurrencyChaosTests
                         if (selectable.Count >= 2)
                         {
                             var baseSel = new HashSet<IndexRow>(ReferenceEqualityComparer.Instance) { selectable[0] };
-                            IdeviceIndex.MultiSelectRange.Apply(window.RowsForTests, selectable[0], selectable[^1], baseSel, r => r.IsGroup);
+                            IdeviceShared.MultiSelectRange.Apply(window.RowsForTests, selectable[0], selectable[^1], baseSel, r => r.IsGroup);
                         }
                     }
 
@@ -1248,7 +1253,8 @@ public sealed class ConcurrencyChaosTests
             string ipaPath,
             IProgress<string>? log,
             IProgress<double>? percent,
-            CancellationToken ct)
+            CancellationToken ct,
+            TimeSpan? idleTimeout = null)
         {
             var bundleId = "";
             var shortVersion = "1.0.0";

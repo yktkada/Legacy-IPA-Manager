@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/IdeviceGui/">
+    <Project Path="IdeviceGui/AfcHelper/AfcHelper.csproj" />
+  </Folder>
+  <Folder Name="/IdeviceGui/prototype/">
+    <Project Path="IdeviceGui/prototype/CyDownload.Core/CyDownload.Core.csproj" />
+    <Project Path="IdeviceGui/prototype/CyDownloadRefresh/CyDownloadRefresh.csproj" />
+    <Project Path="IdeviceGui/prototype/IdeviceGui.Core/IdeviceGui.Core.csproj" />
+    <Project Path="IdeviceGui/prototype/IdeviceGui/IdeviceGui.csproj" />
+    <Project Path="IdeviceGui/prototype/IdeviceIconHelper/IdeviceIconHelper.csproj" />
+    <Project Path="IdeviceGui/prototype/IdeviceIndex.Core/IdeviceIndex.Core.csproj" />
+    <Project Path="IdeviceGui/prototype/IdeviceIndex/IdeviceIndex.csproj" />
+    <Project Path="IdeviceGui/prototype/IdeviceShared.Core/IdeviceShared.Core.csproj" />
+    <Project Path="IdeviceGui/prototype/IdeviceShared.Wpf/IdeviceShared.Wpf.csproj" />
+    <Project Path="IdeviceGui/prototype/IdeviceUpdater/IdeviceUpdater.csproj" />
+    <Project Path="IdeviceGui/prototype/IdeviceWeb/IdeviceWeb.csproj" />
+    <Project Path="IdeviceGui/prototype/LimCli/LimCli.csproj" />
+    <Project Path="IdeviceGui/prototype/SHSHChecker.Core/SHSHChecker.Core.csproj" />
+    <Project Path="IdeviceGui/prototype/SHSHCheckerWin/SHSHCheckerWin.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IdeviceGui.Tests/IdeviceGui.Tests.csproj" />
+  </Folder>
+</Solution>

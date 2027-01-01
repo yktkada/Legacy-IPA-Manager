@@ -1,40 +1,43 @@
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using IdeviceGui.Resources;
 using IdeviceGui.ViewModels.Library;
+using IdeviceShared;
 
 namespace IdeviceGui.Views;
 
 /// <summary>
-/// 高级筛选窗口（2026-11-05）：组内 AND/OR、组间 AND、同一列不能重复；
-/// 条件持久化由 MainViewModel 负责，本窗口只在「应用」时回传草稿。
+/// 高级筛选窗口（2026-11-05；2026-12-30 复用共享 <see cref="AdvancedFilterEditorHost"/>）：
+/// 组内 AND/OR、组间 AND、同一列不能重复；条件持久化由 MainViewModel 负责。
 /// </summary>
 internal partial class AdvancedFilterWindow : Window
 {
     private readonly Action<AdvancedFilterState> _onApply;
     private readonly AdvancedFilterState _working;
-    private readonly List<GroupUi> _groups = new();
+    private readonly AdvancedFilterEditorHost _host;
 
-    private static (AdvancedFilterColumn Column, string Label)[] GetColumnOptions() =>
-    [
-        (AdvancedFilterColumn.Name, Strings.Main_Column_Name),
-        (AdvancedFilterColumn.BundleId, "BundleId"),
-        (AdvancedFilterColumn.FilePath, Strings.Main_Column_FilePath),
-        (AdvancedFilterColumn.Version, Strings.Main_Column_Version),
-        (AdvancedFilterColumn.MinOs, Strings.Main_Column_MinOs),
-        (AdvancedFilterColumn.AppSizeMb, Strings.Main_Column_AppSize),
-        (AdvancedFilterColumn.FileSizeMb, Strings.Main_Column_FileSize),
-        (AdvancedFilterColumn.DeviceFamily, Strings.Main_Column_DeviceFamily),
-        (AdvancedFilterColumn.Origin, Strings.Main_Column_Origin),
-        (AdvancedFilterColumn.Arch, Strings.Main_Column_Arch),
-        (AdvancedFilterColumn.State, Strings.Main_Column_State),
-        (AdvancedFilterColumn.Compatibility, Strings.Filter_Col_Compatibility),
-    ];
+    internal static readonly string[] PhoneSides = { "", AdvancedFilterCondition.DeviceFamilyAny, "4.7\"/5.5\"", "4\"", "3.5\"", "OG 3.5\"" };
+    internal static readonly string[] PadSides = { "", AdvancedFilterCondition.DeviceFamilyAny, "iPad Retina", "iPad" };
 
-    private static readonly string[] PhoneSides = { "", "4.7\"/5.5\"", "4\"", "3.5\"", "OG 3.5\"" };
-    private static readonly string[] PadSides = { "", "iPad Retina", "iPad" };
+    internal sealed record FamilyOption(string Value, string Label);
+
+    internal static FamilyOption[] GetPhoneSideOptions() => BuildFamilyOptions(PhoneSides);
+
+    internal static FamilyOption[] GetPadSideOptions() => BuildFamilyOptions(PadSides);
+
+    private static FamilyOption[] BuildFamilyOptions(string[] sides) =>
+        sides.Select(side => new FamilyOption(side, FormatFamilySideOptionLabel(side))).ToArray();
+
+    private static string FormatFamilySideOptionLabel(string value) =>
+        string.Equals(value, AdvancedFilterCondition.DeviceFamilyAny, StringComparison.Ordinal)
+            ? Strings.Filter_Family_Any
+            : value;
+
+    private static string NormalizeFamilySide(string? value, string[] allowed)
+    {
+        var trimmed = value ?? "";
+        return allowed.Contains(trimmed, StringComparer.Ordinal) ? trimmed : "";
+    }
 
     // 内部匹配值保持与 AdvancedFilter / LibraryRow 规范键及已保存 JSON 一致；仅本地化展示文本。
     internal static (string Value, string Label)[] GetArchOptions() =>
@@ -44,7 +47,6 @@ internal partial class AdvancedFilterWindow : Window
         ("v7f", "v7f"),
         ("v7s", "v7s"),
         ("arm64", "arm64"),
-        ("多种", Strings.Filter_Arch_Multiple),
         ("—", "—"),
     ];
 
@@ -52,7 +54,17 @@ internal partial class AdvancedFilterWindow : Window
     [
         ("原始 App Store", Strings.Filter_Origin_AppStore),
         ("已重签名", Strings.Filter_Origin_Resigned),
+        ("已解密", Strings.Filter_Origin_NoCredential),
+    ];
+
+    internal static (string Value, string Label)[] GetCryptStatusOptions() =>
+    [
+        ("加密", Strings.Main_DeviceApps_Crypt_Encrypted),
+        ("仅32位解密", Strings.Main_DeviceApps_Crypt_Decrypted32Only),
+        ("仅64位解密", Strings.Main_DeviceApps_Crypt_Decrypted64Only),
+        ("部分加密", Strings.Main_DeviceApps_Crypt_PartiallyEncrypted),
         ("已解密", Strings.Filter_Origin_Decrypted),
+        ("未加密", Strings.Main_DeviceApps_Crypt_Unencrypted),
     ];
 
     internal static (string Value, string Label)[] GetStateOptions() =>
@@ -63,82 +75,235 @@ internal partial class AdvancedFilterWindow : Window
         ("未解析", Strings.Filter_State_Pending),
     ];
 
-    public AdvancedFilterWindow(AdvancedFilterState state, Action<AdvancedFilterState> onApply, Window owner)
+    internal static (string Value, string Label)[] GetPurchaserAccountStateOptions() =>
+    [
+        (PurchaserAccountStateCodec.MyAccountKey, Strings.Filter_Purchaser_MyAccount),
+        (PurchaserAccountStateCodec.OtherAccountKey, Strings.Filter_Purchaser_OtherAccount),
+        (PurchaserAccountStateCodec.NoRecordKey, Strings.Filter_Purchaser_NoRecord),
+    ];
+
+    private sealed record FamilyDraftValue(string PhoneSide, string PadSide);
+
+    internal sealed class FamilyEditorControls(ComboBox phone, ComboBox pad, TextBlock preview)
+    {
+        public ComboBox Phone { get; } = phone;
+        public ComboBox Pad { get; } = pad;
+        public TextBlock Preview { get; } = preview;
+    }
+
+    private static FilterColumnDescriptor[] BuildColumnDescriptors(
+        IReadOnlyList<(string Value, string Label)> scanRootOptions) =>
+    [
+        TextCol(AdvancedFilterColumn.Name, Strings.Main_Column_Name),
+        TextCol(AdvancedFilterColumn.BundleId, "BundleId"),
+        TextCol(AdvancedFilterColumn.FilePath, Strings.Main_Column_FilePath),
+        VersionCol(AdvancedFilterColumn.Version, Strings.Main_Column_Version),
+        VersionCol(AdvancedFilterColumn.MinOs, Strings.Main_Column_MinOs),
+        SizeCol(AdvancedFilterColumn.AppSizeMb, Strings.Main_Column_AppSize),
+        SizeCol(AdvancedFilterColumn.FileSizeMb, Strings.Main_Column_FileSize),
+        new()
+        {
+            Key = nameof(AdvancedFilterColumn.DeviceFamily),
+            Label = Strings.Main_Column_DeviceFamily,
+            EditorKind = FilterEditorKind.Custom,
+            CustomEditorFactory = CreateFamilyEditor,
+        },
+        CheckCol(AdvancedFilterColumn.ScanRoot, Strings.Filter_Col_ScanRoot, scanRootOptions.ToArray()),
+        CheckCol(AdvancedFilterColumn.Origin, Strings.Main_Column_Origin, GetOriginOptions()),
+        CheckCol(AdvancedFilterColumn.CryptStatus, Strings.Main_DeviceApps_ColCryptStatus, GetCryptStatusOptions()),
+        CheckCol(AdvancedFilterColumn.PurchaserAccountState, Strings.Filter_Col_PurchaserAccountState, GetPurchaserAccountStateOptions()),
+        CheckCol(AdvancedFilterColumn.Arch, Strings.Main_Column_Arch, GetArchOptions()),
+        CheckCol(
+            AdvancedFilterColumn.State,
+            Strings.Main_Column_State,
+            GetStateOptions(),
+            static (a, b) => string.Equals(
+                AdvancedFilterState.NormalizeStateKey(a),
+                AdvancedFilterState.NormalizeStateKey(b),
+                StringComparison.Ordinal)),
+        new()
+        {
+            Key = nameof(AdvancedFilterColumn.Compatibility),
+            Label = Strings.Filter_Col_Compatibility,
+            EditorKind = FilterEditorKind.Combo,
+            ComboWidth = 175,
+            Options =
+            [
+                new(nameof(CompatFilterMode.Off), Strings.Filter_Compat_Off),
+                new(nameof(CompatFilterMode.Installable), Strings.Filter_Compat_Installable),
+                new(nameof(CompatFilterMode.Adapted), Strings.Filter_Compat_Adapted),
+            ],
+        },
+    ];
+
+    private static FilterColumnDescriptor TextCol(AdvancedFilterColumn col, string label) => new()
+    {
+        Key = col.ToString(),
+        Label = label,
+        EditorKind = FilterEditorKind.Text,
+        TextWidth = 260,
+        TextModeWidth = 90,
+    };
+
+    private static FilterColumnDescriptor VersionCol(AdvancedFilterColumn col, string label) => new()
+    {
+        Key = col.ToString(),
+        Label = label,
+        EditorKind = FilterEditorKind.VersionOrRange,
+        VersionModeWidth = 90,
+    };
+
+    private static FilterColumnDescriptor SizeCol(AdvancedFilterColumn col, string label) => new()
+    {
+        Key = col.ToString(),
+        Label = label,
+        EditorKind = FilterEditorKind.RangeMb,
+        RangeBoxWidth = 90,
+    };
+
+    private static readonly Func<string, string, bool> OrdinalEquals =
+        static (a, b) => string.Equals(a, b, StringComparison.Ordinal);
+
+    private static FilterColumnDescriptor CheckCol(
+        AdvancedFilterColumn col,
+        string label,
+        (string Value, string Label)[] options,
+        Func<string, string, bool>? equals = null) => new()
+    {
+        Key = col.ToString(),
+        Label = label,
+        EditorKind = FilterEditorKind.CheckList,
+        Options = options.Select(o => new FilterOptionItem(o.Value, o.Label)).ToArray(),
+        OptionValueEquals = equals ?? OrdinalEquals,
+        CheckBoxMargin = new Thickness(0, 0, 8, 0),
+    };
+
+    private static FilterCustomEditorHandle CreateFamilyEditor(FilterConditionDraft draft)
+    {
+        var initial = draft.CustomData as FamilyDraftValue;
+        var phone = new ComboBox
+        {
+            Width = 120,
+            ItemsSource = GetPhoneSideOptions(),
+            DisplayMemberPath = nameof(FamilyOption.Label),
+            SelectedValuePath = nameof(FamilyOption.Value),
+            SelectedValue = NormalizeFamilySide(initial?.PhoneSide, PhoneSides),
+        };
+        var pad = new ComboBox
+        {
+            Width = 120,
+            ItemsSource = GetPadSideOptions(),
+            DisplayMemberPath = nameof(FamilyOption.Label),
+            SelectedValuePath = nameof(FamilyOption.Value),
+            SelectedValue = NormalizeFamilySide(initial?.PadSide, PadSides),
+            Margin = new Thickness(6, 0, 0, 0),
+        };
+        var preview = new TextBlock { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        preview.SetResourceReference(TextBlock.ForegroundProperty, AppTheme.TextSecondaryBrushKey);
+
+        void UpdatePreview()
+        {
+            var phoneText = FormatFamilySideOptionLabel(phone.SelectedValue as string ?? "");
+            var padText = FormatFamilySideOptionLabel(pad.SelectedValue as string ?? "");
+            var text = phoneText.Length > 0 && padText.Length > 0 ? phoneText + " + " + padText
+                : phoneText.Length > 0 ? phoneText
+                : padText;
+            preview.Text = text.Length == 0 ? Strings.Filter_Family_Unselected : "= " + text;
+        }
+
+        phone.SelectionChanged += (_, _) => UpdatePreview();
+        pad.SelectionChanged += (_, _) => UpdatePreview();
+        UpdatePreview();
+
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(new TextBlock { Text = Strings.Filter_Family_PhoneSide, VerticalAlignment = VerticalAlignment.Center });
+        panel.Children.Add(phone);
+        panel.Children.Add(new TextBlock { Text = Strings.Filter_Family_PadSide, VerticalAlignment = VerticalAlignment.Center });
+        panel.Children.Add(pad);
+        panel.Children.Add(preview);
+
+        return new FilterCustomEditorHandle
+        {
+            Element = panel,
+            Tag = new FamilyEditorControls(phone, pad, preview),
+            Collect = () => new FamilyDraftValue(
+                phone.SelectedValue as string ?? "",
+                pad.SelectedValue as string ?? ""),
+        };
+    }
+
+    public AdvancedFilterWindow(
+        AdvancedFilterState state,
+        Action<AdvancedFilterState> onApply,
+        Window owner,
+        IReadOnlyList<(string Value, string Label)>? scanRootOptions = null)
     {
         AppTheme.EnsureForWindow(this);
+        AppTheme.EnsureDeferredThemeMerged(this);
         InitializeComponent();
         Owner = owner;
         _onApply = onApply;
         _working = state.Clone();
-        if (_working.Groups.Count == 0) _working.Groups.Add(new AdvancedFilterGroup());
-        foreach (var group in _working.Groups) AddGroupUi(group);
+
+        var resolvedRootOptions = scanRootOptions ?? BuildFallbackScanRootOptions(_working);
+        _host = new AdvancedFilterEditorHost(
+            GroupsPanel,
+            BuildColumnDescriptors(resolvedRootOptions),
+            new AdvancedFilterDialogStrings
+            {
+                GroupHeaderFormat = Strings.Filter_Group_HeaderFormat,
+                GroupJoinLabel = Strings.Filter_Group_JoinLabel,
+                JoinAnd = Strings.Filter_Join_And,
+                JoinOr = Strings.Filter_Join_Or,
+                AddCondition = Strings.Filter_AddCondition,
+                RemoveGroup = Strings.Filter_RemoveGroup,
+                TextModeExact = Strings.Main_Search_ModeExact,
+                TextModeContains = Strings.Main_Search_ModeContains,
+                ModeRange = Strings.Filter_Mode_Range,
+            },
+            AppTheme.SurfaceSubtleBrushKey,
+            columnComboWidth: 150,
+            rowRoundedCorners: true);
+
+        _host.Load(_working.Groups.Select(ToDraft).ToList());
     }
 
-    private void AddGroupUi(AdvancedFilterGroup group)
+    private static (string Value, string Label)[] BuildFallbackScanRootOptions(AdvancedFilterState state)
     {
-        var box = new GroupBox { Margin = new Thickness(0, 0, 0, 10) };
-        box.SetResourceReference(StyleProperty, "Theme_DialogCardStyle");
-        var header = new StackPanel { Orientation = Orientation.Horizontal };
-        header.Children.Add(new TextBlock
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var list = new List<(string Value, string Label)>();
+        foreach (var value in state.Groups
+            .SelectMany(g => g.Conditions)
+            .Where(c => c.Column == AdvancedFilterColumn.ScanRoot)
+            .SelectMany(c => c.Selected))
         {
-            Text = Strings.Format(nameof(Strings.Filter_Group_HeaderFormat), _groups.Count + 1),
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        header.Children.Add(new TextBlock { Text = Strings.Filter_Group_JoinLabel, VerticalAlignment = VerticalAlignment.Center });
-        var join = new ComboBox
-        {
-            Width = 70,
-            ItemsSource = new[] { Strings.Filter_Join_And, Strings.Filter_Join_Or },
-            SelectedIndex = group.Join == FilterJoin.And ? 0 : 1,
-        };
-        header.Children.Add(join);
-        var add = new Button { Content = Strings.Filter_AddCondition, Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(12, 0, 0, 0) };
-        header.Children.Add(add);
-        if (_groups.Count > 0)
-        {
-            var remove = new Button { Content = Strings.Filter_RemoveGroup, Padding = new Thickness(8, 1, 8, 1), Margin = new Thickness(8, 0, 0, 0) };
-            header.Children.Add(remove);
-            remove.Click += (_, _) => RemoveGroup(box);
+            if (seen.Add(value))
+                list.Add((value, $"#{value}"));
         }
-
-        box.Header = header;
-        var rows = new StackPanel();
-        box.Content = rows;
-        GroupsPanel.Children.Add(box);
-        var ui = new GroupUi(box, join, rows);
-        _groups.Add(ui);
-        add.Click += (_, _) => AddConditionUi(ui, new AdvancedFilterCondition());
-        foreach (var condition in group.Conditions) AddConditionUi(ui, condition);
+        return [.. list];
     }
 
-    private void AddConditionUi(GroupUi group, AdvancedFilterCondition condition)
+    private static FilterGroupDraft ToDraft(AdvancedFilterGroup group) => new()
     {
-        var row = new ConditionUi(group, condition);
-        group.Rows.Add(row);
-        group.RowsPanel.Children.Add(row.Root);
-    }
+        JoinIsOr = group.Join == FilterJoin.Or,
+        Conditions = group.Conditions.Select(c => new FilterConditionDraft
+        {
+            ColumnKey = c.Column.ToString(),
+            Enabled = c.Enabled,
+            TextIsExact = c.TextMode != TextFilterMode.Contains,
+            Text = c.Text,
+            Min = c.Min,
+            Max = c.Max,
+            SelectedValues = [.. c.Selected],
+            ComboValue = c.Compatibility.ToString(),
+            CustomData = new FamilyDraftValue(c.PhoneSide, c.PadSide),
+            OriginalSource = c,
+        }).ToList(),
+    };
 
-    private void RemoveGroup(GroupBox box)
-    {
-        var index = _groups.FindIndex(g => ReferenceEquals(g.Box, box));
-        if (index < 0) return;
-        _groups.RemoveAt(index);
-        GroupsPanel.Children.Remove(box);
-        // 重新编号
-        for (var i = 0; i < _groups.Count; i++)
-            if (_groups[i].Box.Header is StackPanel header && header.Children[0] is TextBlock label)
-                label.Text = Strings.Format(nameof(Strings.Filter_Group_HeaderFormat), i + 1);
-    }
+    private void OnAddGroupClick(object sender, RoutedEventArgs e) => _host.AddGroup();
 
-    private void OnAddGroupClick(object sender, RoutedEventArgs e) =>
-        AddGroupUi(new AdvancedFilterGroup());
-
-    private void OnClearAllClick(object sender, RoutedEventArgs e)
-    {
-        _groups.Clear();
-        GroupsPanel.Children.Clear();
-        AddGroupUi(new AdvancedFilterGroup());
-    }
+    private void OnClearAllClick(object sender, RoutedEventArgs e) => _host.ClearAll();
 
     private void OnCancelClick(object sender, RoutedEventArgs e) => Close();
 
@@ -152,28 +317,77 @@ internal partial class AdvancedFilterWindow : Window
         if (duplicate is not null)
         {
             AppDialog.Show(this,
-                Strings.Format(nameof(Strings.Filter_DuplicateColumnFormat), LabelOf(duplicate.Key)),
+                Strings.Format(nameof(Strings.Filter_DuplicateColumnFormat), _host.GetColumnLabel(duplicate.Key.ToString())),
                 Strings.Filter_Title,
                 MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
+        }
+
+        foreach (var cond in state.Groups.SelectMany(g => g.Conditions))
+        {
+            if (cond.Column is not (AdvancedFilterColumn.AppSizeMb or AdvancedFilterColumn.FileSizeMb))
+                continue;
+
+            var hasMin = !string.IsNullOrWhiteSpace(cond.Min);
+            var hasMax = !string.IsNullOrWhiteSpace(cond.Max);
+            double minVal = 0, maxVal = 0;
+            if ((hasMin && !AdvancedFilterCondition.TryParseNonNegativeFiniteMb(cond.Min, out minVal)) ||
+                (hasMax && !AdvancedFilterCondition.TryParseNonNegativeFiniteMb(cond.Max, out maxVal)))
+            {
+                AppDialog.Show(this,
+                    Strings.Filter_Quick_InvalidSizeRange,
+                    Strings.Filter_Title,
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (hasMin && hasMax)
+                NormalizeSizeRangeSwap(cond, minVal, maxVal);
         }
 
         _onApply(state);
         Close();
     }
 
-    private AdvancedFilterState CollectState()
+    internal static void NormalizeSizeRangeSwap(AdvancedFilterCondition condition, double minVal, double maxVal)
+    {
+        if (minVal > maxVal)
+        {
+            (condition.Min, condition.Max) = (condition.Max, condition.Min);
+            condition.MaxExclusive = false;
+        }
+    }
+
+    internal AdvancedFilterState CollectState()
     {
         var state = new AdvancedFilterState { Enabled = _working.Enabled, Version = _working.Version };
-        foreach (var group in _groups)
+        foreach (var groupDraft in _host.CollectGroups())
         {
             var filterGroup = new AdvancedFilterGroup
             {
-                Join = group.Join.SelectedIndex == 1 ? FilterJoin.Or : FilterJoin.And,
+                Join = groupDraft.JoinIsOr ? FilterJoin.Or : FilterJoin.And,
             };
-            foreach (var row in group.Rows)
+            foreach (var cd in groupDraft.Conditions)
             {
-                var condition = row.Collect();
+                var col = Enum.Parse<AdvancedFilterColumn>(cd.ColumnKey);
+                var family = cd.CustomData as FamilyDraftValue;
+                var compat = Enum.TryParse<CompatFilterMode>(cd.ComboValue, out var parsedCompat)
+                    ? parsedCompat
+                    : CompatFilterMode.Off;
+                var condition = new AdvancedFilterCondition
+                {
+                    Column = col,
+                    Enabled = cd.Enabled,
+                    TextMode = cd.TextIsExact ? TextFilterMode.Exact : TextFilterMode.Contains,
+                    Text = cd.Text,
+                    Min = cd.Min,
+                    Max = cd.Max,
+                    PhoneSide = family?.PhoneSide ?? "",
+                    PadSide = family?.PadSide ?? "",
+                    Compatibility = compat,
+                    Selected = [.. cd.SelectedValues],
+                };
+                if (cd.OriginalSource is AdvancedFilterCondition original)
+                    PreserveHiddenSemantics(condition, original);
                 if (!condition.IsBlank) filterGroup.Conditions.Add(condition);
             }
             if (filterGroup.Conditions.Count > 0) state.Groups.Add(filterGroup);
@@ -182,303 +396,44 @@ internal partial class AdvancedFilterWindow : Window
         return state;
     }
 
-    private static string LabelOf(AdvancedFilterColumn column) =>
-        GetColumnOptions().First(o => o.Column == column).Label;
+    internal IReadOnlyList<GroupUiAdapter> GroupsForTest =>
+        _host.Groups.Select(g => new GroupUiAdapter(g)).ToList();
 
-    private sealed class GroupUi
+    internal sealed class GroupUiAdapter(AdvancedFilterEditorHost.GroupUi inner)
     {
-        public GroupUi(GroupBox box, ComboBox join, StackPanel rowsPanel)
-        {
-            Box = box;
-            Join = join;
-            RowsPanel = rowsPanel;
-        }
-
-        public GroupBox Box { get; }
-        public ComboBox Join { get; }
-        public StackPanel RowsPanel { get; }
-        public List<ConditionUi> Rows { get; } = new();
+        public List<ConditionUiAdapter> Rows { get; } = inner.Rows.Select(r => new ConditionUiAdapter(r)).ToList();
     }
 
-    /// <summary>一行条件：启用勾选 + 列选择 + 动态编辑器。</summary>
-    private sealed class ConditionUi
+    internal sealed class ConditionUiAdapter(AdvancedFilterEditorHost.ConditionUi inner)
     {
-        private readonly AdvancedFilterCondition _source;
-        private readonly (AdvancedFilterColumn Column, string Label)[] _columnOptions;
-        private readonly ComboBox _column;
-        private readonly Border _editorHost;
-        private readonly CheckBox _enabled;
-        private readonly GroupUi _group;
+        public ComboBox ColumnBoxForTest => inner.ColumnBox;
+        public TextBox? MaxBoxForTest => inner.MaxBox;
+        public ComboBox? PhoneBoxForTest => (inner.CustomEditorTag as FamilyEditorControls)?.Phone;
+        public ComboBox? PadBoxForTest => (inner.CustomEditorTag as FamilyEditorControls)?.Pad;
+        public TextBlock? FamilyPreviewForTest => (inner.CustomEditorTag as FamilyEditorControls)?.Preview;
+    }
 
-        private ComboBox? _textMode;
-        private TextBox? _text;
-        private ComboBox? _versionMode;
-        private TextBox? _versionExact;
-        private StackPanel? _rangePanel;
-        private TextBox? _min;
-        private TextBox? _max;
-        private ComboBox? _phone;
-        private ComboBox? _pad;
-        private TextBlock? _familyPreview;
-        private readonly List<CheckBox> _multi = new();
-        private ComboBox? _compat;
+    /// <summary>
+    /// 高级筛选窗口不展示 <see cref="AdvancedFilterCondition.MaxExclusive"/> 与
+    /// <see cref="AdvancedFilterCondition.FamilyMatchMode"/>：应用时在列未变的情况下保留快捷筛选语义，
+    /// 避免窗口往返后半开区间退回闭区间、设备族 Contains 退回 Exact。
+    /// </summary>
+    internal static void PreserveHiddenSemantics(AdvancedFilterCondition target, AdvancedFilterCondition source)
+    {
+        if (target.Column != source.Column)
+            return;
 
-        public ConditionUi(GroupUi group, AdvancedFilterCondition condition)
+        if (target.Column is AdvancedFilterColumn.AppSizeMb or AdvancedFilterColumn.FileSizeMb)
         {
-            _group = group;
-            _source = condition;
-            _columnOptions = GetColumnOptions();
-            _enabled = new CheckBox { IsChecked = condition.Enabled, VerticalAlignment = VerticalAlignment.Center };
-            _enabled.Checked += (_, _) => ApplyEnabled();
-            _enabled.Unchecked += (_, _) => ApplyEnabled();
-
-            _column = new ComboBox
-            {
-                Width = 150,
-                ItemsSource = _columnOptions.Select(o => o.Label).ToArray(),
-                SelectedIndex = Math.Max(0, Array.FindIndex(_columnOptions, o => o.Column == condition.Column)),
-                Margin = new Thickness(6, 0, 6, 0),
-            };
-            _column.SelectionChanged += (_, _) => BuildEditor();
-
-            var remove = new Button { Content = "×", Width = 24, Padding = new Thickness(0), Margin = new Thickness(6, 0, 0, 0) };
-            remove.Click += (_, _) => Remove();
-
-            _editorHost = new Border { Padding = new Thickness(2) };
-            var root = new StackPanel { Orientation = Orientation.Horizontal };
-            root.Children.Add(_enabled);
-            root.Children.Add(_column);
-            root.Children.Add(_editorHost);
-            root.Children.Add(remove);
-
-            Root = new Border
-            {
-                Child = root,
-                Margin = new Thickness(0, 2, 0, 2),
-                Padding = new Thickness(4),
-                CornerRadius = new CornerRadius(4),
-            };
-            Root.SetResourceReference(Border.BackgroundProperty, AppTheme.SurfaceSubtleBrushKey);
-            BuildEditor();
-            ApplyEnabled();
+            var targetMax = (target.Max ?? "").Trim();
+            var sourceMax = (source.Max ?? "").Trim();
+            target.MaxExclusive = source.MaxExclusive
+                && targetMax.Length > 0
+                && string.Equals(targetMax, sourceMax, StringComparison.Ordinal);
         }
-
-        public Border Root { get; }
-
-        private AdvancedFilterColumn CurrentColumn =>
-            _columnOptions[Math.Max(0, _column.SelectedIndex)].Column;
-
-        private void ApplyEnabled()
+        else if (target.Column == AdvancedFilterColumn.DeviceFamily)
         {
-            Root.Opacity = _enabled.IsChecked == true ? 1.0 : 0.45;
-            _column.IsEnabled = _enabled.IsChecked == true;
-            _editorHost.IsEnabled = _enabled.IsChecked == true;
-        }
-
-        private void Remove()
-        {
-            _group.Rows.Remove(this);
-            _group.RowsPanel.Children.Remove(Root);
-        }
-
-        private void BuildEditor()
-        {
-            _editorHost.Child = null;
-            _textMode = null;
-            _text = null;
-            _versionMode = null;
-            _versionExact = null;
-            _rangePanel = null;
-            _min = null;
-            _max = null;
-            _phone = null;
-            _pad = null;
-            _familyPreview = null;
-            _multi.Clear();
-            _compat = null;
-
-            var panel = new StackPanel { Orientation = Orientation.Horizontal };
-            var column = CurrentColumn;
-            switch (column)
-            {
-                case AdvancedFilterColumn.Name:
-                case AdvancedFilterColumn.BundleId:
-                case AdvancedFilterColumn.FilePath:
-                {
-                    _textMode = new ComboBox
-                    {
-                        Width = 90,
-                        ItemsSource = new[] { Strings.Main_Search_ModeExact, Strings.Main_Search_ModeContains },
-                        SelectedIndex = _source.TextMode == TextFilterMode.Contains ? 1 : 0,
-                    };
-                    _text = new TextBox { Width = 260, Text = _source.Text, Margin = new Thickness(6, 0, 0, 0) };
-                    panel.Children.Add(_textMode);
-                    panel.Children.Add(_text);
-                    break;
-                }
-                case AdvancedFilterColumn.Version:
-                case AdvancedFilterColumn.MinOs:
-                {
-                    _versionMode = new ComboBox
-                    {
-                        Width = 90,
-                        ItemsSource = new[] { Strings.Main_Search_ModeExact, Strings.Filter_Mode_Range },
-                        SelectedIndex = (string.IsNullOrWhiteSpace(_source.Min) && string.IsNullOrWhiteSpace(_source.Max)) ? 0 : 1,
-                    };
-                    _versionExact = new TextBox { Width = 120, Text = _source.Text, Margin = new Thickness(6, 0, 0, 0) };
-                    _rangePanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 0, 0) };
-                    _min = new TextBox { Width = 80, Text = _source.Min };
-                    _max = new TextBox { Width = 80, Text = _source.Max, Margin = new Thickness(6, 0, 0, 0) };
-                    _rangePanel.Children.Add(_min);
-                    _rangePanel.Children.Add(new TextBlock { Text = " – ", VerticalAlignment = VerticalAlignment.Center });
-                    _rangePanel.Children.Add(_max);
-                    _versionMode.SelectionChanged += (_, _) => ToggleVersionMode();
-                    panel.Children.Add(_versionMode);
-                    panel.Children.Add(_versionExact);
-                    panel.Children.Add(_rangePanel);
-                    ToggleVersionMode();
-                    break;
-                }
-                case AdvancedFilterColumn.AppSizeMb:
-                case AdvancedFilterColumn.FileSizeMb:
-                {
-                    _min = new TextBox { Width = 90, Text = _source.Min };
-                    _max = new TextBox { Width = 90, Text = _source.Max, Margin = new Thickness(6, 0, 0, 0) };
-                    panel.Children.Add(new TextBlock { Text = "MB ", VerticalAlignment = VerticalAlignment.Center });
-                    panel.Children.Add(_min);
-                    panel.Children.Add(new TextBlock { Text = " – ", VerticalAlignment = VerticalAlignment.Center });
-                    panel.Children.Add(_max);
-                    panel.Children.Add(new TextBlock { Text = " MB", VerticalAlignment = VerticalAlignment.Center });
-                    break;
-                }
-                case AdvancedFilterColumn.DeviceFamily:
-                {
-                    _phone = new ComboBox { Width = 120, ItemsSource = PhoneSides, SelectedItem = _source.PhoneSide ?? "" };
-                    _pad = new ComboBox { Width = 120, ItemsSource = PadSides, SelectedItem = _source.PadSide ?? "", Margin = new Thickness(6, 0, 0, 0) };
-                    _familyPreview = new TextBlock { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                    _familyPreview.SetResourceReference(TextBlock.ForegroundProperty, AppTheme.TextSecondaryBrushKey);
-                    _phone.SelectionChanged += (_, _) => UpdateFamilyPreview();
-                    _pad.SelectionChanged += (_, _) => UpdateFamilyPreview();
-                    panel.Children.Add(new TextBlock { Text = Strings.Filter_Family_PhoneSide, VerticalAlignment = VerticalAlignment.Center });
-                    panel.Children.Add(_phone);
-                    panel.Children.Add(new TextBlock { Text = Strings.Filter_Family_PadSide, VerticalAlignment = VerticalAlignment.Center });
-                    panel.Children.Add(_pad);
-                    panel.Children.Add(_familyPreview);
-                    UpdateFamilyPreview();
-                    break;
-                }
-                case AdvancedFilterColumn.Arch:
-                case AdvancedFilterColumn.State:
-                case AdvancedFilterColumn.Origin:
-                {
-                    var options = column switch
-                    {
-                        AdvancedFilterColumn.Arch => GetArchOptions(),
-                        AdvancedFilterColumn.Origin => GetOriginOptions(),
-                        _ => GetStateOptions(),
-                    };
-                    var wrap = new WrapPanel();
-                    foreach (var option in options)
-                    {
-                        var isChecked = column == AdvancedFilterColumn.State
-                            ? _source.Selected.Any(s => string.Equals(
-                                AdvancedFilterState.NormalizeStateKey(s),
-                                AdvancedFilterState.NormalizeStateKey(option.Value),
-                                StringComparison.Ordinal))
-                            : _source.Selected.Contains(option.Value, StringComparer.Ordinal);
-                        var check = new CheckBox
-                        {
-                            Content = option.Label,
-                            Tag = option.Value,
-                            Margin = new Thickness(0, 0, 8, 0),
-                            IsChecked = isChecked,
-                        };
-                        _multi.Add(check);
-                        wrap.Children.Add(check);
-                    }
-                    panel.Children.Add(wrap);
-                    break;
-                }
-                case AdvancedFilterColumn.Compatibility:
-                {
-                    _compat = new ComboBox
-                    {
-                        Width = 175,
-                        ItemsSource = new[] { Strings.Filter_Compat_Off, Strings.Filter_Compat_Installable, Strings.Filter_Compat_Adapted },
-                        SelectedIndex = _source.Compatibility switch
-                        {
-                            CompatFilterMode.Adapted => 2,
-                            CompatFilterMode.Installable => 1,
-                            _ => 0,
-                        },
-                    };
-                    panel.Children.Add(_compat);
-                    break;
-                }
-            }
-
-            _editorHost.Child = panel;
-        }
-
-        private void ToggleVersionMode()
-        {
-            if (_versionMode is null || _versionExact is null || _rangePanel is null) return;
-            var isRange = _versionMode.SelectedIndex == 1;
-            _versionExact.Visibility = isRange ? Visibility.Collapsed : Visibility.Visible;
-            _rangePanel.Visibility = isRange ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        private void UpdateFamilyPreview()
-        {
-            if (_familyPreview is null) return;
-            var phone = _phone?.SelectedItem as string ?? "";
-            var pad = _pad?.SelectedItem as string ?? "";
-            var text = phone.Length > 0 && pad.Length > 0 ? phone + " + " + pad
-                : phone.Length > 0 ? phone
-                : pad;
-            _familyPreview.Text = text.Length == 0 ? Strings.Filter_Family_Unselected : "= " + text;
-        }
-
-        public AdvancedFilterCondition Collect()
-        {
-            var condition = new AdvancedFilterCondition
-            {
-                Column = CurrentColumn,
-                Enabled = _enabled.IsChecked == true,
-                TextMode = _textMode?.SelectedIndex == 1 ? TextFilterMode.Contains : TextFilterMode.Exact,
-                Text = _text?.Text?.Trim() ?? "",
-                Min = _min?.Text?.Trim() ?? "",
-                Max = _max?.Text?.Trim() ?? "",
-                PhoneSide = _phone?.SelectedItem as string ?? "",
-                PadSide = _pad?.SelectedItem as string ?? "",
-                Compatibility = _compat?.SelectedIndex switch
-                {
-                    1 => CompatFilterMode.Installable,
-                    2 => CompatFilterMode.Adapted,
-                    _ => CompatFilterMode.Off,
-                },
-                Selected = _multi
-                    .Where(c => c.IsChecked == true)
-                    .Select(c => c.Tag as string ?? "")
-                    .Where(s => s.Length > 0)
-                    .ToList(),
-            };
-
-            if (condition.Column is AdvancedFilterColumn.Version or AdvancedFilterColumn.MinOs)
-            {
-                if (_versionMode?.SelectedIndex == 0)
-                {
-                    condition.Text = _versionExact?.Text?.Trim() ?? "";
-                    condition.Min = "";
-                    condition.Max = "";
-                }
-                else
-                {
-                    condition.Text = "";
-                }
-            }
-
-            return condition;
+            target.FamilyMatchMode = source.FamilyMatchMode;
         }
     }
 }

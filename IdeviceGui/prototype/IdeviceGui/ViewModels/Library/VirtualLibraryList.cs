@@ -1,263 +1,93 @@
 using System.Collections;
 using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Diagnostics;
-using System.Windows.Threading;
+using IdeviceShared;
 
 namespace IdeviceGui.ViewModels.Library;
 
 /// <summary>
 /// 资料库稳定虚拟数据源（A1 / P2-14 / P2-15）：
-/// 始终保持同一个 <see cref="ItemsSource"/> 实例，提供 O(1) <c>IndexOf</c>/<c>Contains</c>；
-/// 常规切换通过单次 <see cref="NotifyCollectionChangedAction.Reset"/> 替换底层切片，
-/// 阶段 2 大库接管（如 200 → 100k 行）可通过 <see cref="ReplaceProgressivelyAsync"/> 以
-/// 非 <c>Reset</c> 的 <c>Replace</c> + 时间片分块 <c>Add</c>（每帧 ≤ 4 ms）无缝接管，
-/// 避免 WPF <c>DataGrid</c> 同步销毁全部已实现行容器造成 60–130 ms UI 冻结。
+/// 底层实现委托给共享层 <see cref="VirtualRowList{T}"/>，保持原有内部契约、
+/// <see cref="ProgressiveChunkCompleted"/> 观测钩子与 <see cref="Services.PerfProbeLog"/> 探针接入。
 /// </summary>
 internal sealed class VirtualLibraryList : IReadOnlyList<LibraryRow>, IList, INotifyCollectionChanged, INotifyPropertyChanged
 {
-    private static readonly NotifyCollectionChangedEventArgs ResetArgs = new(NotifyCollectionChangedAction.Reset);
-    private static readonly PropertyChangedEventArgs CountChangedArgs = new(nameof(Count));
-    private static readonly PropertyChangedEventArgs IndexerChangedArgs = new("Item[]");
+    private readonly VirtualRowList<LibraryRow> _inner = new();
 
-    /// <summary>单次分块接管的 UI 线程时间片预算（微秒）：3 ms（留足余量确保单帧 ≤ 8 ms 口径）。</summary>
-    internal const long ProgressiveChunkBudgetUs = 3_000;
-    private const int ProgressiveMaxItemsPerChunk = 1_500;
+    /// <summary>单次分块接管的 UI 线程时间片预算（微秒）：1.5 ms（留足余量确保单帧 ≤ 8 ms 口径）。</summary>
+    internal const long ProgressiveChunkBudgetUs = VirtualRowList<LibraryRow>.ProgressiveChunkBudgetUs;
+    /// <summary>单块最多逐项 Add 行数上限（WPF 不支持 range Add，只能逐项发事件；收紧上限压低单块峰值）。</summary>
+    internal const int ProgressiveMaxItemsPerChunk = VirtualRowList<LibraryRow>.ProgressiveMaxItemsPerChunk;
 
-    private IReadOnlyList<LibraryRow> _backing = Array.Empty<LibraryRow>();
-    private IReadOnlyList<LibraryRow>? _prevBacking;
-    private int _replacedUpTo;
-    private int _exposedCount;
-    private Dictionary<LibraryRow, int>? _indexMap;
-    private int _generation;
+    /// <summary>测试观测钩子：每完成一个 Phase 2 分块回调该块逐项 Add 数（不订阅零开销）。</summary>
+    internal event Action<int>? ProgressiveChunkCompleted
+    {
+        add => _inner.ProgressiveChunkCompleted += value;
+        remove => _inner.ProgressiveChunkCompleted -= value;
+    }
 
     public event NotifyCollectionChangedEventHandler? CollectionChanged;
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public int Count => _exposedCount;
-
-    public LibraryRow this[int index]
+    public VirtualLibraryList()
     {
-        get
-        {
-            if ((uint)index >= (uint)_exposedCount)
-                throw new ArgumentOutOfRangeException(nameof(index));
-            return GetRowAt(index);
-        }
+        _inner.CollectionChanged += (_, e) => CollectionChanged?.Invoke(this, e);
+        _inner.PropertyChanged += (_, e) => PropertyChanged?.Invoke(this, e);
     }
 
-    private LibraryRow GetRowAt(int index)
-        => _prevBacking is not null && index >= _replacedUpTo
-            ? _prevBacking[index]
-            : _backing[index];
+    public int Generation => _inner.Generation;
+
+    public int Count => _inner.Count;
+
+    public LibraryRow this[int index] => _inner[index];
 
     /// <summary>O(1) 替换底层行集合并通知视图重置；空到空跳过多余通知。</summary>
     public bool ReplaceAll(IReadOnlyList<LibraryRow> rows, Dictionary<LibraryRow, int>? indexMap = null)
-    {
-        ArgumentNullException.ThrowIfNull(rows);
-        _generation++;
-        _prevBacking = null;
-        _replacedUpTo = 0;
-
-        if (ReferenceEquals(_backing, rows) && _exposedCount == rows.Count)
-        {
-            _indexMap = indexMap;
-            return false;
-        }
-
-        var wasEmpty = _exposedCount == 0;
-        var isEmpty = rows.Count == 0;
-        _backing = rows;
-        _exposedCount = rows.Count;
-        _indexMap = indexMap;
-
-        if (wasEmpty && isEmpty) return false;
-
-        PropertyChanged?.Invoke(this, CountChangedArgs);
-        PropertyChanged?.Invoke(this, IndexerChangedArgs);
-        CollectionChanged?.Invoke(this, ResetArgs);
-        return true;
-    }
+        => _inner.ReplaceAll(rows, indexMap);
 
     /// <summary>
     /// P2-15：阶段 2 大库渐进接管（oldCount &gt; 0 且 newCount &gt; oldCount）：
-    /// 不发 <c>Reset</c>（避免 WPF 同步销毁 ~77 个已实现 DataGridRow 造成 60–130 ms 冻结），
-    /// 先就地 <c>Replace</c> 前缀行，再按时间片（每帧 ≤ 4 ms / ≤ 2,000 行）发出 <c>Add</c> 并
-    /// <see cref="Dispatcher.Yield(DispatcherPriority)"/> 让出 UI 帧。
-    /// 若中途有更新的 <see cref="ReplaceAll"/> / <see cref="ReplaceProgressivelyAsync"/> 到来或被取消，立即安全中止。
+    /// 委托 <see cref="VirtualRowList{T}.ReplaceProgressivelyAsync"/>，并接入 <see cref="Services.PerfProbeLog"/>。
     /// </summary>
-    public async Task<bool> ReplaceProgressivelyAsync(
+    public Task<bool> ReplaceProgressivelyAsync(
         IReadOnlyList<LibraryRow> rows,
         Dictionary<LibraryRow, int>? indexMap,
         CancellationToken ct = default)
-    {
-        ArgumentNullException.ThrowIfNull(rows);
+        => _inner.ReplaceProgressivelyAsync(
+            rows,
+            indexMap,
+            ct,
+            isPerfEnabled: static () => Services.PerfProbeLog.IsEnabled,
+            perfWrite: static (phase, detail) => Services.PerfProbeLog.WritePhase(phase, detail));
 
-        var oldCount = _exposedCount;
-        if (oldCount == 0 || rows.Count <= oldCount || SynchronizationContext.Current is null)
-            return ReplaceAll(rows, indexMap);
+    public int IndexOf(LibraryRow? item) => _inner.IndexOf(item);
 
-        var myGen = ++_generation;
-        var oldBacking = _backing;
-        var targetCount = rows.Count;
-        var measure = Services.PerfProbeLog.IsEnabled;
-        var tAll0 = measure ? Stopwatch.GetTimestamp() : 0L;
-        long maxChunkUs = 0;
-        var chunks = 0;
+    public IEnumerator<LibraryRow> GetEnumerator() => _inner.GetEnumerator();
 
-        // 1. 保持 Count = oldCount，就地 Replace 前缀行（只更新已实现行 DataContext，零容器销毁）
-        _prevBacking = oldBacking;
-        _replacedUpTo = 0;
-        _backing = rows;
-        _indexMap = indexMap;
-
-        var tChunk0 = Stopwatch.GetTimestamp();
-        for (var i = 0; i < oldCount; i++)
-        {
-            if (_generation != myGen || ct.IsCancellationRequested)
-            {
-                if (_generation == myGen) _prevBacking = null;
-                return false;
-            }
-
-            var oldItem = oldBacking[i];
-            var newItem = rows[i];
-            _replacedUpTo = i + 1;
-            if (!ReferenceEquals(oldItem, newItem))
-            {
-                CollectionChanged?.Invoke(
-                    this,
-                    new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Replace, newItem, oldItem, i));
-            }
-
-            if (i + 1 < oldCount && Services.PerfProbeLog.ElapsedUs(tChunk0, Stopwatch.GetTimestamp()) >= ProgressiveChunkBudgetUs)
-            {
-                var elapsed = Services.PerfProbeLog.ElapsedUs(tChunk0, Stopwatch.GetTimestamp());
-                if (elapsed > maxChunkUs) maxChunkUs = elapsed;
-                chunks++;
-                PropertyChanged?.Invoke(this, IndexerChangedArgs);
-                await Dispatcher.Yield(DispatcherPriority.Background);
-                if (_generation != myGen || ct.IsCancellationRequested)
-                {
-                    if (_generation == myGen) _prevBacking = null;
-                    return false;
-                }
-                tChunk0 = Stopwatch.GetTimestamp();
-            }
-        }
-        _prevBacking = null;
-        PropertyChanged?.Invoke(this, IndexerChangedArgs);
-
-        // 2. 时间片增量 Add 剩余行（在已实现视口之外，仅更新虚拟化项计数，每帧 ≤ 4 ms）
-        while (_exposedCount < targetCount)
-        {
-            if (_generation != myGen || ct.IsCancellationRequested) return false;
-
-            var addedInChunk = 0;
-            while (_exposedCount < targetCount && addedInChunk < ProgressiveMaxItemsPerChunk)
-            {
-                var idx = _exposedCount;
-                _exposedCount = idx + 1;
-                CollectionChanged?.Invoke(
-                    this,
-                    new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Add, rows[idx], idx));
-                addedInChunk++;
-
-                // 每 32 项检查一次时间片预算，防止单块超 8 ms
-                if ((addedInChunk & 31) == 0 &&
-                    Services.PerfProbeLog.ElapsedUs(tChunk0, Stopwatch.GetTimestamp()) >= ProgressiveChunkBudgetUs)
-                {
-                    break;
-                }
-            }
-
-            PropertyChanged?.Invoke(this, CountChangedArgs);
-            PropertyChanged?.Invoke(this, IndexerChangedArgs);
-            var chunkUs = Services.PerfProbeLog.ElapsedUs(tChunk0, Stopwatch.GetTimestamp());
-            if (chunkUs > maxChunkUs) maxChunkUs = chunkUs;
-            chunks++;
-
-            if (_exposedCount < targetCount)
-            {
-                await Dispatcher.Yield(DispatcherPriority.Background);
-                tChunk0 = Stopwatch.GetTimestamp();
-            }
-        }
-
-        if (measure)
-        {
-            Services.PerfProbeLog.WritePhase(
-                "VList-Progressive",
-                $"from={oldCount} to={targetCount} chunks={chunks} maxChunk_us={maxChunkUs} " +
-                $"total_us={Services.PerfProbeLog.ElapsedUs(tAll0, Stopwatch.GetTimestamp())}");
-        }
-        return true;
-    }
-
-    public int IndexOf(LibraryRow? item)
-    {
-        if (item is null || _exposedCount == 0) return -1;
-        if (_prevBacking is null && _indexMap is not null)
-        {
-            return _indexMap.TryGetValue(item, out var idx) &&
-                   idx >= 0 &&
-                   idx < _exposedCount &&
-                   ReferenceEquals(_backing[idx], item)
-                ? idx
-                : -1;
-        }
-
-        if (_prevBacking is null && _exposedCount == _backing.Count && _backing is List<LibraryRow> list)
-            return list.IndexOf(item);
-
-        for (var i = 0; i < _exposedCount; i++)
-        {
-            if (ReferenceEquals(GetRowAt(i), item)) return i;
-        }
-        return -1;
-    }
-
-    public IEnumerator<LibraryRow> GetEnumerator()
-    {
-        if (_prevBacking is null && _exposedCount == _backing.Count)
-            return _backing.GetEnumerator();
-        return EnumerateExposed();
-    }
-
-    private IEnumerator<LibraryRow> EnumerateExposed()
-    {
-        for (var i = 0; i < _exposedCount; i++)
-            yield return GetRowAt(i);
-    }
-
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    IEnumerator IEnumerable.GetEnumerator() => _inner.GetEnumerator();
 
     // ── 非泛型 IList（供 WPF VirtualizingStackPanel O(1) 随机访问与容器回收） ──
 
-    bool IList.IsFixedSize => true;
-    bool IList.IsReadOnly => true;
-    bool ICollection.IsSynchronized => false;
+    bool IList.IsFixedSize => ((IList)_inner).IsFixedSize;
+    bool IList.IsReadOnly => ((IList)_inner).IsReadOnly;
+    bool ICollection.IsSynchronized => ((ICollection)_inner).IsSynchronized;
     object ICollection.SyncRoot => this;
 
     object? IList.this[int index]
     {
-        get => this[index];
-        set => throw new NotSupportedException();
+        get => ((IList)_inner)[index];
+        set => ((IList)_inner)[index] = value;
     }
 
-    bool IList.Contains(object? value) => value is LibraryRow row && IndexOf(row) >= 0;
+    bool IList.Contains(object? value) => ((IList)_inner).Contains(value);
 
-    int IList.IndexOf(object? value) => value is LibraryRow row ? IndexOf(row) : -1;
+    int IList.IndexOf(object? value) => ((IList)_inner).IndexOf(value);
 
-    void ICollection.CopyTo(Array array, int index)
-    {
-        for (var i = 0; i < _exposedCount; i++)
-            array.SetValue(GetRowAt(i), index + i);
-    }
+    void ICollection.CopyTo(Array array, int index) => ((ICollection)_inner).CopyTo(array, index);
 
-    int IList.Add(object? value) => throw new NotSupportedException();
-    void IList.Clear() => throw new NotSupportedException();
-    void IList.Insert(int index, object? value) => throw new NotSupportedException();
-    void IList.Remove(object? value) => throw new NotSupportedException();
-    void IList.RemoveAt(int index) => throw new NotSupportedException();
+    int IList.Add(object? value) => ((IList)_inner).Add(value);
+    void IList.Clear() => ((IList)_inner).Clear();
+    void IList.Insert(int index, object? value) => ((IList)_inner).Insert(index, value);
+    void IList.Remove(object? value) => ((IList)_inner).Remove(value);
+    void IList.RemoveAt(int index) => ((IList)_inner).RemoveAt(index);
 }

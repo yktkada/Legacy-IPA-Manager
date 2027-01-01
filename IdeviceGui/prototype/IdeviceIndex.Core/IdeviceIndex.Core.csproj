@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>IdeviceIndex.Core</AssemblyName>
+    <RootNamespace>IdeviceIndex</RootNamespace>
+    <DefineConstants>$(DefineConstants);IDEVICEINDEX</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IdeviceShared.Core\IdeviceShared.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\MsixRuntime.cs" Link="MsixRuntime.cs" />
+    <Compile Include="..\Shared\AlphabetBuckets.cs" Link="AlphabetBuckets.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdeviceIndex" />
+    <InternalsVisibleTo Include="LimCli" />
+    <InternalsVisibleTo Include="lim" />
+    <InternalsVisibleTo Include="IdeviceGui.Tests" />
+  </ItemGroup>
+
+</Project>
+

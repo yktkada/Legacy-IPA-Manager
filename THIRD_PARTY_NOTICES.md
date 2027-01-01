@@ -57,7 +57,13 @@ subprocesses.
 |---|---|
 | .NET / WPF | MIT |
 | Microsoft.Data.Sqlite | MIT |
+| SQLitePCLRaw.* (incl. bundled `e_sqlite3`) | Apache-2.0 (SQLite itself: Public Domain) |
 | SharpCompress | MIT |
+| SSH.NET | MIT |
+| BouncyCastle.Cryptography (transitive via SSH.NET) | MIT (modified Bzip2: Apache-2.0) |
+| Microsoft.Extensions.DependencyInjection.Abstractions (transitive via SSH.NET) | MIT |
+| Microsoft.Extensions.Logging.Abstractions (transitive via SSH.NET) | MIT |
+| System.CommandLine (`LimCli`) | MIT |
 | xUnit v3 (tests) | Apache-2.0 |
 
 See the package metadata for the exact license text of each NuGet package.

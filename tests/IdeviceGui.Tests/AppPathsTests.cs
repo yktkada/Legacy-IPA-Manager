@@ -348,11 +348,44 @@ public sealed class AppPathsTests
         {
             Assert.Null(AppPaths.TryNormalizeOverridePath(winDir));
             Assert.Null(AppPaths.TryNormalizeOverridePath(Path.Combine(winDir, "sub")));
+            Assert.Null(IdeviceShared.LocalPathOverride.NormalizeLocalAbsolutePathOrNull(winDir));
+            Assert.Null(IdeviceShared.LocalPathOverride.NormalizeLocalAbsolutePathOrNull(Path.Combine(winDir, "sub")));
         }
 
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (!string.IsNullOrWhiteSpace(userProfile))
+        {
             Assert.Null(AppPaths.TryNormalizeOverridePath(userProfile));
+            Assert.Null(IdeviceShared.LocalPathOverride.NormalizeLocalAbsolutePathOrNull(userProfile));
+        }
+
+        const string readOnlyMediaRoot = @"E:\iOS游戏与程序";
+        Assert.Null(AppPaths.TryNormalizeOverridePath(readOnlyMediaRoot));
+        Assert.Null(IdeviceShared.LocalPathOverride.NormalizeLocalAbsolutePathOrNull(readOnlyMediaRoot));
+        Assert.Null(IdeviceShared.LocalPathOverride.NormalizeLocalAbsolutePathOrNull(Path.Combine(readOnlyMediaRoot, "sub")));
+    }
+
+    [Fact]
+    public void LocalPathOverride_全端共享防线拦截系统目录与只读素材目录()
+    {
+        var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var readOnlySub = @"E:\iOS游戏与程序\apps";
+        Assert.False(IdeviceShared.LocalPathOverride.TryNormalizeLocalAbsolutePath(readOnlySub, out _, out var mediaReason));
+        Assert.NotNull(mediaReason);
+
+        if (!string.IsNullOrWhiteSpace(winDir))
+        {
+            Assert.False(IdeviceShared.LocalPathOverride.TryNormalizeLocalAbsolutePath(winDir, out _, out var winReason));
+            Assert.NotNull(winReason);
+        }
+
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        if (!string.IsNullOrWhiteSpace(appData))
+            Assert.Null(IdeviceShared.LocalPathOverride.NormalizeLocalAbsolutePathOrNull(Path.Combine(appData, "LegacyIpaManagerTest")));
+
+        // 合法程序目录下路径应通过校验
+        var validLocal = Path.Combine(AppPaths.ProgramDirectory, "_test-tmp", "lpo-valid");
+        Assert.Equal(Path.GetFullPath(validLocal), IdeviceShared.LocalPathOverride.NormalizeLocalAbsolutePathOrNull(validLocal));
     }
 
     [Fact]

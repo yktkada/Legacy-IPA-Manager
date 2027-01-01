@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using IdeviceGui.Resources;
 using IdeviceGui.Services;
 using IdeviceGui.Services.Data;
@@ -38,7 +37,8 @@ internal static class LibraryColumns
     public const string GridColumnsVersionKey = "Grid.Columns.Version";
 
     public const int LayoutVersion = 7;   // 7 = 新增「来源」列（2026-11-05）；6 = 设备族列加宽到 130（2026-11-04 M5-lite）；5 = 勾列宽度砍半（2026-11-02）；
-                                          // 2026-11-03 起迁移**不再重排列顺序**（审查 B1）
+                                          // 2026-11-03 起迁移**不再重排列顺序**（审查 B1）；
+                                          // 2026-12-22 调整默认列宽时故意保持 v7，避免覆盖老用户已存/自定义列宽（新默认仅对新建或重置布局生效）
 
     /// <summary>已安装标记列（2026-11-01：最前、极窄、✓/空）。</summary>
     public const string Installed = "installed";
@@ -60,26 +60,33 @@ internal static class LibraryColumns
 
     /// <summary>按界面显示顺序（DisplayIndex）产出要保存的列状态；同下标时保持传入顺序。</summary>
     public static IReadOnlyList<GridColumnState> OrderForSave(IEnumerable<GridColumnEntry> entries) =>
-        entries.OrderBy(entry => entry.DisplayIndex)
-               .Select(entry => new GridColumnState(entry.Key, entry.Width, entry.Visible))
-               .ToList();
+        FromSharedList(IdeviceShared.GridColumnLayout.OrderForSave(
+            entries.Select(static entry => new IdeviceShared.GridColumnEntry(entry.Key, entry.DisplayIndex, entry.Width, entry.Visible))));
 
     public static IReadOnlyList<ColumnSpec> Defaults { get; } = new[]
     {
         new ColumnSpec(Installed, static () => "✓", 24, 24),   // 2026-11-28 用户定：勾列改宽为 24px（表头去左右留白）
-        new ColumnSpec(Icon, static () => Strings.Main_Column_Icon, 44, 40),
-        new ColumnSpec(Name, static () => Strings.Main_Column_Name, 170, 120),
-        new ColumnSpec(Origin, static () => Strings.Main_Column_Origin, 110, 90),
-        new ColumnSpec(AppSize, static () => Strings.Main_Column_AppSize, 132, 57),
-        new ColumnSpec(Version, static () => Strings.Main_Column_Version, 74, 36),
+        new ColumnSpec(Icon, static () => Strings.Main_Column_Icon, 32, 32),
+        new ColumnSpec(Name, static () => Strings.Main_Column_Name, 163, 120),
+        new ColumnSpec(Origin, static () => Strings.Main_Column_Origin, 97, 50),
+        new ColumnSpec(AppSize, static () => Strings.Main_Column_AppSize, 80, 57),
+        new ColumnSpec(Version, static () => Strings.Main_Column_Version, 71, 36),
         new ColumnSpec(MinOs, static () => "iOS", 74, 36),
-        new ColumnSpec(DeviceFamily, static () => Strings.Main_Column_DeviceFamily, 130, 66),
+        new ColumnSpec(DeviceFamily, static () => Strings.Main_Column_DeviceFamily, 115, 66),
         new ColumnSpec(BundleId, static () => "BundleId", 150, 100),
-        new ColumnSpec(Arch, static () => Strings.Main_Column_Arch, 86, 70),
-        new ColumnSpec(FileSize, static () => Strings.Main_Column_FileSize, 84, 57),
-        new ColumnSpec(State, static () => Strings.Main_Column_State, 120, 80),
+        new ColumnSpec(Arch, static () => Strings.Main_Column_Arch, 103, 70),
+        new ColumnSpec(FileSize, static () => Strings.Main_Column_FileSize, 71, 57),
+        new ColumnSpec(State, static () => Strings.Main_Column_State, 50, 50),
         new ColumnSpec(FilePath, static () => Strings.Main_Column_FilePath, 220, 120),
     };
+
+    private static readonly IReadOnlyList<IdeviceShared.GridColumnSpec> SharedDefaults =
+        Defaults.Select(static spec => new IdeviceShared.GridColumnSpec(spec.Key, spec.HeaderProvider, spec.DefaultWidth, spec.MinWidth)).ToArray();
+
+    private static IdeviceShared.GridColumnState ToShared(GridColumnState state) => new(state.Key, state.Width, state.Visible);
+    private static GridColumnState FromShared(IdeviceShared.GridColumnState state) => new(state.Key, state.Width, state.Visible);
+    private static IReadOnlyList<GridColumnState> FromSharedList(IReadOnlyList<IdeviceShared.GridColumnState> states)
+        => states.Select(FromShared).ToList();
 
     public static IReadOnlyList<GridColumnState> DefaultStates =>
         Defaults.Select(spec => new GridColumnState(spec.Key, spec.DefaultWidth, true)).ToArray();
@@ -94,12 +101,8 @@ internal static class LibraryColumns
         IReadOnlyList<GridColumnState> states, string key, bool visible)
     {
         ArgumentNullException.ThrowIfNull(states);
-        if (Find(key) is null) return states.ToList();
-        return states
-            .Select(state => string.Equals(state.Key, key, StringComparison.Ordinal)
-                ? state with { Visible = visible }
-                : state)
-            .ToList();
+        return FromSharedList(IdeviceShared.GridColumnLayout.SetVisible(
+            states.Select(ToShared).ToList(), SharedDefaults, key, visible));
     }
 
     /// <summary>
@@ -114,37 +117,8 @@ internal static class LibraryColumns
         try
         {
             var raw = SettingsStore.GetString(db, GridColumnsKey);
-            if (string.IsNullOrWhiteSpace(raw)) return DefaultStates;
-
-            var states = ParseSaved(raw);   // 审查 B1：迁移要看"用户真实保存的顺序"，不能用 Parse 的"缺列补最后"
-            var fromVersion = ReadVersion(db);
-            if (fromVersion >= LayoutVersion) return Parse(raw);   // 已是最新版本：保持原语义（缺列补最后）
-
-            // 审查 B1：不能整体重排（会把用户拖过的列顺序冲掉）；只补缺列、保留已存顺序
-            var migrated = EnsureKnownColumns(states);
-
-            // v6：设备族列加宽到 130（M5-lite 显示串更长；只改这一列）
-            if (fromVersion < 6)
-            {
-                migrated = migrated
-                    .Select(state => state.Key == DeviceFamily
-                        ? state with { Width = Defaults.First(s => s.Key == DeviceFamily).DefaultWidth }
-                        : state)
-                    .ToList();
-            }
-
-            // v5：勾列宽度砍半（只改这一列，其它列保留用户宽度）
-            if (fromVersion < 5)
-            {
-                migrated = migrated
-                    .Select(state => state.Key == Installed
-                        ? state with { Width = Defaults.First(s => s.Key == Installed).DefaultWidth }
-                        : state)
-                    .ToList();
-            }
-            SettingsStore.SetString(db, GridColumnsKey, Serialize(migrated));
-            SettingsStore.SetString(db, GridColumnsVersionKey, LayoutVersion.ToString(CultureInfo.InvariantCulture));
-            return migrated;
+            var version = ReadVersion(db);
+            return LoadFrom(db, raw, version);
         }
         catch (Exception ex)
         {
@@ -153,52 +127,65 @@ internal static class LibraryColumns
         }
     }
 
+    /// <summary>启动期批量快照重载：读键走 settings 快照，迁移回写仍走 db；语义与 <see cref="Load(AppDatabase?)"/> 一致。</summary>
+    public static IReadOnlyList<GridColumnState> Load(AppDatabase? db, IReadOnlyDictionary<string, string?> settings)
+    {
+        if (db is null) return DefaultStates;
+        try
+        {
+            var raw = settings.TryGetValue(GridColumnsKey, out var rawColumns) ? rawColumns : null;
+            var versionRaw = settings.TryGetValue(GridColumnsVersionKey, out var rawVersion) ? rawVersion : null;
+            var version = int.TryParse(versionRaw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedVersion) ? parsedVersion : 0;
+            return LoadFrom(db, raw, version);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceWarning($"LibraryColumns.Load failed: {ex.GetType().Name}: {ex.Message}");
+            return DefaultStates;
+        }
+    }
+
+    private static IReadOnlyList<GridColumnState> LoadFrom(AppDatabase db, string? raw, int fromVersion)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return DefaultStates;
+
+        var states = ParseSaved(raw);   // 审查 B1：迁移要看"用户真实保存的顺序"，不能用 Parse 的"缺列补最后"
+        if (fromVersion >= LayoutVersion) return Parse(raw);   // 已是最新版本：保持原语义（缺列补最后）
+
+        // 审查 B1：不能整体重排（会把用户拖过的列顺序冲掉）；只补缺列、保留已存顺序
+        var migrated = EnsureKnownColumns(states);
+
+        // v6：设备族列加宽到 130（M5-lite 显示串更长；只改这一列）
+        if (fromVersion < 6)
+        {
+            migrated = migrated
+                .Select(state => state.Key == DeviceFamily
+                    ? state with { Width = Defaults.First(s => s.Key == DeviceFamily).DefaultWidth }
+                    : state)
+                .ToList();
+        }
+
+        // v5：勾列宽度砍半（只改这一列，其它列保留用户宽度）
+        if (fromVersion < 5)
+        {
+            migrated = migrated
+                .Select(state => state.Key == Installed
+                    ? state with { Width = Defaults.First(s => s.Key == Installed).DefaultWidth }
+                    : state)
+                .ToList();
+        }
+        SettingsStore.SetString(db, GridColumnsKey, Serialize(migrated));
+        SettingsStore.SetString(db, GridColumnsVersionKey, LayoutVersion.ToString(CultureInfo.InvariantCulture));
+        return migrated;
+    }
+
     /// <summary>
     /// 迁移用：**保留用户已保存的列顺序**（审查 B1，2026-11-03）——丢掉未知 key、去重，
     /// 再把缺失的已知列按默认顺序插到合适位置（新增列不会把老列挤乱）。
     /// </summary>
     internal static IReadOnlyList<GridColumnState> EnsureKnownColumns(IReadOnlyList<GridColumnState> states)
-    {
-        var known = Defaults.Select(spec => spec.Key).ToHashSet(StringComparer.Ordinal);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var result = new List<GridColumnState>(Defaults.Count);
-        foreach (var state in states)
-        {
-            if (!known.Contains(state.Key) || !seen.Add(state.Key)) continue;
-            result.Add(state);
-        }
-
-        foreach (var spec in Defaults)
-        {
-            if (seen.Contains(spec.Key)) continue;
-
-            var specIndex = IndexOfDefault(spec.Key);
-            var insertAt = result.Count;
-            for (var i = 0; i < result.Count; i++)
-            {
-                if (IndexOfDefault(result[i].Key) > specIndex)
-                {
-                    insertAt = i;
-                    break;
-                }
-            }
-
-            result.Insert(insertAt, new GridColumnState(spec.Key, spec.DefaultWidth, true));
-            seen.Add(spec.Key);
-        }
-
-        return result;
-    }
-
-    private static int IndexOfDefault(string key)
-    {
-        for (var i = 0; i < Defaults.Count; i++)
-        {
-            if (string.Equals(Defaults[i].Key, key, StringComparison.Ordinal)) return i;
-        }
-
-        return int.MaxValue;
-    }
+        => FromSharedList(IdeviceShared.GridColumnLayout.EnsureKnownColumns(
+            states.Select(ToShared).ToList(), SharedDefaults));
 
     private static int ReadVersion(AppDatabase db)
     {
@@ -234,82 +221,19 @@ internal static class LibraryColumns
     }
 
     internal static string Serialize(IReadOnlyList<GridColumnState> states)
-    {
-        var items = states.Select(s => new ColumnDto
-        {
-            key = s.Key,
-            width = Math.Round(s.Width, 1),
-            visible = s.Visible,
-        });
-        return JsonSerializer.Serialize(items.ToArray(), JsonOptions);
-    }
+        => IdeviceShared.GridColumnLayout.Serialize(states.Select(ToShared).ToList());
 
     /// <summary>
     /// 解析配置：认不出的 key 丢掉、缺的 key 按默认顺序补在后面（保证列齐全）；
     /// 宽度夹到 [MinWidth, 600]；重复 key 只留第一个。
     /// </summary>
-    internal static IReadOnlyList<GridColumnState> Parse(string? raw) => ParseCore(raw, includeMissing: true);
+    internal static IReadOnlyList<GridColumnState> Parse(string? raw)
+        => FromSharedList(IdeviceShared.GridColumnLayout.Parse(raw, SharedDefaults, maxWidth: 600));
 
     /// <summary>
     /// 只解析**用户实际保存的列**（不补缺列）——迁移时用：先拿到真实顺序，再交给
     /// <see cref="EnsureKnownColumns"/> 把缺的新列插到正确位置（审查 B1，2026-11-03）。
     /// </summary>
-    internal static IReadOnlyList<GridColumnState> ParseSaved(string? raw) => ParseCore(raw, includeMissing: false);
-
-    private static IReadOnlyList<GridColumnState> ParseCore(string? raw, bool includeMissing)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return DefaultStates;
-
-        ColumnDto[]? items;
-        try
-        {
-            items = JsonSerializer.Deserialize<ColumnDto[]>(raw, JsonOptions);
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Trace.TraceWarning($"LibraryColumns.ParseCore failed: {ex.GetType().Name}: {ex.Message}");
-            return DefaultStates;
-        }
-
-        if (items is null || items.Length == 0) return DefaultStates;
-
-        var result = new List<GridColumnState>(Defaults.Count);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var item in items)
-        {
-            var key = item.key?.Trim();
-            if (string.IsNullOrEmpty(key)) continue;
-            if (!seen.Add(key)) continue;
-            var spec = Find(key);
-            if (spec is null) continue;                 // 认不出的列（旧版本/拼错）忽略
-            var width = double.IsNaN(item.width) || item.width <= 0 ? spec.DefaultWidth : item.width;
-            result.Add(new GridColumnState(key, Math.Clamp(width, spec.MinWidth, 600), item.visible));
-        }
-
-        // 缺的列按默认顺序补在最后（新版本加的列不会因为旧配置而消失）
-        if (includeMissing)
-        {
-            foreach (var spec in Defaults)
-            {
-                if (seen.Contains(spec.Key)) continue;
-                result.Add(new GridColumnState(spec.Key, spec.DefaultWidth, true));
-            }
-        }
-
-        return result;
-    }
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = false,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    };
-
-    private sealed class ColumnDto
-    {
-        public string? key { get; set; }
-        public double width { get; set; }
-        public bool visible { get; set; } = true;
-    }
+    internal static IReadOnlyList<GridColumnState> ParseSaved(string? raw)
+        => FromSharedList(IdeviceShared.GridColumnLayout.ParseSaved(raw, SharedDefaults, maxWidth: 600));
 }

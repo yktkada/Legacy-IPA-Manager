@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Threading;
 using IdeviceGui.Services;
 using IdeviceGui.ViewModels;
+using IdeviceShared;
 
 namespace IdeviceGui.Views;
 
@@ -35,6 +36,8 @@ internal sealed partial class InstallToWindow : Window, INotifyPropertyChanged
     public IReadOnlyList<string> SelectedUdids =>
         Choices.Where(c => c.IsChecked).Select(c => c.Udid).ToList();
 
+    public bool HasSelectedDevices => Choices.Any(c => c.IsChecked);
+
     public bool AllSelected
     {
         get => Choices.Count > 0 && Choices.All(c => c.IsChecked);
@@ -48,9 +51,12 @@ internal sealed partial class InstallToWindow : Window, INotifyPropertyChanged
     internal InstallToWindow(MainViewModel vm)
     {
         AppTheme.EnsureForWindow(this);
+        AppTheme.EnsureDeferredThemeMerged(this);
         InitializeComponent();
         _vm = vm;
         DataContext = this;
+        if (vm.SelectedDevice is { Device: { Online: true, Udid: { Length: > 0 } selectedUdid } })
+            _checkedUdids.Add(selectedUdid);
         foreach (var choice in Choices) choice.PropertyChanged += OnChoiceChanged;
         RefreshChoices();
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -64,6 +70,7 @@ internal sealed partial class InstallToWindow : Window, INotifyPropertyChanged
         if (e.PropertyName == nameof(Choice.IsChecked))
         {
             RaisePropertyChanged(nameof(AllSelected));
+            RaisePropertyChanged(nameof(HasSelectedDevices));
             _checkedUdids.Clear();
             foreach (var choice in Choices)
                 if (choice.IsChecked) _checkedUdids.Add(choice.Udid);
@@ -97,6 +104,7 @@ internal sealed partial class InstallToWindow : Window, INotifyPropertyChanged
             Choices.Add(choice);
         }
         RaisePropertyChanged(nameof(AllSelected));
+        RaisePropertyChanged(nameof(HasSelectedDevices));
     }
 
     private void OnRefreshClick(object sender, RoutedEventArgs e)

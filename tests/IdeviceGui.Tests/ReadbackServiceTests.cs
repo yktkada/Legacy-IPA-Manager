@@ -166,6 +166,44 @@ public sealed class ReadbackServiceTests
             () => service.ListInstalledAsync("UDID-1", CancellationToken.None));
     }
 
+    [Fact]
+    public void Parse_ReadsStaticAndDynamicDiskUsage_AndIgnoresInvalidValues()
+    {
+        const string xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+            <plist version="1.0">
+            <array>
+              <dict>
+                <key>CFBundleIdentifier</key><string>com.example.sized</string>
+                <key>CFBundleShortVersionString</key><string>1.2</string>
+                <key>StaticDiskUsage</key><integer>104857600</integer>
+                <key>DynamicDiskUsage</key><integer>20971520</integer>
+              </dict>
+              <dict>
+                <key>CFBundleIdentifier</key><string>com.example.str</string>
+                <key>CFBundleShortVersionString</key><string>2.0</string>
+                <key>StaticDiskUsage</key><string>4096</string>
+                <key>DynamicDiskUsage</key><integer>-5</integer>
+              </dict>
+              <dict>
+                <key>CFBundleIdentifier</key><string>com.example.missing</string>
+                <key>CFBundleShortVersionString</key><string>3.0</string>
+              </dict>
+            </array>
+            </plist>
+            """;
+
+        var apps = ReadbackService.Parse(xml);
+        Assert.Equal(3, apps.Count);
+        Assert.Equal(104857600L, apps[0].AppSizeBytes);
+        Assert.Equal(20971520L, apps[0].DataSizeBytes);
+        Assert.Equal(4096L, apps[1].AppSizeBytes);
+        Assert.Null(apps[1].DataSizeBytes);
+        Assert.Null(apps[2].AppSizeBytes);
+        Assert.Null(apps[2].DataSizeBytes);
+    }
+
     /// <summary>只关心 ListInstalledXmlAsync；其余方法给安全默认值。</summary>
     private sealed class CountingCli : ICliRunner
     {
@@ -187,7 +225,7 @@ public sealed class ReadbackServiceTests
             => Task.FromResult(DeviceProbe.Missing);
 
         public Task<InstallOutcome> InstallAsync(
-            string udid, string ipaPath, IProgress<string>? log, IProgress<double>? percent, CancellationToken ct)
+            string udid, string ipaPath, IProgress<string>? log, IProgress<double>? percent, CancellationToken ct, TimeSpan? idleTimeout = null)
             => Task.FromResult(new InstallOutcome(0, false, null, false));
 
         public Task<UninstallOutcome> UninstallAsync(
@@ -242,5 +280,60 @@ public sealed class ReadbackServiceTests
         var app = Assert.Single(apps);
         Assert.Equal("com.new.app", app.BundleId);      // 旧结果被作废后必须重取
         Assert.Equal(2, cli.ListInstalledXmlCalls);     // 重取了一次
+    }
+
+    private sealed class RecordingTwoStageCli : ICliRunner
+    {
+        public readonly List<bool> Calls = new();
+
+        public Task<string?> ListInstalledXmlAsync(string udid, CancellationToken ct)
+            => ListInstalledXmlAsync(udid, ct, includeDiskUsage: true);
+
+        public Task<string?> ListInstalledXmlAsync(string udid, CancellationToken ct, bool includeDiskUsage)
+        {
+            Calls.Add(includeDiskUsage);
+            var sizeXml = includeDiskUsage
+                ? "<key>StaticDiskUsage</key><integer>1024</integer><key>DynamicDiskUsage</key><integer>2048</integer>"
+                : "";
+            return Task.FromResult<string?>(
+                $"<?xml version=\"1.0\"?><plist><array><dict><key>CFBundleIdentifier</key><string>com.demo.app</string>{sizeXml}</dict></array></plist>");
+        }
+
+        public Task<IReadOnlyList<string>> ListUdidsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<DeviceProbe> ProbeAsync(string udid, CancellationToken ct) => Task.FromResult(DeviceProbe.Missing);
+        public Task<InstallOutcome> InstallAsync(string udid, string ipaPath, IProgress<string>? log, IProgress<double>? percent, CancellationToken ct, TimeSpan? idleTimeout = null)
+            => Task.FromResult(new InstallOutcome(0, false, null, false));
+        public Task<UninstallOutcome> UninstallAsync(string udid, string bundleId, IProgress<string>? log, CancellationToken ct)
+            => Task.FromResult(new UninstallOutcome(0, false, null, false));
+        public Task<DiskUsage> QueryDiskUsageAsync(string udid, CancellationToken ct) => Task.FromResult(DiskUsage.Unknown);
+        public Task<IdeviceGui.Services.Diagnostics.BatteryUsage> ReadBatteryUsageAsync(string udid, CancellationToken ct) => Task.FromResult(IdeviceGui.Services.Diagnostics.BatteryUsage.Unknown);
+        public Task<IdeviceGui.Services.Diagnostics.BatteryHealth> ReadBatteryHealthAsync(string udid, CancellationToken ct) => Task.FromResult(IdeviceGui.Services.Diagnostics.BatteryHealth.Unknown);
+        public Task<IdeviceGui.Services.Diagnostics.BatterySpec> ReadBatterySpecAsync(string udid, CancellationToken ct) => Task.FromResult(IdeviceGui.Services.Diagnostics.BatterySpec.Unknown);
+    }
+
+    [Fact]
+    public async Task ListInstalledAsync_TwoStageCache_LightUpgradesToFullAndFullSatisfiesLight()
+    {
+        var cli = new RecordingTwoStageCli();
+        var svc = new ReadbackService(cli);
+
+        var light1 = await svc.ListInstalledAsync("u1", TestContext.Current.CancellationToken, includeDiskUsage: false);
+        Assert.Null(Assert.Single(light1).AppSizeBytes);
+
+        // 轻量缓存命中轻量请求
+        var light2 = await svc.ListInstalledAsync("u1", TestContext.Current.CancellationToken, includeDiskUsage: false);
+        Assert.Null(Assert.Single(light2).AppSizeBytes);
+        Assert.Single(cli.Calls);
+
+        // 完整请求必须穿透轻量缓存并升级为带大小缓存
+        var full = await svc.ListInstalledAsync("u1", TestContext.Current.CancellationToken, includeDiskUsage: true);
+        Assert.Equal(1024, Assert.Single(full).AppSizeBytes);
+        Assert.Equal(2048, full[0].DataSizeBytes);
+        Assert.Equal(new[] { false, true }, cli.Calls);
+
+        // 完整缓存可直接满足后续轻量请求（不发 CLI，且保留大小）
+        var lightAfterFull = await svc.ListInstalledAsync("u1", TestContext.Current.CancellationToken, includeDiskUsage: false);
+        Assert.Equal(1024, Assert.Single(lightAfterFull).AppSizeBytes);
+        Assert.Equal(2, cli.Calls.Count);
     }
 }

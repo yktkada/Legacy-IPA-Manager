@@ -3,7 +3,6 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using IdeviceWeb.Configuration;
@@ -110,10 +109,11 @@ public sealed class IdeviceWebBatch2Tests
         try
         {
             var ct = TestContext.Current.CancellationToken;
-            var httpPort = GetFreeTcpPort();
-            var httpsPort = GetFreeTcpPort(excludePort: httpPort);
-            var settings = new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: true, EnableOta: true);
-            var start = await host.StartAsync(settings, "127.0.0.1", ct);
+            var start = await TestBoundaryHelpers.StartKestrelWithRetryAsync(
+                host,
+                (httpPort, httpsPort) => new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: true, EnableOta: true),
+                "127.0.0.1",
+                ct);
             Assert.True(start.Ok, start.ErrorMessage);
 
             var cookies = new CookieContainer();
@@ -163,11 +163,17 @@ public sealed class IdeviceWebBatch2Tests
             Assert.Equal(ipaBytes[..4], slice);
 
             // 5. Unauthenticated OTA request is rejected.
-            var unauthOta = await client.PostAsync("/ota/request", new FormUrlEncodedContent(new Dictionary<string, string>
+            var origin = $"http://127.0.0.1:{start.HttpPort}";
+            using var unauthReq = new HttpRequestMessage(HttpMethod.Post, "/ota/request")
             {
-                ["packageId"] = "10",
-                ["csrf"] = "none"
-            }), ct);
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["packageId"] = "10",
+                    ["csrf"] = "none"
+                })
+            };
+            unauthReq.Headers.TryAddWithoutValidation("Origin", origin);
+            var unauthOta = await client.SendAsync(unauthReq, ct);
             Assert.Equal(HttpStatusCode.Unauthorized, unauthOta.StatusCode);
 
             // 6. Fetch login CSRF token from detail login form, then login via PIN -> extract CSRF -> request OTA -> validate manifest.plist + app.ipa.
@@ -176,12 +182,17 @@ public sealed class IdeviceWebBatch2Tests
             Assert.True(loginCsrfMatch.Success);
             var loginCsrf = WebUtility.HtmlDecode(loginCsrfMatch.Groups[1].Value);
 
-            var loginResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var loginReq = new HttpRequestMessage(HttpMethod.Post, "/login")
             {
-                ["pin"] = security.CurrentPin,
-                ["csrf"] = loginCsrf,
-                ["returnUrl"] = "/library/10"
-            }), ct);
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["pin"] = security.CurrentPin,
+                    ["csrf"] = loginCsrf,
+                    ["returnUrl"] = "/library/10"
+                })
+            };
+            loginReq.Headers.TryAddWithoutValidation("Origin", origin);
+            var loginResp = await client.SendAsync(loginReq, ct);
             Assert.Equal(HttpStatusCode.Redirect, loginResp.StatusCode);
             Assert.Equal("/library/10", loginResp.Headers.Location?.OriginalString);
 
@@ -190,18 +201,28 @@ public sealed class IdeviceWebBatch2Tests
             Assert.True(csrfMatch.Success);
             var csrf = WebUtility.HtmlDecode(csrfMatch.Groups[1].Value);
 
-            var badCsrf = await client.PostAsync("/ota/request", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var badCsrfReq = new HttpRequestMessage(HttpMethod.Post, "/ota/request")
             {
-                ["packageId"] = "10",
-                ["csrf"] = "tampered"
-            }), ct);
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["packageId"] = "10",
+                    ["csrf"] = "tampered"
+                })
+            };
+            badCsrfReq.Headers.TryAddWithoutValidation("Origin", origin);
+            var badCsrf = await client.SendAsync(badCsrfReq, ct);
             Assert.Equal(HttpStatusCode.Forbidden, badCsrf.StatusCode);
 
-            var otaResp = await client.PostAsync("/ota/request", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var otaReq = new HttpRequestMessage(HttpMethod.Post, "/ota/request")
             {
-                ["packageId"] = "10",
-                ["csrf"] = csrf
-            }), ct);
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["packageId"] = "10",
+                    ["csrf"] = csrf
+                })
+            };
+            otaReq.Headers.TryAddWithoutValidation("Origin", origin);
+            var otaResp = await client.SendAsync(otaReq, ct);
             Assert.Equal(HttpStatusCode.OK, otaResp.StatusCode);
             var otaHtml = await otaResp.Content.ReadAsStringAsync(ct);
             var itmsMatch = Regex.Match(otaHtml, "itms-services://\\?action=download-manifest&amp;url=([^\"]+)");
@@ -274,11 +295,11 @@ public sealed class IdeviceWebBatch2Tests
             await File.WriteAllTextAsync(Path.Combine(certsDir, "ca.pfx"), "corrupt", ct);
             await File.WriteAllTextAsync(Path.Combine(certsDir, "ca.key"), "badpass", ct);
             _ = certManager.EnsureRootCa();
-            Assert.Contains(logs, l => l.Contains("Root CA regenerated", StringComparison.Ordinal));
+            Assert.Contains(logs, l => l.Contains("已重新生成根 CA", StringComparison.Ordinal));
 
             // Toggle EnableLibrary off while running -> auto-restart disables /library.
-            var httpPort = GetFreeTcpPort();
-            var httpsPort = GetFreeTcpPort(excludePort: httpPort);
+            var httpPort = TestBoundaryHelpers.GetFreeTcpPort();
+            var httpsPort = TestBoundaryHelpers.GetFreeTcpPort(excludePort: httpPort);
             var vm = new global::IdeviceWeb.ViewModels.WebStatusViewModel(
                 new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: true, EnableOta: false),
                 settingsPath,
@@ -349,10 +370,11 @@ public sealed class IdeviceWebBatch2Tests
         try
         {
             var ct = TestContext.Current.CancellationToken;
-            var httpPort = GetFreeTcpPort();
-            var httpsPort = GetFreeTcpPort(excludePort: httpPort);
-            var settings = new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: true, EnableOta: false);
-            var start = await host.StartAsync(settings, "127.0.0.1", ct);
+            var start = await TestBoundaryHelpers.StartKestrelWithRetryAsync(
+                host,
+                (httpPort, httpsPort) => new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: true, EnableOta: false),
+                "127.0.0.1",
+                ct);
             Assert.True(start.Ok, start.ErrorMessage);
 
             using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{start.HttpPort}") };
@@ -374,27 +396,6 @@ public sealed class IdeviceWebBatch2Tests
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
         }
-    }
-
-    private static int GetFreeTcpPort(int? excludePort = null)
-    {
-        for (var i = 0; i < 64; i++)
-        {
-            var candidate = Random.Shared.Next(20_000, 39_000);
-            if (excludePort.HasValue && candidate == excludePort.Value)
-                continue;
-            try
-            {
-                using var listener = new TcpListener(IPAddress.Loopback, candidate);
-                listener.Start();
-                listener.Stop();
-                return candidate;
-            }
-            catch (SocketException)
-            {
-            }
-        }
-        throw new InvalidOperationException("Unable to allocate a free TCP port for test.");
     }
 
     private static void CreateTestLibraryDb(string dbPath, Action<SqliteConnection> seed)

@@ -5,6 +5,7 @@ using IdeviceGui.Services;
 using IdeviceGui.Services.Data;
 using IdeviceGui.ViewModels;
 using Xunit;
+using IdeviceShared;
 
 namespace IdeviceGui.Tests;
 

@@ -2,6 +2,8 @@ using System.IO;
 using IdeviceGui.Services;
 using IdeviceGui.Services.Imaging;
 using Xunit;
+using ProcessRunResult = IdeviceShared.ProcessRunResult;
+using ProcessStopReason = IdeviceShared.ProcessStopReason;
 
 namespace IdeviceGui.Tests;
 
@@ -241,6 +243,7 @@ public sealed class HelperAuditFixTests : IDisposable
         {
             ReadbackRetryDelay = TimeSpan.Zero,
         };
+        service.SetDeviceIdentity(udid, cli.DefaultProbe.ProductType, cli.DefaultProbe.Version, cli.DefaultProbe.Name);
         try
         {
             var r1 = service.Enqueue(udid, JobKind.Install, "com.test.a", ipa1, "pkg-a", "1.0", 2048);
@@ -297,6 +300,7 @@ public sealed class HelperAuditFixTests : IDisposable
         {
             ReadbackRetryDelay = TimeSpan.Zero,
         };
+        service.SetDeviceIdentity(udid, cli.DefaultProbe.ProductType, cli.DefaultProbe.Version, cli.DefaultProbe.Name);
         try
         {
             var r = service.Enqueue(udid, JobKind.Install, "com.test.app", ipa, "pkg-app", "1.0", 2048);
@@ -399,7 +403,7 @@ public sealed class HelperAuditFixTests : IDisposable
             ptrs[count] = IntPtr.Zero;
             System.Runtime.InteropServices.Marshal.Copy(ptrs, 0, arrMem, ptrs.Length);
 
-            var res = ((List<string> Items, bool Truncated))method.Invoke(null, new object[] { arrMem })!;
+            var res = ((List<string> Items, bool Truncated))method.Invoke(null, new object[] { arrMem, 8192 })!;
             Assert.Equal(8192, res.Items.Count);
             Assert.True(res.Truncated);
         }

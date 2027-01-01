@@ -21,13 +21,17 @@ public sealed partial class MainForm : Form
     private readonly Button _downloadButton = new();
     private readonly Button _downloadAllButton = new();
     private readonly Button _aboutButton = new();
+    private readonly LinkLabel _shshHostLink = new();
+    private readonly LinkLabel _tssSaverLink = new();
     private readonly Label _statusLabel = new();
     private readonly ListView _listView = new();
     private readonly RichTextBox _rawBox = new();
     private readonly TextBox _paramBox = new();
     private readonly ToolTip _toolTip = new();
-    private readonly I4Client _client = new();
-    private readonly CydiaClient _cydiaClient = new();
+    private I4Client _client = new();
+    private bool _ownsClient = true;
+    private CydiaClient _cydiaClient = new();
+    private bool _ownsCydiaClient = true;
 
     // ---- 上传区（支持多选：选一批文件 → 逐个上传）----
     private readonly TextBox _upFileBox = new();
@@ -44,7 +48,12 @@ public sealed partial class MainForm : Form
     private int _uploadInspectToken;
     private bool _uploadStampChecking;
     private string _lastResolvedText = string.Empty;
-    private readonly System.Windows.Forms.Timer _uploadWatchTimer = new() { Interval = 1000 };
+    private static readonly int[] UploadWatchBackoffMs = [2000, 4000, 8000, 15000, 30000];
+    private const int UploadWatchBaseIntervalMs = 1000;
+    private const int UploadWatchUncMinIntervalMs = 5000;
+    private const long UploadWatchSlowThresholdMs = 500;
+    private int _uploadWatchFailureCount;
+    private readonly System.Windows.Forms.Timer _uploadWatchTimer = new() { Interval = UploadWatchBaseIntervalMs };
 
     private readonly StartupOptions? _startupOptions;
     private SplitContainer _split = null!;
@@ -58,7 +67,10 @@ public sealed partial class MainForm : Form
     private bool _suppressArchEvents;
     private bool _autoQueryTriggered;
     private CancellationTokenSource? _activationCts;
+    private readonly CancellationTokenSource _windowCts = new();
     private bool _activationListenerStarted;
+    private bool _pendingActivationQuery;
+    private bool _startupProductUnmatched;
     private UpdaterStateSnapshot? _latestUpdateState;
 
     internal sealed record StartupPrefillSnapshot(
@@ -96,6 +108,62 @@ public sealed partial class MainForm : Form
         form.SetUploadSelection(files);
         form.OnUploadFileBoxLeave();
         return (enabledAfterFirst, enabledAfterSecond, form._uploadFiles.Count, form._showingSelectionSummary);
+    }
+
+    internal void SetTestHooksForTest(
+        I4Client? i4Client = null,
+        CydiaClient? cydiaClient = null,
+        Func<string, Task<byte[]>>? uploadFileReader = null,
+        Func<string, string, DialogResult>? uploadConfirmPrompt = null)
+    {
+        if (i4Client is not null)
+        {
+            if (_ownsClient) _client.Dispose();
+            _client = i4Client;
+            _ownsClient = false;
+        }
+        if (cydiaClient is not null)
+        {
+            if (_ownsCydiaClient) _cydiaClient.Dispose();
+            _cydiaClient = cydiaClient;
+            _ownsCydiaClient = false;
+        }
+        if (uploadFileReader is not null) _uploadFileReader = uploadFileReader;
+        if (uploadConfirmPrompt is not null) _uploadConfirmPrompt = uploadConfirmPrompt;
+    }
+
+    internal Task RunQueryForTestAsync(bool includeCydia = false)
+        => RunQueryCoreAsync(includeCydia);
+
+    internal Task RunCydiaQueryForTestAsync()
+        => RunCydiaQueryAsync();
+
+    internal Task UploadFromPanelForTestAsync()
+        => UploadFromPanelAsync();
+
+    internal bool IsBusyForTest => _busy;
+    internal bool UploadButtonEnabledForTest => _upButton.Enabled;
+
+    internal void SetUploadFilesForTest(IReadOnlyList<(string Path, ShshFileInfo? Info)> items)
+    {
+        _uploadFiles.Clear();
+        _uploadInfos.Clear();
+        _uploadStamps.Clear();
+        foreach (var (path, info) in items)
+        {
+            _uploadFiles.Add(path);
+            _uploadInfos.Add(info);
+            _uploadStamps.Add(0);
+        }
+        UpdateUploadButton();
+    }
+
+    internal void TriggerClosingForTest()
+    {
+        _closing = true;
+        _cts?.Cancel();
+        _downloadCts?.Cancel();
+        _uploadCts?.Cancel();
     }
 
     /// <summary>结果行：来源（i4 / cydia）+ 查询时的 ECID + ProductType + 版本；Device 或 Cydia 非空表示可下载。</summary>
@@ -146,6 +214,8 @@ public sealed partial class MainForm : Form
         _downloadButton.Click += async (_, _) => await DownloadSelectedAsync();
         _downloadAllButton.Click += async (_, _) => await DownloadAllAsync();
         _aboutButton.Click += (_, _) => OpenAboutDialog();
+        _shshHostLink.LinkClicked += (_, _) => _ = OpenExternalShshSiteAsync(ExternalShshSite.ShshHost);
+        _tssSaverLink.LinkClicked += (_, _) => _ = OpenExternalShshSiteAsync(ExternalShshSite.TssSaver);
         _upBrowseButton.Click += (_, _) => BrowseUploadFile();
         _upButton.Click += async (_, _) => await UploadFromPanelAsync();
         _upFileBox.TextChanged += (_, _) => OnUploadFileChanged();
@@ -168,7 +238,11 @@ public sealed partial class MainForm : Form
             await DownloadSelectedAsync();
         };
         _listView.SelectedIndexChanged += (_, _) => UpdateActionStates();
-        Activated += (_, _) => _ = CheckUploadStampsAndRefreshAsync();
+        Activated += (_, _) =>
+        {
+            ResetUploadWatchBackoff();
+            _ = CheckUploadStampsAndRefreshAsync();
+        };
         _uploadWatchTimer.Tick += (_, _) =>
         {
             if (!_busy && _upFileBox.Text.Trim().Length > 0)
@@ -180,14 +254,21 @@ public sealed partial class MainForm : Form
         FormClosed += (_, _) =>
         {
             _closing = true;
+            try { _windowCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort */ }
+            _windowCts.Dispose();
             _cts?.Cancel();
             _downloadCts?.Cancel();
             _uploadCts?.Cancel();
             _activationCts?.Cancel();
             _activationCts?.Dispose();
             _activationCts = null;
+            _uploadInputTimer.Stop();
+            _uploadInputTimer.Dispose();
             _uploadWatchTimer.Stop();
             _uploadWatchTimer.Dispose();
+            _toolTip.Dispose();
+            if (_ownsClient) _client.Dispose();
+            if (_ownsCydiaClient) _cydiaClient.Dispose();
         };
 
         LoadGroups();
@@ -212,6 +293,7 @@ public sealed partial class MainForm : Form
 
         if (_startupOptions is { AutoQuery: true }
             && !_autoQueryTriggered
+            && !_startupProductUnmatched
             && EcidParser.TryParse(_ecidBox.Text, out _, out _))
         {
             _autoQueryTriggered = true;
@@ -228,6 +310,235 @@ public sealed partial class MainForm : Form
         dialog.ShowDialog(this);
     }
 
+    internal enum ExternalShshSite
+    {
+        ShshHost,
+        TssSaver,
+    }
+
+    internal static string BuildExternalShshUrl(ExternalShshSite site, string? ecidText)
+    {
+        var hasValidEcid = EcidParser.TryParse(ecidText, out var ecid, out _);
+        return site switch
+        {
+            ExternalShshSite.ShshHost => hasValidEcid
+                ? $"https://shsh.host/{ecid.ToString(CultureInfo.InvariantCulture)}"
+                : "https://shsh.host/",
+            ExternalShshSite.TssSaver => hasValidEcid
+                ? $"https://stor.tsssaver.1conan.com/tsssaver/shsh/{ecid.ToString(CultureInfo.InvariantCulture)}/"
+                : "https://tsssaver.1conan.com/",
+            _ => throw new ArgumentOutOfRangeException(nameof(site)),
+        };
+    }
+
+    internal static bool TryExtractExecutablePathFromCommand(string? commandLine, out string exePath)
+    {
+        exePath = string.Empty;
+        if (string.IsNullOrWhiteSpace(commandLine))
+            return false;
+
+        var trimmed = commandLine.Trim();
+        string candidate;
+        if (trimmed.StartsWith('"'))
+        {
+            var endQuote = trimmed.IndexOf('"', 1);
+            if (endQuote <= 1)
+                return false;
+            candidate = trimmed[1..endQuote].Trim();
+        }
+        else
+        {
+            var exeIndex = trimmed.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+            if (exeIndex < 0)
+                return false;
+            candidate = trimmed[..(exeIndex + 4)].Trim();
+        }
+
+        if (candidate.Length == 0 || !candidate.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        try
+        {
+            exePath = Path.GetFullPath(candidate);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? ResolveDefaultHttpsBrowserExecutable()
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+
+        try
+        {
+            using var userChoice = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
+            var progId = userChoice?.GetValue("ProgId") as string;
+            if (!string.IsNullOrWhiteSpace(progId))
+            {
+                using var progCmd = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey($@"{progId.Trim()}\shell\open\command");
+                if (TryExtractExecutablePathFromCommand(progCmd?.GetValue(null) as string, out var exe) && File.Exists(exe))
+                    return exe;
+            }
+        }
+        catch
+        {
+            // Ignore registry lookup errors and try generic https handler.
+        }
+
+        try
+        {
+            using var httpsCmd = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"https\shell\open\command");
+            if (TryExtractExecutablePathFromCommand(httpsCmd?.GetValue(null) as string, out var exe) && File.Exists(exe))
+                return exe;
+        }
+        catch
+        {
+            // Ignore registry lookup errors.
+        }
+
+        return null;
+    }
+
+    internal static bool IsLowIntegrityProcess()
+        => IdeviceShared.ProcessIntegrity.IsLowIntegrityProcess();
+
+    internal static (bool Ok, string? Error) TryOpenHttpsUrlWithFallback(
+        string url,
+        Func<bool> isLowIntegrity,
+        Func<string> lowIntegrityMessage,
+        Func<Uri, (bool Launched, int? ExitCode, string? Error)> shellLauncher,
+        Func<Uri, (bool Ok, string? Error)> fallbackLauncher)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrWhiteSpace(uri.Host)
+            || url.Any(char.IsControl))
+        {
+            return (false, "Invalid HTTPS URL");
+        }
+
+        // 实测：Low Integrity 令牌下启动 Chromium（Chrome/Edge）不抛异常但会以 0x80000003 静默崩溃退出。
+        // 直接诚实返回受限提示，交由调用方复制链接到剪贴板并弹窗告知。
+        if (isLowIntegrity())
+            return (false, lowIntegrityMessage());
+
+        var shellResult = shellLauncher(uri);
+        if (shellResult.Launched)
+        {
+            if (shellResult.ExitCode is { } code && code != 0)
+                return (false, $"Browser exited immediately (0x{code:X8})");
+            return (true, null);
+        }
+
+        // 仅在 ShellExecute 抛异常/未成功拉起进程时回退默认 https 浏览器，避免已启动一次却快速非零退出时重复开页。
+        var fallback = fallbackLauncher(uri);
+        if (fallback.Ok)
+            return (true, null);
+        return (false, string.IsNullOrWhiteSpace(shellResult.Error)
+            ? (fallback.Error ?? "Failed to launch default browser")
+            : $"{shellResult.Error}; {fallback.Error}");
+    }
+
+    private static (bool Ok, string? Error) TryOpenExternalUrlCore(string url)
+        => TryOpenHttpsUrlWithFallback(
+            url,
+            IsLowIntegrityProcess,
+            () => Strings.Get("K215"),
+            uri =>
+            {
+                try
+                {
+                    using var proc = Process.Start(new ProcessStartInfo(uri.AbsoluteUri)
+                    {
+                        UseShellExecute = true,
+                        WorkingDirectory = Environment.SystemDirectory,
+                    });
+                    if (proc is not null && proc.WaitForExit(1500))
+                        return (true, proc.ExitCode, null);
+                    return (true, null, null);
+                }
+                catch (Exception ex)
+                {
+                    return (false, null, ex.Message);
+                }
+            },
+            uri =>
+            {
+                var browserExe = ResolveDefaultHttpsBrowserExecutable();
+                if (browserExe is null)
+                    return (false, "No default HTTPS browser found");
+                try
+                {
+                    var psi = new ProcessStartInfo(browserExe)
+                    {
+                        UseShellExecute = false,
+                        WorkingDirectory = Environment.SystemDirectory,
+                    };
+                    psi.ArgumentList.Add(uri.AbsoluteUri);
+                    using var proc = Process.Start(psi);
+                    if (proc is not null && proc.WaitForExit(1500) && proc.ExitCode != 0)
+                        return (false, $"Browser exited immediately (0x{proc.ExitCode:X8})");
+                    return (true, null);
+                }
+                catch (Exception ex)
+                {
+                    return (false, ex.Message);
+                }
+            });
+
+    private async Task OpenExternalShshSiteAsync(ExternalShshSite site)
+    {
+        var url = BuildExternalShshUrl(site, _ecidBox.Text);
+        if (!url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        try
+        {
+            var (ok, error) = await Task.Run(() => TryOpenExternalUrlCore(url)).ConfigureAwait(true);
+            if (ok || _closing || IsDisposed)
+                return;
+
+            var copied = false;
+            try
+            {
+                Clipboard.SetText(url);
+                copied = true;
+            }
+            catch
+            {
+                // Ignore clipboard contention.
+            }
+
+            var message = Strings.Format("K213", error ?? "");
+            message += Environment.NewLine + Environment.NewLine + (copied
+                ? Strings.Format("K212", url)
+                : url);
+            MessageBox.Show(
+                this,
+                message,
+                Text,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            if (_closing || IsDisposed)
+                return;
+
+            MessageBox.Show(
+                this,
+                Strings.Format("K213", ex.Message) + Environment.NewLine + Environment.NewLine + url,
+                Text,
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
+    }
+
     private async Task RunStartupUpdateCheckAsync()
     {
         if (UpdaterClient.IsPackagedStoreMode())
@@ -235,7 +546,7 @@ public sealed partial class MainForm : Form
 
         try
         {
-            var resp = await UpdaterClient.AutoCheckAsync().ConfigureAwait(true);
+            var resp = await UpdaterClient.AutoCheckAsync(ct: _windowCts.Token).ConfigureAwait(true);
             if (_closing || IsDisposed || !resp.Ok || resp.State is null)
                 return;
 
@@ -327,7 +638,8 @@ public sealed partial class MainForm : Form
         {
             _cts?.Cancel();
             _listView.Items.Clear();
-            _rawBox.Clear();
+            if (_uploadCts is null)
+                _rawBox.Clear();
             _paramBox.Clear();
             UpdateActionStates();
         }
@@ -335,10 +647,13 @@ public sealed partial class MainForm : Form
         ApplyStartupOptions(incoming);
         UpdateEcidPreview();
 
-        if (incoming.AutoQuery && !_busy && EcidParser.TryParse(_ecidBox.Text, out _, out _))
-        {
+        var canAutoQuery = incoming.AutoQuery
+            && !_startupProductUnmatched
+            && EcidParser.TryParse(_ecidBox.Text, out _, out _);
+        if (_busy)
+            _pendingActivationQuery = canAutoQuery;
+        else if (canAutoQuery)
             _ = RunCombinedAutoQueryAsync();
-        }
     }
 
     /// <summary>按启动命令行参数预填 ECID、放开对应 64-bit 开关并定位精确机型变体。</summary>
@@ -349,11 +664,13 @@ public sealed partial class MainForm : Form
             return;
         }
 
+        _startupProductUnmatched = false;
         DeviceGroup? targetGroup = null;
         DeviceModel? targetVariant = null;
-        if (!string.IsNullOrWhiteSpace(options.Product))
+        var hasProduct = !string.IsNullOrWhiteSpace(options.Product);
+        var product = hasProduct ? options.Product!.Trim() : string.Empty;
+        if (hasProduct && !DeviceCatalog.IsExcludedProductType(product))
         {
-            var product = options.Product.Trim();
             foreach (var group in DeviceCatalog.Groups)
             {
                 var match = group.Variants.FirstOrDefault(v =>
@@ -365,6 +682,28 @@ public sealed partial class MainForm : Form
                     break;
                 }
             }
+        }
+
+        if (hasProduct && targetVariant is null)
+        {
+            _startupProductUnmatched = true;
+            var prevSuppress = _suppressEvents;
+            _suppressEvents = true;
+            try
+            {
+                _modelCombo.SelectedIndex = -1;
+                RebuildProductTypeChoices();
+            }
+            finally
+            {
+                _suppressEvents = prevSuppress;
+            }
+
+            _ecidBox.Clear();
+            UpdateModelHint();
+            UpdateCydiaState();
+            SetStatus(Strings.Format("K216", product), Color.Firebrick);
+            return;
         }
 
         var arch = (options.Arch ?? string.Empty).Trim();
@@ -394,6 +733,7 @@ public sealed partial class MainForm : Form
 
         if (targetGroup is not null && targetVariant is not null)
         {
+            var prevSuppress = _suppressEvents;
             _suppressEvents = true;
             try
             {
@@ -411,7 +751,7 @@ public sealed partial class MainForm : Form
             }
             finally
             {
-                _suppressEvents = false;
+                _suppressEvents = prevSuppress;
             }
 
             UpdateModelHint();
@@ -436,6 +776,7 @@ public sealed partial class MainForm : Form
         var current = _modelCombo.SelectedItem as DeviceGroup;
         var visible = DeviceCatalog.VisibleGroups(_arm64Check.Checked, _arm64eCheck.Checked);
 
+        var prev = _suppressEvents;
         _suppressEvents = true;
         try
         {
@@ -452,10 +793,12 @@ public sealed partial class MainForm : Form
         finally
         {
             _modelCombo.EndUpdate();
-            _suppressEvents = false;
+            _suppressEvents = prev;
         }
 
         RebuildProductTypeChoices();
+        if (_uploadFiles.Count > 0)
+            UpdateUploadSummary();
     }
 
     /// <summary>arm64 / arm64e 勾选变化：arm64e 依赖 arm64；重新加载机型列表。</summary>
@@ -498,6 +841,7 @@ public sealed partial class MainForm : Form
 
     private void RebuildProductTypeChoices()
     {
+        var prev = _suppressEvents;
         _suppressEvents = true;
         try
         {
@@ -519,7 +863,7 @@ public sealed partial class MainForm : Form
         finally
         {
             _productTypeCombo.EndUpdate();
-            _suppressEvents = false;
+            _suppressEvents = prev;
         }
 
         UpdateModelHint();
@@ -537,6 +881,9 @@ public sealed partial class MainForm : Form
             _modelHint.Text = Strings.Get("K121");
             _modelHint.ForeColor = Color.Firebrick;
             _toolTip.SetToolTip(_modelHint, string.Empty);
+            UpdateCydiaState();
+            if (_uploadFiles.Count > 0)
+                UpdateUploadSummary();
             return;
         }
 
@@ -547,6 +894,8 @@ public sealed partial class MainForm : Form
         _modelHint.ForeColor = Color.DimGray;
         _toolTip.SetToolTip(_modelHint, _modelHint.Text);
         UpdateCydiaState();
+        if (_uploadFiles.Count > 0)
+            UpdateUploadSummary();
     }
 
     /// <summary>Cydia 按钮可用性：A7 及以后（含 iPhone 5c）无 Cydia SHSH 缓存。</summary>
@@ -566,11 +915,18 @@ public sealed partial class MainForm : Form
     private void SetBusy(bool busy)
     {
         _busyDepth = busy ? _busyDepth + 1 : Math.Max(0, _busyDepth - 1);
+        if (_closing || IsDisposed)
+        {
+            return;
+        }
+
         var effectiveBusy = _busy;
         _queryButton.Enabled = !effectiveBusy;
         UpdateCydiaState();
         UpdateActionStates();
         UpdateUploadButton();
+        if (!effectiveBusy)
+            TryDispatchPendingActivationQuery();
     }
 
     private void UpdateActionStates()
@@ -667,24 +1023,58 @@ public sealed partial class MainForm : Form
         _paramBox.Clear();
 
         var results = new List<(DeviceModel Device, I4QueryResult Result)>(targets.Count);
+        CancellationTokenSource? queryCts = null;
+        Task<CydiaQueryResult>? cydiaTask = null;
+        var cydiaAwaited = false;
+        var finished = false;
         try
         {
-            for (var i = 0; i < targets.Count; i++)
+            // SH-1：i4 同组多变体并行查询（并发上限 3 防限流）+ Cydia 与 i4 同时起跑；按 targets 原序重组结果。
+            queryCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var queryToken = queryCts.Token;
+            const int maxI4Concurrency = 3;
+            using var gate = new SemaphoreSlim(maxI4Concurrency, maxI4Concurrency);
+            var completedCount = 0;
+            var uiProgress = new Progress<string>(pt =>
             {
-                ct.ThrowIfCancellationRequested();
-                SetStatus(
-                    Strings.Format("K127", targets[i].ProductType, i + 1, targets.Count),
-                    Color.FromArgb(0x33, 0x33, 0x33));
-                results.Add((targets[i], await _client.QueryBackupsAsync(ecid, targets[i].ProductType, ct)));
-            }
+                if (_closing || IsDisposed || ct.IsCancellationRequested || finished) return;
+                var done = Interlocked.Increment(ref completedCount);
+                SetStatus(Strings.Format("K127", pt, done, targets.Count), Color.FromArgb(0x33, 0x33, 0x33));
+            });
+
+            cydiaTask = queryCydia
+                ? _cydiaClient.QueryAsync(ecid, queryToken)
+                : null;
+
+            var i4Tasks = targets.Select(async target =>
+            {
+                await gate.WaitAsync(queryToken).ConfigureAwait(false);
+                try
+                {
+                    var res = await _client.QueryBackupsAsync(ecid, target.ProductType, queryToken).ConfigureAwait(false);
+                    ((IProgress<string>)uiProgress).Report(target.ProductType);
+                    return (Device: target, Result: res);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }).ToArray();
+
+            var orderedResults = await Task.WhenAll(i4Tasks);
+            finished = true;
+            if (_closing || IsDisposed || ct.IsCancellationRequested) return;
+            results.AddRange(orderedResults);
 
             RenderResults(results, ecid, group);
 
-            if (queryCydia)
+            if (cydiaTask is not null)
             {
                 ct.ThrowIfCancellationRequested();
                 SetStatus(Strings.Format("K141", ecid), Color.FromArgb(0x33, 0x33, 0x33));
-                var cydiaResult = await _cydiaClient.QueryAsync(ecid, ct);
+                cydiaAwaited = true;
+                var cydiaResult = await cydiaTask;
+                if (_closing || IsDisposed || ct.IsCancellationRequested) return;
                 AppendCydiaResult(cydiaResult, ecid);
 
                 var i4Items = results.Sum(r => r.Result.Items.Count);
@@ -714,23 +1104,54 @@ public sealed partial class MainForm : Form
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            if (!_closing) SetStatus(Strings.Get("K128"), Color.Firebrick);
+            if (!_closing && !IsDisposed) SetStatus(Strings.Get("K128"), Color.Firebrick);
         }
         catch (OperationCanceledException)
         {
-            if (!_closing) SetStatus(Strings.Get("K129"), Color.DimGray);
+            if (!_closing && !IsDisposed) SetStatus(Strings.Get("K129"), Color.DimGray);
         }
         catch (Exception ex)
         {
-            if (_closing) return;
+            if (_closing || IsDisposed) return;
             SetStatus(Strings.Get("K130") + ex.Message, Color.Firebrick);
             _rawBox.Text = ex.ToString();
         }
         finally
         {
+            finished = true;
+            // 增补-13：i4 抛异常或提前取消时取消并观察未 await 的 cydiaTask，避免未观察异常与资源泄漏
+            if (cydiaTask is not null && !cydiaAwaited)
+            {
+                try { queryCts?.Cancel(); } catch (ObjectDisposedException) { /* best-effort */ }
+                _ = cydiaTask.ContinueWith(
+                    static (t, state) =>
+                    {
+                        _ = t.Exception;
+                        try { ((CancellationTokenSource?)state)?.Dispose(); } catch (ObjectDisposedException) { /* best-effort */ }
+                    },
+                    queryCts,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+            else
+            {
+                queryCts?.Dispose();
+            }
             SetBusy(false);
             EndOperation(cts);
+            TryDispatchPendingActivationQuery();
         }
+    }
+
+    private void TryDispatchPendingActivationQuery()
+    {
+        if (_closing || IsDisposed || _busy || !_pendingActivationQuery)
+            return;
+
+        _pendingActivationQuery = false;
+        if (EcidParser.TryParse(_ecidBox.Text, out _, out _))
+            BeginInvoke(new Action(() => _ = RunCombinedAutoQueryAsync()));
     }
 
     /// <summary>下载选中行对应的 SHSH：i4 走 JSON 解包，Cydia 走 TSS@Home 代理。</summary>
@@ -773,6 +1194,7 @@ public sealed partial class MainForm : Form
         try
         {
             var result = await DownloadRowAsync(ecid, row, token);
+            if (_closing || IsDisposed) return;
             if (!result.Success || result.Content is null)
             {
                 SetStatus(Strings.Get("K134") + result.Message, Color.Firebrick);
@@ -780,6 +1202,7 @@ public sealed partial class MainForm : Form
             }
 
             await ShshDownloader.WriteFileAtomicAsync(dialog.FileName, result.Content, overwrite: true, token);
+            if (_closing || IsDisposed) return;
             var size = result.Content.Length.ToString("N0", CultureInfo.InvariantCulture);
             SetStatus(
                 Strings.Format("K135", Path.GetFileName(dialog.FileName), size, result.Elapsed.TotalMilliseconds),
@@ -787,15 +1210,15 @@ public sealed partial class MainForm : Form
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            if (!_closing) SetStatus(Strings.Get("K136"), Color.Firebrick);
+            if (!_closing && !IsDisposed) SetStatus(Strings.Get("K136"), Color.Firebrick);
         }
         catch (OperationCanceledException)
         {
-            if (!_closing) SetStatus(Strings.Get("K137"), Color.DimGray);
+            if (!_closing && !IsDisposed) SetStatus(Strings.Get("K137"), Color.DimGray);
         }
         catch (Exception ex)
         {
-            if (!_closing) SetStatus(Strings.Get("K138") + ex.Message, Color.Firebrick);
+            if (!_closing && !IsDisposed) SetStatus(Strings.Get("K138") + ex.Message, Color.Firebrick);
         }
         finally
         {
@@ -877,19 +1300,20 @@ public sealed partial class MainForm : Form
         try
         {
             var result = await _cydiaClient.QueryAsync(ecid, ct);
+            if (_closing || IsDisposed || ct.IsCancellationRequested) return;
             RenderCydiaResult(result, ecid);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            if (!_closing) SetStatus(Strings.Get("K142"), Color.Firebrick);
+            if (!_closing && !IsDisposed) SetStatus(Strings.Get("K142"), Color.Firebrick);
         }
         catch (OperationCanceledException)
         {
-            if (!_closing) SetStatus(Strings.Get("K129"), Color.DimGray);
+            if (!_closing && !IsDisposed) SetStatus(Strings.Get("K129"), Color.DimGray);
         }
         catch (Exception ex)
         {
-            if (_closing) return;
+            if (_closing || IsDisposed) return;
             SetStatus(Strings.Get("K143") + ex.Message, Color.Firebrick);
             _rawBox.Text = ex.ToString();
         }
@@ -897,6 +1321,7 @@ public sealed partial class MainForm : Form
         {
             SetBusy(false);
             EndOperation(cts);
+            TryDispatchPendingActivationQuery();
         }
     }
 
@@ -1007,7 +1432,10 @@ public sealed partial class MainForm : Form
         try
         {
             var progress = new Progress<(int Index, int Total, string Label)>(p =>
-                SetStatus(Strings.Format("K151", p.Index + 1, p.Total, p.Label), Color.FromArgb(0x33, 0x33, 0x33)));
+            {
+                if (_closing || IsDisposed) return;
+                SetStatus(Strings.Format("K151", p.Index + 1, p.Total, p.Label), Color.FromArgb(0x33, 0x33, 0x33));
+            });
 
             var jobs = rows
                 .Select(row => new ShshJob(row.ProductType, row.Ios, FileNameFor(ecid, row), row))
@@ -1023,6 +1451,7 @@ public sealed partial class MainForm : Form
                 dialog.SelectedPath,
                 progress,
                 token);
+            if (_closing || IsDisposed) return;
 
             var renamed = batch.Renamed > 0 ? Strings.Format("K152", batch.Renamed) : string.Empty;
             if (batch.Failures.Count == 0)
@@ -1046,15 +1475,15 @@ public sealed partial class MainForm : Form
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
-            if (!_closing) SetStatus(Strings.Get("K156"), Color.Firebrick);
+            if (!_closing && !IsDisposed) SetStatus(Strings.Get("K156"), Color.Firebrick);
         }
         catch (OperationCanceledException)
         {
-            if (!_closing) SetStatus(Strings.Get("K157"), Color.DimGray);
+            if (!_closing && !IsDisposed) SetStatus(Strings.Get("K157"), Color.DimGray);
         }
         catch (Exception ex)
         {
-            if (!_closing) SetStatus(Strings.Get("K158") + ex.Message, Color.Firebrick);
+            if (!_closing && !IsDisposed) SetStatus(Strings.Get("K158") + ex.Message, Color.Firebrick);
         }
         finally
         {

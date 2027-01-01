@@ -91,6 +91,9 @@ public sealed class XamlBindingTests
         var fieldItem = settingsWindow.GetNestedType("FieldItem", BindingFlags.NonPublic);
         var queueFieldItem = settingsWindow.GetNestedType("QueueFieldItem", BindingFlags.NonPublic);
         var rootItem = settingsWindow.GetNestedType("RootItem", BindingFlags.NonPublic);
+        var statsRootCheckItem = settingsWindow.GetNestedType("StatsRootCheckItem", BindingFlags.NonPublic);
+        var statsBucketRowItem = settingsWindow.GetNestedType("StatsBucketRowItem", BindingFlags.NonPublic);
+        var dsidDisplayItem = settingsWindow.GetNestedType("DsidDisplayItem", BindingFlags.NonPublic);
         var candidateTypes = new List<Type>
         {
             typeof(DeviceQueueViewModel), typeof(LibraryRow), typeof(MainViewModel), typeof(LogLine),
@@ -98,6 +101,9 @@ public sealed class XamlBindingTests
         if (fieldItem is not null) candidateTypes.Add(fieldItem);
         if (queueFieldItem is not null) candidateTypes.Add(queueFieldItem);
         if (rootItem is not null) candidateTypes.Add(rootItem);
+        if (statsRootCheckItem is not null) candidateTypes.Add(statsRootCheckItem);
+        if (statsBucketRowItem is not null) candidateTypes.Add(statsBucketRowItem);
+        if (dsidDisplayItem is not null) candidateTypes.Add(dsidDisplayItem);
 
         var properties = candidateTypes
             .SelectMany(type => type.GetProperties(BindingFlags.Public | BindingFlags.Instance))

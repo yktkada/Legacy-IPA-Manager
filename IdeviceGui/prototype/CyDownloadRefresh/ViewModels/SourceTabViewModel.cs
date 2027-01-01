@@ -3,6 +3,7 @@ using System.Windows;
 using CyDownloadRefresh.Core.Index;
 using CyDownloadRefresh.Core.Repos;
 using CyDownloadRefresh.Resources;
+using IdeviceShared;
 
 namespace CyDownloadRefresh.ViewModels;
 

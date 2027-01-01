@@ -11,7 +11,8 @@ using IdeviceGui.ViewModels.Library;
 using IdeviceIndex;
 using Microsoft.Data.Sqlite;
 using Xunit;
-using IndexMultiSelectRange = IdeviceIndex.MultiSelectRange;
+using IndexMultiSelectRange = IdeviceShared.MultiSelectRange;
+using IdeviceShared;
 
 namespace IdeviceGui.Tests;
 
@@ -32,7 +33,7 @@ public sealed class PerfOptimizationTests
         var count = 2;
         void CheckMove(int anchor, int current)
         {
-            IdeviceGui.ViewModels.MultiSelectRange.ApplyIncremental(
+            IdeviceShared.MultiSelectRange.ApplyIncremental(
                 rows, anchor, current, ref prevFirst, ref prevLast, baseSel,
                 static r => r.Id == 8, // skipped row
                 (_, sel) => count += sel ? 1 : -1);
@@ -41,7 +42,7 @@ public sealed class PerfOptimizationTests
             expected[2].IsMultiSelected = true;
             expected[15].IsMultiSelected = true;
             var expectedBase = new HashSet<LibraryRow> { expected[2], expected[15] };
-            IdeviceGui.ViewModels.MultiSelectRange.Apply(
+            IdeviceShared.MultiSelectRange.Apply(
                 expected, expected[anchor], expected[current], expectedBase, static r => r.Id == 8);
 
             Assert.Equal(expected.Select(r => r.IsMultiSelected), rows.Select(r => r.IsMultiSelected));
@@ -348,14 +349,14 @@ public sealed class PerfOptimizationTests
 
         using (var db = AppDatabase.Open(dbPath))
         {
-            SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.StyleKey, IdeviceGui.Views.ThemeConfig.StyleLegacy);
+            SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.StyleKey, IdeviceGui.Views.ThemeConfig.StyleFluent);
             SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.ColorModeKey, IdeviceGui.Views.ThemeConfig.ColorDark);
             SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.MicaKey, "false");
             SettingsStore.SetString(db, IdeviceGui.Views.ThemeConfig.ClickSpringKey, "false");
         }
 
         var fromDb = IdeviceGui.Services.UiLanguage.PeekThemeConfigFromDatabase(dbPath);
-        Assert.Equal(IdeviceGui.Views.ThemeConfig.StyleLegacy, fromDb.Style);
+        Assert.Equal(IdeviceGui.Views.ThemeConfig.StyleFluent, fromDb.Style);
         Assert.Equal(IdeviceGui.Views.ThemeConfig.ColorDark, fromDb.ColorMode);
         Assert.False(fromDb.MicaEnabled);
         Assert.False(fromDb.ClickSpringEnabled);
@@ -365,16 +366,17 @@ public sealed class PerfOptimizationTests
         Assert.Equal(IdeviceIndex.ThemeConfig.Default, draft.Theme);
 
         draft.Theme = new IdeviceIndex.ThemeConfig(
-            IdeviceIndex.ThemeConfig.StyleLegacy,
+            IdeviceIndex.ThemeConfig.StyleFluent,
             IdeviceIndex.ThemeConfig.ColorLight,
             MicaEnabled: false,
-            ClickSpringEnabled: false);
+            ClickSpringEnabled: true);
         draft.Save(jsonPath, ws.Root);
 
         var reloaded = IdeviceIndex.IndexSettingsDraft.Load(jsonPath, ws.Root);
-        Assert.Equal(IdeviceIndex.ThemeConfig.StyleLegacy, reloaded.Theme.Style);
+        Assert.Equal(IdeviceIndex.ThemeConfig.StyleFluent, reloaded.Theme.Style);
+        Assert.Equal(IdeviceIndex.ThemeConfig.ColorLight, reloaded.Theme.ColorMode);
         Assert.False(reloaded.Theme.MicaEnabled);
-        Assert.False(reloaded.Theme.ClickSpringEnabled);
+        Assert.True(reloaded.Theme.ClickSpringEnabled);
 
         reloaded.ResetGroup(IdeviceIndex.IndexSettingsGroup.Appearance, ws.Root);
         Assert.Equal(IdeviceIndex.ThemeConfig.Default, reloaded.Theme);
@@ -506,39 +508,36 @@ public sealed class PerfOptimizationThemeTests
     }
 
     [Fact]
-    public void AppTheme_LegacyVsFluent_LockLightInLegacyAndLoadBothDictionaries()
+    public void AppTheme_Fluent_ResolvesDarkModeAndLoadsDictionary()
     {
-        var legacyWithDark = new IdeviceGui.Views.ThemeConfig(
-            IdeviceGui.Views.ThemeConfig.StyleLegacy,
-            IdeviceGui.Views.ThemeConfig.ColorDark,
-            MicaEnabled: true,
-            ClickSpringEnabled: true);
-
-        Assert.False(IdeviceGui.Views.AppTheme.ResolveDarkMode(legacyWithDark));
         Assert.False(IdeviceGui.Views.AppTheme.ResolveDarkMode(
             new IdeviceGui.Views.ThemeConfig(IdeviceGui.Views.ThemeConfig.StyleFluent, IdeviceGui.Views.ThemeConfig.ColorLight, true, true)));
         Assert.True(IdeviceGui.Views.AppTheme.ResolveDarkMode(
             new IdeviceGui.Views.ThemeConfig(IdeviceGui.Views.ThemeConfig.StyleFluent, IdeviceGui.Views.ThemeConfig.ColorDark, true, true)));
 
-        var legacyDict = new System.Windows.ResourceDictionary();
-        IdeviceGui.Views.AppTheme.ApplyThemeDictionary(legacyDict, isFluent: false);
-        IdeviceGui.Views.AppTheme.ApplySemanticBrushes(legacyDict, isDark: true, isFluent: false);
-        Assert.Equal(System.Windows.Visibility.Collapsed, legacyDict["Theme_FluentOnlyVisibility"]);
-        Assert.NotNull(legacyDict["Theme_SectionCardStyle"]);
-        Assert.NotNull(legacyDict["Theme_GridSplitterStyle"]);
-        Assert.NotNull(legacyDict["Theme_QueueItemTemplate"]);
-        // Legacy ignores isDark=true and keeps light card surface (#FFFFFFFF)
-        var legacyCard = Assert.IsType<System.Windows.Media.SolidColorBrush>(legacyDict[IdeviceGui.Views.AppTheme.SurfaceCardBrushKey]);
-        Assert.Equal(System.Windows.Media.Color.FromRgb(0xFF, 0xFF, 0xFF), legacyCard.Color);
+        var guiDict = new System.Windows.ResourceDictionary();
+        IdeviceGui.Views.AppTheme.ApplyThemeDictionary(guiDict, isFluent: true);
+        IdeviceGui.Views.AppTheme.ApplySemanticBrushes(guiDict, isDark: true, isFluent: true);
+        Assert.NotNull(guiDict["Theme_SectionCardStyle"]);
+        Assert.NotNull(guiDict["Theme_GridSplitterStyle"]);
+        Assert.NotNull(guiDict["Theme_QueueItemTemplate"]);
+        var guiCard = Assert.IsType<System.Windows.Media.SolidColorBrush>(guiDict[IdeviceGui.Views.AppTheme.SurfaceCardBrushKey]);
+        Assert.Equal(System.Windows.Media.Color.FromRgb(0x30, 0x33, 0x3A), guiCard.Color);
 
         var fluentIndexDict = new System.Windows.ResourceDictionary();
         IdeviceIndex.AppTheme.ApplyThemeDictionary(fluentIndexDict, isFluent: true);
         IdeviceIndex.AppTheme.ApplySemanticBrushes(fluentIndexDict, isDark: true, isFluent: true);
-        Assert.Equal(System.Windows.Visibility.Visible, fluentIndexDict["Theme_FluentOnlyVisibility"]);
         Assert.NotNull(fluentIndexDict["Theme_AccentButtonStyle"]);
         Assert.NotNull(fluentIndexDict["Theme_SecondaryButtonStyle"]);
         Assert.NotNull(fluentIndexDict["Theme_SettingsCardStyle"]);
+        // P1-01：SettingsTabItemStyle 已移入延迟主题字典，核心字典不再包含；按需合并后可解析且幂等。
+        Assert.False(fluentIndexDict.Contains("Theme_SettingsTabItemStyle"));
+        IdeviceIndex.AppTheme.EnsureDeferredThemeMerged(fluentIndexDict);
         Assert.NotNull(fluentIndexDict["Theme_SettingsTabItemStyle"]);
+        Assert.NotNull(fluentIndexDict["Theme_DialogCardStyle"]);
+        var mergedCountAfterFirstDeferred = fluentIndexDict.MergedDictionaries.Count;
+        IdeviceIndex.AppTheme.EnsureDeferredThemeMerged(fluentIndexDict);
+        Assert.Equal(mergedCountAfterFirstDeferred, fluentIndexDict.MergedDictionaries.Count);
         Assert.NotNull(fluentIndexDict["Theme_StatusBarStyle"]);
 
         // Fluent selection palette: Win11 grey Selected + light-blue Armed + primary text foreground;
@@ -546,8 +545,12 @@ public sealed class PerfOptimizationThemeTests
         Assert.False(IdeviceGui.Views.ThemeConfig.Default.ClickSpringEnabled);
         var fluentLightDict = new System.Windows.ResourceDictionary();
         IdeviceGui.Views.AppTheme.ApplySemanticBrushes(fluentLightDict, isDark: false, isFluent: true);
-        Assert.Equal(System.Windows.Media.Color.FromRgb(0xE1, 0xE5, 0xEE),
+        Assert.Equal(System.Windows.Media.Color.FromRgb(0xDD, 0xDF, 0xE4),
             Assert.IsType<System.Windows.Media.SolidColorBrush>(fluentLightDict[IdeviceGui.Views.AppTheme.SelectedRowBrushKey]).Color);
+        Assert.Equal(System.Windows.Media.Color.FromArgb(0x1C, 0x00, 0x00, 0x00),
+            Assert.IsType<System.Windows.Media.SolidColorBrush>(fluentLightDict[IdeviceGui.Views.AppTheme.ControlPressedBrushKey]).Color);
+        Assert.Equal(System.Windows.Media.Color.FromArgb(0x0C, 0x00, 0x00, 0x00),
+            Assert.IsType<System.Windows.Media.SolidColorBrush>(fluentLightDict[IdeviceGui.Views.AppTheme.GridRowHoverBrushKey]).Color);
         Assert.Equal(System.Windows.Media.Color.FromRgb(0xD6, 0xE6, 0xF7),
             Assert.IsType<System.Windows.Media.SolidColorBrush>(fluentLightDict[IdeviceGui.Views.AppTheme.ArmedRowBrushKey]).Color);
         Assert.Equal(System.Windows.Media.Color.FromRgb(0x1E, 0x22, 0x29),
@@ -589,20 +592,23 @@ public sealed class FluentThemeStaTests
                         Assert.NotNull(guiWin.FindResource(IdeviceGui.Views.AppTheme.JumpBarBgBrushKey));
                         Assert.NotNull(guiWin.FindResource("Theme_SectionCardStyle"));
 
-                        // Verify Legacy theme dictionary + Appearance tab controls in SettingsWindow
+                        // Verify Fluent theme dictionary + Appearance tab controls in SettingsWindow
                         var settingsWin = new IdeviceGui.Views.SettingsWindow(guiVm, guiWin);
                         try
                         {
                             settingsWin.ApplyTemplate();
-                            IdeviceGui.Views.AppTheme.EnsureForWindow(settingsWin, IdeviceGui.Views.ThemeConfig.LegacyDefault);
+                            IdeviceGui.Views.AppTheme.EnsureForWindow(settingsWin, new IdeviceGui.Views.ThemeConfig(
+                                IdeviceGui.Views.ThemeConfig.StyleFluent,
+                                IdeviceGui.Views.ThemeConfig.ColorLight,
+                                MicaEnabled: false,
+                                ClickSpringEnabled: false));
                             Assert.NotNull(settingsWin.FindResource("Theme_SettingsCardStyle"));
-                            Assert.True(settingsWin.FindName("ThemeStyleCombo") is System.Windows.Controls.ComboBox);
                             var colorCombo = Assert.IsType<System.Windows.Controls.ComboBox>(settingsWin.FindName("ColorModeCombo"));
-                            var styleCombo = Assert.IsType<System.Windows.Controls.ComboBox>(settingsWin.FindName("ThemeStyleCombo"));
-                            styleCombo.SelectedIndex = 1; // Classic (Legacy)
-                            Assert.False(colorCombo.IsEnabled);
-                            styleCombo.SelectedIndex = 0; // Fluent
+                            var micaCheck = Assert.IsType<System.Windows.Controls.CheckBox>(settingsWin.FindName("MicaBackdropCheck"));
+                            var clickSpringCheck = Assert.IsType<System.Windows.Controls.CheckBox>(settingsWin.FindName("ClickSpringCheck"));
                             Assert.True(colorCombo.IsEnabled);
+                            Assert.True(micaCheck.IsEnabled);
+                            Assert.True(clickSpringCheck.IsEnabled);
                         }
                         finally
                         {
@@ -629,11 +635,11 @@ public sealed class FluentThemeStaTests
                         {
                             idxSettings.ApplyTemplate();
                             var colorCombo = Assert.IsType<System.Windows.Controls.ComboBox>(idxSettings.FindName("ColorModeCombo"));
-                            var styleCombo = Assert.IsType<System.Windows.Controls.ComboBox>(idxSettings.FindName("ThemeStyleCombo"));
-                            styleCombo.SelectedIndex = 1;
-                            Assert.False(colorCombo.IsEnabled);
-                            styleCombo.SelectedIndex = 0;
+                            var micaCheck = Assert.IsType<System.Windows.Controls.CheckBox>(idxSettings.FindName("MicaBackdropCheck"));
+                            var clickSpringCheck = Assert.IsType<System.Windows.Controls.CheckBox>(idxSettings.FindName("ClickSpringCheck"));
                             Assert.True(colorCombo.IsEnabled);
+                            Assert.True(micaCheck.IsEnabled);
+                            Assert.True(clickSpringCheck.IsEnabled);
                         }
                         finally
                         {

@@ -77,5 +77,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Legacy-IPA-Manager-Windows
-          path: dist/*.tar.zst
+          path: dist/*.zip
           if-no-files-found: error

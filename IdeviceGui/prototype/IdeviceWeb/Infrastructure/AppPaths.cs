@@ -20,10 +20,12 @@ internal static class AppPaths
     {
         get
         {
-            if ((AllowDataDirectoryOverride || IsDebugBuild())
+            if (AllowDataDirectoryOverride
                 && Environment.GetEnvironmentVariable(DataDirOverrideEnvVar) is { Length: > 0 } envRoot)
             {
-                return Path.GetFullPath(envRoot.Trim().Trim('"'));
+                var candidate = NormalizeLocalOverridePath(envRoot);
+                if (candidate is not null)
+                    return candidate;
             }
 
             return MsixRuntime.ResolveWritableRoot(ProgramDirectory);
@@ -38,17 +40,15 @@ internal static class AppPaths
     {
         get
         {
-            if (AllowDataDirectoryOverride || IsDebugBuild())
+            if (AllowDataDirectoryOverride)
             {
-                if (Environment.GetEnvironmentVariable(DataDirOverrideEnvVar) is { Length: > 0 } webRoot)
-                    return Path.Combine(Path.GetFullPath(webRoot.Trim().Trim('"')), "data");
+                if (Environment.GetEnvironmentVariable(DataDirOverrideEnvVar) is { Length: > 0 } webRoot
+                    && NormalizeLocalOverridePath(webRoot) is { } safeWebRoot)
+                    return Path.Combine(safeWebRoot, "data");
 
-                if (Environment.GetEnvironmentVariable(GuiDataDirOverrideEnvVar) is { Length: > 0 } guiData)
-                {
-                    var trimmed = guiData.Trim().Trim('"');
-                    if (Path.IsPathFullyQualified(trimmed))
-                        return Path.GetFullPath(trimmed);
-                }
+                if (Environment.GetEnvironmentVariable(GuiDataDirOverrideEnvVar) is { Length: > 0 } guiData
+                    && NormalizeLocalOverridePath(guiData) is { } safeGuiData)
+                    return safeGuiData;
             }
 
             return Path.Combine(WritableRootDirectory, "data");
@@ -57,11 +57,13 @@ internal static class AppPaths
 
     public static string LibraryDbPath =>
         LibraryDbPathOverride is { Length: > 0 } custom
-            ? Path.GetFullPath(custom.Trim().Trim('"'))
+            && NormalizeLocalOverridePath(custom) is { } safeCustom
+            ? safeCustom
             : Path.Combine(DataDirectory, "library.db");
 
     public static string IconsDirectory =>
-        LibraryDbPathOverride is { Length: > 0 }
+        LibraryDbPathOverride is { Length: > 0 } custom
+            && NormalizeLocalOverridePath(custom) is not null
             ? Path.Combine(Path.GetDirectoryName(LibraryDbPath) ?? DataDirectory, "icons")
             : Path.Combine(DataDirectory, "icons");
 
@@ -69,12 +71,11 @@ internal static class AppPaths
     {
         get
         {
-            if ((AllowDataDirectoryOverride || IsDebugBuild())
-                && Environment.GetEnvironmentVariable(CyDownloadDataDirOverrideEnvVar) is { Length: > 0 } cyData)
+            if (AllowDataDirectoryOverride
+                && Environment.GetEnvironmentVariable(CyDownloadDataDirOverrideEnvVar) is { Length: > 0 } cyData
+                && NormalizeLocalOverridePath(cyData) is { } safeCyData)
             {
-                var trimmed = cyData.Trim().Trim('"');
-                if (Path.IsPathFullyQualified(trimmed))
-                    return Path.GetFullPath(trimmed);
+                return safeCyData;
             }
 
             return Path.Combine(WritableRootDirectory, "cydownload");
@@ -83,11 +84,13 @@ internal static class AppPaths
 
     public static string ArchiveDbPath =>
         ArchiveDbPathOverride is { Length: > 0 } custom
-            ? Path.GetFullPath(custom.Trim().Trim('"'))
+            && NormalizeLocalOverridePath(custom) is { } safeCustom
+            ? safeCustom
             : Path.Combine(CyDownloadDirectory, "archive.db");
 
     public static string ArchivePoolDirectory =>
-        ArchiveDbPathOverride is { Length: > 0 }
+        ArchiveDbPathOverride is { Length: > 0 } custom
+            && NormalizeLocalOverridePath(custom) is not null
             ? Path.Combine(Path.GetDirectoryName(ArchiveDbPath) ?? CyDownloadDirectory, "pool")
             : Path.Combine(CyDownloadDirectory, "pool");
 
@@ -95,15 +98,15 @@ internal static class AppPaths
     {
         get
         {
-            if (IndexDbPathOverride is { Length: > 0 } custom)
-                return Path.GetFullPath(custom.Trim().Trim('"'));
+            if (IndexDbPathOverride is { Length: > 0 } custom
+                && NormalizeLocalOverridePath(custom) is { } safeCustom)
+                return safeCustom;
 
-            if ((AllowDataDirectoryOverride || IsDebugBuild())
-                && Environment.GetEnvironmentVariable(IndexDataDirOverrideEnvVar) is { Length: > 0 } idxData)
+            if (AllowDataDirectoryOverride
+                && Environment.GetEnvironmentVariable(IndexDataDirOverrideEnvVar) is { Length: > 0 } idxData
+                && NormalizeLocalOverridePath(idxData) is { } safeIdxData)
             {
-                var trimmed = idxData.Trim().Trim('"');
-                if (Path.IsPathFullyQualified(trimmed))
-                    return Path.Combine(Path.GetFullPath(trimmed), "index", "index.db");
+                return Path.Combine(safeIdxData, "index", "index.db");
             }
 
             return Path.Combine(WritableRootDirectory, "index", "index.db");
@@ -118,6 +121,15 @@ internal static class AppPaths
     {
         try
         {
+            foreach (var p in new[] { WritableRootDirectory, WebRootDirectory, CertsDirectory, TempDirectory, LogsDirectory })
+            {
+                if (PathBoundary.IsUncOrDeviceNamespacePath(p))
+                {
+                    error = $"UNC path is not allowed: {p}";
+                    return false;
+                }
+            }
+
             Directory.CreateDirectory(WebRootDirectory);
             Directory.CreateDirectory(CertsDirectory);
             Directory.CreateDirectory(TempDirectory);
@@ -142,12 +154,9 @@ internal static class AppPaths
         }
     }
 
-    private static bool IsDebugBuild()
-    {
-#if DEBUG
-        return true;
-#else
-        return false;
-#endif
-    }
+    internal static bool TryValidateDbPathOverride(string? raw, out string normalizedPath, out string? errorReason)
+        => LocalPathOverride.TryNormalizeLocalAbsolutePath(raw, out normalizedPath, out errorReason);
+
+    internal static string? NormalizeLocalOverridePath(string? raw)
+        => LocalPathOverride.NormalizeLocalAbsolutePathOrNull(raw);
 }

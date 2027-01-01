@@ -13,20 +13,20 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="App_Title" xml:space="preserve">
-    <value>IPA 索引</value>
+    <value>IPA Browser</value>
   </data>
   <data name="App_SingleInstance_Title" xml:space="preserve">
-    <value>IPA 索引已在运行</value>
+    <value>IPA Browser 已在运行</value>
   </data>
   <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve">
-    <value>当前会话已有 IPA 索引在运行，请切换到已打开的窗口。</value>
+    <value>当前会话已有 IPA Browser 在运行，请切换到已打开的窗口。</value>
   </data>
   <data name="App_DbOpenFailedFormat" xml:space="preserve">
     <value>打开索引库失败：
 {0}</value>
   </data>
   <data name="Window_Title" xml:space="preserve">
-    <value>IPA 索引 - Legacy IPA Manager</value>
+    <value>IPA Browser</value>
   </data>
   <data name="Common_Unknown" xml:space="preserve">
     <value>未知</value>
@@ -83,7 +83,7 @@
     <value>启用或关闭高级筛选条件</value>
   </data>
   <data name="Filter_Button" xml:space="preserve">
-    <value>筛选选项…</value>
+    <value>筛选 ▾</value>
   </data>
   <data name="Filter_ButtonToolTip" xml:space="preserve">
     <value>配置多组参数化 SQLite 高级筛选条件</value>
@@ -129,6 +129,9 @@
   </data>
   <data name="Filter_Col_SizeMb" xml:space="preserve">
     <value>大小 (MB)</value>
+  </data>
+  <data name="Filter_Error_InvalidSizeFormat" xml:space="preserve">
+    <value>无效的大小数值“{0}”，请输入非负的 MB 数字。</value>
   </data>
   <data name="Filter_Col_Developer" xml:space="preserve">
     <value>开发者</value>
@@ -232,15 +235,6 @@
   <data name="Toolbar_ClearSelectionToolTip" xml:space="preserve">
     <value>清除当前多选</value>
   </data>
-  <data name="Toolbar_HideRight" xml:space="preserve">
-    <value>隐藏右侧栏</value>
-  </data>
-  <data name="Toolbar_ShowRight" xml:space="preserve">
-    <value>显示右侧栏</value>
-  </data>
-  <data name="Toolbar_RightToggleToolTip" xml:space="preserve">
-    <value>显示 / 隐藏右侧队列与详情栏（Ctrl+L）</value>
-  </data>
   <data name="ContextMenu_Enqueue" xml:space="preserve">
     <value>加入下载队列</value>
   </data>
@@ -261,6 +255,21 @@
   </data>
   <data name="ContextMenu_CopyMinOs" xml:space="preserve">
     <value>复制最低 iOS</value>
+  </data>
+  <data name="ContextMenu_CopyRow" xml:space="preserve">
+    <value>复制整行</value>
+  </data>
+  <data name="ContextMenu_CopyPath" xml:space="preserve">
+    <value>复制路径</value>
+  </data>
+  <data name="ContextMenu_OpenFolder" xml:space="preserve">
+    <value>打开所在文件夹</value>
+  </data>
+  <data name="ContextMenu_CancelDownload" xml:space="preserve">
+    <value>取消下载</value>
+  </data>
+  <data name="ContextMenu_ClearFinished" xml:space="preserve">
+    <value>清除已完成</value>
   </data>
   <data name="ContextMenu_RowHeight" xml:space="preserve">
     <value>行高</value>
@@ -383,7 +392,7 @@
     <value>已在下载队列中：{0}</value>
   </data>
   <data name="Status_BatchEnqueuedFormat" xml:space="preserve">
-    <value>已批量入队 {0} 项（{1} 项已在队列中）</value>
+    <value>已批量入队 {0} 项，其中 {1} 项已在队列中</value>
   </data>
   <data name="Status_QueueCancelledFormat" xml:space="preserve">
     <value>已取消：{0}</value>
@@ -410,10 +419,10 @@
     <value>aria2 完整性校验失败：无法运行 aria2c.exe（{0}），已停用下载。</value>
   </data>
   <data name="Aria2_Error_VersionMismatchFormat" xml:space="preserve">
-    <value>aria2 版本不匹配（期望 {0}，实际 {1}），已停用下载。</value>
+    <value>aria2 版本不匹配：期望 {0}，实际 {1}；已停用下载。</value>
   </data>
   <data name="Aria2_Error_HashMismatchFormat" xml:space="preserve">
-    <value>aria2 SHA-256 校验不匹配（期望 {0}，实际 {1}），已停用下载。</value>
+    <value>aria2 SHA-256 校验不匹配：期望 {0}，实际 {1}；已停用下载。</value>
   </data>
   <data name="Aria2_Disabled_BannerFormat" xml:space="preserve">
     <value>下载已停用：{0}</value>
@@ -431,7 +440,7 @@
     <value>目标目录不可写（{0}）：{1}</value>
   </data>
   <data name="Policy_Error_MaxFileSizeFormat" xml:space="preserve">
-    <value>文件大小（{0} MB）超过上限（{1} MB）。</value>
+    <value>文件大小 {0} MB 超过上限 {1} MB。</value>
   </data>
   <data name="Policy_Error_InsufficientSpaceFormat" xml:space="preserve">
     <value>磁盘空间不足：缺少 {0}。</value>
@@ -440,7 +449,7 @@
     <value>下载文件为空。</value>
   </data>
   <data name="Policy_Error_SizeMismatchFormat" xml:space="preserve">
-    <value>文件大小不匹配（期望 {0} 字节，实际 {1} 字节）。</value>
+    <value>文件大小不匹配：期望 {0} 字节，实际 {1} 字节。</value>
   </data>
   <data name="Policy_Error_InvalidZipHeader" xml:space="preserve">
     <value>文件损坏：无效的 ZIP/IPA 文件头。</value>
@@ -485,7 +494,7 @@
     <value>已保存：{0}</value>
   </data>
   <data name="Download_Note_SavedNotImportedCancelledFormat" xml:space="preserve">
-    <value>已下载，未入库（已取消）：{0}</value>
+    <value>已下载，未入库；已取消：{0}</value>
   </data>
   <data name="Download_Note_ImportFailedFormat" xml:space="preserve">
     <value>已下载但入库失败：{0}</value>
@@ -739,14 +748,26 @@
   <data name="Settings_Security_ConfirmEnable" xml:space="preserve">
     <value>开启</value>
   </data>
-  <data name="Sources_ChooseProgram" xml:space="preserve">
-    <value>选择程序…</value>
+  <data name="Status_FiltersCleared" xml:space="preserve">
+    <value>已清除全部筛选条件</value>
   </data>
-  <data name="Sources_ChooseProgramMenu" xml:space="preserve">
-    <value>选择程序打开…</value>
+  <data name="Settings_Download_ExternalDownloader" xml:space="preserve">
+    <value>第三方下载器路径</value>
+  </data>
+  <data name="Sources_OpenInExternalDownloader" xml:space="preserve">
+    <value>第三方下载器打开</value>
+  </data>
+  <data name="Sources_ExternalDownloaderConfiguredToolTipFormat" xml:space="preserve">
+    <value>使用已配置的第三方下载器打开：{0}</value>
+  </data>
+  <data name="Sources_ExternalDownloaderUnconfiguredToolTip" xml:space="preserve">
+    <value>尚未配置第三方下载器，点击选择程序或在「设置 → 下载」中配置</value>
   </data>
   <data name="Links_ChooseProgramDialogTitle" xml:space="preserve">
     <value>选择用于打开链接的程序</value>
+  </data>
+  <data name="Links_ChooseExternalDownloaderDialogTitle" xml:space="preserve">
+    <value>选择第三方下载器程序</value>
   </data>
   <data name="Links_ExecutableFilter" xml:space="preserve">
     <value>可执行文件 (*.exe)|*.exe</value>
@@ -754,13 +775,18 @@
   <data name="Links_Error_ProgramMissingFormat" xml:space="preserve">
     <value>自定义链接打开程序不存在或无效：{0}</value>
   </data>
-  <data name="Links_SaveDefaultTitle" xml:space="preserve">
-    <value>保存默认链接打开程序</value>
+  <data name="Links_ExternalDownloaderPromptTitle" xml:space="preserve">
+    <value>第三方下载器</value>
   </data>
-  <data name="Links_SaveDefaultPromptFormat" xml:space="preserve">
-    <value>是否将以下程序保存为默认链接打开程序？
+  <data name="Links_ExternalDownloaderNotConfiguredPrompt" xml:space="preserve">
+    <value>尚未配置第三方下载器路径，是否立即选择程序？之后也可在「设置 → 下载」中修改。</value>
+  </data>
+  <data name="Links_ExternalDownloaderInvalidPromptFormat" xml:space="preserve">
+    <value>已配置的第三方下载器路径不存在或无效：
 
-{0}</value>
+{0}
+
+是否立即重新选择程序？</value>
   </data>
   <data name="Download_Hint_ProxyAria2Direct" xml:space="preserve">
     <value>请检查代理/TUN 规则是否对 aria2c.exe 配了直连，可添加 PROCESS-NAME,aria2c.exe,PROXY</value>
@@ -790,10 +816,10 @@
     <value>恢复所有设置为默认</value>
   </data>
   <data name="Settings_Troubleshoot_ResetAllConfirm" xml:space="preserve">
-    <value>确定将全部索引与下载设置恢复为默认值？（已配置的索引源与任务记录不会被删除；点「确定」或「应用」后保存生效。）</value>
+    <value>确定将全部索引与下载设置恢复为默认值？已配置的索引源与任务记录不会被删除；点击「确定」或「应用」后保存生效。</value>
   </data>
   <data name="Settings_Troubleshoot_ResetAllNote" xml:space="preserve">
-    <value>将常规、外观、下载、网络与会话及安全设置恢复为默认值（不影响已添加的索引源与任务列表）。</value>
+    <value>将常规、外观、下载、网络与会话及安全设置恢复为默认值，不影响已添加的索引源与任务列表。</value>
   </data>
   <data name="Detail_GroupMetaFormat" xml:space="preserve">
     <value>{0} · {1} 个版本 ({2}) · 最低 iOS {3} · {4} · {5} · 代表来源 {6}</value>
@@ -801,14 +827,11 @@
   <data name="Toolbar_ImportIndex" xml:space="preserve">
     <value>导入索引…</value>
   </data>
-  <data name="Toolbar_ImportIndexToolTip" xml:space="preserve">
-    <value>导入本地 index.db、manifest.json、JSONL 或增量补丁</value>
-  </data>
   <data name="Banner_MissingDbText" xml:space="preserve">
     <value>当前未加载索引数据库。请点击「导入索引…」导入本地 index.db、manifest.json、entries.jsonl.gz 或 JSON 补丁。</value>
   </data>
   <data name="Status_NoIndexLoaded" xml:space="preserve">
-    <value>（未加载索引）</value>
+    <value>未加载索引</value>
   </data>
   <data name="Status_NoIndexHint" xml:space="preserve">
     <value>未加载索引数据库 — 请点击「导入索引…」加载索引</value>
@@ -874,10 +897,10 @@
     <value>正在导入条目：{0:N0}…</value>
   </data>
   <data name="Import_SuccessDbFormat" xml:space="preserve">
-    <value>索引库已就绪（共 {0:N0} 条）。</value>
+    <value>索引库已就绪，共 {0:N0} 条。</value>
   </data>
   <data name="Import_SuccessJsonFormat" xml:space="preserve">
-    <value>导入完成：当前共 {0:N0} 条（新增/更新 {1:N0} 条，删除 {2:N0} 条）。</value>
+    <value>导入完成：当前共 {0:N0} 条，其中新增或更新 {1:N0} 条、删除 {2:N0} 条。</value>
   </data>
   <data name="Import_Cancelled" xml:space="preserve">
     <value>已取消导入；原有索引库保持不变。</value>
@@ -887,6 +910,15 @@
   </data>
   <data name="Import_Error_DbMissingTableFormat" xml:space="preserve">
     <value>数据库缺少必需的数据表：{0}</value>
+  </data>
+  <data name="Import_Error_DbMissingColumnFormat" xml:space="preserve">
+    <value>数据库表 {0} 缺少必需列：{1}</value>
+  </data>
+  <data name="Import_Error_DbCopyMismatchFormat" xml:space="preserve">
+    <value>数据库副本校验失败：预期 {0} 条，实际 {1} 条。</value>
+  </data>
+  <data name="Import_Error_DbIntegrityFormat" xml:space="preserve">
+    <value>数据库完整性校验失败：{0}</value>
   </data>
   <data name="Import_Error_SchemaMismatchFormat" xml:space="preserve">
     <value>不支持的索引结构版本：{0}</value>
@@ -898,7 +930,7 @@
     <value>找不到所选索引文件。</value>
   </data>
   <data name="Import_Error_RevisionMismatchFormat" xml:space="preserve">
-    <value>增量补丁 base_revision 不匹配（需要 {0}，当前为 {1}），需要全量重建。</value>
+    <value>增量补丁 base_revision 不匹配：需要 {0}，当前为 {1}；需全量重建。</value>
   </data>
   <data name="Import_Error_UnsupportedFormat" xml:space="preserve">
     <value>不支持的索引文件格式。</value>
@@ -910,10 +942,10 @@
     <value>manifest.json 包含不安全或越界的相对路径。</value>
   </data>
   <data name="Import_Error_BytesMismatchFormat" xml:space="preserve">
-    <value>文件大小与 manifest 记录不一致（期望 {0} 字节，实际 {1} 字节）。</value>
+    <value>文件大小与 manifest 记录不一致：期望 {0} 字节，实际 {1} 字节。</value>
   </data>
   <data name="Import_Error_Sha256MismatchFormat" xml:space="preserve">
-    <value>文件 SHA-256 校验失败（期望 {0}，实际 {1}）。</value>
+    <value>文件 SHA-256 校验失败：期望 {0}，实际 {1}。</value>
   </data>
   <data name="Import_Error_InvalidRow" xml:space="preserve">
     <value>索引文件中包含无效的 JSON 条目行。</value>
@@ -930,11 +962,8 @@
   <data name="App_TempDirWarningFormat" xml:space="preserve">
     <value>无法写入程序目录临时文件夹（{0}），将回退系统临时目录：{1}</value>
   </data>
-  <data name="Toolbar_Index" xml:space="preserve">
-    <value>索引</value>
-  </data>
   <data name="Import_RemoteGroup" xml:space="preserve">
-    <value>远程更新链接（默认仅允许 HTTPS）</value>
+    <value>远程更新链接，默认仅允许 HTTPS</value>
   </data>
   <data name="Import_UpdateUrlLabel" xml:space="preserve">
     <value>更新链接</value>
@@ -949,7 +978,16 @@
     <value>目录不可写，无法保存更新临时文件：{0}</value>
   </data>
   <data name="Import_Error_DownloadTooLargeFormat" xml:space="preserve">
-    <value>索引更新文件超过安全上限（{0} MB），已中止下载。</value>
+    <value>索引更新文件超过安全上限 {0} MB，已中止下载。</value>
+  </data>
+  <data name="Import_Error_JsonTooLargeFormat" xml:space="preserve">
+    <value>JSON 文件过大：{0} 字节，上限为 {1} MB。</value>
+  </data>
+  <data name="Import_Error_TooManyDeltasFormat" xml:space="preserve">
+    <value>manifest 中 deltas 数量过多（{0}），上限为 {1}。</value>
+  </data>
+  <data name="Import_Error_ManifestPathConflictFormat" xml:space="preserve">
+    <value>manifest 中存在重复或冲突的文件路径：{0}</value>
   </data>
   <data name="Import_Stage_Downloading" xml:space="preserve">
     <value>正在下载远程索引更新包…</value>
@@ -972,15 +1010,6 @@
   <data name="Settings_Tab_Appearance" xml:space="preserve">
     <value>外观</value>
   </data>
-  <data name="Settings_Appearance_ThemeStyle" xml:space="preserve">
-    <value>界面风格</value>
-  </data>
-  <data name="Settings_Appearance_StyleFluent" xml:space="preserve">
-    <value>Fluent</value>
-  </data>
-  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve">
-    <value>Legacy</value>
-  </data>
   <data name="Settings_Appearance_ColorMode" xml:space="preserve">
     <value>配色模式</value>
   </data>
@@ -999,8 +1028,11 @@
   <data name="Settings_Appearance_ClickSpring" xml:space="preserve">
     <value>启用按钮按压回弹动效</value>
   </data>
-  <data name="Settings_Appearance_LegacyHint" xml:space="preserve">
-    <value>经典风格固定使用传统浅色配色；配色模式、Mica 与按压动效仅在 Fluent 风格下可用。</value>
+  <data name="Settings_Appearance_FontSize" xml:space="preserve">
+    <value>界面字号 (DIP)</value>
+  </data>
+  <data name="Settings_Appearance_FontSizeHint" xml:space="preserve">
+    <value>10–16 DIP，步长 0.5，默认 12；表格会按行高自动钳制，防止裁字。</value>
   </data>
   <data name="Settings_Appearance_RestartHint" xml:space="preserve">
     <value>切换界面语言需重启生效。</value>
@@ -1138,7 +1170,7 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
     <value>此 Microsoft Store 版本的应用更新由 Microsoft Store 自动管理。</value>
   </data>
   <data name="Import_AllowInsecureUpdateCheck" xml:space="preserve">
-    <value>允许不安全更新（HTTP 明文或无 SHA-256 校验的 .db 直链）</value>
+    <value>允许不安全更新：HTTP 明文或无 SHA-256 校验的 .db 直链</value>
   </data>
   <data name="Import_Error_InsecureHttpRejected" xml:space="preserve">
     <value>默认禁止明文 HTTP 更新。请改用 HTTPS，或显式勾选「允许不安全更新」。</value>
@@ -1148,5 +1180,92 @@ https://polyformproject.org/licenses/noncommercial/1.0.0
   </data>
   <data name="Import_InsecureUrlWarning" xml:space="preserve">
     <value>风险提示：明文 HTTP 或无 SHA-256 校验的 .db 直链可能在网络传输中被篡改。</value>
+  </data>
+  <data name="App_LowIntegrity_Title" xml:space="preserve">
+    <value>受限权限提醒</value>
+  </data>
+  <data name="App_LowIntegrity_Message" xml:space="preserve">
+    <value>当前程序运行在低完整性受限目录中，打开浏览器或文件目录可能失败。请将程序移至桌面或 C:\Tools\ 等普通目录；临时使用也可关闭程序后右键选择“以管理员身份运行”。</value>
+  </data>
+  <data name="Main_Status_OpenFilePathLowIntegrityFormat" xml:space="preserve">
+    <value>当前程序运行在低完整性受限目录中，无法打开文件目录：{0}。请将程序移至桌面或 C:\Tools\ 等普通目录；临时使用也可右键选择“以管理员身份运行”。</value>
+  </data>
+  <data name="Main_Status_OpenFilePathFailedFormat" xml:space="preserve">
+    <value>未能打开文件路径：{0}</value>
+  </data>
+  <data name="Main_Status_StartupFailedFormat" xml:space="preserve">
+    <value>索引启动未能完成：{0}</value>
+  </data>
+  <data name="Settings_General_ShowLowIntegrityWarning" xml:space="preserve">
+    <value>启动时显示低完整性受限目录提示</value>
+  </data>
+  <data name="Settings_General_HighPerfScrolling" xml:space="preserve">
+    <value>高性能滚动</value>
+  </data>
+  <data name="Settings_General_HighPerfScrollingToolTip" xml:space="preserve">
+    <value>无白屏优化：拖动滑块时解耦行重排并显示右侧固定宽度位置气泡，超过速度阈值自动切入预览节流，并暂缓高速滚动期间的图标加载；取消勾选可回退更大预缓存。</value>
+  </data>
+  <data name="Settings_General_ScrollPreviewThreshold" xml:space="preserve">
+    <value>预览节流触发阈值（行 / 100 ms）</value>
+  </data>
+  <data name="Settings_General_ScrollPreviewThresholdToolTip" xml:space="preserve">
+    <value>慢于此速度时实时跟手刷新，达到或超过此速度切换为预览节流；填 0 表示拖动全程节流，范围 0–1000，默认 25。</value>
+  </data>
+  <data name="Settings_General_ScrollPreviewInterval" xml:space="preserve">
+    <value>预览刷新间隔（ms）</value>
+  </data>
+  <data name="Settings_General_ScrollPreviewIntervalToolTip" xml:space="preserve">
+    <value>高速拖动滑块时的列表预览刷新间隔，范围 16–1000 ms，默认 100 ms。</value>
+  </data>
+  <data name="Settings_Validation_IntRangeFormat" xml:space="preserve">
+    <value>{0} 必须是 {1}–{2} 之间的整数。</value>
+  </data>
+  <data name="Settings_Validation_IntMinFormat" xml:space="preserve">
+    <value>{0} 必须是 ≥ {1} 的整数。</value>
+  </data>
+  <data name="Filter_Quick_DeviceSection" xml:space="preserve">
+    <value>设备</value>
+  </data>
+  <data name="Filter_Quick_BundleModeSection" xml:space="preserve">
+    <value>同 ID 显示</value>
+  </data>
+  <data name="Filter_Quick_MasterSwitchOff" xml:space="preserve">
+    <value>总开关已关闭，添加条件后将自动开启</value>
+  </data>
+  <data name="Filter_Quick_ConfiguredInOtherGroup" xml:space="preserve">
+    <value>已在其他分组中配置</value>
+  </data>
+  <data name="Filter_Quick_Clear" xml:space="preserve">
+    <value>清空快捷筛选</value>
+  </data>
+  <data name="Filter_Quick_AdvancedDialog" xml:space="preserve">
+    <value>高级筛选…</value>
+  </data>
+  <data name="Filter_Quick_SizeAny" xml:space="preserve">
+    <value>不限大小</value>
+  </data>
+  <data name="Filter_Quick_SizeUnder50" xml:space="preserve">
+    <value>&lt; 50 MB</value>
+  </data>
+  <data name="Filter_Quick_Size50To200" xml:space="preserve">
+    <value>50 – 200 MB</value>
+  </data>
+  <data name="Filter_Quick_Size200To1024" xml:space="preserve">
+    <value>200 MB – 1 GB</value>
+  </data>
+  <data name="Filter_Quick_SizeOver1024" xml:space="preserve">
+    <value>&gt; 1 GB</value>
+  </data>
+  <data name="Filter_Quick_SizeMinHint" xml:space="preserve">
+    <value>最小</value>
+  </data>
+  <data name="Filter_Quick_SizeMaxHint" xml:space="preserve">
+    <value>最大</value>
+  </data>
+  <data name="Filter_Quick_SizeApply" xml:space="preserve">
+    <value>应用</value>
+  </data>
+  <data name="Filter_Quick_InvalidSizeRange" xml:space="preserve">
+    <value>请输入有效的非负数字，单位为 MB</value>
   </data>
 </root>

@@ -1,3 +1,5 @@
+using IdeviceShared;
+
 namespace IdeviceWeb.Infrastructure;
 
 internal sealed record StartupOptions(
@@ -27,39 +29,23 @@ internal sealed record StartupOptions(
         for (var i = 0; i < args.Length; i++)
         {
             var arg = args[i];
-            if (string.Equals(arg, "--lang", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            if (SatelliteCliArgs.TryReadOption(args, ref i, SatelliteCliArgs.LangFlag, out var vLang))
             {
-                lang = args[++i];
+                lang = vLang;
             }
-            else if (arg.StartsWith("--lang=", StringComparison.OrdinalIgnoreCase))
+            else if (SatelliteCliArgs.TryReadOption(args, ref i, "--library-db", out var vLibraryDb))
             {
-                lang = arg[7..];
+                libraryDb = vLibraryDb;
             }
-            else if (string.Equals(arg, "--library-db", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+            else if (SatelliteCliArgs.TryReadOption(args, ref i, "--archive-db", out var vArchiveDb))
             {
-                libraryDb = args[++i];
+                archiveDb = vArchiveDb;
             }
-            else if (arg.StartsWith("--library-db=", StringComparison.OrdinalIgnoreCase))
+            else if (SatelliteCliArgs.TryReadOption(args, ref i, "--index-db", out var vIndexDb))
             {
-                libraryDb = arg[13..];
+                indexDb = vIndexDb;
             }
-            else if (string.Equals(arg, "--archive-db", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-            {
-                archiveDb = args[++i];
-            }
-            else if (arg.StartsWith("--archive-db=", StringComparison.OrdinalIgnoreCase))
-            {
-                archiveDb = arg[13..];
-            }
-            else if (string.Equals(arg, "--index-db", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-            {
-                indexDb = args[++i];
-            }
-            else if (arg.StartsWith("--index-db=", StringComparison.OrdinalIgnoreCase))
-            {
-                indexDb = arg[11..];
-            }
-            else if (string.Equals(arg, "--allow-test-data-dir", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(arg, SatelliteCliArgs.AllowTestDataDirFlag, StringComparison.OrdinalIgnoreCase))
             {
                 allowTestDir = true;
             }
@@ -71,7 +57,7 @@ internal sealed record StartupOptions(
             {
                 autoStart = true;
             }
-            else if (string.Equals(arg, "--self-check", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(arg, SatelliteCliArgs.SelfCheckFlag, StringComparison.OrdinalIgnoreCase))
             {
                 selfCheck = true;
             }

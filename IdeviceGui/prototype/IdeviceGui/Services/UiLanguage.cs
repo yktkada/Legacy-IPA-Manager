@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using IdeviceShared;
 using Microsoft.Data.Sqlite;
 
 namespace IdeviceGui.Services;
@@ -10,59 +11,50 @@ namespace IdeviceGui.Services;
 /// </summary>
 internal static class UiLanguage
 {
-    public const string SettingKey = "Ui.Language";
-    public const string SystemSetting = "system";
-    public const string Chinese = "zh-CN";
-    public const string English = "en";
+    public const string SettingKey = UiLanguageCore.SettingKey;
+    public const string SystemSetting = UiLanguageCore.SystemSetting;
+    public const string Chinese = UiLanguageCore.Chinese;
+    public const string English = UiLanguageCore.English;
+
+    private static readonly System.Text.UTF8Encoding Utf8NoBom = new(false);
 
     public static string CurrentLanguage { get; private set; } =
         Resolve(SystemSetting, CultureInfo.CurrentUICulture.Name);
 
     public static bool IsCurrentEnglish => IsEnglish(CurrentLanguage);
 
-    public static string NormalizeSetting(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return SystemSetting;
-        var trimmed = raw.Trim().Trim('"');
-        if (string.Equals(trimmed, SystemSetting, StringComparison.OrdinalIgnoreCase))
-            return SystemSetting;
-        if (IsChineseTag(trimmed)) return Chinese;
-        if (IsEnglishTag(trimmed)) return English;
-        return SystemSetting;
-    }
+    public static string NormalizeSetting(string? raw) => UiLanguageCore.NormalizeSetting(raw);
 
     public static string Resolve(string? setting, string? systemCultureName)
-    {
-        var normalized = NormalizeSetting(setting);
-        if (string.Equals(normalized, Chinese, StringComparison.Ordinal)) return Chinese;
-        if (string.Equals(normalized, English, StringComparison.Ordinal)) return English;
+        => UiLanguageCore.Resolve(setting, systemCultureName);
 
-        var system = systemCultureName?.Trim();
-        return IsChineseTag(system) ? Chinese : English;
-    }
-
-    public static bool IsEnglish(string? resolved)
-        => string.Equals(resolved, English, StringComparison.OrdinalIgnoreCase);
+    public static bool IsEnglish(string? resolved) => UiLanguageCore.IsEnglish(resolved);
 
     public static string Apply(string? setting, string? systemCultureName = null)
     {
         var resolved = Resolve(setting, systemCultureName ?? CultureInfo.CurrentUICulture.Name);
-        var culture = CultureInfo.GetCultureInfo(resolved);
         CurrentLanguage = resolved;
-        CultureInfo.DefaultThreadCurrentUICulture = culture;
-        Thread.CurrentThread.CurrentUICulture = culture;
-        IdeviceGui.Resources.Strings.Culture = culture;
+        IdeviceGui.Resources.Strings.Culture = UiLanguageCore.ApplyThreadCulture(resolved);
         return resolved;
     }
 
     /// <summary>
-    /// 启动期建窗前预读语言与外观主题 5 个键：优先读同目录轻量缓存 <c>startup-prefs.ini</c>（时间戳严格新于
-    /// <c>library.db</c>/<c>-wal</c> 时免去在 UI 线程冷加载 <c>e_sqlite3.dll</c>），否则回落单条只读 SQLite 并回写缓存。
+    /// 启动期建窗前预读语言与外观主题 5 个键（兼容旧签名，委托 <see cref="PeekStartupSettingsExtended"/>）。
     /// </summary>
     public static (string Language, IdeviceGui.Views.ThemeConfig Theme) PeekStartupSettings(string databasePath)
     {
+        var ext = PeekStartupSettingsExtended(databasePath);
+        return (ext.Language, ext.Theme);
+    }
+
+    /// <summary>
+    /// 启动期建窗前预读语言、外观主题与低完整性提示抑制开关共 6 个键：优先读同目录轻量缓存 <c>startup-prefs.ini</c>
+    /// （时间戳严格新于 <c>library.db</c>/<c>-wal</c> 时免去在 UI 线程冷加载 <c>e_sqlite3.dll</c>），否则回落单条只读 SQLite 并回写缓存。
+    /// </summary>
+    internal static (string Language, IdeviceGui.Views.ThemeConfig Theme, bool SuppressLowIntegrityWarning) PeekStartupSettingsExtended(string databasePath)
+    {
         if (string.IsNullOrWhiteSpace(databasePath) || !File.Exists(databasePath))
-            return (SystemSetting, IdeviceGui.Views.ThemeConfig.Default);
+            return (SystemSetting, IdeviceGui.Views.ThemeConfig.Default, false);
 
         if (TryReadStartupCache(databasePath, out var cached))
             return cached;
@@ -79,12 +71,14 @@ internal static class UiLanguage
             conn.Open();
             using var cmd = conn.CreateCommand();
             cmd.CommandText =
-                "SELECT Key, Value FROM Settings WHERE Key IN ($k0, $k1, $k2, $k3, $k4);";
+                "SELECT Key, Value FROM Settings WHERE Key IN ($k0, $k1, $k2, $k3, $k4, $k5, $k6);";
             cmd.Parameters.AddWithValue("$k0", SettingKey);
             cmd.Parameters.AddWithValue("$k1", IdeviceGui.Views.ThemeConfig.StyleKey);
             cmd.Parameters.AddWithValue("$k2", IdeviceGui.Views.ThemeConfig.ColorModeKey);
             cmd.Parameters.AddWithValue("$k3", IdeviceGui.Views.ThemeConfig.MicaKey);
             cmd.Parameters.AddWithValue("$k4", IdeviceGui.Views.ThemeConfig.ClickSpringKey);
+            cmd.Parameters.AddWithValue("$k5", ViewModels.SettingsDraft.SuppressLowIntegrityWarningKey);
+            cmd.Parameters.AddWithValue("$k6", IdeviceGui.Views.ThemeConfig.FontSizeKey);
 
             var values = new Dictionary<string, string?>(StringComparer.Ordinal);
             using var reader = cmd.ExecuteReader();
@@ -103,17 +97,24 @@ internal static class UiLanguage
                 : IdeviceGui.Views.ThemeConfig.ColorSystem;
             var mica = ParseBool(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.MicaKey), fallback: true);
             var spring = ParseBool(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.ClickSpringKey), fallback: false);
-            var result = (language, new IdeviceGui.Views.ThemeConfig(style, colorMode, mica, spring).Normalize());
-            TryWriteStartupCache(databasePath, result.language, result.Item2);
+            var fontSize = IdeviceGui.Views.ThemeConfig.ParseFontSize(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.FontSizeKey));
+            var suppressLowIntegrity = ParseBool(values.GetValueOrDefault(ViewModels.SettingsDraft.SuppressLowIntegrityWarningKey), fallback: false);
+            var result = (language, new IdeviceGui.Views.ThemeConfig(style, colorMode, mica, spring, fontSize).Normalize(), suppressLowIntegrity);
+            TryWriteStartupCache(databasePath, result.language, result.Item2, result.suppressLowIntegrity, bumpPastDb: false);
             return result;
         }
         catch
         {
-            return (SystemSetting, IdeviceGui.Views.ThemeConfig.Default);
+            return (SystemSetting, IdeviceGui.Views.ThemeConfig.Default, false);
         }
     }
 
-    internal static void TryWriteStartupCache(string databasePath, string language, IdeviceGui.Views.ThemeConfig theme)
+    internal static void TryWriteStartupCache(
+        string databasePath,
+        string language,
+        IdeviceGui.Views.ThemeConfig theme,
+        bool suppressLowIntegrityWarning,
+        bool bumpPastDb = true)
     {
         try
         {
@@ -126,8 +127,25 @@ internal static class UiLanguage
                 $"{IdeviceGui.Views.ThemeConfig.StyleKey}={normalized.Style}\n" +
                 $"{IdeviceGui.Views.ThemeConfig.ColorModeKey}={normalized.ColorMode}\n" +
                 $"{IdeviceGui.Views.ThemeConfig.MicaKey}={(normalized.MicaEnabled ? "1" : "0")}\n" +
-                $"{IdeviceGui.Views.ThemeConfig.ClickSpringKey}={(normalized.ClickSpringEnabled ? "1" : "0")}\n";
-            File.WriteAllText(cachePath, content, System.Text.Encoding.UTF8);
+                $"{IdeviceGui.Views.ThemeConfig.ClickSpringKey}={(normalized.ClickSpringEnabled ? "1" : "0")}\n" +
+                $"{IdeviceGui.Views.ThemeConfig.FontSizeKey}={IdeviceGui.Views.ThemeConfig.FormatFontSize(normalized.FontSize)}\n" +
+                $"{ViewModels.SettingsDraft.SuppressLowIntegrityWarningKey}={(suppressLowIntegrityWarning ? "1" : "0")}\n";
+            File.WriteAllText(cachePath, content, Utf8NoBom);
+
+            if (bumpPastDb)
+            {
+                // 缓存失效判定仍是「缓存时间戳严格新于 DB/-wal」；这里在写后把缓存时间戳抬到严格晚于最新 DB/-wal，
+                // 抵消 Windows 15.6 ms 时钟粒度下同滴答写库 + 写缓存的误失效（干净退出/设置保存完成后的回写路径依赖此保证）。
+                var latestDbMtime = File.GetLastWriteTimeUtc(databasePath);
+                var walPath = databasePath + "-wal";
+                if (File.Exists(walPath))
+                {
+                    var walMtime = File.GetLastWriteTimeUtc(walPath);
+                    if (walMtime > latestDbMtime) latestDbMtime = walMtime;
+                }
+                if (File.GetLastWriteTimeUtc(cachePath) <= latestDbMtime)
+                    File.SetLastWriteTimeUtc(cachePath, latestDbMtime.AddMilliseconds(1));
+            }
         }
         catch
         {
@@ -135,7 +153,7 @@ internal static class UiLanguage
         }
     }
 
-    private static bool TryReadStartupCache(string databasePath, out (string Language, IdeviceGui.Views.ThemeConfig Theme) result)
+    private static bool TryReadStartupCache(string databasePath, out (string Language, IdeviceGui.Views.ThemeConfig Theme, bool SuppressLowIntegrityWarning) result)
     {
         result = default;
         try
@@ -158,7 +176,9 @@ internal static class UiLanguage
                 if (eq <= 0) continue;
                 values[raw[..eq].Trim()] = raw[(eq + 1)..].Trim();
             }
-            if (!values.ContainsKey(SettingKey) || !values.ContainsKey(IdeviceGui.Views.ThemeConfig.StyleKey))
+            if (!values.ContainsKey(SettingKey) ||
+                !values.ContainsKey(IdeviceGui.Views.ThemeConfig.StyleKey) ||
+                !values.ContainsKey(ViewModels.SettingsDraft.SuppressLowIntegrityWarningKey))
                 return false;
 
             var language = NormalizeSetting(values.GetValueOrDefault(SettingKey));
@@ -166,7 +186,9 @@ internal static class UiLanguage
             var colorMode = IdeviceGui.Views.ThemeConfig.NormalizeColorMode(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.ColorModeKey));
             var mica = ParseBool(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.MicaKey), fallback: true);
             var spring = ParseBool(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.ClickSpringKey), fallback: false);
-            result = (language, new IdeviceGui.Views.ThemeConfig(style, colorMode, mica, spring).Normalize());
+            var fontSize = IdeviceGui.Views.ThemeConfig.ParseFontSize(values.GetValueOrDefault(IdeviceGui.Views.ThemeConfig.FontSizeKey));
+            var suppressLowIntegrity = ParseBool(values.GetValueOrDefault(ViewModels.SettingsDraft.SuppressLowIntegrityWarningKey), fallback: false);
+            result = (language, new IdeviceGui.Views.ThemeConfig(style, colorMode, mica, spring, fontSize).Normalize(), suppressLowIntegrity);
             return true;
         }
         catch
@@ -196,21 +218,5 @@ internal static class UiLanguage
         if (string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase) || string.Equals(trimmed, "0", StringComparison.Ordinal))
             return false;
         return fallback;
-    }
-
-    private static bool IsChineseTag(string? tag)
-    {
-        if (string.IsNullOrWhiteSpace(tag)) return false;
-        return string.Equals(tag, "zh", StringComparison.OrdinalIgnoreCase)
-               || tag.StartsWith("zh-", StringComparison.OrdinalIgnoreCase)
-               || tag.StartsWith("zh_", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool IsEnglishTag(string? tag)
-    {
-        if (string.IsNullOrWhiteSpace(tag)) return false;
-        return string.Equals(tag, "en", StringComparison.OrdinalIgnoreCase)
-               || tag.StartsWith("en-", StringComparison.OrdinalIgnoreCase)
-               || tag.StartsWith("en_", StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -1,3 +1,5 @@
+using IdeviceShared;
+
 namespace CyDownloadRefresh.Infrastructure;
 
 internal static class SafeFireAndForget
@@ -10,12 +12,20 @@ internal static class SafeFireAndForget
     {
         try
         {
-            await action().ConfigureAwait(false);
+            await SafeFireAndForgetCore.RunAsync(
+                action,
+                operationName,
+                onError: (msg, ex) =>
+                {
+                    log?.Error($"[异常:{operationName}] {ex.GetType().Name}: {ex.Message}");
+                    onErrorMessage?.Invoke(msg);
+                },
+                onCrashLog: CrashReporter.Write,
+                messageFormatter: static (op, ex) => $"{op}: {ex.Message}").ConfigureAwait(false);
         }
-        catch (OperationCanceledException) { /* best-effort: caller cancellation is expected */ }
         catch (Exception ex)
         {
-            Report(operationName, ex, log, onErrorMessage);
+            try { Report(operationName, ex, log, onErrorMessage); } catch { }
         }
     }
 
@@ -24,9 +34,14 @@ internal static class SafeFireAndForget
         Exception ex,
         FileLog? log = null,
         Action<string>? onErrorMessage = null)
-    {
-        CrashReporter.Write(operationName, ex);
-        log?.Error($"[异常:{operationName}] {ex.GetType().Name}: {ex.Message}");
-        onErrorMessage?.Invoke($"{operationName}: {ex.Message}");
-    }
+        => SafeFireAndForgetCore.Report(
+            operationName,
+            ex,
+            onError: (msg, exception) =>
+            {
+                log?.Error($"[异常:{operationName}] {exception.GetType().Name}: {exception.Message}");
+                onErrorMessage?.Invoke(msg);
+            },
+            onCrashLog: CrashReporter.Write,
+            messageFormatter: static (op, exception) => $"{op}: {exception.Message}");
 }

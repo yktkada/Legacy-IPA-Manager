@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>lim</AssemblyName>
+    <RootNamespace>LimCli</RootNamespace>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.CommandLine" Version="2.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IdeviceShared.Core\IdeviceShared.Core.csproj" />
+    <ProjectReference Include="..\IdeviceGui.Core\IdeviceGui.Core.csproj" />
+    <ProjectReference Include="..\IdeviceIndex.Core\IdeviceIndex.Core.csproj" />
+    <ProjectReference Include="..\CyDownload.Core\CyDownload.Core.csproj" />
+    <ProjectReference Include="..\SHSHChecker.Core\SHSHChecker.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdeviceGui.Tests" />
+  </ItemGroup>
+
+  <!-- 与主程序同做法（docs/10 §3.3）：把 SQLite 原生库复制一份到输出根目录，lim.exe 独立运行时也能建库/扫库。 -->
+  <Target Name="CopySqliteNativeToOutput" AfterTargets="Build">
+    <ItemGroup>
+      <SqliteNativeFiles Include="$(OutDir)runtimes\win-x64\native\e_sqlite3.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(SqliteNativeFiles)" DestinationFolder="$(OutDir)"
+          SkipUnchangedFiles="true" Condition="Exists('%(SqliteNativeFiles.FullPath)')" />
+  </Target>
+
+</Project>

@@ -22,64 +22,29 @@
             <Setter Property="UseLayoutRounding" Value="True" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
             <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
-            <Setter Property="Foreground" Value="{Binding EffectiveRowForeground}" />
+            <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
             <Setter Property="BorderThickness" Value="{Binding EffectiveRowBorderThickness}" />
+            <Setter Property="Template" Value="{DynamicResource Theme_DataGridRowTemplate}" />
             <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
-                </Trigger>
                 <Trigger Property="IsSelected" Value="True">
                     <Setter Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
                 </Trigger>
                 <DataTrigger Binding="{Binding HasCustomRowBackground}" Value="True">
                     <Setter Property="Background" Value="{Binding EffectiveRowBackground}" />
+                    <Setter Property="Foreground" Value="{Binding EffectiveRowForeground}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
 
-        <Style x:Key="IndexRowHeaderStyle" TargetType="DataGridRowHeader">
-            <Setter Property="Width" Value="7" />
-            <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="IsHitTestVisible" Value="False" />
-            <Setter Property="Focusable" Value="False" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="DataGridRowHeader">
-                        <Grid Width="7" Background="{TemplateBinding Background}" SnapsToDevicePixels="True" UseLayoutRounding="True">
-                            <Border x:Name="ExpandedBar"
-                                    Width="3"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Stretch"
-                                    CornerRadius="{Binding RowHeaderBarCornerRadius}"
-                                    Margin="{Binding RowHeaderBarMargin}"
-                                    Background="{DynamicResource Theme_SelectedAccentPillBrush}"
-                                    Visibility="{Binding RowHeaderBarVisibility}"
-                                    SnapsToDevicePixels="True" />
-                            <Ellipse x:Name="CollapsedDot"
-                                     Width="4"
-                                     Height="4"
-                                     HorizontalAlignment="Center"
-                                     VerticalAlignment="Center"
-                                     Fill="{DynamicResource Theme_SelectedAccentPillBrush}"
-                                     Visibility="{Binding RowHeaderDotVisibility}" />
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
         <Style x:Key="IndexCellStyle" TargetType="DataGridCell">
+            <Setter Property="OverridesDefaultStyle" Value="True" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="{Binding EffectiveRowForeground}" />
-            <Setter Property="TextElement.Foreground" Value="{Binding EffectiveRowForeground}" />
             <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
             <Setter Property="BorderThickness" Value="{DynamicResource Theme_CellSeparatorThickness}" />
             <Setter Property="Padding" Value="{DynamicResource Theme_CellPadding}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Template" Value="{DynamicResource Theme_DataGridCellTemplate}" />
         </Style>
 
@@ -87,10 +52,11 @@
             <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="0" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
         </Style>
 
         <Style x:Key="IndexTextStyle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{Binding EffectiveRowForeground}" />
+            <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             <Setter Property="Margin" Value="4,0" />
@@ -134,7 +100,7 @@
         <Border DockPanel.Dock="Top" Padding="0,0,0,8">
             <local:ResponsiveToolbarWrapPanel x:Name="ToolbarWrapPanel"
                                                Orientation="Horizontal" VerticalAlignment="Center"
-                                               TextElement.FontSize="12"
+                                               TextElement.FontSize="{DynamicResource Theme_FontSize}"
                                                TextElement.FontFamily="{DynamicResource Theme_ToolbarFontFamily}"
                                                SearchTarget="{Binding ElementName=SearchBorder}"
                                                SearchMinWidth="96" SearchMaxWidth="160">
@@ -147,8 +113,7 @@
                                   Checked="OnAdvancedFilterToggleChanged" Unchecked="OnAdvancedFilterToggleChanged"
                                   ToolTip="{x:Static res:Strings.Filter_ToggleToolTip}" />
                         <Border Width="1" Margin="0,5"
-                                Background="{DynamicResource Theme_BorderBrush}"
-                                Visibility="{DynamicResource Theme_FluentOnlyVisibility}" />
+                                Background="{DynamicResource Theme_BorderBrush}" />
                         <Button x:Name="AdvancedFilterButton" Content="{x:Static res:Strings.Filter_Button}"
                                 theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Filter}"
                                 Style="{DynamicResource Theme_SegmentedInnerButtonStyle}"
@@ -157,63 +122,6 @@
                                 ToolTip="{x:Static res:Strings.Filter_ButtonToolTip}" />
                     </StackPanel>
                 </Border>
-
-                <ComboBox x:Name="DeviceFilter" Width="96" SelectedIndex="0" Margin="0,0,10,4"
-                          Style="{DynamicResource Theme_ToolbarComboBoxStyle}"
-                          SelectionChanged="OnFilterChanged">
-                    <ComboBoxItem Content="{x:Static res:Strings.Filter_Device_MergedAll}" Tag="0" />
-                    <ComboBoxItem Content="iPhone" Tag="2" />
-                    <ComboBoxItem Content="iPad" Tag="4" />
-                </ComboBox>
-
-                <TextBlock Text="{x:Static res:Strings.Toolbar_MinIos}" VerticalAlignment="Center" Margin="0,0,6,4" />
-                <ContentControl x:Name="MinOsBorder" Margin="0,0,10,4"
-                                Style="{DynamicResource Theme_IndexSearchBoxBorderStyle}"
-                                ToolTip="{x:Static res:Strings.MinOs_InputToolTip}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="56" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <ComboBox x:Name="MinOsOpCombo" Grid.Column="0" Width="38" SelectedIndex="0"
-                                  Style="{DynamicResource Theme_SegmentedInnerComboBoxStyle}"
-                                  SelectionChanged="OnMinOsOpChanged"
-                                  ToolTip="{x:Static res:Strings.MinOs_OperatorToolTip}">
-                            <ComboBoxItem Content="≤" Tag="LessOrEqual" />
-                            <ComboBoxItem Content="&lt;" Tag="Less" />
-                            <ComboBoxItem Content="=" Tag="Equal" />
-                            <ComboBoxItem Content="≥" Tag="GreaterOrEqual" />
-                            <ComboBoxItem Content="&gt;" Tag="Greater" />
-                        </ComboBox>
-                        <Border Grid.Column="1" Width="1" Margin="0,5"
-                                Background="{DynamicResource Theme_BorderBrush}"
-                                Visibility="{DynamicResource Theme_FluentOnlyVisibility}" />
-                        <TextBlock x:Name="MinOsPlaceholder" Grid.Column="2"
-                                   Text="{x:Static res:Strings.Toolbar_VersionPlaceholder}"
-                                   Foreground="{DynamicResource Theme_TextMutedBrush}"
-                                   FontSize="12" VerticalAlignment="Center" Margin="6,0,2,0"
-                                   IsHitTestVisible="False" />
-                        <TextBox x:Name="MinOsBox" Grid.Column="2" Margin="6,0,2,0" FontSize="12"
-                                 Style="{DynamicResource Theme_SearchTextBoxStyle}"
-                                 TextChanged="OnMinOsTextChanged" />
-                        <Button x:Name="MinOsDropdownButton" Grid.Column="3" Content="▾" Width="18" Height="22" Padding="0"
-                                VerticalAlignment="Center" FontSize="10"
-                                Style="{DynamicResource Theme_SubtleButtonStyle}"
-                                Click="OnMinOsDropdownClick"
-                                ToolTip="{x:Static res:Strings.MinOs_DropdownToolTip}" />
-                    </Grid>
-                </ContentControl>
-
-                <ComboBox x:Name="BundleModeCombo" SelectedIndex="1" Margin="0,0,10,4"
-                          Style="{DynamicResource Theme_ToolbarComboBoxStyle}"
-                          SelectionChanged="OnBundleModeChanged"
-                          ToolTip="{x:Static res:Strings.Toolbar_BundleModeToolTip}">
-                    <ComboBoxItem Content="{x:Static res:Strings.Toolbar_BundleModeCollapsed}" Tag="collapsed" />
-                    <ComboBoxItem Content="{x:Static res:Strings.Toolbar_BundleModeAdjacent}" Tag="adjacent" />
-                    <ComboBoxItem Content="{x:Static res:Strings.Toolbar_BundleModeOff}" Tag="off" />
-                </ComboBox>
 
                 <Button x:Name="MultiSelectButton"
                         Style="{DynamicResource Theme_MultiSelectIconButtonStyle}"
@@ -249,10 +157,10 @@
                         <TextBlock x:Name="SearchPlaceholder" Grid.Column="0"
                                    Text="{x:Static res:Strings.Toolbar_SearchPlaceholder}"
                                    Foreground="{DynamicResource Theme_TextMutedBrush}"
-                                   FontSize="12"
-                                   VerticalAlignment="Center" Margin="7,0,2,0"
+                                   FontSize="{DynamicResource Theme_FontSize}"
+                                   VerticalAlignment="Center" Margin="8,0,2,0"
                                    IsHitTestVisible="False" Visibility="Collapsed" />
-                        <TextBox x:Name="SearchBox" Grid.Column="0" Margin="6,0,2,0" FontSize="12"
+                        <TextBox x:Name="SearchBox" Grid.Column="0" Margin="6,0,2,0" FontSize="{DynamicResource Theme_FontSize}"
                                  Style="{DynamicResource Theme_SearchTextBoxStyle}"
                                  TextChanged="OnSearchTextChanged" />
                         <Button x:Name="SearchClearButton" Grid.Column="1" Content="✕" Width="18" Height="22" Padding="0"
@@ -267,7 +175,9 @@
                                 Click="OnSearchOptionsClick"
                                 ToolTip="{x:Static res:Strings.Search_OptionsToolTip}">
                             <Button.ContextMenu>
-                                <ContextMenu x:Name="SearchOptionsMenu">
+                                <ContextMenu x:Name="SearchOptionsMenu"
+                                             Opened="OnSearchOptionsMenuOpened"
+                                             PreviewKeyDown="OnContextMenuPreviewKeyDown">
                                     <MenuItem Header="{x:Static res:Strings.Column_Title}" IsCheckable="True" StaysOpenOnClick="True"
                                               IsChecked="{Binding IsTitle, Mode=TwoWay}" />
                                     <MenuItem Header="BundleId" IsCheckable="True" StaysOpenOnClick="True"
@@ -308,51 +218,16 @@
                     <TextBlock x:Name="SelectedCountText" VerticalAlignment="Center"
                                Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
                 </Border>
-            </local:ResponsiveToolbarWrapPanel>
-        </Border>
 
-        <Grid x:Name="DownloadDirRow" DockPanel.Dock="Top" Margin="0,0,0,4">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Text="{x:Static res:Strings.DownloadDir_Label}" VerticalAlignment="Center" Margin="0,0,8,0" />
-            <ComboBox x:Name="DownloadDirCombo" Grid.Column="1"
-                      Style="{DynamicResource Theme_ToolbarComboBoxStyle}"
-                      VerticalContentAlignment="Center"
-                      DisplayMemberPath="DisplayText" SelectedValuePath="FullPath"
-                      SelectionChanged="OnDownloadDirSelectionChanged" />
-            <StackPanel x:Name="DownloadDirButtonsPanel" Grid.Column="2" Orientation="Horizontal"
-                        HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button x:Name="BrowseDownloadDirButton" Content="{x:Static res:Strings.DownloadDir_Browse}"
-                        theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.BrowseDots}"
-                        Style="{DynamicResource Theme_ToolbarButtonStyle}"
-                        Padding="10,0" Margin="6,0,0,0"
-                        Click="OnBrowseDownloadDirClick" />
-                <Button x:Name="RightToggleButton"
-                        Content="{x:Static res:Strings.Toolbar_HideRight}"
-                        theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.PanelRight}"
-                        Style="{DynamicResource Theme_ToolbarButtonStyle}"
-                        Padding="8,0" Margin="6,0,0,0"
-                        Click="OnToggleRightPaneClick"
-                        ToolTip="{x:Static res:Strings.Toolbar_RightToggleToolTip}" />
-                <Button x:Name="ImportIndexButton"
-                        Content="{x:Static res:Strings.Toolbar_Index}"
-                        theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.IndexBrowse}"
-                        Style="{DynamicResource Theme_ToolbarButtonStyle}"
-                        Padding="8,0" Margin="6,0,0,0"
-                        Click="OnImportIndexClick"
-                        ToolTip="{x:Static res:Strings.Toolbar_ImportIndexToolTip}" />
                 <Button x:Name="SettingsButton"
                         Content="{x:Static res:Strings.Toolbar_Settings}"
                         theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Settings}"
                         Style="{DynamicResource Theme_ToolbarButtonStyle}"
-                        Padding="8,0" Margin="6,0,0,0"
+                        Padding="8,0" Margin="0,0,0,4"
                         Click="OnSettingsClick"
                         ToolTip="{x:Static res:Strings.Toolbar_SettingsToolTip}" />
-            </StackPanel>
-        </Grid>
+            </local:ResponsiveToolbarWrapPanel>
+        </Border>
 
         <Border x:Name="MissingDbBanner" DockPanel.Dock="Top"
                 Visibility="Collapsed"
@@ -432,11 +307,14 @@
                           theme:ThemeEffects.LockFixedColumnResizing="True"
                           theme:ThemeEffects.SmartWheelScrolling="True"
                           UseLayoutRounding="True" SnapsToDevicePixels="True"
+                          TextOptions.TextFormattingMode="Display"
+                          ToolTip=""
+                          ToolTipOpening="OnResultsGridToolTipOpening"
                           AutoGenerateColumns="False" IsReadOnly="True"
                           CanUserAddRows="False" CanUserDeleteRows="False"
                           CanUserReorderColumns="True" CanUserResizeColumns="True" CanUserSortColumns="True"
                           SelectionMode="Single" SelectionUnit="FullRow"
-                          HeadersVisibility="All" RowHeaderWidth="7" RowHeaderStyle="{StaticResource IndexRowHeaderStyle}"
+                          HeadersVisibility="All" RowHeaderWidth="7" RowHeaderStyle="{DynamicResource Theme_GroupedRowHeaderStyle}"
                           RowHeight="32"
                           GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource Theme_GridLineBrush}"
                           RowStyle="{StaticResource IndexRowStyle}"
@@ -446,6 +324,9 @@
                           VirtualizingPanel.IsVirtualizing="True"
                           VirtualizingPanel.VirtualizationMode="Recycling"
                           VirtualizingPanel.ScrollUnit="Item"
+                          ScrollViewer.IsDeferredScrollingEnabled="True"
+                          VirtualizingPanel.CacheLength="2,4"
+                          VirtualizingPanel.CacheLengthUnit="Item"
                           LoadingRow="OnLoadingRow"
                           SelectionChanged="OnSelectionChanged"
                           Sorting="OnResultsGridSorting"
@@ -456,8 +337,9 @@
                           PreviewMouseLeftButtonUp="OnResultsPreviewMouseLeftButtonUp"
                           LostMouseCapture="OnResultsLostMouseCapture"
                           PreviewMouseRightButtonDown="OnResultsPreviewMouseRightButtonDown"
+                          ContextMenuOpening="OnResultsContextMenuOpening"
                           ScrollViewer.ScrollChanged="OnResultsScrollChanged"
-                          ScrollViewer.HorizontalScrollBarVisibility="Hidden" />
+                          ScrollViewer.HorizontalScrollBarVisibility="Auto" />
             </DockPanel>
 
             <GridSplitter x:Name="MainSplitter" Grid.Column="1" Width="5"
@@ -500,8 +382,16 @@
                                          Style="{DynamicResource Theme_CardListBoxStyle}"
                                          DisplayMemberPath="Display"
                                          ItemContainerStyle="{StaticResource QueueItemStyle}"
+                                         VirtualizingPanel.IsVirtualizing="True"
+                                         VirtualizingPanel.VirtualizationMode="Recycling"
+                                         VirtualizingPanel.ScrollUnit="Item"
+                                         VirtualizingPanel.CacheLength="2,4"
+                                         VirtualizingPanel.CacheLengthUnit="Item"
+                                         ScrollViewer.CanContentScroll="True"
                                          SelectionChanged="OnQueueSelectionChanged"
-                                         PreviewMouseLeftButtonDown="OnQueuePreviewMouseLeftButtonDown" />
+                                         PreviewMouseLeftButtonDown="OnQueuePreviewMouseLeftButtonDown"
+                                         PreviewMouseRightButtonDown="OnQueuePreviewMouseRightButtonDown"
+                                         ContextMenuOpening="OnQueueContextMenuOpening" />
                                 <TextBlock Text="{x:Static res:Strings.Queue_EmptyHint}"
                                            IsHitTestVisible="False"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -544,21 +434,28 @@
                                              Style="{DynamicResource Theme_CardListBoxStyle}"
                                              ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                             PreviewMouseRightButtonDown="OnSourcesPreviewMouseRightButtonDown">
+                                             PreviewMouseRightButtonDown="OnSourcesPreviewMouseRightButtonDown"
+                                             ContextMenuOpening="OnSourcesContextMenuOpening">
                                         <ListBox.ContextMenu>
-                                            <ContextMenu Opened="OnSourcesContextMenuOpened">
-                                                <MenuItem x:Name="SourceCopyLinkMenuItem"
-                                                          Header="{x:Static res:Strings.Sources_CopyLink}"
-                                                          Click="OnSourceCopyMenuClick" />
+                                            <ContextMenu Opened="OnSourcesContextMenuOpened"
+                                                         PreviewKeyDown="OnContextMenuPreviewKeyDown">
                                                 <MenuItem x:Name="SourceOpenLinkMenuItem"
                                                           Header="{x:Static res:Strings.Sources_OpenLink}"
+                                                          Tag="O"
                                                           Click="OnSourceOpenMenuClick" />
                                                 <MenuItem x:Name="SourceOpenWithMenuItem"
-                                                          Header="{x:Static res:Strings.Sources_ChooseProgramMenu}"
+                                                          Header="{x:Static res:Strings.Sources_OpenInExternalDownloader}"
+                                                          Tag="P"
                                                           Click="OnSourceOpenWithMenuClick" />
                                                 <MenuItem x:Name="SourceOpenPageMenuItem"
                                                           Header="{x:Static res:Strings.Sources_OpenPage}"
+                                                          Tag="W"
                                                           Click="OnSourceOpenPageMenuClick" />
+                                                <Separator />
+                                                <MenuItem x:Name="SourceCopyLinkMenuItem"
+                                                          Header="{x:Static res:Strings.Sources_CopyLink}"
+                                                          Tag="U"
+                                                          Click="OnSourceCopyMenuClick" />
                                             </ContextMenu>
                                         </ListBox.ContextMenu>
                                         <ListBox.ItemTemplate>
@@ -576,7 +473,8 @@
                                                                 theme:ThemeEffects.IconSize="10"
                                                                 MinHeight="0" FontSize="10" Padding="5,1" Margin="4,0,0,0"
                                                                 Click="OnSourceOpenClick" />
-                                                        <Button Content="{x:Static res:Strings.Sources_ChooseProgram}"
+                                                        <Button Content="{x:Static res:Strings.Sources_OpenInExternalDownloader}"
+                                                                ToolTip="{Binding ExternalDownloaderToolTip, RelativeSource={RelativeSource AncestorType=Window}}"
                                                                 theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.InstallTo}"
                                                                 theme:ThemeEffects.IconSize="10"
                                                                 MinHeight="0" FontSize="10" Padding="5,1" Margin="4,0,0,0"
@@ -596,25 +494,6 @@
                     </GroupBox>
                 </Grid>
             </ContentControl>
-
-            <Border x:Name="RightOverlayBorder" Grid.Column="0" Grid.ColumnSpan="3"
-                    Panel.ZIndex="20" HorizontalAlignment="Right"
-                    Width="420" Visibility="Collapsed"
-                    Background="{DynamicResource Theme_SurfaceCardBrush}" BorderBrush="{DynamicResource Theme_BorderBrush}" BorderThickness="1,0,0,0">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="5" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Thumb x:Name="RightOverlayResizeThumb" Grid.Column="0"
-                           Cursor="SizeWE" Background="{DynamicResource Theme_SplitterBrush}"
-                           DragDelta="OnOverlayResizeDragDelta" />
-                    <ContentControl x:Name="RightOverlayContentHost" Grid.Column="1"
-                                    Padding="4,0,0,0"
-                                    HorizontalContentAlignment="Stretch"
-                                    VerticalContentAlignment="Stretch" />
-                </Grid>
-            </Border>
         </Grid>
     </DockPanel>
 </Window>

@@ -174,6 +174,79 @@ public sealed class MsixStoreTests
             try { if (Directory.Exists(sandbox)) Directory.Delete(sandbox, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void MsixRuntime_ResolveWritableRootCore_RespectsPriorityAndMarker()
+    {
+        var prevRoot = GuiMsixRuntime.OverrideWritableRootForTests;
+        var tempRoot = Path.Combine(Path.GetFullPath("."), "_test-writable-prio-" + Guid.NewGuid().ToString("N")[..8]);
+        var binDir = Path.Combine(tempRoot, "bin");
+        var fakeLocalState = Path.Combine(tempRoot, "LocalState");
+        var explicitDir = Path.Combine(tempRoot, "explicit");
+
+        try
+        {
+            Directory.CreateDirectory(binDir);
+            GuiMsixRuntime.OverrideWritableRootForTests = null;
+
+            // 1. bin without marker stays in bin.
+            Assert.Equal(binDir, GuiMsixRuntime.ResolveWritableRootCore(null, binDir));
+
+            // 2. bin WITH marker shifts up to parent root.
+            File.WriteAllText(Path.Combine(binDir, GuiMsixRuntime.PortableRootParentMarkerFile), "");
+            var shifted = GuiMsixRuntime.ResolveWritableRootCore(null, binDir);
+            Assert.True(GuiMsixRuntime.PathsEqual(tempRoot, shifted), $"Expected {tempRoot}, got {shifted}");
+
+            // 3. Packaged MSIX LocalState takes priority over portable parent marker.
+            GuiMsixRuntime.OverrideWritableRootForTests = fakeLocalState;
+            Assert.Equal(fakeLocalState, GuiMsixRuntime.ResolveWritableRootCore(null, binDir));
+            Assert.Equal(fakeLocalState, GuiMsixRuntime.ResolveWritableRootCore(binDir, binDir));
+
+            // 4. Explicit non-default programDir is returned unchanged.
+            Assert.Equal(explicitDir, GuiMsixRuntime.ResolveWritableRootCore(explicitDir, binDir));
+        }
+        finally
+        {
+            GuiMsixRuntime.OverrideWritableRootForTests = prevRoot;
+            try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void ShellFolderOpener_AndLicenseDialog_HandleLowIntegrityWithoutDeadElevationApi()
+    {
+        var flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
+        var guiShell = typeof(IdeviceGui.Views.MainWindow).Assembly.GetType("IdeviceShared.ShellFolderOpener")!;
+        var idxShell = typeof(IdeviceIndex.MainWindow).Assembly.GetType("IdeviceShared.ShellFolderOpener")!;
+        var resultType = typeof(IdeviceGui.Views.MainWindow).Assembly.GetType("IdeviceShared.ShellRevealResult")!;
+        var licenseType = typeof(IdeviceGui.Views.MainWindow).Assembly.GetType("IdeviceShared.LicenseDialogWindow")!;
+
+        Assert.Null(guiShell.GetMethod("TryRevealElevated", flags));
+        Assert.Null(idxShell.GetMethod("TryRevealElevated", flags));
+        Assert.Null(resultType.GetProperty("ElevatedFallbackUsed"));
+        Assert.NotNull(resultType.GetProperty("LowIntegrityBlocked"));
+        Assert.NotNull(resultType.GetProperty("SkippedBusy"));
+
+        var revealMethod = guiShell.GetMethod("RevealAsync", flags)!;
+        Assert.Single(revealMethod.GetParameters());
+
+        var createFailure = guiShell.GetMethod("CreateFailureResult", flags)!;
+        var lowResult = createFailure.Invoke(null, new object[] { (Func<bool>)(() => true) })!;
+        var normalResult = createFailure.Invoke(null, new object[] { (Func<bool>)(() => false) })!;
+        Assert.True((bool)resultType.GetProperty("LowIntegrityBlocked")!.GetValue(lowResult)!);
+        Assert.False((bool)resultType.GetProperty("LowIntegrityBlocked")!.GetValue(normalResult)!);
+
+        var formatFolderFailure = licenseType.GetMethod("FormatOpenFolderFailure", flags)!;
+        Assert.Equal(
+            "LOW:C:\\app\\LICENSES",
+            formatFolderFailure.Invoke(null, new object?[] { lowResult, @"C:\app\LICENSES", "MISS:{0}", "LOW:{0}", "FAIL:{0}" }));
+        Assert.Equal(
+            "FAIL:C:\\app\\LICENSES",
+            formatFolderFailure.Invoke(null, new object?[] { normalResult, @"C:\app\LICENSES", "MISS:{0}", "LOW:{0}", "FAIL:{0}" }));
+        Assert.Equal(
+            "MISS:LICENSES",
+            formatFolderFailure.Invoke(null, new object?[] { normalResult, @"C:\app\LICENSES", "MISS:{0}", null, null }));
+    }
 }
 
 [Collection("WpfUiSmoke")]
@@ -238,5 +311,35 @@ public sealed class MsixStoreUiTests
         try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
         if (failure is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    [Fact]
+    public void MsixRuntime_TryResolvePortableParentRoot_RequiresBinLeafAndMarkerFile()
+    {
+        var tempRoot = Path.Combine(Path.GetFullPath("."), "_test-portable-root-" + Guid.NewGuid().ToString("N")[..8]);
+        var binDir = Path.Combine(tempRoot, "bin");
+        var otherDir = Path.Combine(tempRoot, "app");
+
+        try
+        {
+            Directory.CreateDirectory(binDir);
+            Directory.CreateDirectory(otherDir);
+
+            // Without marker file: must NOT shift up.
+            Assert.False(GuiMsixRuntime.TryResolvePortableParentRoot(binDir, out _));
+
+            // Marker in non-"bin" folder: must NOT shift up.
+            File.WriteAllText(Path.Combine(otherDir, GuiMsixRuntime.PortableRootParentMarkerFile), "");
+            Assert.False(GuiMsixRuntime.TryResolvePortableParentRoot(otherDir, out _));
+
+            // Marker inside "bin" folder: shifts writable root up to parent.
+            File.WriteAllText(Path.Combine(binDir, GuiMsixRuntime.PortableRootParentMarkerFile), "");
+            Assert.True(GuiMsixRuntime.TryResolvePortableParentRoot(binDir, out var resolved));
+            Assert.True(GuiMsixRuntime.PathsEqual(tempRoot, resolved), $"Expected {tempRoot}, got {resolved}");
+        }
+        finally
+        {
+            try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
     }
 }

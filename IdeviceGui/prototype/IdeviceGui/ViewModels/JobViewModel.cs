@@ -18,6 +18,55 @@ internal sealed class JobViewModel : ObservableObject
     private double _installPercent;
     private bool _installStarted;
     private QueueProgressVisualState _progressVisual;
+    private bool _isExternalJob;
+    private string? _externalLabel;
+    private string? _externalStatusText;
+    private Action? _externalCancel;
+
+    internal bool IsExternalJob => _isExternalJob;
+
+    internal void InvokeExternalCancel() => _externalCancel?.Invoke();
+
+    internal static JobViewModel CreateExternal(string deviceUdid, string deviceName, string bundleId, string label, Action cancelAction)
+    {
+        var item = new QueueItem
+        {
+            Udid = deviceUdid,
+            Kind = JobKind.Install,
+            BundleId = bundleId,
+            PackageDisplayName = label,
+            Status = QueueStatus.Installing,
+            OrderIndex = int.MinValue + 1,
+        };
+        var vm = new JobViewModel(item, deviceName)
+        {
+            _isExternalJob = true,
+            _externalLabel = label,
+            _externalStatusText = "",
+            _externalCancel = cancelAction,
+        };
+        vm.RefreshProgressVisual();
+        return vm;
+    }
+
+    internal void UpdateExternalProgress(string statusText)
+    {
+        if (!_isExternalJob) return;
+        _externalStatusText = statusText;
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(Display));
+    }
+
+    internal void CompleteExternal(bool ok, bool cancelled, string statusText)
+    {
+        if (!_isExternalJob) return;
+        _externalCancel = null;
+        _externalStatusText = statusText;
+        Status = cancelled ? QueueStatus.Cancelled : ok ? QueueStatus.Done : QueueStatus.Failed;
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(Display));
+        OnPropertyChanged(nameof(CanCancel));
+    }
 
     public JobViewModel(QueueItem item, string deviceName)
     {
@@ -108,6 +157,7 @@ internal sealed class JobViewModel : ObservableObject
         InstallPercent = item.InstallPercent;
         InstallStarted = item.InstallPercent > 0;   // 重入队时由 QueueService 把 InstallPercent 归零
         RefreshVisual();
+        OnPropertyChanged(nameof(CanCancel));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(FileName));
         OnPropertyChanged(nameof(Display));
@@ -143,6 +193,7 @@ internal sealed class JobViewModel : ObservableObject
             OnPropertyChanged(nameof(DisplayPercentText));
             OnPropertyChanged(nameof(Display));
             OnPropertyChanged(nameof(CanRetry));
+            OnPropertyChanged(nameof(CanCancel));
             RefreshVisual();
         }
     }
@@ -155,8 +206,33 @@ internal sealed class JobViewModel : ObservableObject
         get => _visual;
         private set
         {
+            var previous = _visual;
             if (!SetProperty(ref _visual, value)) return;
             OnPropertyChanged(nameof(RowBrush));
+            NotifyVisualFlagChanged(previous);
+            NotifyVisualFlagChanged(value);
+        }
+    }
+
+    public bool IsVisualFailed => _visual == OperationVisual.Failed;
+    public bool IsVisualUninstallActive => _visual == OperationVisual.UninstallActive;
+    public bool IsVisualInstallActive => _visual == OperationVisual.InstallActive;
+    public bool IsVisualPaused => _visual == OperationVisual.Paused;
+    public bool IsVisualUninstallWaiting => _visual == OperationVisual.UninstallWaiting;
+    public bool IsVisualInstallWaiting => _visual == OperationVisual.InstallWaiting;
+    public bool IsVisualSucceeded => _visual == OperationVisual.Succeeded;
+
+    private void NotifyVisualFlagChanged(OperationVisual visual)
+    {
+        switch (visual)
+        {
+            case OperationVisual.Failed: OnPropertyChanged(nameof(IsVisualFailed)); break;
+            case OperationVisual.UninstallActive: OnPropertyChanged(nameof(IsVisualUninstallActive)); break;
+            case OperationVisual.InstallActive: OnPropertyChanged(nameof(IsVisualInstallActive)); break;
+            case OperationVisual.Paused: OnPropertyChanged(nameof(IsVisualPaused)); break;
+            case OperationVisual.UninstallWaiting: OnPropertyChanged(nameof(IsVisualUninstallWaiting)); break;
+            case OperationVisual.InstallWaiting: OnPropertyChanged(nameof(IsVisualInstallWaiting)); break;
+            case OperationVisual.Succeeded: OnPropertyChanged(nameof(IsVisualSucceeded)); break;
         }
     }
 
@@ -175,6 +251,18 @@ internal sealed class JobViewModel : ObservableObject
 
     private void RefreshProgressVisual()
     {
+        if (_isExternalJob)
+        {
+            var extActive = _status == QueueStatus.Installing;
+            var extNext = new QueueProgressVisualState(extActive, extActive, false, 0d);
+            var extPrev = _progressVisual;
+            if (extNext == extPrev) return;
+            _progressVisual = extNext;
+            if (extNext.HasProgress != extPrev.HasProgress) OnPropertyChanged(nameof(HasQueueProgress));
+            if (extNext.IsIndeterminate != extPrev.IsIndeterminate) OnPropertyChanged(nameof(IsQueueProgressIndeterminate));
+            if (extNext.IsPaused != extPrev.IsPaused) OnPropertyChanged(nameof(IsQueueProgressPaused));
+            return;
+        }
         var next = QueueProgressHelper.Resolve(
             isActiveProgressStage: _status == QueueStatus.Installing,
             isPausedStage: _status == QueueStatus.Paused && Kind == JobKind.Install && !_installStarted,
@@ -188,13 +276,15 @@ internal sealed class JobViewModel : ObservableObject
         if (Math.Abs(next.Ratio - prev.Ratio) > 1e-6) OnPropertyChanged(nameof(QueueProgressRatio));
     }
 
-    public string StatusText => _status == QueueStatus.Installing
-        ? !_installStarted
-            ? Strings.Queue_Status_Transferring
-            : _installPercent <= 15d
-                ? Strings.Queue_Status_Extracting
-                : Strings.Queue_Status_Installing
-        : _status.ToText();
+    public string StatusText => _isExternalJob
+        ? (_externalStatusText ?? "")
+        : _status == QueueStatus.Installing
+            ? !_installStarted
+                ? Strings.Queue_Status_Transferring
+                : _installPercent <= 15d
+                    ? Strings.Queue_Status_Extracting
+                    : Strings.Queue_Status_Installing
+            : _status.ToText();
 
     public string? Note
     {
@@ -275,9 +365,15 @@ internal sealed class JobViewModel : ObservableObject
     /// T1（2026-11-03）：判定统一走 <see cref="QueueStatusKinds.IsCancellable"/>——它带 `Kind`，
     /// 卸载任务的运行段本来就不能取消（旧手抄列表会误显示为可点）。
     /// </summary>
-    public bool CanCancel => _status.IsCancellable(Kind);
+    public bool CanCancel => _isExternalJob
+        ? _externalCancel is not null && _status == QueueStatus.Installing
+        : _status.IsCancellable(Kind);
 
-    public string Display => QueueColumns.Format(this, DisplayColumns);
+    public string Display => _isExternalJob
+        ? string.IsNullOrWhiteSpace(_externalStatusText)
+            ? (_externalLabel ?? BundleId)
+            : $"{_externalLabel ?? BundleId} · {_externalStatusText}"
+        : QueueColumns.Format(this, DisplayColumns);
 
     // UIA 名称与界面一致（AGENTS §6.3）
     public override string ToString() => Display;

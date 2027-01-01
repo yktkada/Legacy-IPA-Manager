@@ -57,6 +57,28 @@ internal static class AlphabetBuckets
     private static readonly CompareInfo ZhCnCompare = CreateZhCnCompareInfo();
     private static readonly byte[] CjkBmpCache = new byte[0xA000 - 0x4E00]; // 0 = 未算，1..26 = A..Z + 1
 
+    // 线程安全懒预热：并发调用只在首次真正执行 ICU Compare，其余调用等待其完成（使用前已就绪语义）。
+    private static readonly Lazy<bool> WarmupGate = new(static () =>
+    {
+        _ = ZhCnCompare.Compare("\u963f", "\u516b", CompareOptions.IgnoreCase);
+        return true;
+    }, LazyThreadSafetyMode.ExecutionAndPublication);
+
+    /// <summary>
+    /// 后台预热 Windows ICU zh-CN 拼音排序表（新进程首次 Compare 固定约 ~100 ms），
+    /// 避免首屏 200 行上屏时硬砸在 UI 线程。线程安全且幂等。
+    /// </summary>
+    internal static void Warmup() => _ = WarmupGate.Value;
+
+    internal static bool IsWarmedUp => WarmupGate.IsValueCreated;
+
+    /// <summary>使用前确保 ICU 预热已完成（首次调用若后台预热仍在执行会等待其结束，之后仅一次分支判断）。</summary>
+    private static CompareInfo ReadyCompare()
+    {
+        if (!WarmupGate.IsValueCreated) Warmup();
+        return ZhCnCompare;
+    }
+
     private static CompareInfo CreateZhCnCompareInfo()
     {
         try
@@ -117,7 +139,9 @@ internal static class AlphabetBuckets
 
     private static int ComputeCjkLetterIndex(char c)
     {
-        var chStr = c.ToString();
+        // S-2：栈上 1 字符切片走 Span 重载，消除新汉字首次分类时的单字符 string 分配
+        ReadOnlySpan<char> ch = [c];
+        var compare = ReadyCompare();
         var lo = 0;
         var hi = ZhCnAnchors.Length - 1;
         var hit = 0;
@@ -125,7 +149,7 @@ internal static class AlphabetBuckets
         while (lo <= hi)
         {
             var mid = lo + ((hi - lo) >> 1);
-            var cmp = ZhCnCompare.Compare(chStr, ZhCnAnchors[mid].Anchor, CompareOptions.IgnoreCase);
+            var cmp = compare.Compare(ch, ZhCnAnchors[mid].Anchor.AsSpan(), CompareOptions.IgnoreCase);
             if (cmp >= 0)
             {
                 hit = mid;
@@ -151,12 +175,22 @@ internal static class AlphabetBuckets
         var byBucket = lb.CompareTo(rb);
         if (byBucket != 0) return byBucket;
 
-        return ZhCnCompare.Compare(left ?? "", right ?? "", CompareOptions.IgnoreCase);
+        return ReadyCompare().Compare(left ?? "", right ?? "", CompareOptions.IgnoreCase);
     }
 
     /// <summary>同桶内比较（调用方已按桶分好组时跳过重复 <see cref="ClassifyIndex"/>）。</summary>
     public static int CompareWithinBucket(string? left, string? right)
-        => ZhCnCompare.Compare(left ?? "", right ?? "", CompareOptions.IgnoreCase);
+        => ReadyCompare().Compare(left ?? "", right ?? "", CompareOptions.IgnoreCase);
+
+    /// <summary>
+    /// 使用预计算的桶号比较名称（S-1：保持 ICU zh-CN 同桶全拼序不变，消除每次比较重复调用两次 <see cref="ClassifyIndex"/>）。
+    /// </summary>
+    public static int CompareWithBuckets(string? left, int leftBucket, string? right, int rightBucket)
+    {
+        var byBucket = leftBucket.CompareTo(rightBucket);
+        if (byBucket != 0) return byBucket;
+        return ReadyCompare().Compare(left ?? "", right ?? "", CompareOptions.IgnoreCase);
+    }
 
     /// <summary>
     /// 一趟线性扫描生成 37 个桶的计数与首个可见行下标（-1 表示无匹配）。

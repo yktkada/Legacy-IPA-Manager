@@ -2,6 +2,7 @@ using System.Globalization;
 using IdeviceGui.Resources;
 using IdeviceGui.Services.Data;
 using IdeviceGui.Services.Parsing;
+using IdeviceGui.Services.Security;
 
 namespace IdeviceGui.ViewModels.Library;
 
@@ -61,6 +62,14 @@ internal sealed partial class LibraryView
     // ① filter+sort 缓存；② group 快照缓存；③ assemble 只拼引用。
     // 展开/收起走 ToggleGroupFast，不经过 Build。
     private List<LibraryRow> _sortedMaster = new();      // B2：全量已排序主序列（搜索只过滤、不重排）
+    private LibraryRow[]? _allRowsSnapshot;
+    private long _allRowsSnapshotVersion = -1;
+    private LibraryRow[]? _sortedMasterSnapshot;
+    private string _sortedMasterSnapshotSig = "";
+    private bool _filteredSetMatchesAll;
+    private LibraryRow[]? _filteredSortedArray;
+    private static readonly HashSet<LibraryRow> EmptyFilteredSet = new();
+    private readonly List<string> _groupShiftScratch = new();
 
     // C-全量预热（2026-11-04）：8 个排序字段 × 2 方向的行下标索引；扫描完成且数据变化时后台重建。
     // 不含 State：状态文本随队列/已装标记变化，不是纯库字段，索引会频繁失效。
@@ -96,6 +105,8 @@ internal sealed partial class LibraryView
     private long _stage1Version;
     private long _lastFilteredSortedStage1Version = -1;
     private long _filterVersion;
+    // P2-02：行状态（缺失/已装等）变化的显式版本号，纳入 filterSig，由 NotifyRowStateChanged 推进。
+    private long _rowStateVersion;
     private long _lastGroupFilterVersion = -1;
     private long _lastGroupDataVersion = -1;
     private LibraryBundleDisplayMode _lastGroupBundleMode = (LibraryBundleDisplayMode)(-1);
@@ -166,7 +177,7 @@ internal sealed partial class LibraryView
     internal int AllFilesCount => _rows.Count + _transient.Count;
 
     /// <summary>当前搜索/筛选命中的文件行（未按组合并、未按展开状态裁剪）；多选「全选」口径用。</summary>
-    internal IReadOnlyList<LibraryRow> FilteredFiles => _filteredSorted;
+    internal IReadOnlyList<LibraryRow> FilteredFiles => _filteredSortedArray ?? (IReadOnlyList<LibraryRow>)_filteredSorted;
 
     /// <summary>行数据版本（扫描/临时行变化时递增；MainViewModel 的标记签名用它判断"行数据变了"）。</summary>
     internal long DataVersion => _dataVersion;
@@ -198,6 +209,10 @@ internal sealed partial class LibraryView
         _dataVersion++;
         _prefetchIndexes.Clear();
         _prefetchVersion = -1;
+        _allRowsSnapshot = null;
+        _allRowsSnapshotVersion = -1;
+        _sortedMasterSnapshot = null;
+        _sortedMasterSnapshotSig = "";
     }
 
     /// <summary>
@@ -237,6 +252,20 @@ internal sealed partial class LibraryView
         foreach (var row in _rows) row.RefreshDeviceFamilyText();
         foreach (var row in _transient) row.RefreshDeviceFamilyText();
         _groupSnapshots.Clear();
+        // P2-01：设备族文案（Retina / R）切换会改变"按设备族排序/筛选"的输入值。
+        // 必须失效按旧文案构建的排序预热索引与主排序缓存，下一轮 Build 才会按新文案重新排序过滤。
+        BumpDataVersion();
+        _stage1Version++;
+    }
+
+    /// <summary>
+    /// 行状态（缺失/已装等非库字段）变化后的显式失效入口（P2-02）：
+    /// 推进 filterSig 依赖的状态版本并置 stage1 失效，下一轮 Build 会重算过滤集合、组快照与组行聚合，
+    /// 调用方无需顺带改动搜索/筛选条件。
+    /// </summary>
+    internal void NotifyRowStateChanged()
+    {
+        _rowStateVersion++;
         _stage1Version++;
     }
 
@@ -258,20 +287,29 @@ internal sealed partial class LibraryView
     internal IReadOnlyList<LibraryRow> GroupMembers(string bundleId)
         => _groupMembers.TryGetValue(bundleId, out var members) ? members : Array.Empty<LibraryRow>();
 
+    /// <summary>按 BundleId O(1) 读取当前折叠模式下的组行（避免外部扫描整张虚拟列表）。</summary>
+    internal bool TryGetGroupRow(string bundleId, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out LibraryRow? row)
+        => _groupRows.TryGetValue(bundleId, out row);
+
     /// <summary>后台线程预构造结果（首次空表装载用，避免 UI 线程构造十万个 LibraryRow 假死，P1-1）。</summary>
     internal sealed record PreparedRows(
         List<LibraryRow> Rows,
         Dictionary<long, LibraryRow> ById,
-        LibraryBundleDisplayMode BundleMode);
+        LibraryBundleDisplayMode BundleMode,
+        Dictionary<string, List<LibraryRow>>? RowsByBundle = null);
 
     /// <summary>纯后台线程安全构造库行集合（不触碰任何已绑定 UI 对象）。</summary>
     internal static PreparedRows PrepareRowsForEmptyView(
         IReadOnlyList<PackageRow> rows,
-        LibraryBundleDisplayMode bundleMode)
+        LibraryBundleDisplayMode bundleMode,
+        LibrarySort? initialSort = null)
     {
         var showOther = bundleMode == LibraryBundleDisplayMode.Off;
         var list = new List<LibraryRow>(rows.Count);
         var byId = new Dictionary<long, LibraryRow>(rows.Count);
+        Dictionary<string, List<LibraryRow>>? rowsByBundle = initialSort is not null && rows.Count > 0
+            ? new Dictionary<string, List<LibraryRow>>(rows.Count, StringComparer.OrdinalIgnoreCase)
+            : null;
         foreach (var row in rows)
         {
             if (byId.TryGetValue(row.Id, out var existing))
@@ -290,9 +328,67 @@ internal sealed partial class LibraryView
             created.UpdateFrom(row);
             byId[row.Id] = created;
             list.Add(created);
+            if (rowsByBundle is not null && !string.IsNullOrWhiteSpace(created.BundleId))
+            {
+                if (!rowsByBundle.TryGetValue(created.BundleId, out var bucket))
+                {
+                    bucket = new List<LibraryRow>(1);
+                    rowsByBundle[created.BundleId] = bucket;
+                }
+                bucket.Add(created);
+            }
         }
 
-        return new PreparedRows(list, byId, bundleMode);
+        // 在完全脱钩的新建行上按初始排序预写 Adjacent 组边界标记，避免随后 CommitBackgroundBuild
+        // 在 UI 线程对数万新建冷对象逐一写标志（ExecuteBackgroundBuild 本身仍保持对活行零写入）。
+        if (bundleMode == LibraryBundleDisplayMode.Adjacent && initialSort is not null && rowsByBundle is not null)
+        {
+            List<LibraryRow>? activeScratch = null;
+            foreach (var bucket in rowsByBundle.Values)
+            {
+                if (bucket.Count < 2) continue;
+                var active = bucket;
+                var hasMissing = false;
+                for (var i = 0; i < bucket.Count; i++)
+                {
+                    if (bucket[i].IsMissing)
+                    {
+                        hasMissing = true;
+                        break;
+                    }
+                }
+                if (hasMissing)
+                {
+                    activeScratch ??= new List<LibraryRow>(bucket.Count);
+                    activeScratch.Clear();
+                    for (var i = 0; i < bucket.Count; i++)
+                    {
+                        if (!bucket[i].IsMissing) activeScratch.Add(bucket[i]);
+                    }
+                    if (activeScratch.Count < 2) continue;
+                    active = activeScratch;
+                }
+                else
+                {
+                    activeScratch ??= new List<LibraryRow>(bucket.Count);
+                    activeScratch.Clear();
+                    activeScratch.AddRange(bucket);
+                    active = activeScratch;
+                }
+
+                SortRowListFast(active, initialSort, CancellationToken.None);
+                var last = active.Count - 1;
+                for (var i = 0; i <= last; i++)
+                {
+                    active[i].TrySetGroupFlagsSilent(
+                        isGroupMember: true,
+                        isGroupStart: i == 0,
+                        isGroupEnd: i == last);
+                }
+            }
+        }
+
+        return new PreparedRows(list, byId, bundleMode, rowsByBundle);
     }
 
     /// <summary>
@@ -423,16 +519,18 @@ internal sealed partial class LibraryView
         }
     }
 
-    /// <summary>把一批已解析行并进来（扫描分批上屏用）：按 `Packages.Id` 原地更新，没有的追加。</summary>
-    public void Upsert(IReadOnlyList<PackageRow> rows)
+    /// <summary>把一批已解析行并进来（扫描分批上屏用）：按 `Packages.Id` 原地更新，没有的追加。返回本次新增/更新的行（供根显示按需下发）。</summary>
+    public IReadOnlyList<LibraryRow> Upsert(IReadOnlyList<PackageRow> rows)
     {
         BumpDataVersion();
         DropTransientFor(rows);   // 扫描分批上屏时同样要去重（审核 P2-1）
+        List<LibraryRow>? touched = null;
         foreach (var row in rows)
         {
             if (_byId.TryGetValue(row.Id, out var existing))
             {
                 existing.UpdateFrom(row);
+                (touched ??= new List<LibraryRow>(rows.Count)).Add(existing);
                 continue;
             }
 
@@ -446,7 +544,9 @@ internal sealed partial class LibraryView
             created.UpdateFrom(row);
             _byId[row.Id] = created;
             _rows.Add(created);
+            (touched ??= new List<LibraryRow>(rows.Count)).Add(created);
         }
+        return touched ?? (IReadOnlyList<LibraryRow>)Array.Empty<LibraryRow>();
     }
 
     /// <summary>供测试构造临时「添加 IPA…」行，验证与入库行去重逻辑。</summary>
@@ -539,25 +639,19 @@ internal sealed partial class LibraryView
     }
 
     internal double LastFilterSortMs { get; private set; }
+    internal double LastMasterSortMs { get; private set; }
+    internal double LastFilterMs { get; private set; }
     internal double LastRegroupMs { get; private set; }
     internal double LastAssembleMs { get; private set; }
 
     /// <summary>产出要显示的行序列：组行 + （展开时的）文件行（B1 三段缓存，2026-11-04）。</summary>
     public List<LibraryRow> Build()
     {
-        // 审查 B8（2026-11-03）：已知组 / 收起集合会话内只增不减，长期跑会缓慢膨胀。
-        // 超过上限就整体清空（代价只是"已知组"回到默认展开状态，不影响数据）。
-        const int maxKnownGroups = 5000;
-        if (_knownGroups.Count > maxKnownGroups)
-        {
-            _knownGroups.Clear();
-            _collapsed.Clear();
-        }
-
         var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         FilterAndSort();
         var t1 = System.Diagnostics.Stopwatch.GetTimestamp();
         Regroup();
+        TrimKnownGroupsIfNeeded(_groupRows);
         var t2 = System.Diagnostics.Stopwatch.GetTimestamp();
         // 返回已拼装集合；需要追加隐藏行时由调用方显式复制，避免每次过滤都克隆整份 50k 列表。
         var result = Assemble();
@@ -569,14 +663,26 @@ internal sealed partial class LibraryView
     }
 
     /// <summary>
+    /// 主排序缓存签名：按“状态”排序时行状态（缺失/已装等）直接决定顺序，
+    /// 必须纳入 <see cref="_rowStateVersion"/>，否则 NotifyRowStateChanged 后主序列不会重排（R1 P3-1）。
+    /// </summary>
+    private string BuildMasterSig()
+        => Sort.Field == LibrarySortField.State
+            ? string.Join("|", _dataVersion, Sort.Field, Sort.Descending, LibraryRow.UseRetinaText, _rowStateVersion)
+            : string.Join("|", _dataVersion, Sort.Field, Sort.Descending, LibraryRow.UseRetinaText);
+
+    /// <summary>
     /// 第①段：排序主序列缓存 + 过滤（B2，2026-11-04）。
     /// 全量排序只在"排序字段/方向 / 数据版本"变化时做一次；搜索只按主序列顺序过滤，不再重排。
     /// </summary>
     private void FilterAndSort()
     {
-        var masterSig = string.Join("|", _dataVersion, Sort.Field, Sort.Descending);
+        var masterSig = BuildMasterSig();
+        LastMasterSortMs = 0;
+        LastFilterMs = 0;
         if (!string.Equals(masterSig, _sigMasterSort, StringComparison.Ordinal))
         {
+            var tSort0 = System.Diagnostics.Stopwatch.GetTimestamp();
             _sortedMaster.Clear();
             _sortedMaster.AddRange(_rows);
             foreach (var row in _transient) _sortedMaster.Add(row);
@@ -597,38 +703,102 @@ internal sealed partial class LibraryView
             }
 
             _sigMasterSort = masterSig;
+            _sortedMasterSnapshot = null;
+            _sortedMasterSnapshotSig = "";
             _stage1Version++;
+            LastMasterSortMs = System.Diagnostics.Stopwatch.GetElapsedTime(tSort0).TotalMilliseconds;
         }
+
+        IReadOnlyList<LibraryRow> activeMaster =
+            _sortedMaster.Count == _rows.Count + _transient.Count
+                ? _sortedMaster
+                : (_sortedMasterSnapshot is not null && string.Equals(_sortedMasterSnapshotSig, _sigMasterSort, StringComparison.Ordinal)
+                    ? _sortedMasterSnapshot
+                    : _sortedMaster);
 
         var searchQuery = SearchText.Trim();
         var scopeSig = searchQuery.Length == 0 ? "" : Scope.Format();
         var modeSig = searchQuery.Length == 0 ? SearchMatchMode.Contains : MatchMode;
+        var vaultSnapshot = CaptureVaultSnapshotIfNeeded(searchQuery, Scope.IsEmpty);
+        var vaultSig = vaultSnapshot.Version;
         var filterSig = string.Join("|", _dataVersion, searchQuery, scopeSig, modeSig,
             CompatFilter, DeviceProductType, DeviceVersion, DeviceHardwareModel, LibraryRow.UseRetinaText,
-            AdvancedFilter.Version, AdvancedFilter.Enabled, _groupFilterVersion, _hiddenRootsVersion);
+            RelaxIphone6To4Inch, AdvancedFilter.Version, AdvancedFilter.Enabled, _groupFilterVersion, _hiddenRootsVersion,
+            _rowStateVersion, vaultSig);
         if (!string.Equals(filterSig, _sigFilter, StringComparison.Ordinal))
         {
-            var searchFields = searchQuery.Length == 0 || Scope.IsEmpty
+            var tFilt0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            var searchFields = searchQuery.Length == 0
                 ? Array.Empty<SearchField>()
-                : Scope.Fields.ToArray();
-            _filteredSet.Clear();
-            foreach (var row in _sortedMaster)
+                : (Scope.IsEmpty ? AllSearchFields : Scope.Fields.ToArray());
+            var parsedQueryDsid = searchQuery.Length > 0 && (Scope.IsEmpty || Scope.IsPurchaserAccount) && AppleIdVault.TryParseDsid(searchQuery, out var qd)
+                ? qd
+                : (uint?)null;
+            var hasAnyFilter =
+                _hiddenRootIds is not null ||
+                _groupRowIds is not null ||
+                CompatFilter != CompatFilterMode.Off ||
+                AdvancedFilter.Enabled ||
+                (searchQuery.Length > 0 && searchFields.Length > 0);
+
+            if (!hasAnyFilter)
             {
-                if (Matches(row, searchQuery, searchFields)) _filteredSet.Add(row);
+                _filteredSetMatchesAll = true;
+                if (!ReferenceEquals(_filteredSet, EmptyFilteredSet))
+                    _filteredSet.Clear();
+            }
+            else
+            {
+                _filteredSetMatchesAll = false;
+                if (ReferenceEquals(_filteredSet, EmptyFilteredSet))
+                    _filteredSet = new HashSet<LibraryRow>();
+                else
+                    _filteredSet.Clear();
+
+                var compatCtx = DeviceCompatContext.Create(
+                    CompatFilter, DeviceProductType, DeviceVersion, DeviceHardwareModel, RelaxIphone6To4Inch);
+                AdvancedFilter.PrepareForParallelRead(
+                    DeviceProductType, DeviceVersion, DeviceHardwareModel, RelaxIphone6To4Inch);
+
+                for (var i = 0; i < activeMaster.Count; i++)
+                {
+                    var row = activeMaster[i];
+                    if (Matches(row, searchQuery, searchFields, in compatCtx, vaultSnapshot, parsedQueryDsid))
+                        _filteredSet.Add(row);
+                }
             }
 
             _sigFilter = filterSig;
             _filterVersion++;
             _stage1Version++;
+            LastFilterMs = System.Diagnostics.Stopwatch.GetElapsedTime(tFilt0).TotalMilliseconds;
         }
 
         // 主序列按过滤集合收窄（保持已排序顺序）：50k 行只是 n 次 HashSet 查询 + 引用追加；仅 stage1 变化时重建。
         if (_lastFilteredSortedStage1Version != _stage1Version)
         {
-            _filteredSorted.Clear();
-            foreach (var row in _sortedMaster)
+            if (_filteredSetMatchesAll && activeMaster is LibraryRow[] masterArr)
             {
-                if (_filteredSet.Contains(row)) _filteredSorted.Add(row);
+                _filteredSortedArray = masterArr;
+                _filteredSorted.Clear();
+            }
+            else
+            {
+                _filteredSortedArray = null;
+                _filteredSorted.Clear();
+                if (_filteredSetMatchesAll)
+                {
+                    for (var i = 0; i < activeMaster.Count; i++)
+                        _filteredSorted.Add(activeMaster[i]);
+                }
+                else
+                {
+                    for (var i = 0; i < activeMaster.Count; i++)
+                    {
+                        var row = activeMaster[i];
+                        if (_filteredSet.Contains(row)) _filteredSorted.Add(row);
+                    }
+                }
             }
 
             _lastFilteredSortedStage1Version = _stage1Version;
@@ -658,8 +828,10 @@ internal sealed partial class LibraryView
 
         var firstByBundle = new Dictionary<string, LibraryRow>(StringComparer.OrdinalIgnoreCase);
         _groupMembers.Clear();
-        foreach (var file in _filteredSorted)
+        var filtered = FilteredFiles;
+        for (var i = 0; i < filtered.Count; i++)
         {
+            var file = filtered[i];
             if (file.IsMissing || string.IsNullOrEmpty(file.BundleId)) continue;
             if (_groupMembers.TryGetValue(file.BundleId, out var membersList))
             {
@@ -710,7 +882,8 @@ internal sealed partial class LibraryView
     /// <summary>B1 第③段：拼装。永远执行，只做引用拷贝 + 标记位赋值，不做字符串计算。</summary>
     private List<LibraryRow> Assemble()
     {
-        var result = new List<LibraryRow>(_filteredSorted.Count + 16);
+        var filtered = FilteredFiles;
+        var result = new List<LibraryRow>(filtered.Count + 16);
         var missingMatched = 0;
         var mergeActive = _bundleMode != LibraryBundleDisplayMode.Off;
         var collapsible = _bundleMode == LibraryBundleDisplayMode.Collapsed;
@@ -719,8 +892,9 @@ internal sealed partial class LibraryView
             ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             : null;
 
-        foreach (var file in _filteredSorted)
+        for (var idx = 0; idx < filtered.Count; idx++)
         {
+            var file = filtered[idx];
             if (file.IsMissing)
             {
                 missingMatched++;
@@ -788,8 +962,9 @@ internal sealed partial class LibraryView
 
         if (ShowMissingFiles)
         {
-            foreach (var file in _filteredSorted)
+            for (var idx = 0; idx < filtered.Count; idx++)
             {
+                var file = filtered[idx];
                 if (!file.IsMissing) continue;
                 file.IsGroupMember = false;
                 file.IsGroupStart = false;
@@ -799,12 +974,15 @@ internal sealed partial class LibraryView
         }
 
         LastCounts = (
-            _filteredSorted.Count - missingMatched,
+            filtered.Count - missingMatched,
             mergeActive ? _groupMembers.Count : 0,
             ShowMissingFiles ? missingMatched : 0);
         _lastAssembled = result;
         return result;
     }
+
+    /// <summary>上次 <see cref="ToggleGroupFast"/> 是否走了增量快路径（false 表示退回全量 <see cref="Build"/>）。</summary>
+    internal bool LastToggleUsedFastPath { get; private set; }
 
     /// <summary>
     /// 展开/收起快路径（B1）：只改上次拼装好的列表，不跑 filter/sort/group。
@@ -812,8 +990,8 @@ internal sealed partial class LibraryView
     /// </summary>
     public List<LibraryRow> ToggleGroupFast(string bundleId)
     {
+        LastToggleUsedFastPath = false;
         if (_bundleMode != LibraryBundleDisplayMode.Collapsed) return _lastAssembled.ToList();
-        if (!_collapsed.Remove(bundleId)) _collapsed.Add(bundleId);
 
         if (_lastAssembled.Count == 0 ||
             !_groupIndex.TryGetValue(bundleId, out var index) ||
@@ -821,94 +999,259 @@ internal sealed partial class LibraryView
             !_groupMembers.TryGetValue(bundleId, out var members) ||
             members.Count == 0)
         {
+            if (!_collapsed.Remove(bundleId)) _collapsed.Add(bundleId);
             return Build();   // 缓存状态不完整：退回全量（缓存仍可命中前两段）
         }
 
         var groupRow = _lastAssembled[index];
-        var list = new List<LibraryRow>(_lastAssembled.Count + members.Count);
-        list.AddRange(_lastAssembled);
+        var nextCollapsed = !groupRow.IsCollapsed;
+        if (nextCollapsed) _collapsed.Add(bundleId);
+        else _collapsed.Remove(bundleId);
+        var oldCount = _lastAssembled.Count;
+        var mCount = members.Count;
+        var srcSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_lastAssembled);
+        List<LibraryRow> list;
+        int shiftDelta;
 
         if (!groupRow.IsCollapsed)
         {
             // 收起：先校验组行后面确实是这些成员，防御缓存状态不一致
-            if (index + members.Count >= list.Count) return Build();
-            for (var i = 0; i < members.Count; i++)
+            if (index + mCount >= oldCount) return Build();
+            for (var i = 0; i < mCount; i++)
             {
-                if (!ReferenceEquals(list[index + 1 + i], members[i])) return Build();
+                if (!ReferenceEquals(srcSpan[index + 1 + i], members[i])) return Build();
             }
 
-            list.RemoveRange(index + 1, members.Count);
+            var newCount = oldCount - mCount;
+            list = new List<LibraryRow>(newCount);
+            System.Runtime.InteropServices.CollectionsMarshal.SetCount(list, newCount);
+            var dstSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+            srcSpan[..(index + 1)].CopyTo(dstSpan);
+            var tailStart = index + 1 + mCount;
+            if (tailStart < oldCount)
+                srcSpan[tailStart..].CopyTo(dstSpan[(index + 1)..]);
+
             groupRow.IsCollapsed = true;
             groupRow.IsGroupEnd = true;
-            foreach (var member in members)
+            for (var i = 0; i < mCount; i++)
             {
+                var member = members[i];
                 member.IsGroupMember = false;
                 member.IsGroupStart = false;
                 member.IsGroupEnd = false;
             }
+            shiftDelta = -mCount;
         }
         else
         {
-            list.InsertRange(index + 1, members);
+            var newCount = oldCount + mCount;
+            list = new List<LibraryRow>(newCount);
+            System.Runtime.InteropServices.CollectionsMarshal.SetCount(list, newCount);
+            var dstSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(list);
+            srcSpan[..(index + 1)].CopyTo(dstSpan);
+            for (var i = 0; i < mCount; i++)
+                dstSpan[index + 1 + i] = members[i];
+            if (index + 1 < oldCount)
+                srcSpan[(index + 1)..].CopyTo(dstSpan[(index + 1 + mCount)..]);
+
             groupRow.IsCollapsed = false;
             groupRow.IsGroupStart = false;
             groupRow.IsGroupEnd = false;
-            for (var i = 0; i < members.Count; i++)
+            for (var i = 0; i < mCount; i++)
             {
-                members[i].IsGroupMember = true;
-                members[i].IsGroupStart = false;
-                members[i].IsGroupEnd = i == members.Count - 1;
+                var member = members[i];
+                member.IsGroupMember = true;
+                member.IsGroupStart = false;
+                member.IsGroupEnd = i == mCount - 1;
             }
+            shiftDelta = mCount;
         }
 
         _lastAssembled = list;
-        RebuildGroupIndex();
+        ShiftGroupIndexAfter(index, shiftDelta);
+        LastToggleUsedFastPath = true;
         return list;
     }
 
-    private void RebuildGroupIndex()
+    private void ShiftGroupIndexAfter(int afterIndex, int delta)
     {
-        _groupIndex.Clear();
-        for (var i = 0; i < _lastAssembled.Count; i++)
+        if (delta == 0 || _groupIndex.Count == 0) return;
+        _groupShiftScratch.Clear();
+        foreach (var (key, pos) in _groupIndex)
         {
-            if (_lastAssembled[i].IsGroup) _groupIndex[_lastAssembled[i].GroupBundleId] = i;
+            if (pos > afterIndex) _groupShiftScratch.Add(key);
         }
+        for (var i = 0; i < _groupShiftScratch.Count; i++)
+            _groupIndex[_groupShiftScratch[i]] += delta;
+        _groupShiftScratch.Clear();
     }
 
 
     /// <summary>把组行展开 / 收起的判定也作用到"组里的文件行"（界面据此缩进）。</summary>
-    private GroupSnapshot BuildGroupSnapshot(string bundleId, List<LibraryRow> members)
+    private static GroupSnapshot BuildGroupSnapshot(string bundleId, List<LibraryRow> members)
+        => BuildGroupSnapshotCore(members);
+
+    /// <summary>OPT-08：单遍 foreach 聚合组成员统计，替代原先 12 次 LINQ 扫描。</summary>
+    internal static GroupSnapshot BuildGroupSnapshotCore(List<LibraryRow> members)
     {
         var first = members[0];
-        var appSizes = members.Where(m => m.AppSize > 0).Select(m => m.AppSize).ToList();
-        var fileSizes = members.Where(m => m.FileSize > 0).Select(m => m.FileSize).ToList();
-        var minOsOrdered = members.Select(m => m.MinOs)
-            .Where(v => !string.IsNullOrEmpty(v))
-            .OrderBy(v => v, Comparer<string>.Create(CompareVersion))
-            .ToList();
+        long appSizeSum = 0;
+        long appSizeMin = long.MaxValue;
+        long appSizeMax = long.MinValue;
+        var hasAppSize = false;
+
+        long fileSizeSum = 0;
+        long fileSizeMin = long.MaxValue;
+        long fileSizeMax = long.MinValue;
+        var hasFileSize = false;
+
+        string? versionMin = null;
+        string? versionMax = null;
+
+        string? minOsCommon = null;
+        var minOsMultiple = false;
+        string? minOsMin = null;
+        string? minOsMax = null;
+
+        string? familyCommon = null;
+        var familyMultiple = false;
+
+        string? originCommon = null;
+        var originMultiple = false;
+
+        string? archFirst = null;
+        var archUniform = true;
+        System.Text.StringBuilder? archBuilder = null;
+
+        var anyFailed = false;
+
+        for (var i = 0; i < members.Count; i++)
+        {
+            var m = members[i];
+
+            var aSize = m.AppSize;
+            appSizeSum += aSize;
+            if (aSize > 0)
+            {
+                if (!hasAppSize) { appSizeMin = appSizeMax = aSize; hasAppSize = true; }
+                else
+                {
+                    if (aSize < appSizeMin) appSizeMin = aSize;
+                    if (aSize > appSizeMax) appSizeMax = aSize;
+                }
+            }
+
+            var fSize = m.FileSize;
+            fileSizeSum += fSize;
+            if (fSize > 0)
+            {
+                if (!hasFileSize) { fileSizeMin = fileSizeMax = fSize; hasFileSize = true; }
+                else
+                {
+                    if (fSize < fileSizeMin) fileSizeMin = fSize;
+                    if (fSize > fileSizeMax) fileSizeMax = fSize;
+                }
+            }
+
+            if (!anyFailed && m.ParseState == ParseStates.Failed)
+                anyFailed = true;
+
+            var ver = m.VersionText;
+            if (!string.IsNullOrEmpty(ver) && ver != "—")
+            {
+                if (versionMin is null)
+                {
+                    versionMin = versionMax = ver;
+                }
+                else
+                {
+                    if (CompareVersion(ver, versionMin) < 0) versionMin = ver;
+                    if (CompareVersion(ver, versionMax!) > 0) versionMax = ver;
+                }
+            }
+
+            var minOs = m.MinOs;
+            if (!string.IsNullOrEmpty(minOs))
+            {
+                if (minOsCommon is null)
+                {
+                    minOsCommon = minOs;
+                    minOsMin = minOsMax = minOs;
+                }
+                else
+                {
+                    if (!minOsMultiple && !string.Equals(minOsCommon, minOs, StringComparison.OrdinalIgnoreCase))
+                        minOsMultiple = true;
+                    if (CompareVersion(minOs, minOsMin) < 0) minOsMin = minOs;
+                    if (CompareVersion(minOs, minOsMax!) > 0) minOsMax = minOs;
+                }
+            }
+
+            var fam = m.DeviceFamilyText;
+            if (!string.IsNullOrEmpty(fam))
+            {
+                if (familyCommon is null) familyCommon = fam;
+                else if (!familyMultiple && !string.Equals(familyCommon, fam, StringComparison.OrdinalIgnoreCase))
+                    familyMultiple = true;
+            }
+
+            var orig = m.OriginKind;
+            if (!string.IsNullOrEmpty(orig))
+            {
+                if (originCommon is null) originCommon = orig;
+                else if (!originMultiple && !string.Equals(originCommon, orig, StringComparison.OrdinalIgnoreCase))
+                    originMultiple = true;
+            }
+
+            var arch = m.Arch;
+            if (archBuilder is not null)
+            {
+                archBuilder.Append(',');
+                archBuilder.Append(arch);
+            }
+            else if (archFirst is null)
+            {
+                archFirst = arch;
+            }
+            else if (!string.Equals(archFirst, arch, StringComparison.Ordinal))
+            {
+                archUniform = false;
+                archBuilder = new System.Text.StringBuilder((archFirst.Length + 1) * members.Count);
+                for (var k = 0; k < i; k++)
+                {
+                    if (k > 0) archBuilder.Append(',');
+                    archBuilder.Append(archFirst);
+                }
+                archBuilder.Append(',');
+                archBuilder.Append(arch);
+            }
+        }
+
+        string versionText;
+        if (versionMin is null) versionText = "";
+        else if (versionMin == versionMax) versionText = versionMin;
+        else versionText = versionMin + "–" + versionMax;
+
+        string archJoined;
+        if (archBuilder is not null) archJoined = archBuilder.ToString();
+        else if (archUniform && archFirst is not null) archJoined = archFirst;
+        else archJoined = "";
 
         return new GroupSnapshot
         {
             Members = members,
             Name = first.Name,
-            VersionText = VersionRange(members),
-            MinOs = CommonValue(members.Select(m => m.MinOs)),
-            DeviceFamily = CommonValue(members.Select(m => m.DeviceFamilyText)),
-            OriginKind = CommonOrigin(members.Select(m => m.OriginKind)),
-            Arch = LibraryRow.FormatArch(string.Join(",", members.Select(m => m.Arch))),
-            AppSize = members.Sum(m => m.AppSize),
-            FileSize = members.Sum(m => m.FileSize),
-            ParseState = members.Any(m => m.ParseState == ParseStates.Failed) ? ParseStates.Failed : ParseStates.Ok,
-            // 「解压后体积」「原始大小」「最低 iOS」显示**最小–最大**，不是合计（2026-10-31 / 2026-11-07）
-            RangeAppSizeText = appSizes.Count == 0
-                ? "—"
-                : LibraryRow.FormatBytesRange(appSizes.Min(), appSizes.Max()),
-            RangeFileSizeText = fileSizes.Count == 0
-                ? "—"
-                : LibraryRow.FormatBytesRange(fileSizes.Min(), fileSizes.Max()),
-            RangeMinOsText = minOsOrdered.Count == 0
-                ? "—"
-                : RangeText(minOsOrdered[0], minOsOrdered[^1], text => text),
+            VersionText = versionText,
+            MinOs = minOsMultiple ? Strings.Library_Common_Multiple : (minOsCommon ?? ""),
+            DeviceFamily = familyMultiple ? Strings.Library_Common_Multiple : (familyCommon ?? ""),
+            OriginKind = originMultiple ? PackageOrigin.Mixed : (originCommon ?? ""),
+            Arch = LibraryRow.FormatArch(archJoined),
+            AppSize = appSizeSum,
+            FileSize = fileSizeSum,
+            ParseState = anyFailed ? ParseStates.Failed : ParseStates.Ok,
+            RangeAppSizeText = !hasAppSize ? "—" : LibraryRow.FormatBytesRange(appSizeMin, appSizeMax),
+            RangeFileSizeText = !hasFileSize ? "—" : LibraryRow.FormatBytesRange(fileSizeMin, fileSizeMax),
+            RangeMinOsText = minOsMin is null ? "—" : RangeText(minOsMin, minOsMax!, text => text),
             Count = members.Count,
         };
     }
@@ -1006,9 +1349,20 @@ internal sealed partial class LibraryView
     public string? DeviceProductType { get; set; }
     public string? DeviceVersion { get; set; }
     public string? DeviceHardwareModel { get; set; }
+    public bool RelaxIphone6To4Inch { get; set; }
 
     /// <summary>高级筛选（2026-11-05）；null/未启用时不过滤。</summary>
     public AdvancedFilterState AdvancedFilter { get; set; } = new();
+
+    /// <summary>AppleIdVault 不可变筛选快照提供方（每次筛选/搜索循环外调用一次，热路径零锁零字符串化）。</summary>
+    internal Func<AppleIdFilterSnapshot>? VaultSnapshotProvider { get; set; }
+
+    private AppleIdFilterSnapshot CaptureVaultSnapshotIfNeeded(string searchQuery, bool useEmptyScopeFallback)
+    {
+        var needsVault = AdvancedFilter.HasActivePurchaserFilter() ||
+                         (searchQuery.Length > 0 && (useEmptyScopeFallback || Scope.IsPurchaserAccount));
+        return needsVault ? (VaultSnapshotProvider?.Invoke() ?? AppleIdFilterSnapshot.Empty) : AppleIdFilterSnapshot.Empty;
+    }
 
     /// <summary>
     /// **口径参照实现（生产已改用 <see cref="LastCounts"/>；勿删）**：等价性测试用它当参照，
@@ -1020,10 +1374,16 @@ internal sealed partial class LibraryView
     public (int Files, int Groups, int Missing) CountFiltered()
     {
         var searchQuery = SearchText.Trim();
-        var searchFields = searchQuery.Length == 0 || Scope.IsEmpty
+        var searchFields = searchQuery.Length == 0
             ? Array.Empty<SearchField>()
-            : Scope.Fields.ToArray();
-        var all = _rows.Concat(_transient).Where(r => Matches(r, searchQuery, searchFields)).ToList();
+            : (Scope.IsEmpty ? AllSearchFields : Scope.Fields.ToArray());
+        var vaultSnapshot = CaptureVaultSnapshotIfNeeded(searchQuery, Scope.IsEmpty);
+        var parsedQueryDsid = searchQuery.Length > 0 && AppleIdVault.TryParseDsid(searchQuery, out var qd)
+            ? qd
+            : (uint?)null;
+        var compatCtx = DeviceCompatContext.Create(
+            CompatFilter, DeviceProductType, DeviceVersion, DeviceHardwareModel, RelaxIphone6To4Inch);
+        var all = _rows.Concat(_transient).Where(r => Matches(r, searchQuery, searchFields, in compatCtx, vaultSnapshot, parsedQueryDsid)).ToList();
         if (!ShowMissingFiles) all = all.Where(f => !f.IsMissing).ToList();
         var files = all.Where(f => !f.IsMissing).ToList();
         var missing = all.Count(f => f.IsMissing);
@@ -1038,20 +1398,96 @@ internal sealed partial class LibraryView
         return (files.Count, groups, missing);
     }
 
-    private bool Matches(LibraryRow row, string searchQuery, SearchField[] searchFields)
+    private bool Matches(
+        LibraryRow row,
+        string searchQuery,
+        SearchField[] searchFields,
+        in DeviceCompatContext compatCtx,
+        AppleIdFilterSnapshot vaultSnapshot,
+        uint? parsedQueryDsid)
     {
         if (_hiddenRootIds is not null && row.ScanRootId > 0 && _hiddenRootIds.Contains(row.ScanRootId)) return false;
         if (_groupRowIds is not null && !_groupRowIds.Contains(row.Id)) return false;
-        if (CompatFilter != CompatFilterMode.Off &&
-            !DeviceCompat.Pass(row, CompatFilter, DeviceProductType, DeviceVersion, DeviceHardwareModel)) return false;
-        if (!AdvancedFilter.Matches(row, DeviceProductType, DeviceVersion, DeviceHardwareModel)) return false;
+        if (!compatCtx.Bypass && !compatCtx.Pass(row)) return false;
+        if (!AdvancedFilter.Matches(row, DeviceProductType, DeviceVersion, DeviceHardwareModel, RelaxIphone6To4Inch, vaultSnapshot)) return false;
 
         if (searchQuery.Length == 0) return true;
-        if (searchFields.Length == 0) return true;
 
-        foreach (var field in searchFields)
+        // 用户拍板口径 A：未勾选任何字段时，回退为匹配全部可搜字段。
+        var effectiveFields = searchFields.Length == 0 ? AllSearchFields : searchFields;
+        foreach (var field in effectiveFields)
         {
-            if (SearchMatch.IsMatch(FieldText(row, field), searchQuery, MatchMode)) return true;
+            if (MatchesField(row, field, searchQuery, MatchMode, vaultSnapshot, parsedQueryDsid)) return true;
+        }
+
+        return false;
+    }
+
+    private static readonly SearchField[] AllSearchFields = Enum.GetValues<SearchField>();
+
+    private static bool MatchesField(
+        LibraryRow row,
+        SearchField field,
+        string searchQuery,
+        SearchMatchMode mode,
+        AppleIdFilterSnapshot vaultSnapshot,
+        uint? parsedQueryDsid)
+    {
+        if (field == SearchField.Arch)
+            return SearchMatch.IsMatch(row.ArchText, searchQuery, mode)
+                || SearchMatch.IsMatch(row.Arch, searchQuery, mode);
+        if (field == SearchField.PurchaserAccount)
+            return MatchesPurchaserAccount(row.Id, vaultSnapshot, searchQuery, parsedQueryDsid, mode);
+        return SearchMatch.IsMatch(FieldText(row, field), searchQuery, mode);
+    }
+
+    private static bool MatchesPurchaserAccount(
+        long packageId,
+        AppleIdFilterSnapshot vaultSnapshot,
+        string query,
+        uint? parsedQueryDsid,
+        SearchMatchMode mode)
+    {
+        if (packageId <= 0) return false;
+        if (vaultSnapshot.TryGetAppleId(packageId, out var appleId) &&
+            !string.IsNullOrEmpty(appleId) &&
+            SearchMatch.IsMatch(appleId, query, mode))
+        {
+            return true;
+        }
+
+        if (!vaultSnapshot.TryGetSinfUserId(packageId, out var sinfUserId) || sinfUserId == 0)
+            return false;
+
+        if (parsedQueryDsid is { } qd && sinfUserId == qd)
+            return true;
+
+        if (mode == SearchMatchMode.Exact)
+            return false;
+
+        var querySpan = query.AsSpan();
+        var comparison = StringComparison.OrdinalIgnoreCase;
+        Span<char> buf = stackalloc char[12];
+        if (sinfUserId.TryFormat(buf, out var decLen, default, CultureInfo.InvariantCulture))
+        {
+            var decSpan = buf[..decLen];
+            if (mode == SearchMatchMode.Prefix ? decSpan.StartsWith(querySpan, comparison) : decSpan.Contains(querySpan, comparison))
+                return true;
+        }
+
+        buf[0] = '0';
+        buf[1] = 'x';
+        if (sinfUserId.TryFormat(buf[2..], out var hexLen, "X8", CultureInfo.InvariantCulture))
+        {
+            var hexSpan = buf[..(2 + hexLen)];
+            if (mode == SearchMatchMode.Prefix ? hexSpan.StartsWith(querySpan, comparison) : hexSpan.Contains(querySpan, comparison))
+                return true;
+        }
+        if (sinfUserId.TryFormat(buf[2..], out var hexShortLen, "X", CultureInfo.InvariantCulture))
+        {
+            var hexShortSpan = buf[..(2 + hexShortLen)];
+            if (mode == SearchMatchMode.Prefix ? hexShortSpan.StartsWith(querySpan, comparison) : hexShortSpan.Contains(querySpan, comparison))
+                return true;
         }
 
         return false;
@@ -1066,7 +1502,6 @@ internal sealed partial class LibraryView
         SearchField.MinOs => row.MinOs,
         SearchField.DeviceFamily => row.DeviceFamilyText,
         SearchField.Origin => row.OriginText,
-        SearchField.Arch => row.ArchText + " " + row.Arch,   // 显示文案（v6/v7…）与原始值都能搜
         SearchField.FilePath => row.FilePath,
         SearchField.State => row.StateText,
         SearchField.AppSize => row.AppSizeText,
@@ -1152,37 +1587,7 @@ internal sealed partial class LibraryView
     }
 
     private static int CompareVersionSlow(string? left, string? right)
-    {
-        var a = ParseVersion(left);
-        var b = ParseVersion(right);
-        if (a is not null && b is not null)
-        {
-            var length = Math.Max(a.Length, b.Length);
-            for (var i = 0; i < length; i++)
-            {
-                var x = i < a.Length ? a[i] : 0;
-                var y = i < b.Length ? b[i] : 0;
-                if (x != y) return x.CompareTo(y);
-            }
-
-            return 0;
-        }
-
-        return string.Compare(left ?? "", right ?? "", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static int[]? ParseVersion(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return null;
-        var parts = text.Trim().TrimStart('v', 'V').Split('.', '-', '_');
-        var values = new int[parts.Length];
-        for (var i = 0; i < parts.Length; i++)
-        {
-            if (!int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out values[i])) return null;
-        }
-
-        return values;
-    }
+        => IdeviceShared.VersionComparers.CompareNaturalVersion(left, right, stripLeadingV: true);
 
     /// <summary>组行的版本列：最小–最大（单版本就给版本号；不可比时给"N 个版本"）。</summary>
     internal static string VersionRange(IReadOnlyList<LibraryRow> members)

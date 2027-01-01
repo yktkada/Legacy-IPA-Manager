@@ -401,8 +401,10 @@ public sealed class IndexDatabaseTests
 
         var emptyScope = IndexSearchScope.Parse("none");
         Assert.True(emptyScope.IsEmpty);
-        // P3-3: Empty scope falls back to default fields (Title + BundleId) instead of returning 0 matches
+        // 口径 A：空范围回退为匹配全部字段（含描述与源）
         Assert.Equal(3, db.Count(new IndexQuery("Alpha", 0, 0, IndexSort.Title, false, SearchScope: emptyScope)));
+        Assert.Equal(1, db.Count(new IndexQuery("retro_rocket", 0, 0, IndexSort.Title, false, SearchScope: emptyScope)));
+        Assert.Equal(1, db.Count(new IndexQuery("ArchiveMirror", 0, 0, IndexSort.Title, false, SearchScope: emptyScope)));
 
         // Description join search
         var descScope = IndexSearchScope.Parse("description");

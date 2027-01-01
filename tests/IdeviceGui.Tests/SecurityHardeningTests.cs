@@ -61,36 +61,50 @@ public sealed class SecurityHardeningTests
                 INSERT INTO meta(key, value) VALUES ('revision', 'r9'), ('schema_version', '1');
                 CREATE TABLE entries (
                     id TEXT PRIMARY KEY,
-                    bundle_id TEXT,
+                    bundle_id TEXT NOT NULL,
+                    bundle_lower TEXT NOT NULL,
                     title TEXT,
-                    version TEXT,
+                    version TEXT NOT NULL,
+                    build TEXT,
                     min_os TEXT,
-                    device_family TEXT,
-                    arch TEXT,
-                    size_bytes INTEGER,
-                    category TEXT
+                    min_os_num INTEGER NOT NULL DEFAULT 0,
+                    device_mask INTEGER NOT NULL DEFAULT 0,
+                    arch_mask INTEGER NOT NULL DEFAULT 0,
+                    origin TEXT,
+                    size INTEGER NOT NULL DEFAULT 0,
+                    size_exact INTEGER NOT NULL DEFAULT 0,
+                    icon TEXT,
+                    category TEXT,
+                    subgenre TEXT,
+                    developer TEXT,
+                    distribution TEXT NOT NULL DEFAULT 'private',
+                    updated_at TEXT
                 );
                 CREATE TABLE sources (
-                    entry_id TEXT,
-                    source_id TEXT,
-                    url TEXT,
-                    size_bytes INTEGER,
-                    sha256 TEXT
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    entry_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    page TEXT,
+                    size INTEGER NOT NULL DEFAULT 0,
+                    sha256 TEXT,
+                    status TEXT NOT NULL DEFAULT 'ok',
+                    last_checked TEXT
                 );
                 CREATE TABLE descriptions (
-                    entry_id TEXT,
-                    lang TEXT,
-                    text TEXT
+                    entry_id TEXT NOT NULL,
+                    lang TEXT NOT NULL,
+                    text TEXT NOT NULL
                 );
-                CREATE INDEX ix_entries_bundle ON entries(bundle_id);
-                CREATE INDEX ix_entries_minos ON entries(min_os);
-                CREATE INDEX ix_entries_device ON entries(device_family);
-                CREATE INDEX ix_entries_arch ON entries(arch);
-                CREATE INDEX ix_entries_size ON entries(size_bytes);
+                CREATE INDEX ix_entries_bundle ON entries(bundle_lower);
+                CREATE INDEX ix_entries_minos ON entries(min_os_num);
+                CREATE INDEX ix_entries_device ON entries(device_mask);
+                CREATE INDEX ix_entries_arch ON entries(arch_mask);
+                CREATE INDEX ix_entries_size ON entries(size);
                 CREATE INDEX ix_entries_title ON entries(title);
                 CREATE INDEX ix_sources_entry ON sources(entry_id);
-                CREATE INDEX ix_sources_host ON sources(source_id);
-                CREATE INDEX ix_descriptions_lang ON descriptions(entry_id, lang);
+                CREATE INDEX ix_sources_host ON sources(url);
+                CREATE INDEX ix_descriptions_lang ON descriptions(lang);
                 """;
             await cmd.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         }
@@ -262,21 +276,31 @@ public sealed class SecurityHardeningTests
             Assert.Equal(HttpStatusCode.Forbidden, evilOriginResp.StatusCode);
 
             // SEC-4: Forged login CSRF rejected with 403
-            var badCsrfResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var badCsrfReq = new HttpRequestMessage(HttpMethod.Post, "/login")
             {
-                ["pin"] = security.CurrentPin,
-                ["csrf"] = "forged.token.sig",
-                ["returnUrl"] = "/"
-            }), ct);
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["pin"] = security.CurrentPin,
+                    ["csrf"] = "forged.token.sig",
+                    ["returnUrl"] = "/"
+                })
+            };
+            badCsrfReq.Headers.Add("Origin", $"http://127.0.0.1:{start.HttpPort}");
+            var badCsrfResp = await client.SendAsync(badCsrfReq, ct);
             Assert.Equal(HttpStatusCode.Forbidden, badCsrfResp.StatusCode);
 
             // Valid login unlocks /library
-            var okLoginResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var okLoginReq = new HttpRequestMessage(HttpMethod.Post, "/login")
             {
-                ["pin"] = security.CurrentPin,
-                ["csrf"] = loginCsrf,
-                ["returnUrl"] = "/library"
-            }), ct);
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["pin"] = security.CurrentPin,
+                    ["csrf"] = loginCsrf,
+                    ["returnUrl"] = "/library"
+                })
+            };
+            okLoginReq.Headers.Add("Origin", $"http://127.0.0.1:{start.HttpPort}");
+            var okLoginResp = await client.SendAsync(okLoginReq, ct);
             Assert.Equal(HttpStatusCode.Redirect, okLoginResp.StatusCode);
             var authedLib = await client.GetAsync("/library", ct);
             Assert.Equal(HttpStatusCode.OK, authedLib.StatusCode);

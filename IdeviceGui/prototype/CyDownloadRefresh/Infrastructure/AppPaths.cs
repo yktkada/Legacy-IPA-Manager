@@ -1,4 +1,5 @@
 using System.IO;
+using IdeviceShared;
 
 namespace CyDownloadRefresh.Infrastructure;
 
@@ -51,21 +52,7 @@ internal static class AppPaths
     }
 
     internal static string? TryNormalizeOverridePath(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        try
-        {
-            var trimmed = raw.Trim().Trim('"');
-            if (!Path.IsPathFullyQualified(trimmed)) return null;
-            var full = Path.GetFullPath(trimmed);
-            if (full.StartsWith(@"\\", StringComparison.Ordinal)) return null;
-            return full;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+        => LocalPathOverride.NormalizeLocalAbsolutePathOrNull(raw);
 
     public static bool EnsureWritableLayout(out string? errorMessage)
     {
@@ -73,14 +60,14 @@ internal static class AppPaths
         try
         {
             Directory.CreateDirectory(LogsDirectory);
-            if (!WriteProbe.CanWrite(LogsDirectory))
+            if (!DirectoryWriteProbe.ProbeDirectory(LogsDirectory).Ok)
             {
                 errorMessage = $"Logs directory is not writable: {LogsDirectory}";
                 return false;
             }
 
             Directory.CreateDirectory(ArchiveDirectory);
-            if (!WriteProbe.CanWrite(ArchiveDirectory))
+            if (!DirectoryWriteProbe.ProbeDirectory(ArchiveDirectory).Ok)
             {
                 errorMessage = $"Archive directory is not writable: {ArchiveDirectory}";
                 return false;

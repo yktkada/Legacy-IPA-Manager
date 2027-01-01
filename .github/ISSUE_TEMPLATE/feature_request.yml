@@ -1,0 +1,37 @@
+name: Feature Request / 功能建议
+description: Suggest an improvement or new feature / 提出改进或新功能想法
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        本项目目前不接受外部 PR，但欢迎提交想法与建议；如需定制改动，也欢迎基于 [LICENSE](../../LICENSE) Fork 后独立维护。
+        External PRs are currently restricted to collaborators, but suggestions are welcome — and forks are encouraged under the repository [LICENSE](../../LICENSE).
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component / 相关组件
+      options:
+        - Legacy IPA Manager (IdeviceGui)
+        - IPA Browser (IdeviceIndex)
+        - CyDownload (CyDownloadRefresh)
+        - SHSH Checker (SHSHChecker)
+        - LAN Service (IdeviceWeb)
+        - CLI (lim.exe)
+        - Documentation / 文档
+        - Other / 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem & Proposal / 场景痛点与建议方案
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered / 替代方案或补充说明（可选）

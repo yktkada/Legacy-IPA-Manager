@@ -6,26 +6,23 @@
     <!-- Modern Fluent Theme Metrics & Visual Polish -->
     <Thickness x:Key="Theme_MainDockMargin">12,8,12,8</Thickness>
     <Thickness x:Key="Theme_IndexDockMargin">10,8,10,6</Thickness>
-    <Thickness x:Key="Theme_DialogMargin">16,14,16,14</Thickness>
-    <Thickness x:Key="Theme_DialogButtonBarMargin">0,12,0,0</Thickness>
-    <Thickness x:Key="Theme_SettingsScrollPadding">14</Thickness>
     <Thickness x:Key="Theme_CellSeparatorThickness">0</Thickness>
     <Thickness x:Key="Theme_CellPadding">6,2</Thickness>
     <Thickness x:Key="Theme_CountBadgeMargin">6,0,0,6</Thickness>
     <Thickness x:Key="Theme_IndexCountBadgeMargin">2,0,10,4</Thickness>
-    <Thickness x:Key="Theme_StatusPopupMargin">8,4,8,10</Thickness>
+    <Thickness x:Key="Theme_StatusPopupMargin">0</Thickness>
     <sys:Double x:Key="Theme_StatusPopupHOffset">-10</sys:Double>
-    <sys:Double x:Key="Theme_StatusPopupVOffset">11</sys:Double>
+    <sys:Double x:Key="Theme_StatusPopupVOffset">8</sys:Double>
     <Thickness x:Key="Theme_CjkOpticalOffset">0</Thickness>
 
     <CornerRadius x:Key="Theme_ControlCornerRadius">6</CornerRadius>
-    <CornerRadius x:Key="Theme_ListCornerRadius">4</CornerRadius>
     <CornerRadius x:Key="Theme_JumpBarCornerRadius">6</CornerRadius>
     <Thickness x:Key="Theme_JumpBarBorderThickness">1</Thickness>
 
     <sys:Double x:Key="Theme_ToolbarControlHeight">28</sys:Double>
+    <sys:Double x:Key="Theme_FontSize">12</sys:Double>
+    <sys:Double x:Key="Theme_GridFontSize">12</sys:Double>
     <FontFamily x:Key="Theme_ToolbarFontFamily">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
-    <Visibility x:Key="Theme_FluentOnlyVisibility">Visible</Visibility>
 
     <!-- Shared Button ContentTemplate rendering attached vector icon without changing Content string -->
     <DataTemplate x:Key="Theme_ButtonIconContentTemplate">
@@ -63,34 +60,16 @@
         </DataTemplate.Triggers>
     </DataTemplate>
 
-    <DataTemplate x:Key="Theme_TabIconHeaderTemplate">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-            <Path x:Name="TabIconPath"
-                  Width="13" Height="13" Stretch="Uniform"
-                  VerticalAlignment="Center" Margin="0,0,7,0"
-                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"
-                  Data="{Binding Path={x:Static theme:ThemeEffects.IconDataPath}, RelativeSource={RelativeSource AncestorType=TabItem}}" />
-            <ContentPresenter Content="{Binding}"
-                              Margin="{DynamicResource Theme_CjkOpticalOffset}"
-                              VerticalAlignment="Center" />
-        </StackPanel>
-        <DataTemplate.Triggers>
-            <DataTrigger Binding="{Binding Path={x:Static theme:ThemeEffects.IconDataPath}, RelativeSource={RelativeSource AncestorType=TabItem}}" Value="{x:Null}">
-                <Setter TargetName="TabIconPath" Property="Visibility" Value="Collapsed" />
-                <Setter TargetName="TabIconPath" Property="Margin" Value="0" />
-            </DataTrigger>
-        </DataTemplate.Triggers>
-    </DataTemplate>
-
     <!-- Unified ClearType-safe Fluent ToolTip (no jagged Win32 edge) -->
     <Style TargetType="ToolTip">
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="HasDropShadow" Value="False" />
+        <Setter Property="IsHitTestVisible" Value="False" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="UseLayoutRounding" Value="True" />
         <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
         <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="Padding" Value="8,5" />
         <Setter Property="Template">
             <Setter.Value>
@@ -117,6 +96,14 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="Content" Value="{x:Null}">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </Trigger>
+            <Trigger Property="Content" Value="">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- Force MenuItem submenus to pure Fade instead of OS Slide -->
@@ -129,10 +116,11 @@
         <Setter Property="UseLayoutRounding" Value="True" />
         <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
         <Setter Property="HasDropShadow" Value="False" />
-        <Setter Property="HorizontalOffset" Value="-12" />
-        <Setter Property="VerticalOffset" Value="-10" />
+        <Setter Property="HorizontalOffset" Value="0" />
+        <Setter Property="VerticalOffset" Value="0" />
+        <Setter Property="theme:ThemeEffects.ContextMenuShadowPadding" Value="12,10,12,14" />
         <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
@@ -141,7 +129,7 @@
                             <Border Background="{DynamicResource Theme_SurfaceCardBrush}"
                                     BorderBrush="{DynamicResource Theme_CardBorderBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="6"
+                                    CornerRadius="8"
                                     SnapsToDevicePixels="True">
                                 <Border.Effect>
                                     <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.14" Color="#000000" />
@@ -151,8 +139,8 @@
                                     Background="Transparent"
                                     BorderBrush="Transparent"
                                     BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="3,4"
+                                    CornerRadius="8"
+                                    Padding="3"
                                     SnapsToDevicePixels="True">
                                 <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                                               VerticalScrollBarVisibility="Auto">
@@ -191,19 +179,23 @@
         <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
         <Setter Property="theme:ThemeEffects.FastSubmenuHover" Value="True" />
         <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="MinHeight" Value="28" />
         <Setter Property="Padding" Value="8,4" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="MenuItem">
-                    <Border x:Name="ItemBorder"
-                            Background="Transparent"
-                            CornerRadius="4"
-                            Margin="1,1"
-                            Padding="{TemplateBinding Padding}"
-                            SnapsToDevicePixels="True">
-                        <Grid>
+                    <Grid x:Name="ItemBorder" SnapsToDevicePixels="True">
+                        <Border x:Name="StateOverlay"
+                                Background="{DynamicResource Theme_MenuItemHoverBrush}"
+                                CornerRadius="4"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True" />
+                        <Border Background="Transparent"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="20" SharedSizeGroup="MenuItemIconColumn" />
                                 <ColumnDefinition Width="*" />
@@ -262,15 +254,16 @@
                                    IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                    PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
                                    Placement="Right"
-                                   HorizontalOffset="6"
-                                   VerticalOffset="-5"
-                                   PopupAnimation="None">
-                                <Grid Margin="12,10,12,14" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                                   HorizontalOffset="0"
+                                   VerticalOffset="0"
+                                   PopupAnimation="None"
+                                   theme:ThemeEffects.SubmenuShadowPadding="12,10,12,14">
+                                <Border Padding="12,10,12,14" Background="{x:Null}" SnapsToDevicePixels="True" UseLayoutRounding="True">
                                     <Grid x:Name="SubmenuContainer" Opacity="1">
                                         <Border Background="{DynamicResource Theme_SurfaceCardBrush}"
                                                 BorderBrush="{DynamicResource Theme_CardBorderBrush}"
                                                 BorderThickness="1"
-                                                CornerRadius="6"
+                                                CornerRadius="8"
                                                 SnapsToDevicePixels="True">
                                             <Border.Effect>
                                                 <DropShadowEffect BlurRadius="12" ShadowDepth="2" Direction="270" Opacity="0.14" Color="#000000" />
@@ -279,8 +272,8 @@
                                         <Border Background="Transparent"
                                                 BorderBrush="Transparent"
                                                 BorderThickness="1"
-                                                CornerRadius="6"
-                                                Padding="3,4"
+                                                CornerRadius="8"
+                                                Padding="3"
                                                 SnapsToDevicePixels="True">
                                             <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                                                           VerticalScrollBarVisibility="Auto">
@@ -291,10 +284,11 @@
                                             </ScrollViewer>
                                         </Border>
                                     </Grid>
-                                </Grid>
+                                </Border>
                             </Popup>
                         </Grid>
-                    </Border>
+                        </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="Role" Value="SubmenuHeader">
                             <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible" />
@@ -304,7 +298,7 @@
                             <Setter TargetName="IconHost" Property="Visibility" Value="Collapsed" />
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Theme_MenuItemHoverBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
@@ -394,7 +388,7 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="TrackBg" Property="Background" Value="#0C808080" />
+                            <Setter TargetName="TrackBg" Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -449,7 +443,7 @@
                             </Grid>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="TrackBg" Property="Background" Value="#0C808080" />
+                                    <Setter TargetName="TrackBg" Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -473,12 +467,19 @@
                           IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
                 <ToggleButton.Template>
                     <ControlTemplate TargetType="ToggleButton">
-                        <Border x:Name="Chrome"
-                                Background="{DynamicResource Theme_ToolbarControlBgBrush}"
-                                BorderBrush="{DynamicResource Theme_BorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                SnapsToDevicePixels="True">
+                        <Grid SnapsToDevicePixels="True">
+                            <Border x:Name="Chrome"
+                                    Background="{DynamicResource Theme_ToolbarControlBgBrush}"
+                                    BorderBrush="{DynamicResource Theme_BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    SnapsToDevicePixels="True" />
+                            <Border x:Name="StateOverlay"
+                                    Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                    CornerRadius="6"
+                                    Opacity="0"
+                                    IsHitTestVisible="False"
+                                    SnapsToDevicePixels="True" />
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -495,11 +496,15 @@
                                       StrokeEndLineCap="Round"
                                       StrokeLineJoin="Round" />
                             </Grid>
-                        </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
-                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                    <Condition Property="IsEnabled" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+                            </MultiTrigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="Chrome" Property="Opacity" Value="0.52" />
                             </Trigger>
@@ -612,30 +617,44 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBoxItem">
-                    <Border x:Name="Bd"
-                            Background="Transparent"
-                            CornerRadius="3"
-                            Padding="{TemplateBinding Padding}"
-                            SnapsToDevicePixels="True">
-                        <Grid>
-                            <Border x:Name="Pill"
-                                    Width="3" Height="14" CornerRadius="1.5"
-                                    HorizontalAlignment="Left" VerticalAlignment="Center"
-                                    Margin="-4,0,0,0" Visibility="Collapsed"
-                                    Background="{DynamicResource Theme_SelectedAccentPillBrush}" />
-                            <Border Margin="4,0,0,0" VerticalAlignment="Center">
-                                <ContentPresenter Margin="{DynamicResource Theme_CjkOpticalOffset}" VerticalAlignment="Center" />
-                            </Border>
-                        </Grid>
-                    </Border>
+                    <Grid SnapsToDevicePixels="True">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="3"
+                                SnapsToDevicePixels="True" />
+                        <Border x:Name="StateOverlay"
+                                Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                CornerRadius="3"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True" />
+                        <Border Background="Transparent"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Border x:Name="Pill"
+                                        Width="3" Height="14" CornerRadius="1.5"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        Margin="-4,0,0,0" Visibility="Collapsed"
+                                        Background="{DynamicResource Theme_SelectedAccentPillBrush}" />
+                                <Border Margin="4,0,0,0" VerticalAlignment="Center">
+                                    <ContentPresenter Margin="{DynamicResource Theme_CjkOpticalOffset}" VerticalAlignment="Center" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
-                        </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
                             <Setter TargetName="Pill" Property="Visibility" Value="Visible" />
                         </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+                        </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
                         </Trigger>
@@ -651,7 +670,7 @@
         <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="MinHeight" Value="22" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Left" />
         <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
@@ -677,6 +696,12 @@
                                 HorizontalAlignment="Center"
                                 SnapsToDevicePixels="True">
                             <Grid>
+                                <Border x:Name="StateOverlay"
+                                        Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                        CornerRadius="2.5"
+                                        Opacity="0"
+                                        IsHitTestVisible="False"
+                                        SnapsToDevicePixels="True" />
                                 <Grid x:Name="CheckFillHost" Opacity="0" RenderTransformOrigin="0.5,0.5">
                                     <Grid.RenderTransform>
                                         <ScaleTransform x:Name="CheckScale" ScaleX="0.72" ScaleY="0.72" />
@@ -721,9 +746,13 @@
                             <Setter TargetName="ContentSite" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="ContentSite" Property="Margin" Value="0" />
                         </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="BoxBorder" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
-                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+                        </MultiTrigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="BoxBorder" Property="BorderBrush" Value="{DynamicResource Theme_AccentBrush}" />
                             <Trigger.EnterActions>
@@ -787,171 +816,14 @@
         </Setter>
     </Style>
 
-    <Style TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
-        <Setter Property="MinWidth" Value="0" />
-        <Setter Property="MinHeight" Value="22" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="HorizontalContentAlignment" Value="Left" />
-        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Setter Property="UseLayoutRounding" Value="True" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="RadioButton">
-                    <Grid Background="Transparent" SnapsToDevicePixels="True" UseLayoutRounding="True">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border x:Name="OuterRing"
-                                Grid.Column="0"
-                                Width="15"
-                                Height="15"
-                                CornerRadius="7.5"
-                                BorderThickness="1"
-                                BorderBrush="{DynamicResource Theme_BorderBrush}"
-                                Background="{DynamicResource Theme_ToolbarControlBgBrush}"
-                                VerticalAlignment="Center"
-                                HorizontalAlignment="Center"
-                                SnapsToDevicePixels="True">
-                            <Grid>
-                                <Border x:Name="HoverOverlay"
-                                        CornerRadius="7.5"
-                                        Background="{DynamicResource Theme_ToolbarControlHoverBrush}"
-                                        Opacity="0"
-                                        IsHitTestVisible="False"
-                                        SnapsToDevicePixels="True" />
-                                <Grid x:Name="CheckedHost" Opacity="0" RenderTransformOrigin="0.5,0.5">
-                                    <Grid.RenderTransform>
-                                        <ScaleTransform x:Name="DotScale" ScaleX="0.55" ScaleY="0.55" />
-                                    </Grid.RenderTransform>
-                                    <Border Background="{DynamicResource Theme_AccentBrush}"
-                                            CornerRadius="7.5"
-                                            Margin="-1"
-                                            SnapsToDevicePixels="True" />
-                                    <Border x:Name="InnerDot"
-                                            Width="5"
-                                            Height="5"
-                                            CornerRadius="2.5"
-                                            Background="{DynamicResource Theme_AccentFgBrush}"
-                                            HorizontalAlignment="Center"
-                                            VerticalAlignment="Center"
-                                            SnapsToDevicePixels="True" />
-                                </Grid>
-                            </Grid>
-                        </Border>
-                        <ContentPresenter x:Name="ContentSite"
-                                          Grid.Column="1"
-                                          Margin="7,0,0,0"
-                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                          RecognizesAccessKey="True" />
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="HasContent" Value="False">
-                            <Setter TargetName="OuterRing" Property="Grid.ColumnSpan" Value="2" />
-                            <Setter TargetName="ContentSite" Property="Visibility" Value="Collapsed" />
-                            <Setter TargetName="ContentSite" Property="Margin" Value="0" />
-                        </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="OuterRing" Property="BorderBrush" Value="{DynamicResource Theme_AccentBrush}" />
-                            <Trigger.EnterActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="HoverOverlay"
-                                                         Storyboard.TargetProperty="Opacity"
-                                                         To="1" Duration="0:0:0.12">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="HoverOverlay"
-                                                         Storyboard.TargetProperty="Opacity"
-                                                         To="0" Duration="0:0:0.12">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.ExitActions>
-                        </Trigger>
-                        <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="OuterRing" Property="BorderBrush" Value="{DynamicResource Theme_AccentBrush}" />
-                            <Trigger.EnterActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="CheckedHost"
-                                                         Storyboard.TargetProperty="Opacity"
-                                                         To="1" Duration="0:0:0.11">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                        <DoubleAnimation Storyboard.TargetName="DotScale"
-                                                         Storyboard.TargetProperty="ScaleX"
-                                                         To="1" Duration="0:0:0.13">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                        <DoubleAnimation Storyboard.TargetName="DotScale"
-                                                         Storyboard.TargetProperty="ScaleY"
-                                                         To="1" Duration="0:0:0.13">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="CheckedHost"
-                                                         Storyboard.TargetProperty="Opacity"
-                                                         To="0" Duration="0:0:0.09">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                        <DoubleAnimation Storyboard.TargetName="DotScale"
-                                                         Storyboard.TargetProperty="ScaleX"
-                                                         To="0.55" Duration="0:0:0.09" />
-                                        <DoubleAnimation Storyboard.TargetName="DotScale"
-                                                         Storyboard.TargetProperty="ScaleY"
-                                                         To="0.55" Duration="0:0:0.09" />
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.ExitActions>
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
-                            <Setter TargetName="OuterRing" Property="Opacity" Value="0.48" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
     <Style TargetType="ProgressBar" BasedOn="{StaticResource {x:Type ProgressBar}}">
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Foreground" Value="{DynamicResource Theme_AccentBrush}" />
         <Setter Property="Background" Value="{DynamicResource Theme_SurfaceSubtleBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Theme_BorderBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Height" Value="6" />
-        <Setter Property="MinHeight" Value="6" />
+        <Setter Property="MinHeight" Value="2" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="UseLayoutRounding" Value="True" />
         <Setter Property="Template">
@@ -960,48 +832,30 @@
                     <Border Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="4"
+                            CornerRadius="2"
                             SnapsToDevicePixels="True">
-                        <Grid theme:ThemeEffects.RoundedClip="3" SnapsToDevicePixels="True">
+                        <Grid theme:ThemeEffects.RoundedClip="2"
+                              ClipToBounds="True"
+                              SnapsToDevicePixels="True">
                             <Rectangle x:Name="PART_Track" Fill="Transparent" />
                             <Border x:Name="PART_Indicator"
                                     HorizontalAlignment="Left"
-                                    CornerRadius="3"
+                                    CornerRadius="2"
                                     Background="{TemplateBinding Foreground}"
                                     SnapsToDevicePixels="True" />
                             <Border x:Name="IndeterminateBar"
-                                    Width="96"
                                     HorizontalAlignment="Left"
-                                    CornerRadius="3"
+                                    CornerRadius="2"
                                     Background="{TemplateBinding Foreground}"
                                     Visibility="Collapsed"
-                                    SnapsToDevicePixels="True">
-                                <Border.RenderTransform>
-                                    <TranslateTransform x:Name="IndeterminateTranslate" X="-96" />
-                                </Border.RenderTransform>
-                            </Border>
+                                    theme:ThemeEffects.IndeterminateProgressBar="True"
+                                    SnapsToDevicePixels="True" />
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsIndeterminate" Value="True">
                             <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed" />
                             <Setter TargetName="IndeterminateBar" Property="Visibility" Value="Visible" />
-                            <Trigger.EnterActions>
-                                <BeginStoryboard x:Name="IndeterminateStoryboard">
-                                    <Storyboard RepeatBehavior="Forever">
-                                        <DoubleAnimation Storyboard.TargetName="IndeterminateTranslate"
-                                                         Storyboard.TargetProperty="X"
-                                                         From="-96" To="560" Duration="0:0:2.2">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseInOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
-                                <StopStoryboard BeginStoryboardName="IndeterminateStoryboard" />
-                            </Trigger.ExitActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -1018,120 +872,46 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Bd"
-                            Background="Transparent"
-                            CornerRadius="2"
-                            Padding="{TemplateBinding Padding}"
-                            SnapsToDevicePixels="True">
-                        <Grid>
-                            <Border x:Name="Pill"
-                                    Width="3" Height="14" CornerRadius="1.5"
-                                    HorizontalAlignment="Left" VerticalAlignment="Center"
-                                    Margin="-2,0,0,0" Visibility="Collapsed"
-                                    Background="{DynamicResource Theme_SelectedAccentPillBrush}" />
-                            <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center" />
-                        </Grid>
-                    </Border>
+                    <Grid SnapsToDevicePixels="True">
+                        <Border x:Name="Bd"
+                                Background="Transparent"
+                                CornerRadius="2"
+                                SnapsToDevicePixels="True" />
+                        <Border x:Name="StateOverlay"
+                                Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                CornerRadius="2"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True" />
+                        <Border Background="Transparent"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Border x:Name="Pill"
+                                        Width="3" Height="14" CornerRadius="1.5"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        Margin="-2,0,0,0" Visibility="Collapsed"
+                                        Background="{DynamicResource Theme_SelectedAccentPillBrush}" />
+                                <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
-                        </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
                             <Setter TargetName="Pill" Property="Visibility" Value="Visible" />
                         </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+                        </MultiTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- Crisp Fluent Slider without blurry Thumb ScaleTransform -->
-    <Style x:Key="Theme_SliderTrackButtonStyle" TargetType="RepeatButton">
-        <Setter Property="OverridesDefaultStyle" Value="True" />
-        <Setter Property="Focusable" Value="False" />
-        <Setter Property="IsTabStop" Value="False" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="RepeatButton">
-                    <Border Background="{TemplateBinding Background}"
-                            Height="4"
-                            CornerRadius="2"
-                            VerticalAlignment="Center"
-                            SnapsToDevicePixels="True" />
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style TargetType="Slider" BasedOn="{StaticResource {x:Type Slider}}">
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="MinHeight" Value="22" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Setter Property="UseLayoutRounding" Value="True" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Slider">
-                    <Grid VerticalAlignment="Center" SnapsToDevicePixels="True" UseLayoutRounding="True">
-                        <Track x:Name="PART_Track">
-                            <Track.DecreaseRepeatButton>
-                                <RepeatButton Command="{x:Static Slider.DecreaseLarge}"
-                                              Style="{StaticResource Theme_SliderTrackButtonStyle}"
-                                              Background="{DynamicResource Theme_AccentBrush}" />
-                            </Track.DecreaseRepeatButton>
-                            <Track.IncreaseRepeatButton>
-                                <RepeatButton Command="{x:Static Slider.IncreaseLarge}"
-                                              Style="{StaticResource Theme_SliderTrackButtonStyle}"
-                                              Background="{DynamicResource Theme_BorderBrush}" />
-                            </Track.IncreaseRepeatButton>
-                            <Track.Thumb>
-                                <Thumb Width="18" Height="18" Focusable="False" Cursor="Hand">
-                                    <Thumb.Template>
-                                        <ControlTemplate TargetType="Thumb">
-                                            <Grid Width="18" Height="18" Background="Transparent" SnapsToDevicePixels="True" UseLayoutRounding="True">
-                                                <Border x:Name="OuterCircle"
-                                                        Width="18" Height="18"
-                                                        CornerRadius="9"
-                                                        Background="{DynamicResource Theme_ToolbarControlBgBrush}"
-                                                        BorderBrush="{DynamicResource Theme_BorderBrush}"
-                                                        BorderThickness="1"
-                                                        SnapsToDevicePixels="True">
-                                                    <Border x:Name="InnerDot"
-                                                            Width="10" Height="10"
-                                                            CornerRadius="5"
-                                                            HorizontalAlignment="Center"
-                                                            VerticalAlignment="Center"
-                                                            Background="{DynamicResource Theme_AccentBrush}"
-                                                            SnapsToDevicePixels="True" />
-                                                </Border>
-                                            </Grid>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="InnerDot" Property="Width" Value="12" />
-                                                    <Setter TargetName="InnerDot" Property="Height" Value="12" />
-                                                    <Setter TargetName="InnerDot" Property="CornerRadius" Value="6" />
-                                                    <Setter TargetName="InnerDot" Property="Background" Value="{DynamicResource Theme_AccentHoverBrush}" />
-                                                </Trigger>
-                                                <Trigger Property="IsDragging" Value="True">
-                                                    <Setter TargetName="InnerDot" Property="Width" Value="8" />
-                                                    <Setter TargetName="InnerDot" Property="Height" Value="8" />
-                                                    <Setter TargetName="InnerDot" Property="CornerRadius" Value="4" />
-                                                    <Setter TargetName="InnerDot" Property="Background" Value="{DynamicResource Theme_AccentPressedBrush}" />
-                                                </Trigger>
-                                                <Trigger Property="IsEnabled" Value="False">
-                                                    <Setter TargetName="OuterCircle" Property="Opacity" Value="0.52" />
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Thumb.Template>
-                                </Thumb>
-                            </Track.Thumb>
-                        </Track>
-                    </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -1147,7 +927,7 @@
         <Setter Property="Padding" Value="12,0" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="MinHeight" Value="28" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="FontFamily" Value="{DynamicResource Theme_ToolbarFontFamily}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -1167,6 +947,12 @@
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="6"
                                 SnapsToDevicePixels="True" />
+                        <Border x:Name="StateOverlay"
+                                Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                CornerRadius="6"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True" />
                         <Border Background="Transparent"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
@@ -1177,11 +963,17 @@
                         </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
-                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="StateOverlay" Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+                        </MultiTrigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Background" Value="{DynamicResource Theme_ControlPressedBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
@@ -1202,7 +994,7 @@
         <Setter Property="Padding" Value="10,0" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="MinHeight" Value="28" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="FontFamily" Value="{DynamicResource Theme_ToolbarFontFamily}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -1222,6 +1014,12 @@
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="6"
                                 SnapsToDevicePixels="True" />
+                        <Border x:Name="StateOverlay"
+                                Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                CornerRadius="6"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True" />
                         <Border Background="Transparent"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
@@ -1232,15 +1030,21 @@
                         </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
-                        </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
                             <Setter TargetName="RootBorder" Property="BorderBrush" Value="{DynamicResource Theme_AccentBrush}" />
                         </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="StateOverlay" Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+                        </MultiTrigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Background" Value="{DynamicResource Theme_ControlPressedBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
@@ -1252,25 +1056,159 @@
         </Setter>
     </Style>
 
+    <Style TargetType="DataGrid">
+        <Setter Property="FontSize" Value="{DynamicResource Theme_GridFontSize}" />
+        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Theme_CardBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="RowDetailsVisibilityMode" Value="VisibleWhenSelected" />
+        <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
+        <Setter Property="ScrollViewer.PanningMode" Value="Both" />
+        <Setter Property="Stylus.IsFlicksEnabled" Value="False" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="DataGrid">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="6"
+                            Padding="2"
+                            SnapsToDevicePixels="True">
+                        <ScrollViewer x:Name="DG_ScrollViewer" Focusable="False">
+                            <ScrollViewer.Template>
+                                <ControlTemplate TargetType="ScrollViewer">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="*" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <Button Command="{x:Static DataGrid.SelectAllCommand}"
+                                                Focusable="False"
+                                                Style="{DynamicResource {ComponentResourceKey ResourceId=DataGridSelectAllButtonStyle, TypeInTargetAssembly={x:Type DataGrid}}}"
+                                                Visibility="{Binding HeadersVisibility, ConverterParameter={x:Static DataGridHeadersVisibility.All}, Converter={x:Static DataGrid.HeadersVisibilityConverter}, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}"
+                                                Width="{Binding CellsPanelHorizontalOffset, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}" />
+                                        <DataGridColumnHeadersPresenter x:Name="PART_ColumnHeadersPresenter"
+                                                                        Grid.Column="1"
+                                                                        Visibility="{Binding HeadersVisibility, ConverterParameter={x:Static DataGridHeadersVisibility.Column}, Converter={x:Static DataGrid.HeadersVisibilityConverter}, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}" />
+                                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                                CanContentScroll="{TemplateBinding CanContentScroll}"
+                                                                Grid.ColumnSpan="2"
+                                                                Grid.Row="1" />
+                                        <ScrollBar x:Name="PART_VerticalScrollBar"
+                                                   Grid.Column="2"
+                                                   Grid.Row="1"
+                                                   Maximum="{TemplateBinding ScrollableHeight}"
+                                                   Orientation="Vertical"
+                                                   ViewportSize="{TemplateBinding ViewportHeight}"
+                                                   Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                                   Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+                                        <Grid Grid.Column="1" Grid.Row="2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="{Binding NonFrozenColumnsViewportHorizontalOffset, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <ScrollBar x:Name="PART_HorizontalScrollBar"
+                                                       Grid.Column="1"
+                                                       Maximum="{TemplateBinding ScrollableWidth}"
+                                                       Orientation="Horizontal"
+                                                       ViewportSize="{TemplateBinding ViewportWidth}"
+                                                       Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                                       Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}" />
+                                        </Grid>
+                                    </Grid>
+                                </ControlTemplate>
+                            </ScrollViewer.Template>
+                            <ItemsPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Style.Triggers>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsGrouping" Value="True" />
+                    <Condition Property="VirtualizingPanel.IsVirtualizingWhenGrouping" Value="False" />
+                </MultiTrigger.Conditions>
+                <Setter Property="ScrollViewer.CanContentScroll" Value="False" />
+            </MultiTrigger>
+        </Style.Triggers>
+    </Style>
+
     <ControlTemplate x:Key="Theme_DataGridCellTemplate" TargetType="DataGridCell">
         <Border Background="{TemplateBinding Background}"
                 BorderBrush="{TemplateBinding BorderBrush}"
                 BorderThickness="{TemplateBinding BorderThickness}"
                 Padding="{TemplateBinding Padding}"
                 SnapsToDevicePixels="True">
-            <ContentPresenter SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+            <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
         </Border>
     </ControlTemplate>
 
     <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
         <Setter Property="Padding" Value="{DynamicResource Theme_CellPadding}" />
         <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template" Value="{DynamicResource Theme_DataGridCellTemplate}" />
     </Style>
+
+    <ControlTemplate x:Key="Theme_DataGridRowTemplate" TargetType="DataGridRow">
+        <Border x:Name="DGR_Border"
+                Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                SnapsToDevicePixels="True">
+            <SelectiveScrollingGrid>
+                <SelectiveScrollingGrid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </SelectiveScrollingGrid.ColumnDefinitions>
+                <SelectiveScrollingGrid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </SelectiveScrollingGrid.RowDefinitions>
+                <DataGridCellsPresenter Grid.Column="1"
+                                        ItemsPanel="{TemplateBinding ItemsPanel}"
+                                        SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                <Border x:Name="HoverOverlay"
+                        Grid.Column="1"
+                        Panel.ZIndex="1"
+                        Background="{DynamicResource Theme_GridRowHoverBrush}"
+                        Opacity="0"
+                        IsHitTestVisible="False"
+                        SnapsToDevicePixels="True" />
+                <DataGridDetailsPresenter Grid.Column="1" Grid.Row="1"
+                                          SelectiveScrollingGrid.SelectiveScrollingOrientation="{Binding AreRowDetailsFrozen, ConverterParameter={x:Static SelectiveScrollingOrientation.Vertical}, Converter={x:Static DataGrid.RowDetailsScrollingConverter}, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}"
+                                          Visibility="{TemplateBinding DetailsVisibility}" />
+                <DataGridRowHeader Grid.RowSpan="2"
+                                   SelectiveScrollingGrid.SelectiveScrollingOrientation="Vertical"
+                                   Visibility="{Binding HeadersVisibility, ConverterParameter={x:Static DataGridHeadersVisibility.Row}, Converter={x:Static DataGrid.HeadersVisibilityConverter}, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}" />
+            </SelectiveScrollingGrid>
+        </Border>
+        <ControlTemplate.Triggers>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter TargetName="HoverOverlay" Property="Opacity" Value="1" />
+            </MultiTrigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
 
     <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="UseLayoutRounding" Value="True" />
+        <Setter Property="Template" Value="{DynamicResource Theme_DataGridRowTemplate}" />
     </Style>
 
     <Style x:Key="Theme_ColumnHeaderGripperStyle" TargetType="Thumb">
@@ -1306,9 +1244,9 @@
         <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
         <Setter Property="BorderThickness" Value="0,0,1,1" />
-        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="Padding" Value="6,5" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="HorizontalContentAlignment" Value="Left" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
@@ -1321,7 +1259,15 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                Padding="{TemplateBinding Padding}">
+                                SnapsToDevicePixels="True" />
+                        <Border x:Name="StateOverlay"
+                                Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True" />
+                        <Border Background="Transparent"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -1352,10 +1298,12 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="HeaderBorder" Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="HeaderBorder" Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Background" Value="{DynamicResource Theme_ControlPressedBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
                         </Trigger>
                         <Trigger Property="SortDirection" Value="Ascending">
                             <Setter TargetName="SortArrow" Property="Visibility" Value="Visible" />
@@ -1385,7 +1333,7 @@
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
         <Setter Property="ContentTemplate" Value="{DynamicResource Theme_ButtonIconContentTemplate}" />
         <Setter Property="theme:ThemeEffects.ClickSpring" Value="True" />
@@ -1413,7 +1361,7 @@
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="FontWeight" Value="Normal" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="FontFamily" Value="{DynamicResource Theme_ToolbarFontFamily}" />
         <Setter Property="Padding" Value="12,0" />
         <Setter Property="MinWidth" Value="0" />
@@ -1484,6 +1432,12 @@
                                 Background="{TemplateBinding Background}"
                                 CornerRadius="6"
                                 SnapsToDevicePixels="True" />
+                        <Border x:Name="StateOverlay"
+                                Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                CornerRadius="6"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True" />
                         <Border Background="Transparent"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
@@ -1493,11 +1447,17 @@
                         </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
-                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="StateOverlay" Property="Background" Value="{DynamicResource Theme_GridRowHoverBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+                        </MultiTrigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="RootBorder" Property="Background" Value="{DynamicResource Theme_BorderBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Background" Value="{DynamicResource Theme_ControlPressedBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="RootBorder" Property="Opacity" Value="0.45" />
@@ -1509,18 +1469,9 @@
     </Style>
 
     <Style x:Key="Theme_SecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceSubtleBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Theme_BorderBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
         <Setter Property="Cursor" Value="Hand" />
-        <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="BorderBrush" Value="{DynamicResource Theme_AccentBrush}" />
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-                <Setter Property="BorderBrush" Value="{DynamicResource Theme_AccentPressedBrush}" />
-            </Trigger>
-        </Style.Triggers>
     </Style>
 
     <Style x:Key="Theme_ToolbarComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
@@ -1529,7 +1480,78 @@
         <Setter Property="Padding" Value="10,0,8,0" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
+    </Style>
+
+    <Style TargetType="PasswordBox">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+        <Setter Property="Background" Value="{DynamicResource Theme_ToolbarControlBgBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Theme_BorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
+        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="UseLayoutRounding" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="PasswordBox">
+                    <Grid theme:ThemeEffects.RoundedClip="6" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                        <Border x:Name="OuterBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Margin="0"
+                                          Padding="0"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          Focusable="False"
+                                          HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
+                                          VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
+                                          Background="Transparent" />
+                        </Border>
+                        <Border x:Name="StateOverlay"
+                                Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                CornerRadius="6"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True" />
+                        <Border x:Name="FocusBar"
+                                Height="2"
+                                VerticalAlignment="Bottom"
+                                HorizontalAlignment="Stretch"
+                                Visibility="Collapsed"
+                                IsHitTestVisible="False"
+                                Background="{DynamicResource Theme_FocusAccentLineBrush}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+                        </MultiTrigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="OuterBorder" Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+                            <Setter TargetName="FocusBar" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
+                            <Setter TargetName="OuterBorder" Property="Opacity" Value="0.60" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- Unified Win11 TextBox & Search Input Box (1px grey outer border + 2px bottom accent bar on focus) -->
@@ -1540,16 +1562,18 @@
         <Setter Property="Background" Value="{DynamicResource Theme_ToolbarControlBgBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Theme_BorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="7,2" />
-        <Setter Property="MinHeight" Value="26" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="6,0" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="UseLayoutRounding" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <Grid theme:ThemeEffects.RoundedClip="6" SnapsToDevicePixels="True">
+                    <Grid theme:ThemeEffects.RoundedClip="6" SnapsToDevicePixels="True" UseLayoutRounding="True">
                         <Border x:Name="OuterBorder"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
@@ -1557,7 +1581,7 @@
                                 CornerRadius="6"
                                 SnapsToDevicePixels="True">
                             <ScrollViewer x:Name="PART_ContentHost"
-                                          Margin="{TemplateBinding Padding}"
+                                          Margin="0"
                                           Padding="0"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
@@ -1566,6 +1590,12 @@
                                           VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
                                           Background="Transparent" />
                         </Border>
+                        <Border x:Name="StateOverlay"
+                                Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                CornerRadius="6"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True" />
                         <Border x:Name="FocusBar"
                                 Height="2"
                                 VerticalAlignment="Bottom"
@@ -1582,8 +1612,9 @@
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsMouseOver" Value="True" />
                                 <Condition Property="IsReadOnly" Value="False" />
+                                <Condition Property="IsEnabled" Value="True" />
                             </MultiTrigger.Conditions>
-                            <Setter TargetName="OuterBorder" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
                         </MultiTrigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
@@ -1603,6 +1634,8 @@
         </Setter>
         <Style.Triggers>
             <Trigger Property="AcceptsReturn" Value="True">
+                <Setter Property="Height" Value="NaN" />
+                <Setter Property="Padding" Value="6,4" />
                 <Setter Property="VerticalContentAlignment" Value="Top" />
             </Trigger>
             <Trigger Property="IsReadOnly" Value="True">
@@ -1624,10 +1657,11 @@
         <Setter Property="Padding" Value="0" />
         <Setter Property="Focusable" Value="False" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="UseLayoutRounding" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContentControl">
-                    <Grid theme:ThemeEffects.RoundedClip="6" SnapsToDevicePixels="True">
+                    <Grid theme:ThemeEffects.RoundedClip="6" SnapsToDevicePixels="True" UseLayoutRounding="True">
                         <Border x:Name="OuterBorder"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
@@ -1638,6 +1672,12 @@
                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                         </Border>
+                        <Border x:Name="StateOverlay"
+                                Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                CornerRadius="6"
+                                Opacity="0"
+                                IsHitTestVisible="False"
+                                SnapsToDevicePixels="True" />
                         <Border x:Name="FocusBar"
                                 Height="2"
                                 VerticalAlignment="Bottom"
@@ -1647,9 +1687,13 @@
                                 Background="{DynamicResource Theme_FocusAccentLineBrush}" />
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="OuterBorder" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
-                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsEnabled" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+                        </MultiTrigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="OuterBorder" Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
                             <Setter TargetName="FocusBar" Property="Visibility" Value="Visible" />
@@ -1672,6 +1716,7 @@
         <Setter Property="CaretBrush" Value="{DynamicResource Theme_TextPrimaryBrush}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="MinHeight" Value="0" />
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="Padding" Value="0" />
@@ -1720,7 +1765,7 @@
         <Setter Property="Height" Value="26" />
         <Setter Property="MinHeight" Value="26" />
         <Setter Property="Padding" Value="8,0" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -1737,7 +1782,7 @@
         <Setter Property="Height" Value="26" />
         <Setter Property="MinHeight" Value="26" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{DynamicResource Theme_FontSize}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -1758,10 +1803,17 @@
                                       IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border x:Name="Chrome"
-                                            Background="Transparent"
-                                            CornerRadius="5,0,0,5"
-                                            SnapsToDevicePixels="True">
+                                    <Grid SnapsToDevicePixels="True">
+                                        <Border x:Name="Chrome"
+                                                Background="Transparent"
+                                                CornerRadius="5,0,0,5"
+                                                SnapsToDevicePixels="True" />
+                                        <Border x:Name="StateOverlay"
+                                                Background="{DynamicResource Theme_GridRowHoverBrush}"
+                                                CornerRadius="5,0,0,5"
+                                                Opacity="0"
+                                                IsHitTestVisible="False"
+                                                SnapsToDevicePixels="True" />
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
@@ -1779,11 +1831,15 @@
                                                   StrokeEndLineCap="Round"
                                                   StrokeLineJoin="Round" />
                                         </Grid>
-                                    </Border>
+                                    </Grid>
                                     <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Chrome" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
-                                        </Trigger>
+                                        <MultiTrigger>
+                                            <MultiTrigger.Conditions>
+                                                <Condition Property="IsMouseOver" Value="True" />
+                                                <Condition Property="IsEnabled" Value="True" />
+                                            </MultiTrigger.Conditions>
+                                            <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+                                        </MultiTrigger>
                                         <Trigger Property="IsEnabled" Value="False">
                                             <Setter TargetName="Chrome" Property="Opacity" Value="0.52" />
                                         </Trigger>
@@ -1822,10 +1878,19 @@
                                         BorderBrush="{DynamicResource Theme_CardBorderBrush}"
                                         BorderThickness="1"
                                         CornerRadius="6"
-                                        Padding="4">
+                                        SnapsToDevicePixels="True">
                                     <Border.Effect>
                                         <DropShadowEffect BlurRadius="14" ShadowDepth="3" Direction="270" Opacity="0.16" Color="#000000" />
                                     </Border.Effect>
+                                </Border>
+                                <Border MinWidth="64"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                        Background="Transparent"
+                                        BorderBrush="Transparent"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="4"
+                                        SnapsToDevicePixels="True">
                                     <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"
                                                   SnapsToDevicePixels="True"
                                                   HorizontalScrollBarVisibility="Hidden"
@@ -1910,46 +1975,6 @@
         </Setter>
     </Style>
 
-    <Style x:Key="Theme_DialogCardStyle" TargetType="GroupBox">
-        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Theme_CardBorderBrush}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="12,10" />
-        <Setter Property="Margin" Value="0" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="GroupBox">
-                    <Border Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="8"
-                            Padding="{TemplateBinding Padding}"
-                            SnapsToDevicePixels="True">
-                        <DockPanel>
-                            <ContentPresenter x:Name="HeaderHost"
-                                              DockPanel.Dock="Top"
-                                              ContentSource="Header"
-                                              Margin="0,0,0,8"
-                                              TextElement.FontSize="13"
-                                              TextElement.FontWeight="SemiBold"
-                                              TextElement.Foreground="{DynamicResource Theme_TextPrimaryBrush}" />
-                            <ContentPresenter />
-                        </DockPanel>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="HasHeader" Value="False">
-                            <Setter TargetName="HeaderHost" Property="Visibility" Value="Collapsed" />
-                        </Trigger>
-                        <Trigger Property="Header" Value="{x:Null}">
-                            <Setter TargetName="HeaderHost" Property="Visibility" Value="Collapsed" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
     <!-- Clean Thin Line Splitter (no grip pill) -->
     <Style x:Key="Theme_GridSplitterStyle" TargetType="GridSplitter">
         <Setter Property="Background" Value="Transparent" />
@@ -2000,6 +2025,7 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="2" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Hidden" />
         <Setter Property="theme:ThemeEffects.SmartWheelScrolling" Value="True" />
         <Setter Property="Template">
@@ -2038,119 +2064,6 @@
 
     <Style TargetType="TabItem" BasedOn="{StaticResource {x:Type TabItem}}">
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-    </Style>
-
-    <!-- Settings Left Navigation Rail TabControl & TabItem (no wrapping or row jumping in any language) -->
-    <Style x:Key="Theme_SettingsTabControlStyle" TargetType="TabControl">
-        <Setter Property="TabStripPlacement" Value="Left" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="VerticalContentAlignment" Value="Stretch" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Setter Property="UseLayoutRounding" Value="True" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="TabControl">
-                    <Grid SnapsToDevicePixels="True" UseLayoutRounding="True">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" MinWidth="168" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.Column="0"
-                                Margin="0,0,10,0"
-                                Padding="4"
-                                Background="{DynamicResource Theme_SurfaceSubtleBrush}"
-                                BorderBrush="{DynamicResource Theme_CardBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                SnapsToDevicePixels="True">
-                            <ScrollViewer Focusable="False"
-                                          VerticalScrollBarVisibility="Auto"
-                                          HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel IsItemsHost="True"
-                                            Orientation="Vertical"
-                                            KeyboardNavigation.TabNavigation="Local" />
-                            </ScrollViewer>
-                        </Border>
-                        <Border Grid.Column="1"
-                                Padding="0"
-                                Background="{DynamicResource Theme_SurfaceCardBrush}"
-                                BorderBrush="{DynamicResource Theme_CardBorderBrush}"
-                                BorderThickness="1"
-                                CornerRadius="10"
-                                SnapsToDevicePixels="True">
-                            <ContentPresenter x:Name="PART_SelectedContentHost"
-                                              ContentSource="SelectedContent"
-                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
-                                              SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
-                        </Border>
-                    </Grid>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- Settings Left Rail TabItem with Fluent Vector Icon + 3px Left Accent Pill -->
-    <Style x:Key="Theme_SettingsTabItemStyle" TargetType="TabItem">
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="HeaderTemplate" Value="{DynamicResource Theme_TabIconHeaderTemplate}" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{DynamicResource Theme_TextSecondaryBrush}" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Height" Value="32" />
-        <Setter Property="Margin" Value="0,0,0,3" />
-        <Setter Property="Padding" Value="13,0,12,0" />
-        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-        <Setter Property="VerticalContentAlignment" Value="Stretch" />
-        <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
-        <Setter Property="SnapsToDevicePixels" Value="True" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="TabItem">
-                    <Border x:Name="ItemRoot"
-                            Cursor="Hand"
-                            Background="{TemplateBinding Background}"
-                            CornerRadius="4"
-                            SnapsToDevicePixels="True">
-                        <Grid>
-                            <Border x:Name="ActivePill"
-                                    Width="3"
-                                    Height="16"
-                                    CornerRadius="1.5"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    Margin="4,0,0,0"
-                                    Visibility="Collapsed"
-                                    Background="{DynamicResource Theme_SelectedAccentPillBrush}" />
-                            <ContentPresenter x:Name="ContentSite"
-                                              ContentSource="Header"
-                                              ContentTemplate="{TemplateBinding HeaderTemplate}"
-                                              Margin="{TemplateBinding Padding}"
-                                              HorizontalAlignment="Left"
-                                              VerticalAlignment="Center"
-                                              RecognizesAccessKey="True" />
-                        </Grid>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="ItemRoot" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="ItemRoot" Property="Background" Value="{DynamicResource Theme_TabSelectedBgBrush}" />
-                            <Setter TargetName="ActivePill" Property="Visibility" Value="Visible" />
-                            <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Foreground" Value="{DynamicResource Theme_TextMutedBrush}" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
     </Style>
 
     <!-- Slim Transparent StatusBar for IdeviceIndex -->
@@ -2273,6 +2186,13 @@
                             IsHitTestVisible="False"
                             Visibility="Hidden"
                             Background="{DynamicResource Theme_SelectedAccentPillBrush}" />
+                    <Border x:Name="StateOverlay"
+                            Background="{DynamicResource Theme_GridRowHoverBrush}"
+                            CornerRadius="5"
+                            Panel.ZIndex="0"
+                            Opacity="0"
+                            IsHitTestVisible="False"
+                            SnapsToDevicePixels="True" />
                     <Border Margin="2,0,8,0" VerticalAlignment="Stretch" Panel.ZIndex="1">
                         <ContentPresenter ContentSource="Header"
                                           HorizontalAlignment="Stretch"
@@ -2282,14 +2202,18 @@
             </Border>
         </Grid>
         <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="TabCard" Property="Background" Value="{DynamicResource Theme_ToolbarControlHoverBrush}" />
-            </Trigger>
             <Trigger Property="IsSelected" Value="True">
                 <Setter TargetName="TabCard" Property="Background" Value="{DynamicResource Theme_TabSelectedBgBrush}" />
                 <Setter TargetName="TabCard" Property="BorderBrush" Value="{DynamicResource Theme_BorderBrush}" />
                 <Setter TargetName="ActiveAccentPill" Property="Visibility" Value="Visible" />
             </Trigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True" />
+                    <Condition Property="IsEnabled" Value="True" />
+                </MultiTrigger.Conditions>
+                <Setter TargetName="StateOverlay" Property="Opacity" Value="1" />
+            </MultiTrigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
@@ -2344,6 +2268,7 @@
                         CornerRadius="2"
                         BorderBrush="{DynamicResource Theme_SelectedAccentPillBrush}"
                         BorderThickness="1"
+                        Opacity="0.6"
                         Visibility="Collapsed"
                         IsHitTestVisible="False"
                         SnapsToDevicePixels="True" />
@@ -2365,7 +2290,7 @@
         </Border>
         <ControlTemplate.Triggers>
             <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="SelectionPill" Property="Visibility" Value="Visible" />
+                <Setter TargetName="SelectionBorder" Property="Visibility" Value="Visible" />
             </Trigger>
             <DataTrigger Binding="{Binding HasQueueProgress, FallbackValue=False}" Value="True">
                 <Setter TargetName="ProgressTrack" Property="Visibility" Value="Visible" />
@@ -2398,13 +2323,6 @@
                     <StopStoryboard BeginStoryboardName="QueuePulseStoryboard" />
                 </MultiDataTrigger.ExitActions>
             </MultiDataTrigger>
-            <MultiDataTrigger>
-                <MultiDataTrigger.Conditions>
-                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True" />
-                    <Condition Binding="{Binding HasQueueProgress, FallbackValue=False}" Value="True" />
-                </MultiDataTrigger.Conditions>
-                <Setter TargetName="SelectionBorder" Property="Visibility" Value="Visible" />
-            </MultiDataTrigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
@@ -2420,5 +2338,93 @@
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Template" Value="{DynamicResource Theme_QueueItemTemplate}" />
     </Style>
+
+    <!-- Shared 7px grouped DataGrid row header (binds RowIndicator: None/Dot/BarTop/BarMiddle/BarBottom/BarSingle) -->
+    <Style x:Key="Theme_GroupedRowHeaderStyle" TargetType="DataGridRowHeader">
+        <Setter Property="Width" Value="7" />
+        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="DataGridRowHeader">
+                    <Grid Width="7" Background="{TemplateBinding Background}" SnapsToDevicePixels="True" UseLayoutRounding="True">
+                        <Border x:Name="ExpandedBar"
+                                Width="3"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Stretch"
+                                CornerRadius="0"
+                                Margin="0"
+                                Background="{DynamicResource Theme_SelectedAccentPillBrush}"
+                                Visibility="Collapsed"
+                                SnapsToDevicePixels="True" />
+                        <Ellipse x:Name="CollapsedDot"
+                                 Width="4"
+                                 Height="4"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 Fill="{DynamicResource Theme_SelectedAccentPillBrush}"
+                                 Visibility="Collapsed" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding RowIndicator}" Value="Dot">
+                            <Setter TargetName="CollapsedDot" Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding RowIndicator}" Value="BarTop">
+                            <Setter TargetName="ExpandedBar" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="ExpandedBar" Property="CornerRadius" Value="1.5,1.5,0,0" />
+                            <Setter TargetName="ExpandedBar" Property="Margin" Value="0,2,0,0" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding RowIndicator}" Value="BarMiddle">
+                            <Setter TargetName="ExpandedBar" Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding RowIndicator}" Value="BarBottom">
+                            <Setter TargetName="ExpandedBar" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="ExpandedBar" Property="CornerRadius" Value="0,0,1.5,1.5" />
+                            <Setter TargetName="ExpandedBar" Property="Margin" Value="0,0,0,2" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding RowIndicator}" Value="BarSingle">
+                            <Setter TargetName="ExpandedBar" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="ExpandedBar" Property="CornerRadius" Value="1.5" />
+                            <Setter TargetName="ExpandedBar" Property="Margin" Value="0,2,0,2" />
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Shared 7px blank row header spacer for non-grouped DataGrids -->
+    <Style x:Key="Theme_BlankRowHeaderStyle" TargetType="DataGridRowHeader">
+        <Setter Property="Width" Value="7" />
+        <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="DataGridRowHeader">
+                    <Border Width="7" Background="{TemplateBinding Background}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <DataTemplate x:Key="Theme_SortableCheckListItemTemplate">
+        <DockPanel>
+            <CheckBox DockPanel.Dock="Left"
+                      IsChecked="{Binding Visible, Mode=TwoWay}"
+                      VerticalAlignment="Center"
+                      Margin="0,0,6,0" />
+            <TextBlock Text="{Binding Name}"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" />
+        </DockPanel>
+    </DataTemplate>
 
 </ResourceDictionary>

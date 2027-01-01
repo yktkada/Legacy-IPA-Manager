@@ -29,7 +29,9 @@ public sealed class IdeviceIndexDownloadUnitTests
             """);
 
         Assert.False(IndexerSettings.LoadAllowOutsideProgramDirWrite(settingsPath));
-        IndexerSettings.SaveAllowOutsideProgramDirWrite(true, settingsPath);
+        var allowDraft = IndexerSettings.LoadDraft(settingsPath, ws.Root);
+        allowDraft.AllowOutsideProgramDirWrite = true;
+        allowDraft.Save(settingsPath, ws.Root);
         Assert.True(IndexerSettings.LoadAllowOutsideProgramDirWrite(settingsPath));
 
         var customDir = ws.Full("custom-lib");
@@ -64,7 +66,9 @@ public sealed class IdeviceIndexDownloadUnitTests
             MaxFileSizeMB = 512,
         };
 
-        IndexerSettings.SaveDownloadSettings(custom, settingsPath, ws.Root);
+        var customDraft = IndexerSettings.LoadDraft(settingsPath, ws.Root);
+        customDraft.Download = custom;
+        customDraft.Save(settingsPath, ws.Root);
         var loaded = IndexerSettings.LoadDownloadSettings(settingsPath, ws.Root);
 
         Assert.Equal(Path.GetFullPath(customDir), loaded.Dir);
@@ -187,7 +191,9 @@ public sealed class IdeviceIndexDownloadUnitTests
         Assert.Equal(Path.Combine(progDir, "data", "aria2.session"), fallbackSess);
 
         // Flip switch on -> boundary immediately opens without caching!
-        IndexerSettings.SaveAllowOutsideProgramDirWrite(true, settingsPath);
+        var allowDraft2 = IndexerSettings.LoadDraft(settingsPath, progDir);
+        allowDraft2.AllowOutsideProgramDirWrite = true;
+        allowDraft2.Save(settingsPath, progDir);
         Assert.True(DownloadPathPolicy.ValidateWriteDirectory(outsideDir, progDir, settingsPath).Ok);
         var targetSess = DownloadPathPolicy.ResolveSessionFilePath(targetSessionSettings, progDir, settingsPath);
         Assert.Equal(Path.Combine(outsideDir, ".aria2", "aria2.session"), targetSess);
@@ -317,7 +323,9 @@ public sealed class IdeviceIndexDownloadUnitTests
         var progDir = ws.Full("app");
         var settingsPath = Path.Combine(progDir, "data", "indexer.json");
         Directory.CreateDirectory(Path.Combine(progDir, "library"));
-        IndexerSettings.SaveAllowOutsideProgramDirWrite(true, settingsPath);
+        var allowDraft = IndexerSettings.LoadDraft(settingsPath, progDir);
+        allowDraft.AllowOutsideProgramDirWrite = true;
+        allowDraft.Save(settingsPath, progDir);
 
         // Even with AllowOutsideProgramDirWrite=true, system temp and profile config roots remain forbidden (P2-23)
         Assert.False(DownloadPathPolicy.ValidateWriteDirectory(Path.GetTempPath(), progDir, settingsPath).Ok);
@@ -345,16 +353,7 @@ public sealed class IdeviceIndexDownloadUnitTests
         Directory.CreateDirectory(targetDir);
         try
         {
-            var psi = new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junctionDir}\" \"{targetDir}\"")
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-            using var proc = Process.Start(psi)!;
-            proc.WaitForExit(5000);
-            Assert.Equal(0, proc.ExitCode);
+            TestBoundaryHelpers.CreateJunction(junctionDir, targetDir);
             Assert.True(Directory.Exists(junctionDir));
 
             var directCheck = DownloadPathPolicy.ValidateWriteDirectory(junctionDir, progDir, settingsPath);

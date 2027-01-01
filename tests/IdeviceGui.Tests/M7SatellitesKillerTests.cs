@@ -195,6 +195,7 @@ public sealed class M7ShshKillerTests
             SynchronizationContext.SetSynchronizationContext(wfCtx);
             try
             {
+                using var _shshCulture = TestGlobalStateHelpers.CaptureShshCultureState();
                 SHSHCheckerWin.Strings.ApplyLanguage("en");
                 using var form = new MainForm();
                 form.SetUploadFilesForTest([("fake.shsh", testInfo)]);
@@ -290,6 +291,7 @@ public sealed class M7ShshKillerTests
             SynchronizationContext.SetSynchronizationContext(wfCtx);
             try
             {
+                using var _shshCulture = TestGlobalStateHelpers.CaptureShshCultureState();
                 SHSHCheckerWin.Strings.ApplyLanguage("en");
                 // 1. i4 query closes mid-await
                 using (var form = new MainForm(opts))
@@ -369,8 +371,10 @@ public sealed class M7IdeviceWebKillerTests
     public async Task K13_RequirePinForRead_SuppressesAnonymousManifestLinks_AndUsesRequestHostInOta()
     {
         var previousCulture = global::IdeviceWeb.Resources.Strings.Culture;
-        global::IdeviceWeb.Resources.Strings.Culture = CultureInfo.GetCultureInfo("en");
-        using var ws = new TestWorkspace("m7-k13");
+        try
+        {
+            global::IdeviceWeb.Resources.Strings.Culture = CultureInfo.GetCultureInfo("en");
+            using var ws = new TestWorkspace("m7-k13");
         var certsDir = ws.Full("certs");
         var iconsDir = Directory.CreateDirectory(ws.Full("icons")).FullName;
         var dbPath = ws.Full("library.db");
@@ -536,9 +540,13 @@ public sealed class M7IdeviceWebKillerTests
         }
         finally
         {
-            global::IdeviceWeb.Resources.Strings.Culture = previousCulture;
             await host.StopAsync();
             SqliteConnection.ClearAllPools();
+        }
+        }
+        finally
+        {
+            global::IdeviceWeb.Resources.Strings.Culture = previousCulture;
         }
     }
 }

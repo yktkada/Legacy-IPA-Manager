@@ -953,6 +953,7 @@ public sealed class LimCliTests
             DataDirectory = h.DataDir,
             ToolkitDirectory = h.ToolkitDir, // 空目录，无 ideviceinstaller.exe
         };
+        using var _globalState = TestGlobalStateHelpers.CaptureLimCliGlobalState();
         var runCode = await LimCliApp.RunAsync(
             new[] { "lib", "roots", "list", "--json", "--lang", "en" },
             host,

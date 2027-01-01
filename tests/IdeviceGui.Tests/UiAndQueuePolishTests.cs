@@ -42,8 +42,10 @@ public sealed class UiAndQueuePolishTests
         var queue = new QueueService(cli, afc, readback, events, logs);
         queue.SetDeviceIdentity(udid, "iPad3,1", "6.1.3", "TestPad");
 
-        var fakeIpa = Path.Combine(Path.GetTempPath(), $"idg-timeout-{Guid.NewGuid():N}.ipa");
+        using var ws = new TestWorkspace("ui-polish-timeout");
+        var fakeIpa = ws.Full("timeout.ipa");
         File.WriteAllBytes(fakeIpa, [1, 2, 3, 4]);
+        QueueService? queue2 = null;
         try
         {
             // Case 1: Fresh install timed out (>1.5 GiB -> 600s), readback finds app -> Done.
@@ -63,6 +65,9 @@ public sealed class UiAndQueuePolishTests
             Assert.Equal(QueueStatus.Done, finished.Status);
             Assert.Equal(TimeSpan.FromSeconds(600), cli.LastIdleTimeout);
 
+            // Stop Case 1 pump before clearing shared installedAfterTimeout list.
+            await queue.ShutdownAsync(TimeSpan.FromSeconds(10));
+
             // Case 2: Fresh install timed out (700 MiB -> 300s), readback does NOT find app -> Failed with 300s note.
             installedAfterTimeout.Clear();
             var doneTcs2 = new TaskCompletionSource<JobStatusEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -71,7 +76,7 @@ public sealed class UiAndQueuePolishTests
                 if (ev is JobStatusEvent st && st.Status.IsFinished())
                     doneTcs2.TrySetResult(st);
             });
-            var queue2 = new QueueService(cli, afc, readback, events2, logs);
+            queue2 = new QueueService(cli, afc, readback, events2, logs);
             queue2.SetDeviceIdentity(udid, "iPad3,1", "6.1.3", "TestPad");
             queue2.Enqueue(
                 udid,
@@ -92,7 +97,9 @@ public sealed class UiAndQueuePolishTests
         }
         finally
         {
-            try { File.Delete(fakeIpa); } catch { }
+            await queue.ShutdownAsync(TimeSpan.FromSeconds(10));
+            if (queue2 is not null)
+                await queue2.ShutdownAsync(TimeSpan.FromSeconds(10));
         }
     }
 
@@ -192,13 +199,16 @@ public sealed class UiAndQueuePolishTests
         var afc = new StubAfcHelper();
         var readback = new ReadbackService(new FakeReadbackCli(() => apps));
         var logs = new SyncProgress<LogLine>(_ => { });
-        var fakeIpa = Path.Combine(Path.GetTempPath(), $"idg-timeout-unk-{Guid.NewGuid():N}.ipa");
+        using var ws = new TestWorkspace("ui-polish-timeout-unk");
+        var fakeIpa = ws.Full("timeout-unk.ipa");
         File.WriteAllBytes(fakeIpa, [1, 2, 3, 4]);
+        QueueService? q1 = null;
+        QueueService? q2 = null;
         try
         {
             // Case 1: hadInstalledBefore = null, device has old 1.0.0, package is 2.0.1 -> Failed!
             var tcs1 = new TaskCompletionSource<JobStatusEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var q1 = new QueueService(cli, afc, readback, new SyncProgress<QueueEvent>(ev =>
+            q1 = new QueueService(cli, afc, readback, new SyncProgress<QueueEvent>(ev =>
             {
                 if (ev is JobStatusEvent st && st.Status.IsFinished()) tcs1.TrySetResult(st);
             }), logs);
@@ -209,11 +219,14 @@ public sealed class UiAndQueuePolishTests
             var r1 = await tcs1.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
             Assert.Equal(QueueStatus.Failed, r1.Status);
 
+            // Stop Case 1 pump before modifying shared apps list and launching q2.
+            await q1.ShutdownAsync(TimeSpan.FromSeconds(10));
+
             // Case 2: hadInstalledBefore = null, device has matching 2.0.1 -> Done and log contains version note!
             apps[0] = new InstalledApp("com.example.upgrade", "2.0.1", true, "UpgradeApp");
             var loggedLines = new List<string>();
             var tcs2 = new TaskCompletionSource<JobStatusEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var q2 = new QueueService(cli, afc, readback, new SyncProgress<QueueEvent>(ev =>
+            q2 = new QueueService(cli, afc, readback, new SyncProgress<QueueEvent>(ev =>
             {
                 if (ev is JobStatusEvent st && st.Status.IsFinished()) tcs2.TrySetResult(st);
             }), new SyncProgress<LogLine>(line => { lock (loggedLines) loggedLines.Add(line.Text); }));
@@ -227,7 +240,10 @@ public sealed class UiAndQueuePolishTests
         }
         finally
         {
-            try { File.Delete(fakeIpa); } catch { }
+            if (q1 is not null)
+                await q1.ShutdownAsync(TimeSpan.FromSeconds(10));
+            if (q2 is not null)
+                await q2.ShutdownAsync(TimeSpan.FromSeconds(10));
         }
     }
 
@@ -678,25 +694,18 @@ public sealed class UiAndQueuePolishTests
         cloned.ResetGroup(IdeviceGui.ViewModels.SettingsGroup.Icons);
         Assert.True(cloned.HighPerformanceScrolling);
 
-        var tempDir = Path.Combine(Path.GetTempPath(), $"idg-idx-pref-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
+        using var ws = new TestWorkspace("ui-polish-idx-pref");
+        var tempDir = ws.Root;
         var settingsPath = Path.Combine(tempDir, "indexer.json");
-        try
-        {
-            Assert.True(IdeviceIndex.IndexerSettings.LoadStartupSnapshot(settingsPath, tempDir).HighPerformanceScrolling);
-            Assert.False(IdeviceIndex.IndexerSettings.LoadSuppressLowIntegrityWarning(settingsPath));
+        Assert.True(IdeviceIndex.IndexerSettings.LoadStartupSnapshot(settingsPath, tempDir).HighPerformanceScrolling);
+        Assert.False(IdeviceIndex.IndexerSettings.LoadSuppressLowIntegrityWarning(settingsPath));
 
-            var idxDraft = IdeviceIndex.IndexerSettings.LoadDraft(settingsPath, tempDir);
-            idxDraft.HighPerformanceScrolling = false;
-            idxDraft.SuppressLowIntegrityWarning = true;
-            idxDraft.Save(settingsPath, tempDir);
-            Assert.False(IdeviceIndex.IndexerSettings.LoadStartupSnapshot(settingsPath, tempDir).HighPerformanceScrolling);
-            Assert.True(IdeviceIndex.IndexerSettings.LoadSuppressLowIntegrityWarning(settingsPath));
-        }
-        finally
-        {
-            try { Directory.Delete(tempDir, recursive: true); } catch { }
-        }
+        var idxDraft = IdeviceIndex.IndexerSettings.LoadDraft(settingsPath, tempDir);
+        idxDraft.HighPerformanceScrolling = false;
+        idxDraft.SuppressLowIntegrityWarning = true;
+        idxDraft.Save(settingsPath, tempDir);
+        Assert.False(IdeviceIndex.IndexerSettings.LoadStartupSnapshot(settingsPath, tempDir).HighPerformanceScrolling);
+        Assert.True(IdeviceIndex.IndexerSettings.LoadSuppressLowIntegrityWarning(settingsPath));
     }
 
     [Fact]

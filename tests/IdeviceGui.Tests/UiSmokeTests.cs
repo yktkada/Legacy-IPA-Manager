@@ -689,7 +689,7 @@ public sealed class UiSmokeTests
                 var okPeer = new System.Windows.Automation.Peers.ButtonAutomationPeer(settingsWindow.OkButton);
                 ((System.Windows.Automation.Provider.IInvokeProvider)okPeer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)).Invoke();
 
-                for (var i = 0; i < 100 && !closed; i++)
+                for (var i = 0; i < 600 && !closed; i++)
                     await Task.Delay(25, ct);
 
                 Assert.True(closed, "Clicking OK in SettingsWindow must complete ApplyAllAsync and close the window without OnClosing blocking it.");
@@ -762,7 +762,7 @@ public sealed class UiSmokeTests
                 var applyPeer = new System.Windows.Automation.Peers.ButtonAutomationPeer(settingsWindow.ApplyButton);
                 ((System.Windows.Automation.Provider.IInvokeProvider)applyPeer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)).Invoke();
 
-                for (var i = 0; i < 100 && settingsWindow.ApplyStatusText.Visibility != Visibility.Visible; i++)
+                for (var i = 0; i < 600 && settingsWindow.ApplyStatusText.Visibility != Visibility.Visible; i++)
                     await Task.Delay(25, ct);
 
                 Assert.Equal(Visibility.Visible, settingsWindow.ApplyStatusText.Visibility);
@@ -803,7 +803,8 @@ public sealed class UiSmokeTests
                 // 点取消关闭：应保留已应用的设置 A，仅回滚未应用的设置 B
                 var cancelPeer = new System.Windows.Automation.Peers.ButtonAutomationPeer(settingsWindow.CancelButton);
                 ((System.Windows.Automation.Provider.IInvokeProvider)cancelPeer.GetPattern(System.Windows.Automation.Peers.PatternInterface.Invoke)).Invoke();
-                await Task.Delay(50, ct);
+                for (var i = 0; i < 200 && settingsWindow.IsVisible; i++)
+                    await Task.Delay(25, ct);
 
                 Assert.False(settingsWindow.IsVisible);
                 Assert.Equal(38, vm.LibraryRowHeight);
@@ -983,7 +984,7 @@ public sealed class UiSmokeTests
     {
         window.Close();
 
-        for (var i = 0; i < 100; i++)
+        for (var i = 0; i < 500; i++)
         {
             if (vm.AllLogLines.Any(line => string.Equals(line.Text, "程序退出", StringComparison.Ordinal)))
                 break;
@@ -1124,6 +1125,7 @@ public sealed class UiSmokeTests
 
     private sealed class DataBindingErrorScope : TraceListener, IDisposable
     {
+        private readonly object _gate = new();
         private readonly SourceLevels _previousLevel;
         private readonly List<string> _errors = new();
         private readonly StringBuilder _currentLine = new();
@@ -1139,15 +1141,22 @@ public sealed class UiSmokeTests
 
         public override void Write(string? message)
         {
-            if (message is not null) _currentLine.Append(message);
+            if (message is null) return;
+            lock (_gate)
+            {
+                _currentLine.Append(message);
+            }
         }
 
         public override void WriteLine(string? message)
         {
-            if (message is not null) _currentLine.Append(message);
-            var text = _currentLine.ToString().Trim();
-            _currentLine.Clear();
-            if (text.Length > 0) _errors.Add(text);
+            lock (_gate)
+            {
+                if (message is not null) _currentLine.Append(message);
+                var text = _currentLine.ToString().Trim();
+                _currentLine.Clear();
+                if (text.Length > 0) _errors.Add(text);
+            }
         }
 
         public override void Fail(string? message) => WriteLine(message);
@@ -1157,15 +1166,21 @@ public sealed class UiSmokeTests
 
         public void AssertNoErrors(string context)
         {
-            if (_currentLine.Length > 0)
+            string[] snapshot;
+            lock (_gate)
             {
-                _errors.Add(_currentLine.ToString().Trim());
-                _currentLine.Clear();
+                if (_currentLine.Length > 0)
+                {
+                    _errors.Add(_currentLine.ToString().Trim());
+                    _currentLine.Clear();
+                }
+
+                snapshot = _errors.ToArray();
             }
 
             Assert.True(
-                _errors.Count == 0,
-                $"WPF DataBinding errors detected in {context}:{Environment.NewLine}{string.Join(Environment.NewLine, _errors)}");
+                snapshot.Length == 0,
+                $"WPF DataBinding errors detected in {context}:{Environment.NewLine}{string.Join(Environment.NewLine, snapshot)}");
         }
 
         protected override void Dispose(bool disposing)

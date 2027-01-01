@@ -160,29 +160,36 @@ public sealed class IndexImporterTests
             Assert.DoesNotContain("ix_descriptions_lang", idxNames);
         }
 
-        var db = new IndexDatabase(dbFromGz);
-        var a2 = db.GetById("com.alpha@2.0")!;
-        Assert.Equal("", a2.IconPath); // stripped "../escape/bad.png"
-        Assert.Equal("icons/ab/cd.jpg", db.GetById("com.alpha@10.0")!.IconPath);
-        var a2Sources = db.GetSources("com.alpha@2.0");
-        Assert.Single(a2Sources);
-        Assert.Equal("https://example.invalid/alpha.ipa", a2Sources[0].Url);
-        Assert.Equal(2, db.GetDescriptions("com.alpha@2.0").Count);
+        try
+        {
+            var db = new IndexDatabase(dbFromGz);
+            var a2 = db.GetById("com.alpha@2.0")!;
+            Assert.Equal("", a2.IconPath); // stripped "../escape/bad.png"
+            Assert.Equal("icons/ab/cd.jpg", db.GetById("com.alpha@10.0")!.IconPath);
+            var a2Sources = db.GetSources("com.alpha@2.0");
+            Assert.Single(a2Sources);
+            Assert.Equal("https://example.invalid/alpha.ipa", a2Sources[0].Url);
+            Assert.Equal(2, db.GetDescriptions("com.alpha@2.0").Count);
 
-        // Group version range uses natural semantic order ("2.0 – 10.0", NOT "10.0 – 2.0")
-        var grouped = db.SearchGrouped(new IndexQuery("", 0, 0, IndexSort.Title, false), 50);
-        var grp = Assert.Single(grouped);
-        Assert.True(grp.IsGroup);
-        Assert.True(grp.IsGroupEnd);
-        Assert.Equal("2.0 \u2013 10.0", grp.RangeVersionText);
+            // Group version range uses natural semantic order ("2.0 – 10.0", NOT "10.0 – 2.0")
+            var grouped = db.SearchGrouped(new IndexQuery("", 0, 0, IndexSort.Title, false), 50);
+            var grp = Assert.Single(grouped);
+            Assert.True(grp.IsGroup);
+            Assert.True(grp.IsGroupEnd);
+            Assert.Equal("2.0 \u2013 10.0", grp.RangeVersionText);
 
-        // 2. .json array full rebuild
-        var jsonArrPath = ws.Full("entries.json");
-        File.WriteAllText(jsonArrPath, JsonSerializer.Serialize(entries));
-        var dbFromJson = ws.Full("from-json.db");
-        var resJson = await IndexImporter.ImportJsonAsync(
-            jsonArrPath, dbFromJson, new IndexImportOptions(IndexImportMode.FullReplace), ct: TestContext.Current.CancellationToken);
-        Assert.Equal(2, resJson.TotalEntries);
+            // 2. .json array full rebuild
+            var jsonArrPath = ws.Full("entries.json");
+            File.WriteAllText(jsonArrPath, JsonSerializer.Serialize(entries));
+            var dbFromJson = ws.Full("from-json.db");
+            var resJson = await IndexImporter.ImportJsonAsync(
+                jsonArrPath, dbFromJson, new IndexImportOptions(IndexImportMode.FullReplace), ct: TestContext.Current.CancellationToken);
+            Assert.Equal(2, resJson.TotalEntries);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+        }
     }
 
     [Fact]
@@ -348,68 +355,75 @@ public sealed class IndexImporterTests
         // External DB remained byte-for-byte untouched
         Assert.Equal(originalExternalBytes, await File.ReadAllBytesAsync(externalDb, TestContext.Current.CancellationToken));
 
-        var db = new IndexDatabase(localDb);
-        Assert.Equal("Keep App Updated", db.GetById("com.keep@1.0")!.Title);
-        // MergeSources kept old URL + added new URL without duplicating old URL
-        Assert.Equal(2, db.GetSources("com.keep@1.0").Count);
-        Assert.Null(db.GetById("com.del@1.0"));
-        Assert.Empty(db.GetSources("com.del@1.0"));
-        Assert.Empty(db.GetDescriptions("com.del@1.0"));
-        Assert.NotNull(db.GetById("com.added@2.0"));
-
-        // Idempotent replay with VerifyBaseRevision: false works identically
-        var replay = await IndexImporter.ImportJsonAsync(
-            patchJson,
-            localDb,
-            new IndexImportOptions(IndexImportMode.Incremental, MergeSources: true, VerifyBaseRevision: false),
-            ct: TestContext.Current.CancellationToken);
-        Assert.Equal(2, replay.TotalEntries);
-
-        // Base revision mismatch is rejected without modifying DB
-        var wrongRevPatch = ws.Full("wrong-rev.json");
-        File.WriteAllText(wrongRevPatch, JsonSerializer.Serialize(new
+        try
         {
-            base_revision = "rev-999",
-            target_revision = "rev-1000",
-            operations = new object[] { new { op = "delete", id = "com.keep@1.0" } },
-        }));
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            IndexImporter.ImportJsonAsync(
-                wrongRevPatch,
+            var db = new IndexDatabase(localDb);
+            Assert.Equal("Keep App Updated", db.GetById("com.keep@1.0")!.Title);
+            // MergeSources kept old URL + added new URL without duplicating old URL
+            Assert.Equal(2, db.GetSources("com.keep@1.0").Count);
+            Assert.Null(db.GetById("com.del@1.0"));
+            Assert.Empty(db.GetSources("com.del@1.0"));
+            Assert.Empty(db.GetDescriptions("com.del@1.0"));
+            Assert.NotNull(db.GetById("com.added@2.0"));
+
+            // Idempotent replay with VerifyBaseRevision: false works identically
+            var replay = await IndexImporter.ImportJsonAsync(
+                patchJson,
                 localDb,
-                new IndexImportOptions(IndexImportMode.Incremental, VerifyBaseRevision: true),
-                ct: TestContext.Current.CancellationToken));
-        Assert.NotNull(db.GetById("com.keep@1.0"));
+                new IndexImportOptions(IndexImportMode.Incremental, MergeSources: true, VerifyBaseRevision: false),
+                ct: TestContext.Current.CancellationToken);
+            Assert.Equal(2, replay.TotalEntries);
 
-        // Bad row in middle of transaction rolls back earlier valid ops atomically
-        var brokenPatch = ws.Full("broken-patch.json");
-        File.WriteAllText(brokenPatch, JsonSerializer.Serialize(new
-        {
-            base_revision = "rev-2",
-            target_revision = "rev-3",
-            operations = new object[]
+            // Base revision mismatch is rejected without modifying DB
+            var wrongRevPatch = ws.Full("wrong-rev.json");
+            File.WriteAllText(wrongRevPatch, JsonSerializer.Serialize(new
             {
-                new
+                base_revision = "rev-999",
+                target_revision = "rev-1000",
+                operations = new object[] { new { op = "delete", id = "com.keep@1.0" } },
+            }));
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                IndexImporter.ImportJsonAsync(
+                    wrongRevPatch,
+                    localDb,
+                    new IndexImportOptions(IndexImportMode.Incremental, VerifyBaseRevision: true),
+                    ct: TestContext.Current.CancellationToken));
+            Assert.NotNull(db.GetById("com.keep@1.0"));
+
+            // Bad row in middle of transaction rolls back earlier valid ops atomically
+            var brokenPatch = ws.Full("broken-patch.json");
+            File.WriteAllText(brokenPatch, JsonSerializer.Serialize(new
+            {
+                base_revision = "rev-2",
+                target_revision = "rev-3",
+                operations = new object[]
                 {
-                    op = "upsert",
-                    id = "com.should.rollback@1.0",
-                    bundle_id = "com.should.rollback",
-                    title = "Must Rollback",
-                    version = "1.0",
+                    new
+                    {
+                        op = "upsert",
+                        id = "com.should.rollback@1.0",
+                        bundle_id = "com.should.rollback",
+                        title = "Must Rollback",
+                        version = "1.0",
+                    },
+                    new { op = "delete", id = "com.keep@1.0" },
+                    new { op = "upsert", id = "bad-missing-bundle", title = "Invalid" },
                 },
-                new { op = "delete", id = "com.keep@1.0" },
-                new { op = "upsert", id = "bad-missing-bundle", title = "Invalid" },
-            },
-        }));
-        await Assert.ThrowsAsync<InvalidDataException>(() =>
-            IndexImporter.ImportJsonAsync(
-                brokenPatch,
-                localDb,
-                new IndexImportOptions(IndexImportMode.Incremental, VerifyBaseRevision: true),
-                ct: TestContext.Current.CancellationToken));
-        Assert.Null(db.GetById("com.should.rollback@1.0"));
-        Assert.NotNull(db.GetById("com.keep@1.0"));
-        Assert.Equal("rev-2", db.GetMeta("revision"));
+            }));
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                IndexImporter.ImportJsonAsync(
+                    brokenPatch,
+                    localDb,
+                    new IndexImportOptions(IndexImportMode.Incremental, VerifyBaseRevision: true),
+                    ct: TestContext.Current.CancellationToken));
+            Assert.Null(db.GetById("com.should.rollback@1.0"));
+            Assert.NotNull(db.GetById("com.keep@1.0"));
+            Assert.Equal("rev-2", db.GetMeta("revision"));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+        }
     }
 
     [Fact]

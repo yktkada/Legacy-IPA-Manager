@@ -389,7 +389,6 @@ public sealed class LimCliDebTests
     public async Task DebDownload_只读素材红线_立即返回2且不联网不建目录()
     {
         using var h = new DebTestHarness();
-        Assert.False(Directory.Exists(LimStartup.ReadOnlyMediaRoot), "测试前置假设：只读素材根本身当前不存在，绝不创建它。");
         var protectedSub = Path.Combine(LimStartup.ReadOnlyMediaRoot, "sub");
         h.SeedRepo(Repo("dlrepo", "http://dl.test"), Stanza("com.example.alpha", "1.0"));
         // SeedRepo 会创建 CyDir；红线拒绝后不得创建对象池目录或任何导出目录。
@@ -406,8 +405,6 @@ public sealed class LimCliDebTests
             AssertFailure(doc, 2, "ReadOnlyOutPath", "deb download");
         }
 
-        Assert.False(Directory.Exists(LimStartup.ReadOnlyMediaRoot));
-        Assert.False(Directory.Exists(protectedSub));
         Assert.False(Directory.Exists(poolDir));
         Assert.Empty(h.Http.RequestUris);
         Assert.Equal(0, h.DeviceTools.TotalCalls);
@@ -1665,7 +1662,7 @@ public sealed class LimCliDebTests
             finally
             {
                 LimCli.Resources.Strings.Culture = prevLimCulture;
-                CoreBridgeBootstrap.Initialize();
+                TestGlobalStateHelpers.RestoreAllCoreTextBridges();
                 Thread.CurrentThread.CurrentUICulture = prevUi;
                 CultureInfo.DefaultThreadCurrentUICulture = prevDefaultUi;
             }

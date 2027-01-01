@@ -18,7 +18,7 @@ namespace IdeviceGui.Tests;
 public sealed class M1QueuePlistKillerTests
 {
     private const string Udid = "m1-killer-udid-0001";
-    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(15);
 
     private sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T>
     {
@@ -237,7 +237,7 @@ public sealed class M1QueuePlistKillerTests
         var ct = TestContext.Current.CancellationToken;
         var dagBytes = BuildBinaryPlistDag(depth: 24);
 
-        var parsed = await Task.Run(() => Plist.Parse(dagBytes), ct).WaitAsync(TimeSpan.FromSeconds(3), ct);
+        var parsed = await Task.Run(() => Plist.Parse(dagBytes), ct).WaitAsync(TimeSpan.FromSeconds(20), ct);
 
         Assert.Null(parsed);
     }

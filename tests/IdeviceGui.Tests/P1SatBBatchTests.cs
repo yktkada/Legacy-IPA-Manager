@@ -16,6 +16,7 @@ namespace IdeviceGui.Tests;
 /// Batch P1-SAT-B 回归测试：P1-05（RowBucket 紧凑桶 + Reload 后台构建）、
 /// P1-06（_rowIndexByRow 增量维护）、P1-07（LibraryReadStore COUNT 缓存 + 索引补齐 + 排序索引化）。
 /// </summary>
+[Collection("WpfUiSmoke")]
 public sealed class P1SatBBatchTests(ITestOutputHelper output)
 {
     // ── P1-05: RowBucket ─────────────────────────────────────────────────────
@@ -119,7 +120,7 @@ public sealed class P1SatBBatchTests(ITestOutputHelper output)
                 try
                 {
                     window.Show();
-                    PumpUntil(() => window.RowsForTests.Count == 2, TimeSpan.FromSeconds(5));
+                    PumpUntil(() => window.RowsForTests.Count == 2, TimeSpan.FromSeconds(20));
 
                     // 1) Reload：后台构建的两张表在 UI 赋值后即精确一致且不带脏标记
                     Assert.Equal(2, window.RowsForTests.Count);
@@ -130,7 +131,7 @@ public sealed class P1SatBBatchTests(ITestOutputHelper output)
                     // 2) 展开分组：InsertRange 后后缀下标与 _rowsById 同步增量更新
                     var groupRow = Assert.Single(window.RowsForTests, r => r.IsGroup);
                     var expandTask = window.ToggleGroupExpandAsync(groupRow);
-                    PumpUntil(() => expandTask.IsCompleted, TimeSpan.FromSeconds(5));
+                    PumpUntil(() => expandTask.IsCompleted, TimeSpan.FromSeconds(20));
                     expandTask.GetAwaiter().GetResult();
 
                     Assert.Equal(4, window.RowsForTests.Count);
@@ -142,7 +143,7 @@ public sealed class P1SatBBatchTests(ITestOutputHelper output)
                     var resolvedTask = window.ResolveSelectedRowsForEnqueueAsync(
                         new IndexDatabase(dbPath),
                         [groupRow.Id, "m1"]);
-                    PumpUntil(() => resolvedTask.IsCompleted, TimeSpan.FromSeconds(5));
+                    PumpUntil(() => resolvedTask.IsCompleted, TimeSpan.FromSeconds(20));
                     var resolved = resolvedTask.GetAwaiter().GetResult();
                     Assert.Equal(2, resolved.Count);
                     Assert.All(resolved, r => Assert.False(r.IsGroup));
@@ -150,7 +151,7 @@ public sealed class P1SatBBatchTests(ITestOutputHelper output)
                     // 3) 收起分组：RemoveRange 后删掉的行从 _rowsById/_rowIndexByRow 精确移除，
                     //    且单条桶降级回 Single，后缀行下标重新对齐
                     var collapseTask = window.ToggleGroupExpandAsync(groupRow);
-                    PumpUntil(() => collapseTask.IsCompleted, TimeSpan.FromSeconds(5));
+                    PumpUntil(() => collapseTask.IsCompleted, TimeSpan.FromSeconds(20));
                     collapseTask.GetAwaiter().GetResult();
 
                     Assert.Equal(2, window.RowsForTests.Count);
@@ -164,7 +165,7 @@ public sealed class P1SatBBatchTests(ITestOutputHelper output)
 
                     // 4) LoadMore：AddRange 后新行下标 = 旧 Count + i，_rowsById 增量补齐
                     var moreTask = window.LoadMoreRowsAsync();
-                    PumpUntil(() => moreTask.IsCompleted, TimeSpan.FromSeconds(5));
+                    PumpUntil(() => moreTask.IsCompleted, TimeSpan.FromSeconds(20));
                     moreTask.GetAwaiter().GetResult();
 
                     Assert.Equal(3, window.RowsForTests.Count);
@@ -666,7 +667,7 @@ public sealed class P1SatBBatchTests(ITestOutputHelper output)
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start();
-        thread.Join();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(60)), "P1SatBBatchTests STA thread timed out after 60s.");
 
         if (caught is not null)
             ExceptionDispatchInfo.Capture(caught).Throw();
@@ -698,6 +699,8 @@ public sealed class P1SatBBatchTests(ITestOutputHelper output)
         {
             timer.Stop();
         }
+        if (!condition())
+            throw new TimeoutException($"PumpUntil timed out after {timeoutDuration.TotalSeconds:F1}s.");
     }
 
     private static void CloseWindowAndPump(Window window)

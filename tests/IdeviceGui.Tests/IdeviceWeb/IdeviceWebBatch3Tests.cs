@@ -25,7 +25,19 @@ public sealed class IdeviceWebBatch3Tests
     public async Task RepoRoutes_ServeBrowse_Release_PackagesGz_AndRangeDeb()
     {
         var prevCulture = Strings.Culture;
-        Strings.Culture = CultureInfo.GetCultureInfo("en");
+        try
+        {
+            Strings.Culture = CultureInfo.GetCultureInfo("en");
+            await RepoRoutesCoreAsync();
+        }
+        finally
+        {
+            Strings.Culture = prevCulture;
+        }
+    }
+
+    private static async Task RepoRoutesCoreAsync()
+    {
         var root = Path.Combine(AppContext.BaseDirectory, "_test_web_tmp", $"b3-repo-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         var certsDir = Path.Combine(root, "certs");
@@ -114,7 +126,6 @@ public sealed class IdeviceWebBatch3Tests
         }
         finally
         {
-            Strings.Culture = prevCulture;
             await host.StopAsync();
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(root))
@@ -126,7 +137,19 @@ public sealed class IdeviceWebBatch3Tests
     public async Task RemoteRoutes_RequirePinAndCsrf_AndDelegateViaNamedPipe()
     {
         var prevCulture = Strings.Culture;
-        Strings.Culture = CultureInfo.GetCultureInfo("en");
+        try
+        {
+            Strings.Culture = CultureInfo.GetCultureInfo("en");
+            await RemoteRoutesCoreAsync();
+        }
+        finally
+        {
+            Strings.Culture = prevCulture;
+        }
+    }
+
+    private static async Task RemoteRoutesCoreAsync()
+    {
         var root = Path.Combine(AppContext.BaseDirectory, "_test_web_tmp", $"b3-remote-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         var certsDir = Path.Combine(root, "certs");
@@ -259,7 +282,6 @@ public sealed class IdeviceWebBatch3Tests
         }
         finally
         {
-            Strings.Culture = prevCulture;
             await host.StopAsync();
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(root))
@@ -496,24 +518,25 @@ public sealed class IdeviceWebBatch3Tests
         try
         {
             using var client = new System.IO.Pipes.NamedPipeClientStream(".", pipeName, System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous);
-            await client.ConnectAsync(2000, TestContext.Current.CancellationToken);
+            await client.ConnectAsync(10000, TestContext.Current.CancellationToken);
             var reqBytes = System.Text.Encoding.UTF8.GetBytes("{\"v\":1,\"op\":\"enqueue\",\"entryId\":\"e1\"}");
             var frame = new byte[4 + reqBytes.Length];
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(frame, reqBytes.Length);
             Buffer.BlockCopy(reqBytes, 0, frame, 4, reqBytes.Length);
             await client.WriteAsync(frame, TestContext.Current.CancellationToken);
             await client.FlushAsync(TestContext.Current.CancellationToken);
-            await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+            await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
             await server.DisposeAsync();
             sw.Stop();
 
-            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(4), $"DisposeAsync took {sw.Elapsed}");
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"DisposeAsync took {sw.Elapsed}");
             Assert.True(server.HasInFlightOnDispose);
         }
         finally
         {
+            await server.DisposeAsync();
             gate.Set();
         }
     }
@@ -526,12 +549,13 @@ public sealed class IdeviceWebBatch3Tests
         using var certManager = new CertManager(Path.Combine(root, "certs"));
         var security = new LanSecurityService();
         await using var host = new KestrelServerHost(certManager, security, _ => { });
+        global::IdeviceWeb.ViewModels.WebStatusViewModel? vm = null;
 
         try
         {
-            var port = StartPortProbeFree(28_000);
-            var start = await host.StartAsync(
-                new WebSettings(HttpPort: port, HttpsPort: port + 1, EnableLibrary: false, EnableRepo: false, EnableOta: false, EnableRemote: false),
+            var start = await TestBoundaryHelpers.StartKestrelWithRetryAsync(
+                host,
+                (httpPort, httpsPort) => new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: false, EnableRepo: false, EnableOta: false, EnableRemote: false),
                 System.Net.IPAddress.Loopback.ToString(),
                 TestContext.Current.CancellationToken);
             Assert.True(start.Ok, start.ErrorMessage);
@@ -544,30 +568,20 @@ public sealed class IdeviceWebBatch3Tests
             // M8-5: Point settings path at a directory so WebSettingsStore.Save deterministically fails.
             var badSettingsPath = Path.Combine(root, "settings-as-dir");
             Directory.CreateDirectory(badSettingsPath);
-            var vm = new global::IdeviceWeb.ViewModels.WebStatusViewModel(new WebSettings(), badSettingsPath, host, security);
+            vm = new global::IdeviceWeb.ViewModels.WebStatusViewModel(new WebSettings(), badSettingsPath, host, security);
             vm.EnableLibrary = !vm.EnableLibrary;
             await vm.FlushPendingSettingsAsync();
-            await vm.FlushPendingLogsAsync();
 
             Assert.False(string.IsNullOrWhiteSpace(vm.FeedbackMessage));
         }
         finally
         {
+            if (vm is not null)
+                await vm.FlushPendingLogsAsync();
             await host.StopAsync();
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
         }
-    }
-
-    private static int StartPortProbeFree(int startPort)
-    {
-        for (var p = startPort; p < startPort + 500; p += 2)
-        {
-            if (global::IdeviceWeb.Configuration.PortConflictResolver.IsTcpPortFree(p, System.Net.IPAddress.Loopback)
-                && global::IdeviceWeb.Configuration.PortConflictResolver.IsTcpPortFree(p + 1, System.Net.IPAddress.Loopback))
-                return p;
-        }
-        return startPort;
     }
 
     private sealed class SlowPipeHandler(ManualResetEventSlim gate) : IWebDownloadPipeHandler

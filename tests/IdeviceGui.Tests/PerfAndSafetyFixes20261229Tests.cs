@@ -8,6 +8,7 @@ using Xunit;
 
 namespace IdeviceGui.Tests;
 
+[Collection("WpfUiSmoke")]
 public sealed class PerfAndSafetyFixes20261229Tests
 {
     [Fact]
@@ -61,6 +62,7 @@ public sealed class PerfAndSafetyFixes20261229Tests
     {
         var prevCtx = SynchronizationContext.Current;
         var ctx = new TrackingSyncContext();
+        Task<ProcessRunResult> task;
         SynchronizationContext.SetSynchronizationContext(ctx);
         try
         {
@@ -68,20 +70,22 @@ public sealed class PerfAndSafetyFixes20261229Tests
             {
                 FileName = Path.Combine(Environment.SystemDirectory, "cmd.exe"),
                 Arguments = new[] { "/c", "echo", "off-ui" },
-                TotalTimeout = TimeSpan.FromSeconds(10),
-                IdleTimeout = TimeSpan.FromSeconds(10),
+                TotalTimeout = TimeSpan.FromSeconds(15),
+                IdleTimeout = TimeSpan.FromSeconds(15),
+                ExcludeFromKillAll = true,
             };
-            var task = IdeviceShared.ProcessRunner.RunAsync(opts, TestContext.Current.CancellationToken);
+            task = IdeviceShared.ProcessRunner.RunAsync(opts, TestContext.Current.CancellationToken);
             Assert.False(task.IsCompleted);
-            var res = await task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-            Assert.Equal(ProcessStopReason.Exited, res.StopReason);
-            Assert.Equal(0, res.ExitCode);
-            Assert.Contains(res.StdOutLines, l => l.Contains("off-ui", StringComparison.Ordinal));
         }
         finally
         {
             SynchronizationContext.SetSynchronizationContext(prevCtx);
         }
+
+        var res = await task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+        Assert.Equal(ProcessStopReason.Exited, res.StopReason);
+        Assert.Equal(0, res.ExitCode);
+        Assert.Contains(res.StdOutLines, l => l.Contains("off-ui", StringComparison.Ordinal));
     }
 
     [Fact]

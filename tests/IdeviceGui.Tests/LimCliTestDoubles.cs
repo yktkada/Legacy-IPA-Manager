@@ -232,10 +232,7 @@ internal sealed class LimCliHarness : IDisposable
     {
         var outWriter = new StringWriter(CultureInfo.InvariantCulture) { NewLine = "\n" };
         var errWriter = new StringWriter(CultureInfo.InvariantCulture) { NewLine = "\n" };
-        var prevUi = Thread.CurrentThread.CurrentUICulture;
-        var prevDefaultUi = CultureInfo.DefaultThreadCurrentUICulture;
-        var prevLimCulture = LimCli.Resources.Strings.Culture;
-
+        using var _globalState = TestGlobalStateHelpers.CaptureLimCliGlobalState();
         var host = new LimHostOptions
         {
             Out = outWriter,
@@ -256,19 +253,8 @@ internal sealed class LimCliHarness : IDisposable
             },
         };
 
-        try
-        {
-            var exitCode = await LimCliApp.RunAsync(args, host, ct).ConfigureAwait(false);
-            return new CliRun(exitCode, outWriter.ToString(), errWriter.ToString());
-        }
-        finally
-        {
-            // 恢复进程级静态状态：LImCli 把 CoreText 指向了自己的资源，测试结束必须交还 GUI 桥。
-            LimCli.Resources.Strings.Culture = prevLimCulture;
-            IdeviceGui.Services.CoreBridgeBootstrap.Initialize();
-            Thread.CurrentThread.CurrentUICulture = prevUi;
-            CultureInfo.DefaultThreadCurrentUICulture = prevDefaultUi;
-        }
+        var exitCode = await LimCliApp.RunAsync(args, host, ct);
+        return new CliRun(exitCode, outWriter.ToString(), errWriter.ToString());
     }
 
     /// <summary>直接打开资料库数据库（用于预置 Devices 快照 / 扫描根 / 包行）。</summary>
@@ -276,14 +262,28 @@ internal sealed class LimCliHarness : IDisposable
 
     public void Dispose()
     {
-        // 释放 SQLite 连接池句柄，避免 Windows 下临时目录被占用而静默泄漏。
+        // 先直接删目录；仅在 Windows 句柄占用失败时才回退到 ClearAllPools + GC 释放 SQLite 句柄。
+        if (!Directory.Exists(Root))
+            return;
+
         try
         {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            if (Directory.Exists(Root))
-                Directory.Delete(Root, recursive: true);
+            Directory.Delete(Root, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try
+            {
+                Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                if (Directory.Exists(Root))
+                    Directory.Delete(Root, recursive: true);
+            }
+            catch
+            {
+                // best-effort
+            }
         }
         catch
         {

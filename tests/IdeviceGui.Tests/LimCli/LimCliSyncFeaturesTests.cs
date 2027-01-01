@@ -593,6 +593,7 @@ internal static class LimCliHarnessSyncExtensions
             ToolkitDirectory = h.ToolkitDir,
             SshSessions = sshFactory,
         };
+        using var _globalState = TestGlobalStateHelpers.CaptureLimCliGlobalState();
         var code = await LimCliApp.RunAsync(args, host, TestContext.Current.CancellationToken);
         return (code, stdout.ToString(), stderr.ToString());
     }

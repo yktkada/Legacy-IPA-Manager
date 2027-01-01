@@ -7,6 +7,7 @@ using Xunit;
 namespace IdeviceGui.Tests;
 
 /// <summary>设备信息行字段配置（M4-b4 接口预留）：默认集 / 解析兜底 / 顺序与可见性 / 序列化往返。</summary>
+[Collection("DeviceInfoFields")]
 public sealed class DeviceInfoFieldsTests
 {
     [Fact]

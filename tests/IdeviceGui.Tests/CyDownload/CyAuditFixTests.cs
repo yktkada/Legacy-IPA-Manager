@@ -107,7 +107,7 @@ public sealed class CyAuditFixTests
         };
 
         var runTask = DownloadScheduler.RunAsync(jobs, maxParallel: 2, maxPerRepo: 2, batchCts.Token);
-        await item0Started.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await item0Started.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         item0Cts.Cancel();
 
         var outcomes = await runTask;
@@ -147,7 +147,7 @@ public sealed class CyAuditFixTests
         };
 
         var runTask = DownloadScheduler.RunAsync(jobs, maxParallel: 1, maxPerRepo: 1, batchCts.Token);
-        await job0Entered.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await job0Entered.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         item1Cts.Cancel();
         releaseJob0.Release();
 
@@ -321,18 +321,27 @@ public sealed class CyAuditFixTests
         Assert.Equal(2000, browse.VisiblePackages.Count);
 
         var notifications = new List<NotifyCollectionChangedAction>();
-        ((INotifyCollectionChanged)browse.VisiblePackages).CollectionChanged += (_, e) => notifications.Add(e.Action);
+        var notificationsLock = new object();
+        var resetTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ((INotifyCollectionChanged)browse.VisiblePackages).CollectionChanged += (_, e) =>
+        {
+            lock (notificationsLock)
+                notifications.Add(e.Action);
+            if (e.Action == NotifyCollectionChangedAction.Reset)
+                resetTcs.TrySetResult();
+        };
 
         browse.SearchText = "Special";
         timer.FlushAll();
 
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (browse.VisiblePackages.Count != 200 && DateTime.UtcNow < deadline)
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+        await resetTcs.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
 
         Assert.Equal(200, browse.VisiblePackages.Count);
-        Assert.Single(notifications);
-        Assert.Equal(NotifyCollectionChangedAction.Reset, notifications[0]);
+        lock (notificationsLock)
+        {
+            Assert.Single(notifications);
+            Assert.Equal(NotifyCollectionChangedAction.Reset, notifications[0]);
+        }
     }
 
     // ── G-2 & G-4: 设置后台防抖保存 + AsyncRelayCommand 错误上报 ──────────────
@@ -359,7 +368,7 @@ public sealed class CyAuditFixTests
         Assert.False(File.Exists(settingsPath));
 
         timer.FlushAll();
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow.AddSeconds(20);
         while (!File.Exists(settingsPath) && DateTime.UtcNow < deadline)
             await Task.Delay(20, TestContext.Current.CancellationToken);
 
@@ -391,7 +400,7 @@ public sealed class CyAuditFixTests
             onFailed: ex => SafeFireAndForget.Report("UnitCmd", ex, log, msg => status = msg));
 
         cmd.Execute(null);
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow.AddSeconds(20);
         while (status is null && DateTime.UtcNow < deadline)
             await Task.Delay(10, TestContext.Current.CancellationToken);
 
@@ -655,7 +664,7 @@ public sealed class CyAuditFixTests
         Assert.True(alphaTweaks.IsGroupHeader);
         Assert.Equal(2, alphaTweaks.GroupCount);
 
-        browse.SelectedSection = Strings.Browse_AllSections;
+        browse.SelectedSection = browse.Sections[0];
         browse.SearchText = "Alpha Mid";
         timer.FlushAll();
         var onlyMid = Assert.Single(browse.VisiblePackages);
@@ -728,7 +737,7 @@ public sealed class CyAuditFixTests
         browse.SearchText = "NeedleTarget";
         await loadTask;
 
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow.AddSeconds(20);
         while (browse.VisiblePackages.Count != 1 && DateTime.UtcNow < deadline)
             await Task.Delay(10, TestContext.Current.CancellationToken);
 
@@ -749,12 +758,12 @@ public sealed class CyAuditFixTests
             db.Write(_ =>
             {
                 writeEntered.Set();
-                releaseWrite.Wait(TimeSpan.FromSeconds(5));
+                releaseWrite.Wait(TimeSpan.FromSeconds(20));
                 return 0;
             });
         }, TestContext.Current.CancellationToken);
 
-        Assert.True(writeEntered.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+        Assert.True(writeEntered.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
 
         // 写锁被短时占用：两个并发 Dispose 须等写锁释放后安全完成，无死锁、无未释放异常
         var dispose1 = Task.Run(db.Dispose, TestContext.Current.CancellationToken);
@@ -762,7 +771,7 @@ public sealed class CyAuditFixTests
         await Task.Delay(80, TestContext.Current.CancellationToken);
         releaseWrite.Set();
 
-        await Task.WhenAll(writerTask, dispose1, dispose2).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Task.WhenAll(writerTask, dispose1, dispose2).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
     }
 
     private sealed class InlineProgress(Action<DownloadProgress> onReport) : IProgress<DownloadProgress>

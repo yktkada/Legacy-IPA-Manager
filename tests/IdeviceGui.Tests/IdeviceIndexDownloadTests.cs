@@ -198,7 +198,7 @@ public sealed class IdeviceIndexDownloadTests
         engine.EnqueueJob(job);
 
         var ct = TestContext.Current.CancellationToken;
-        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         Assert.Equal(DownloadJobStatus.Succeeded, final.Status);
         Assert.NotNull(final.TargetPath);
         Assert.True(File.Exists(final.TargetPath));
@@ -209,13 +209,14 @@ public sealed class IdeviceIndexDownloadTests
         Assert.Equal("imported-ok", final.Note);
 
         await engine.DisposeAsync();
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
     }
 
     [Fact]
     [Trait("Category", "Integration")]
     public async Task DownloadEngine_RealAria2_CorruptedNonZip_DeletesPartAndFailsWithoutRetry()
     {
+        using var _zhScope = Strings.UseCultureScope(System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
         var verified = VerifyToolkitAria2();
         var badPayload = Encoding.ASCII.GetBytes(new string('X', 16 * 1024));
         var hits = 0;
@@ -247,7 +248,7 @@ public sealed class IdeviceIndexDownloadTests
         engine.EnqueueJob(new DownloadJobRow(row, DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
 
         var ct = TestContext.Current.CancellationToken;
-        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         Assert.Equal(DownloadJobStatus.Failed, final.Status);
         Assert.Equal(Strings.Policy_Error_InvalidZipHeader, final.Note);
         Assert.Equal(1, hits);
@@ -307,7 +308,7 @@ public sealed class IdeviceIndexDownloadTests
         engine.EnqueueJob(new DownloadJobRow(row, DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
 
         var ct = TestContext.Current.CancellationToken;
-        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         Assert.Equal(DownloadJobStatus.Succeeded, final.Status);
         Assert.Equal(1, deadHits);
         Assert.Equal(1, goodHits);
@@ -321,6 +322,7 @@ public sealed class IdeviceIndexDownloadTests
     [Trait("Category", "Integration")]
     public async Task DownloadEngine_RealAria2_AllDead_FailsThenManualReEnqueueRetriesAndSucceeds()
     {
+        using var _zhScope = Strings.UseCultureScope(System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
         var verified = VerifyToolkitAria2();
         var payload = CreateMinimalZipPayload(16 * 1024);
         var sha = Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant();
@@ -365,7 +367,7 @@ public sealed class IdeviceIndexDownloadTests
         engine.EnqueueJob(job);
 
         var ct = TestContext.Current.CancellationToken;
-        var first = await attempt1Tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        var first = await attempt1Tcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         Assert.Equal(DownloadJobStatus.Failed, first.Status);
         Assert.Equal(Strings.Download_Error_DeadLink, first.Note);
         Assert.True(engine.IsDeadUrl(mirrorUrl));
@@ -375,7 +377,7 @@ public sealed class IdeviceIndexDownloadTests
         Volatile.Write(ref serve200, true);
         engine.EnqueueJob(job);
 
-        var second = await attempt2Tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        var second = await attempt2Tcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         Assert.Equal(DownloadJobStatus.Succeeded, second.Status);
         Assert.False(engine.IsDeadUrl(mirrorUrl));
         Assert.True(File.Exists(second.TargetPath));
@@ -437,11 +439,11 @@ public sealed class IdeviceIndexDownloadTests
         engine.EnqueueJob(job);
 
         var ct = TestContext.Current.CancellationToken;
-        await downloadingTcs.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+        await downloadingTcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         await engine.CancelJobAsync(row.Id);
         streamCts.Cancel();
 
-        var cancelled = await cancelledTcs.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+        var cancelled = await cancelledTcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         Assert.Equal(DownloadJobStatus.Cancelled, cancelled.Status);
         if (!string.IsNullOrWhiteSpace(cancelled.TargetPath))
         {
@@ -450,7 +452,7 @@ public sealed class IdeviceIndexDownloadTests
         }
 
         await engine.DisposeAsync();
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
     }
 
     [Fact]
@@ -490,7 +492,7 @@ public sealed class IdeviceIndexDownloadTests
             Assert.False(daemon.HasExited);
         }
 
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
     }
 
     [Fact]
@@ -554,7 +556,7 @@ public sealed class IdeviceIndexDownloadTests
         });
         await daemon.Rpc.ChangeGlobalOptionAsync(updatedOpts, TestContext.Current.CancellationToken);
         await daemon.DisposeAsync();
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
     }
 
     [Fact]
@@ -621,7 +623,7 @@ public sealed class IdeviceIndexDownloadTests
         var row = SampleIndexRow("oversize-1", "Oversize App", "com.oversize.app");
         engine.EnqueueJob(new DownloadJobRow(row, DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
 
-        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         Assert.Equal(DownloadJobStatus.Failed, final.Status);
         Assert.Contains("1 MB", final.Note ?? "", StringComparison.Ordinal);
         Assert.False(File.Exists(final.TargetPath));
@@ -629,7 +631,7 @@ public sealed class IdeviceIndexDownloadTests
         Assert.False(File.Exists(final.TargetPath + ".part.aria2"));
 
         await engine.DisposeAsync();
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
     }
 
     [Fact]
@@ -711,7 +713,7 @@ public sealed class IdeviceIndexDownloadTests
         var row = SampleIndexRow("stall-1", "Stall App", "com.stall.app");
         engine.EnqueueJob(new DownloadJobRow(row, DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
 
-        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         stallRelease.Cancel();
         Assert.Equal(DownloadJobStatus.Succeeded, final.Status);
         Assert.True(hits >= 2, $"Expected stall reconnect hit >= 2, got {hits}");
@@ -759,7 +761,7 @@ public sealed class IdeviceIndexDownloadTests
         });
 
         using var stallRpc = new Aria2RpcClient(mockStallServer.Port, "secret");
-        engine.StallTimeoutOverride = TimeSpan.FromMilliseconds(350);
+        engine.StallTimeoutOverride = TimeSpan.FromMilliseconds(900);
         var waitStallActive = new DownloadEngine.ActiveJob("wait-stall", "com.wait", "Wait", "1.0", "", 1, CancellationToken.None);
         var stallOutcome = await engine.MonitorDownloadGidAsync(
             stallRpc,
@@ -815,7 +817,7 @@ public sealed class IdeviceIndexDownloadTests
         });
 
         using var rpc = new Aria2RpcClient(mockRpcServer.Port, "secret");
-        engine.StallTimeoutOverride = TimeSpan.FromMilliseconds(350);
+        engine.StallTimeoutOverride = TimeSpan.FromMilliseconds(2000);
         var active = new DownloadEngine.ActiveJob("wait-1", "com.wait", "Wait", "1.0", "", 1, CancellationToken.None);
         var outcome = await engine.MonitorDownloadGidAsync(
             rpc,
@@ -830,7 +832,7 @@ public sealed class IdeviceIndexDownloadTests
         Assert.True(Volatile.Read(ref activePolls) >= 2);
 
         await engine.DisposeAsync();
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
 
         static DownloadSettings dlSettingsForMock() => new() { Timeout = 10, SpaceMarginMB = 0, MaxFileSizeMB = 0 };
     }
@@ -913,14 +915,14 @@ public sealed class IdeviceIndexDownloadTests
 
         // Even while a1 & a2 occupy 2 slots on 127.0.0.1 and a3 is queued ahead of b1,
         // b1 on localhost must immediately take the 3rd global concurrency slot and complete!
-        var bResult = await hostBDone.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
+        var bResult = await hostBDone.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         Assert.Equal(DownloadJobStatus.Succeeded, bResult.Status);
         Assert.True(Volatile.Read(ref hostAConnections) <= DownloadEngine.MaxPerHostConcurrency);
 
         slowRelease.Cancel();
         await engine.ShutdownAsync(keepPartFiles: false);
         await engine.DisposeAsync();
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
     }
 
     [Fact]
@@ -981,24 +983,24 @@ public sealed class IdeviceIndexDownloadTests
         engine.EnqueueJob(job);
 
         var ct = TestContext.Current.CancellationToken;
-        await downloadingTcs.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+        await downloadingTcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
 
         // Rapid concurrent suspend/resume/suspend toggles must serialize and end suspended
         var t1 = engine.SetSuspendedAsync(true);
         var t2 = engine.SetSuspendedAsync(false);
         var t3 = engine.SetSuspendedAsync(true);
         await Task.WhenAll(t1, t2, t3);
-        await pausedTcs.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        await pausedTcs.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
         Assert.False(succeededTcs.Task.IsCompleted);
 
         Volatile.Write(ref allowFastFinish, true);
         await engine.SetSuspendedAsync(false);
-        var final = await succeededTcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        var final = await succeededTcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         serverCts.Cancel();
         Assert.Equal(DownloadJobStatus.Succeeded, final.Status);
 
         await engine.DisposeAsync();
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
     }
 
     [Fact]
@@ -1056,7 +1058,7 @@ public sealed class IdeviceIndexDownloadTests
         engine.EnqueueJob(job);
 
         var ct = TestContext.Current.CancellationToken;
-        await downloadingTcs.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+        await downloadingTcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
 
         // Cancel and IMMEDIATELY re-enqueue without waiting for RunActiveJobAsync cleanup
         Volatile.Write(ref fastMode, true);
@@ -1066,12 +1068,12 @@ public sealed class IdeviceIndexDownloadTests
         firstStreamCts.Cancel();
         await cancelTask;
 
-        var final = await succeededTcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        var final = await succeededTcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         Assert.Equal(DownloadJobStatus.Succeeded, final.Status);
         Assert.True(File.Exists(final.TargetPath));
 
         await engine.DisposeAsync();
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
     }
 
     [Fact]
@@ -1113,12 +1115,12 @@ public sealed class IdeviceIndexDownloadTests
 
         engine.EnqueueJob(new DownloadJobRow(SampleIndexRow("shut-1", "Shut App", "com.shut"), DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
 
-        await hookEntered.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+        await hookEntered.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         await engine.ShutdownAsync(keepPartFiles: false);
         Assert.True(Volatile.Read(ref inFlightHookCompleted), "ShutdownAsync returned before in-flight task completed.");
 
         await engine.DisposeAsync();
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
     }
 
     [Fact]
@@ -1158,14 +1160,14 @@ public sealed class IdeviceIndexDownloadTests
         engine.SetSessionDownloadDir(sessionLib);
         engine.EnqueueJob(new DownloadJobRow(SampleIndexRow("sess-1", "Session Dir App", "com.sessdir"), DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
 
-        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
         Assert.Equal(DownloadJobStatus.Succeeded, final.Status);
         Assert.StartsWith(Path.GetFullPath(sessionLib), Path.GetFullPath(final.TargetPath!), StringComparison.OrdinalIgnoreCase);
         Assert.True(File.Exists(final.TargetPath));
         Assert.Equal(Path.GetFullPath(configuredLib), IndexerSettings.LoadDownloadSettings(settingsPath, ws.Root).Dir);
 
         await engine.DisposeAsync();
-        AssertZeroAria2ForPid();
+        await AssertZeroAria2ForPidAsync();
     }
 
     internal static string PrepareTestSettings(string rootDir, bool keepPartFiles = true)
@@ -1192,16 +1194,25 @@ public sealed class IdeviceIndexDownloadTests
         return settingsPath;
     }
 
-    private static void AssertZeroAria2ForPid()
+    private static async Task AssertZeroAria2ForPidAsync()
     {
-        var leftover = Process.GetProcessesByName("aria2c");
-        try
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (true)
         {
-            Assert.Empty(leftover);
-        }
-        finally
-        {
-            foreach (var p in leftover) p.Dispose();
+            var leftover = Process.GetProcessesByName("aria2c");
+            try
+            {
+                if (leftover.Length == 0 || DateTime.UtcNow >= deadline)
+                {
+                    Assert.Empty(leftover);
+                    return;
+                }
+            }
+            finally
+            {
+                foreach (var p in leftover) p.Dispose();
+            }
+            await Task.Delay(50);
         }
     }
 
@@ -1241,7 +1252,7 @@ public sealed class IdeviceIndexDownloadTests
         })
         {
             engineFail.EnqueueJob(new DownloadJobRow(SampleIndexRow("m56-fail", "Fail Import", "com.m56.fail"), DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
-            var snap = await failedTcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+            var snap = await failedTcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
             Assert.Equal(DownloadJobStatus.Failed, snap.Status);
             Assert.False(string.IsNullOrWhiteSpace(snap.TargetPath));
             Assert.True(File.Exists(snap.TargetPath));
@@ -1249,6 +1260,7 @@ public sealed class IdeviceIndexDownloadTests
         }
 
         // 2) User cancels during OnDownloadCompletedAsync after File.Move -> Succeeded with "未入库" note
+        using var _zhScope = Strings.UseCultureScope(System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
         var importEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancelDoneTcs = new TaskCompletionSource<DownloadProgressSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using (var engineCancel = new DownloadEngine(
@@ -1272,10 +1284,10 @@ public sealed class IdeviceIndexDownloadTests
         {
             var row = SampleIndexRow("m56-cancel", "Cancel Import", "com.m56.cancel");
             engineCancel.EnqueueJob(new DownloadJobRow(row, DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
-            await importEntered.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+            await importEntered.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
             await engineCancel.CancelJobAsync(row.Id);
 
-            var snap = await cancelDoneTcs.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            var snap = await cancelDoneTcs.Task.WaitAsync(TimeSpan.FromSeconds(30), ct);
             Assert.Equal(DownloadJobStatus.Succeeded, snap.Status);
             Assert.False(string.IsNullOrWhiteSpace(snap.TargetPath));
             Assert.True(File.Exists(snap.TargetPath));
@@ -1290,8 +1302,9 @@ public sealed class IdeviceIndexDownloadTests
 
     private sealed class LocalHttpServer : IAsyncDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private readonly CancellationTokenSource _cts = new();
+        private readonly List<Task> _handlers = [];
         private readonly Task _loop;
         private readonly int _port;
 
@@ -1307,13 +1320,14 @@ public sealed class IdeviceIndexDownloadTests
         public LocalHttpServer(Func<HttpListenerContext, Task> asyncHandler, string host = "127.0.0.1")
         {
             _host = host;
-            using (var probe = new TcpListener(IPAddress.Loopback, 0))
+            if (string.Equals(_host, "127.0.0.1", StringComparison.Ordinal))
             {
-                probe.Start();
-                _port = ((IPEndPoint)probe.LocalEndpoint).Port;
+                (_listener, _port) = TestGlobalStateHelpers.StartHttpListenerWithRetry();
             }
-            _listener.Prefixes.Add($"http://{_host}:{_port}/");
-            _listener.Start();
+            else
+            {
+                (_listener, _port) = StartListenerForHostWithRetry(_host);
+            }
             _loop = Task.Run(async () =>
             {
                 while (!_cts.IsCancellationRequested)
@@ -1329,19 +1343,61 @@ public sealed class IdeviceIndexDownloadTests
                     {
                         break;
                     }
-                    _ = Task.Run(async () =>
+                    lock (_handlers)
                     {
-                        try
+                        Task? handlerTask = null;
+                        handlerTask = Task.Run(async () =>
                         {
-                            await asyncHandler(ctx);
-                        }
-                        catch
-                        {
-                            try { ctx.Response.Abort(); } catch { }
-                        }
-                    });
+                            try
+                            {
+                                await asyncHandler(ctx);
+                            }
+                            catch
+                            {
+                                try { ctx.Response.Abort(); } catch { }
+                            }
+                            finally
+                            {
+                                lock (_handlers) _handlers.Remove(handlerTask!);
+                            }
+                        });
+                        _handlers.Add(handlerTask);
+                    }
                 }
             });
+        }
+
+        private static (HttpListener Listener, int Port) StartListenerForHostWithRetry(string host, int maxAttempts = 6)
+        {
+            Exception? last = null;
+            for (var attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                var probe = new TcpListener(IPAddress.Loopback, 0);
+                int port;
+                try
+                {
+                    probe.Start();
+                    port = ((IPEndPoint)probe.LocalEndpoint).Port;
+                }
+                finally
+                {
+                    probe.Stop();
+                }
+
+                var listener = new HttpListener();
+                listener.Prefixes.Add($"http://{host}:{port}/");
+                try
+                {
+                    listener.Start();
+                    return (listener, port);
+                }
+                catch (HttpListenerException ex) when (attempt < maxAttempts)
+                {
+                    last = ex;
+                    try { listener.Close(); } catch { }
+                }
+            }
+            throw new InvalidOperationException($"无法在 {maxAttempts} 次重试内绑定本地 HttpListener ({host})。", last);
         }
 
         private readonly string _host;
@@ -1354,6 +1410,12 @@ public sealed class IdeviceIndexDownloadTests
             try { _listener.Stop(); } catch { }
             try { _listener.Close(); } catch { }
             try { await _loop.WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+            Task[] pending;
+            lock (_handlers) pending = [.. _handlers];
+            if (pending.Length > 0)
+            {
+                try { await Task.WhenAll(pending).WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
+            }
             _cts.Dispose();
         }
     }

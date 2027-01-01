@@ -156,7 +156,7 @@ public sealed class ScanAndUiPolishTests
         var rows = harness.Rows();
         Assert.Equal(200, rows.Count);
         Assert.True(rows.Count(r => r.ParseState == ParseStates.Ok) >= 10);
-        Assert.True(rows.Count(r => r.ParseState == ParseStates.Pending) >= 0);
+        Assert.Equal(200, rows.Count(r => r.ParseState == ParseStates.Ok || r.ParseState == ParseStates.Pending));
     }
 
     [Fact]
@@ -326,6 +326,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null)
@@ -593,6 +594,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         await tcs.Task.WaitAsync(TestContext.Current.CancellationToken);
         if (failure is not null)
@@ -966,6 +968,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
@@ -1042,6 +1045,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
@@ -1232,6 +1236,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
@@ -1327,6 +1332,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
@@ -1438,6 +1444,7 @@ public sealed class ScanAndUiPolishTests
                     ShowActivated = false,
                     ShowInTaskbar = false,
                 };
+                var guiVm = (MainViewModel)guiWin.DataContext;
                 try
                 {
                     guiWin.Show();
@@ -1478,6 +1485,7 @@ public sealed class ScanAndUiPolishTests
                 {
                     App.UnhandledErrorReported -= OnUnhandledError;
                     CloseWindowAndPump(guiWin);
+                    guiVm.DetachAppEvents();
                 }
             }
             catch (Exception ex)
@@ -1490,6 +1498,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
@@ -1573,7 +1582,7 @@ public sealed class ScanAndUiPolishTests
         return dbPath;
     }
 
-    private static void PumpUntil(Func<bool> condition, int maxMs = 3000)
+    private static void PumpUntil(Func<bool> condition, int maxMs = 15000)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         while (!condition() && sw.ElapsedMilliseconds < maxMs)
@@ -1643,7 +1652,7 @@ public sealed class ScanAndUiPolishTests
             System.Windows.Threading.DispatcherPriority.Background,
             System.Windows.Threading.Dispatcher.CurrentDispatcher)
         {
-            Interval = TimeSpan.FromSeconds(5),
+            Interval = TimeSpan.FromSeconds(15),
         };
         timeout.Tick += (_, _) =>
         {
@@ -1651,7 +1660,15 @@ public sealed class ScanAndUiPolishTests
             frame.Continue = false;
         };
         timeout.Start();
-        System.Windows.Threading.Dispatcher.PushFrame(frame);
+        try
+        {
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        finally
+        {
+            timeout.Stop();
+        }
+        Assert.True(isClosed, $"Window {window.GetType().Name} did not fire Closed within 15s.");
     }
 
     private static void CollectVisualDescendants<T>(DependencyObject root, List<T> results) where T : DependencyObject
@@ -1892,6 +1909,7 @@ public sealed class ScanAndUiPolishTests
                     finally
                     {
                         CloseWindowAndPump(guiWin);
+                        guiVm.DetachAppEvents();
                     }
                 }
                 finally
@@ -1909,6 +1927,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
@@ -2047,6 +2066,7 @@ public sealed class ScanAndUiPolishTests
                     finally
                     {
                         CloseWindowAndPump(win);
+                        vm.DetachAppEvents();
                     }
                 }
                 finally
@@ -2064,6 +2084,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
@@ -2183,6 +2204,7 @@ public sealed class ScanAndUiPolishTests
                     {
                         CloseWindowAndPump(idxWin);
                         CloseWindowAndPump(guiWin);
+                        guiVm.DetachAppEvents();
                     }
                 }
                 finally
@@ -2200,6 +2222,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
@@ -2313,6 +2336,7 @@ public sealed class ScanAndUiPolishTests
                             ShowActivated = false,
                             ShowInTaskbar = false,
                         };
+                        var guiVm = (MainViewModel)guiWin.DataContext;
                         var idxWin = new IdeviceIndex.MainWindow(idxDbPath)
                         {
                             Left = -32000,
@@ -2431,6 +2455,7 @@ public sealed class ScanAndUiPolishTests
                         {
                             CloseWindowAndPump(idxWin);
                             CloseWindowAndPump(guiWin);
+                            guiVm.DetachAppEvents();
                         }
                 }
                 finally
@@ -2448,6 +2473,7 @@ public sealed class ScanAndUiPolishTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();

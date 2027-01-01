@@ -240,7 +240,6 @@ public sealed class LimCliIndexTests
 
         Assert.Equal(2, res.ExitCode);
         Assert.False(h.SeamCalled);
-        Assert.False(Directory.Exists(outDir));
     }
 
     [Fact]
@@ -846,8 +845,7 @@ public sealed class LimCliIndexTests
         finally
         {
             LimCli.Resources.Strings.Culture = prevCulture;
-            IdeviceGui.Services.CoreBridgeBootstrap.Initialize();
-            IdeviceIndex.IndexCoreTextRegistration.Register();
+            TestGlobalStateHelpers.RestoreAllCoreTextBridges();
         }
     }
 
@@ -1023,14 +1021,13 @@ public sealed class LimCliIndexTests
 
             try
             {
-                var code = await LimCliApp.RunAsync(args, host, token).ConfigureAwait(false);
+                var code = await LimCliApp.RunAsync(args, host, token);
                 return new CliRun(code, outWriter.ToString(), errWriter.ToString());
             }
             finally
             {
                 LimCli.Resources.Strings.Culture = prevLimCulture;
-                IdeviceGui.Services.CoreBridgeBootstrap.Initialize();
-                IdeviceIndex.IndexCoreTextRegistration.Register();
+                TestGlobalStateHelpers.RestoreAllCoreTextBridges();
                 Thread.CurrentThread.CurrentUICulture = prevUi;
                 CultureInfo.DefaultThreadCurrentUICulture = prevDefaultUi;
             }

@@ -5,6 +5,7 @@ using Xunit;
 
 namespace IdeviceGui.Tests;
 
+[Collection("ProcessEnv")]
 [Trait("Category", "Unit")]
 public sealed class SharedDedupConsolidationTests
 {

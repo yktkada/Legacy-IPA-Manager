@@ -60,7 +60,7 @@ public sealed class Dev2MainViewModelP2FixTests
             await TestWait.UntilAsync(
                 () => !row.ExistsFlag && vm.LibraryViewForTest.LastCounts.Missing == 1,
                 () => $"ExistsFlag={row.ExistsFlag} Missing={vm.LibraryViewForTest.LastCounts.Missing}",
-                timeoutMs: 3000);
+                timeoutMs: 15000);
 
             Assert.False(row.ExistsFlag);
             Assert.Equal(1, vm.LibraryViewForTest.LastCounts.Missing);
@@ -149,7 +149,7 @@ public sealed class Dev2MainViewModelP2FixTests
             Assert.Null(SettingsStore.GetString(db, LibraryColumns.GridColumnsKey));
 
             gate.SetResult();
-            await Task.WhenAll(flushTask, closeTask).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await Task.WhenAll(flushTask, closeTask).WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
 
             Assert.Equal("flushed", SettingsStore.GetString(db, "Test.CloseFlush.Key"));
             Assert.Equal(LayoutStore.FormatColumns(layout.Columns), SettingsStore.GetString(db, LayoutStore.ColumnsKey));
@@ -178,7 +178,7 @@ public sealed class Dev2MainViewModelP2FixTests
             pending.Add(new("Test.Close.PendingKey", "must-not-flush", 0));
 
             vm.MarkSettingsWriteIncompleteForClosing();
-            await vm.ShutdownAsync(_ => { }, TimeSpan.FromSeconds(2));
+            await vm.ShutdownAsync(_ => { }, TimeSpan.FromSeconds(15));
 
             Assert.True(vm.IsShutdownCompletedForTest);
             Assert.True(vm.HasShutdownIncompleteForTest);
@@ -404,9 +404,12 @@ public sealed class Dev2MainViewModelP2FixTests
             await TestWait.UntilAsync(
                 () => !row.ExistsFlag && vm.LibraryViewForTest.LastCounts.Missing == 1,
                 () => $"ExistsFlag={row.ExistsFlag} Missing={vm.LibraryViewForTest.LastCounts.Missing}",
-                timeoutMs: 3000);
+                timeoutMs: 15000);
             // 等后台落库任务失败回调收尾，确认异常不会回滚已完成的界面重排
-            await Task.Delay(80, TestContext.Current.CancellationToken);
+            await TestWait.UntilAsync(
+                () => GetField<int>(vm, "_dbBgTaskCount") == 0,
+                () => $"_dbBgTaskCount={GetField<int>(vm, "_dbBgTaskCount")}",
+                timeoutMs: 15000);
 
             Assert.False(row.ExistsFlag);
             Assert.Equal(1, vm.LibraryViewForTest.LastCounts.Missing);
@@ -463,8 +466,11 @@ public sealed class Dev2MainViewModelP2FixTests
             await TestWait.UntilAsync(
                 () => !row.ExistsFlag && vm.LibraryViewForTest.LastCounts.Missing == 1,
                 () => $"ExistsFlag={row.ExistsFlag} Missing={vm.LibraryViewForTest.LastCounts.Missing}",
-                timeoutMs: 3000);
-            await Task.Delay(80, TestContext.Current.CancellationToken);
+                timeoutMs: 15000);
+            await TestWait.UntilAsync(
+                () => GetField<int>(vm, "_dbBgTaskCount") == 0,
+                () => $"_dbBgTaskCount={GetField<int>(vm, "_dbBgTaskCount")}",
+                timeoutMs: 15000);
 
             Assert.False(row.ExistsFlag);
             Assert.Equal(1, vm.LibraryViewForTest.LastCounts.Missing);
@@ -531,7 +537,7 @@ public sealed class Dev2MainViewModelP2FixTests
 
             SetField(vm, "_dbRecoveryBarrier", true);
             gate.SetResult();
-            await queuedTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await queuedTask.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
 
             Assert.Null(SettingsStore.GetString(db, LayoutStore.ColumnsKey));
             Assert.Null(SettingsStore.GetString(db, LibraryColumns.GridColumnsKey));

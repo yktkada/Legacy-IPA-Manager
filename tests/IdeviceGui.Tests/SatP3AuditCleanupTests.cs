@@ -229,6 +229,7 @@ public sealed class SatP3AuditCleanupTests
     [Fact]
     public async Task P3_21_LoginWrongPin_DoesNotConsumeCsrfToken_AllowsRetryAndBlocksReplayAfterSuccess()
     {
+        using var _culture = global::IdeviceWeb.Resources.Strings.UseCultureScope(System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
         var ct = TestContext.Current.CancellationToken;
         using var ws = new TestWorkspace("sat-p3-21-http");
         var certsDir = Directory.CreateDirectory(ws.Full("certs")).FullName;

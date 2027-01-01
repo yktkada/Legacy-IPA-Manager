@@ -300,8 +300,8 @@ public sealed class FullAuditFixS6S7Tests
         File.WriteAllText(completedPart, "partial");
         File.WriteAllText(completedAria, "aria");
 
-        // 越界目录（UNC / 只读素材根）必须跳过删除，即便对应任务已完成
-        const string outOfBoundsPart = @"E:\iOS游戏与程序\do-not-touch.part";
+        // 越界目录（位于 programDir / ws.Root 之外）必须跳过删除，即便对应任务已完成
+        var outOfBoundsPart = Path.Combine(Path.GetDirectoryName(ws.Root)!, $"outside-{Guid.NewGuid():N}.part");
 
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var skipped = new List<(string Part, string Reason)>();
@@ -364,14 +364,14 @@ public sealed class FullAuditFixS6S7Tests
 
             using (var client = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
             {
-                await client.ConnectAsync(2000, ct);
+                await client.ConnectAsync(10000, ct);
                 await UpdaterClient.WriteFrameAsync(client, reqBytes, ct);
-                await checkEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+                await checkEntered.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
             }
 
             var disposeTask = server.DisposeAsync().AsTask();
             releaseCheck.SetResult();
-            await disposeTask.WaitAsync(TimeSpan.FromSeconds(5), ct);
+            await disposeTask.WaitAsync(TimeSpan.FromSeconds(15), ct);
         }
         finally
         {

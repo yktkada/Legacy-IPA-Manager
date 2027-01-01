@@ -44,18 +44,22 @@ public sealed class IdeviceWebUiSmokeTests
                 using var cultureScope = WebStrings.UseCultureScope(CultureInfo.GetCultureInfo(cultureName));
                 var cfg = new ThemeConfig(style, colorMode, MicaEnabled: false, ClickSpringEnabled: false).Normalize();
                 var prevTheme = AppTheme.SetActiveConfigForTesting(cfg);
+                CertManager? certManager = null;
+                KestrelServerHost? host = null;
+                WebStatusViewModel? vm = null;
+                MainWindow? win = null;
                 try
                 {
-                    using var certManager = new CertManager(Path.Combine(root, "certs"));
+                    certManager = new CertManager(Path.Combine(root, "certs"));
                     var security = new LanSecurityService();
-                    var host = new KestrelServerHost(certManager, security, _ => { });
-                    var vm = new WebStatusViewModel(
+                    host = new KestrelServerHost(certManager, security, _ => { });
+                    vm = new WebStatusViewModel(
                         new WebSettings(Language: cultureName, ThemeStyle: style, ThemeMode: colorMode),
                         Path.Combine(root, "settings.json"),
                         host,
                         security);
 
-                    var win = new MainWindow(vm)
+                    win = new MainWindow(vm)
                     {
                         Left = -32000,
                         Top = -32000,
@@ -64,51 +68,53 @@ public sealed class IdeviceWebUiSmokeTests
                     };
                     AppTheme.EnsureForWindow(win, cfg);
 
+                    win.Show();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(80));
+
+                    AssertAllButtonsHaveStyle(win, win);
+                    Assert.False(string.IsNullOrWhiteSpace(win.Title));
+                    Assert.False(string.IsNullOrWhiteSpace(vm.ToggleButtonText));
+                    Assert.True(win.Height >= 680, $"MainWindow default height too small: {win.Height}");
+                    Assert.True(win.MinHeight >= 600, $"MainWindow min height too small: {win.MinHeight}");
+
+                    var about = new AboutWindow
+                    {
+                        Owner = win,
+                        Left = -32000,
+                        Top = -32000,
+                        ShowInTaskbar = false,
+                        ShowActivated = false,
+                    };
+                    AppTheme.EnsureForWindow(about, cfg);
+                    about.Show();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(40));
                     try
                     {
-                        win.Show();
-                        PumpDispatcher(TimeSpan.FromMilliseconds(80));
-
-                        AssertAllButtonsHaveStyle(win, win);
-                        Assert.False(string.IsNullOrWhiteSpace(win.Title));
-                        Assert.False(string.IsNullOrWhiteSpace(vm.ToggleButtonText));
-                        Assert.True(win.Height >= 680, $"MainWindow default height too small: {win.Height}");
-                        Assert.True(win.MinHeight >= 600, $"MainWindow min height too small: {win.MinHeight}");
-
-                        var about = new AboutWindow
-                        {
-                            Owner = win,
-                            Left = -32000,
-                            Top = -32000,
-                            ShowInTaskbar = false,
-                            ShowActivated = false,
-                        };
-                        AppTheme.EnsureForWindow(about, cfg);
-                        about.Show();
-                        PumpDispatcher(TimeSpan.FromMilliseconds(40));
-                        try
-                        {
-                            AssertAllButtonsHaveStyle(about, about);
-                            var bmp = Assert.IsAssignableFrom<System.Windows.Media.Imaging.BitmapSource>(about.AboutAppIconImage.Source);
-                            Assert.True(bmp.PixelWidth >= 48, $"AboutWindow icon resolution too low: {bmp.PixelWidth}");
-                        }
-                        finally
-                        {
-                            about.Close();
-                        }
+                        AssertAllButtonsHaveStyle(about, about);
+                        var bmp = Assert.IsAssignableFrom<System.Windows.Media.Imaging.BitmapSource>(about.AboutAppIconImage.Source);
+                        Assert.True(bmp.PixelWidth >= 48, $"AboutWindow icon resolution too low: {bmp.PixelWidth}");
                     }
                     finally
                     {
-                        win.AllowExit();
-                        win.Close();
-                        vm.FlushPendingSettingsAsync().GetAwaiter().GetResult();
-                        vm.FlushPendingLogsAsync().GetAwaiter().GetResult();
-                        host.DisposeAsync().AsTask().GetAwaiter().GetResult();
-                        PumpDispatcher(TimeSpan.FromMilliseconds(40));
+                        about.Close();
                     }
                 }
                 finally
                 {
+                    if (win is not null)
+                    {
+                        win.AllowExit();
+                        win.Close();
+                    }
+                    if (vm is not null)
+                    {
+                        vm.FlushPendingSettingsAsync().GetAwaiter().GetResult();
+                        vm.FlushPendingLogsAsync().GetAwaiter().GetResult();
+                    }
+                    if (host is not null)
+                        host.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                    certManager?.Dispose();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(40));
                     AppTheme.SetActiveConfigForTesting(prevTheme);
                 }
             }
@@ -122,14 +128,19 @@ public sealed class IdeviceWebUiSmokeTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        if (!thread.Join(TimeSpan.FromSeconds(30)))
+        try
         {
-            threadDispatcher?.BeginInvokeShutdown(DispatcherPriority.Send);
-            Assert.Fail("IdeviceWeb STA UI smoke timed out after 30 seconds.");
+            thread.Start();
+            if (!thread.Join(TimeSpan.FromSeconds(30)))
+            {
+                threadDispatcher?.BeginInvokeShutdown(DispatcherPriority.Send);
+                Assert.Fail("IdeviceWeb STA UI smoke timed out after 30 seconds.");
+            }
         }
-
-        try { Directory.Delete(root, recursive: true); } catch { /* best-effort temp cleanup */ }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { /* best-effort temp cleanup */ }
+        }
 
         if (captured is not null)
             throw new Xunit.Sdk.XunitException($"IdeviceWeb STA UI smoke failed: {captured}");

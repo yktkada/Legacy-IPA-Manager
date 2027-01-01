@@ -429,7 +429,7 @@ public sealed class ImportPipeIpcIntegrationTests
         };
         engine.EnqueueJob(new DownloadJobRow(indexRow, DownloadQueueColumns.OrderedVisible(DownloadQueueColumns.Default)));
 
-        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(20), ct);
+        var final = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(60), ct);
         Assert.Equal(DownloadJobStatus.Succeeded, final.Status);
         Assert.Equal(IndexStrings.Format(nameof(IndexStrings.Ipc_Note_AutoImportedFormat), "E2E Sample"), final.Note);
 
@@ -443,14 +443,23 @@ public sealed class ImportPipeIpcIntegrationTests
         Assert.Equal(SchemaSql.CurrentVersion, db.UserVersion);
 
         await engine.DisposeAsync();
-        var leftover = Process.GetProcessesByName("aria2c");
-        try
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (true)
         {
-            Assert.Empty(leftover);
-        }
-        finally
-        {
-            foreach (var p in leftover) p.Dispose();
+            var leftover = Process.GetProcessesByName("aria2c");
+            try
+            {
+                if (leftover.Length == 0 || DateTime.UtcNow >= deadline)
+                {
+                    Assert.Empty(leftover);
+                    break;
+                }
+            }
+            finally
+            {
+                foreach (var p in leftover) p.Dispose();
+            }
+            await Task.Delay(50, ct);
         }
     }
 
@@ -461,20 +470,14 @@ public sealed class ImportPipeIpcIntegrationTests
 
     private sealed class LocalHttpServer : IAsyncDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loop;
         private readonly int _port;
 
         public LocalHttpServer(Action<HttpListenerContext> handler)
         {
-            using (var probe = new TcpListener(IPAddress.Loopback, 0))
-            {
-                probe.Start();
-                _port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            }
-            _listener.Prefixes.Add($"http://127.0.0.1:{_port}/");
-            _listener.Start();
+            (_listener, _port) = TestGlobalStateHelpers.StartHttpListenerWithRetry();
             _loop = Task.Run(async () =>
             {
                 while (!_cts.IsCancellationRequested)

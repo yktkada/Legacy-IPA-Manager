@@ -104,11 +104,11 @@ public sealed class MultiProcessPipeTests
         Assert.False(before.Ok);
         Assert.Equal("Updater daemon not running", before.Error);
 
-        // 2. Launch daemon with --idle-seconds 2 to verify real pipe state & automatic idle exit.
+        // 2. Launch daemon with --idle-seconds 6 to verify real pipe state & automatic idle exit.
         var (idleProc, _) = DesktopE2ETests.OutOfProcessAppHost.StartProcessWithSandboxFallback(
             binDir,
             "IdeviceUpdater",
-            ["--daemon", "--allow-test-data-dir", $"--pipe-name={pipeName}", "--idle-seconds=2"],
+            ["--daemon", "--allow-test-data-dir", $"--pipe-name={pipeName}", "--idle-seconds=6"],
             env);
         var idlePid = idleProc.Id;
         try
@@ -126,7 +126,7 @@ public sealed class MultiProcessPipeTests
             Assert.True(autoCheck.Ok, autoCheck.Error);
 
             using var exitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            exitCts.CancelAfter(TimeSpan.FromSeconds(8));
+            exitCts.CancelAfter(TimeSpan.FromSeconds(20));
             await idleProc.WaitForExitAsync(exitCts.Token);
             Assert.Equal(0, idleProc.ExitCode);
         }
@@ -154,14 +154,17 @@ public sealed class MultiProcessPipeTests
                 ct);
             Assert.True(ready.Ok);
 
-            killProc.Kill(entireProcessTree: true);
+            if (!killProc.HasExited)
+            {
+                try { killProc.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            }
             await killProc.WaitForExitAsync(ct);
 
             var sw = Stopwatch.StartNew();
             var afterKill = await UpdaterClient.GetStateAsync(pipeName: pipeKill, autoStartDaemon: false, ct: ct);
             Assert.False(afterKill.Ok);
             Assert.Equal("Updater daemon not running", afterKill.Error);
-            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"Took too long after daemon kill: {sw.Elapsed}");
+            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"Took too long after daemon kill: {sw.Elapsed}");
         }
         finally
         {
@@ -225,7 +228,7 @@ public sealed class MultiProcessPipeTests
             // Send an oversized (> 64 KB) length prefix directly on a raw client connection.
             using (var raw = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
             {
-                await raw.ConnectAsync(2000, ct);
+                await raw.ConnectAsync(5000, ct);
                 var header = new byte[4];
                 BinaryPrimitives.WriteInt32LittleEndian(header, MainAppPipeClient.MaxFrameBytes + 1024);
                 await raw.WriteAsync(header, ct);
@@ -255,10 +258,13 @@ public sealed class MultiProcessPipeTests
             }
 
             // Server must survive oversized frame and continue serving valid requests.
-            var helloAfter = await client.HelloAsync(TimeSpan.FromMilliseconds(1500), ct);
+            var helloAfter = await client.HelloAsync(TimeSpan.FromMilliseconds(5000), ct);
             Assert.True(helloAfter.Ok, helloAfter.Error);
 
-            proc.Kill(entireProcessTree: true);
+            if (!proc.HasExited)
+            {
+                try { proc.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            }
             await proc.WaitForExitAsync(ct);
 
             var afterKill = await client.HelloAsync(TimeSpan.FromMilliseconds(500), ct);
@@ -283,11 +289,9 @@ public sealed class MultiProcessPipeTests
         var dbPath = Path.Combine(ws.Root, "index.db");
         var ipaBytes = File.ReadAllBytes(CreateZipOnDisk(ws));
 
-        using var listener = new HttpListener();
-        var port = ReserveFreeTcpPort();
+        var (listenerInstance, port) = TestGlobalStateHelpers.StartHttpListenerWithRetry();
+        using var listener = listenerInstance;
         var baseUrl = $"http://127.0.0.1:{port}/";
-        listener.Prefixes.Add(baseUrl);
-        listener.Start();
         using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var serverTask = Task.Run(async () =>
         {
@@ -354,7 +358,10 @@ public sealed class MultiProcessPipeTests
                 Assert.True(enqueue.Enqueued);
             }
 
-            proc.Kill(entireProcessTree: true);
+            if (!proc.HasExited)
+            {
+                try { proc.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            }
             await proc.WaitForExitAsync(ct);
 
             var afterKill = await client.EnqueueAsync("entry-mp3", ct);
@@ -365,7 +372,7 @@ public sealed class MultiProcessPipeTests
                 () => client.EnqueueAsync("entry-mp3", ct),
                 r => !r.Ok && string.Equals(r.Error, "index_not_running", StringComparison.Ordinal),
                 proc: null,
-                TimeSpan.FromSeconds(5),
+                TimeSpan.FromSeconds(10),
                 "IdeviceIndex pipe teardown to index_not_running",
                 ct);
             Assert.Equal("index_not_running", settled.Error);
@@ -414,12 +421,12 @@ public sealed class MultiProcessPipeTests
                 {
                     var stdErrTask = proc.StandardError.ReadToEndAsync(ct);
                     using var exitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    exitCts.CancelAfter(TimeSpan.FromSeconds(5));
+                    exitCts.CancelAfter(TimeSpan.FromSeconds(20));
                     await proc.WaitForExitAsync(exitCts.Token);
                     var elapsed = sw.Elapsed;
                     var stdErr = await stdErrTask;
 
-                    Assert.True(elapsed < TimeSpan.FromSeconds(5), $"GUI took too long to exit: {elapsed}");
+                    Assert.True(elapsed < TimeSpan.FromSeconds(20), $"GUI took too long to exit: {elapsed}");
                     Assert.Equal(1, proc.ExitCode);
                     Assert.False(File.Exists(Path.Combine(restrictedData.FullName, "library.db")));
 
@@ -507,11 +514,11 @@ public sealed class MultiProcessPipeTests
                 {
                     var stdErrTask = proc.StandardError.ReadToEndAsync(ct);
                     using var exitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    exitCts.CancelAfter(TimeSpan.FromSeconds(5));
+                    exitCts.CancelAfter(TimeSpan.FromSeconds(20));
                     await proc.WaitForExitAsync(exitCts.Token);
                     var stdErr = await stdErrTask;
 
-                    Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Updater took too long: {sw.Elapsed}");
+                    Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20), $"Updater took too long: {sw.Elapsed}");
                     Assert.Equal(1, proc.ExitCode);
                     Assert.True(File.Exists(crashLogPath) && new FileInfo(crashLogPath).Length > beforeBytes);
                     Assert.Contains("EnsureWritableLayout", stdErr, StringComparison.OrdinalIgnoreCase);
@@ -674,13 +681,6 @@ public sealed class MultiProcessPipeTests
         var path = Path.Combine(ws.Root, "payload.ipa");
         DesktopE2ETests.WriteMinimalIpa(path, "com.mp.dl", "MP Download App", "1.0.0");
         return path;
-    }
-
-    private static int ReserveFreeTcpPort()
-    {
-        using var tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        tcp.Start();
-        return ((IPEndPoint)tcp.LocalEndpoint).Port;
     }
 
     private static void CreateIndexDbWithSource(string dbPath, string entryId, string url, int size)

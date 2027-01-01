@@ -164,6 +164,7 @@ public sealed class ShshCheckerTests
 
         await RunOnStaAsync(() =>
         {
+            using var _shshCulture = TestGlobalStateHelpers.CaptureShshCultureState();
             SHSHCheckerWin.Strings.ApplyLanguage("zh-CN");
             Assert.True(ShshStartupOptions.TryParse(
                 ["--ecid", "0x0000011F71FB04CB", "--product", "iPhone10,4", "--arch", "arm64"],
@@ -370,8 +371,8 @@ public sealed class ShshCheckerTests
                 FileName = "dotnet",
                 Arguments = ["exec", "--runtimeconfig", runtimeConfig, shshDll, "--pipe", "--self-check", "--ecid", "0x0000011F71FB04CB", "--product", "iPhone5,2"],
                 WorkingDirectory = AppContext.BaseDirectory,
-                IdleTimeout = TimeSpan.FromSeconds(10),
-                TotalTimeout = TimeSpan.FromSeconds(15),
+                IdleTimeout = TimeSpan.FromSeconds(30),
+                TotalTimeout = TimeSpan.FromSeconds(60),
                 OutputEncoding = Encoding.UTF8,
                 ExcludeFromKillAll = true,
             },
@@ -398,6 +399,7 @@ public sealed class ShshCheckerTests
         (bool QueryEnabledAfterFirstRelease, bool QueryEnabledAfterSecondRelease, int RemainingFilesAfterLeave, bool SummaryRetained) result = default;
         await RunOnStaAsync(() =>
         {
+            using var _shshCulture = TestGlobalStateHelpers.CaptureShshCultureState();
             SHSHCheckerWin.Strings.ApplyLanguage("zh-CN");
             result = MainForm.InspectBusyAndMultiSelectForTest([f1, f2, f3]);
         });

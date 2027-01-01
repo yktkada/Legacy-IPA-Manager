@@ -65,7 +65,11 @@ public sealed class M2DataImagingKillerTests
                 var localRound = round;
                 tasks.Add(Task.Run(() =>
                 {
-                    if (!startGate.Wait(TimeSpan.FromSeconds(3))) return;
+                    if (!startGate.Wait(TimeSpan.FromSeconds(30)))
+                    {
+                        unexpectedErrors.Enqueue($"round={localRound} reader={readerId}: startGate timed out");
+                        return;
+                    }
                     try
                     {
                         for (var i = 0; i < 6; i++)
@@ -87,7 +91,11 @@ public sealed class M2DataImagingKillerTests
             var writerRound = round;
             tasks.Add(Task.Run(() =>
             {
-                if (!startGate.Wait(TimeSpan.FromSeconds(3))) return;
+                if (!startGate.Wait(TimeSpan.FromSeconds(30)))
+                {
+                    unexpectedErrors.Enqueue($"round={writerRound} writer: startGate timed out");
+                    return;
+                }
                 try
                 {
                     for (var i = 0; i < 4; i++)
@@ -114,7 +122,11 @@ public sealed class M2DataImagingKillerTests
                 var localRound = round;
                 tasks.Add(Task.Run(() =>
                 {
-                    if (!startGate.Wait(TimeSpan.FromSeconds(3))) return;
+                    if (!startGate.Wait(TimeSpan.FromSeconds(30)))
+                    {
+                        unexpectedErrors.Enqueue($"round={localRound} dispose={disposerId}: startGate timed out");
+                        return;
+                    }
                     try
                     {
                         if (disposerId == 0 && (localRound % 3 == 0))
@@ -129,7 +141,7 @@ public sealed class M2DataImagingKillerTests
             }
 
             startGate.Set();
-            await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(5), ct);
+            await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(30), ct);
             IconBlobStore.CloseDirectory(dataDir);
         }
 
@@ -253,7 +265,7 @@ public sealed class M2DataImagingKillerTests
         using (var db = DeviceProfileDatabase.Open(dbPath))
         {
             // 临时重命名表以确定性触发 SQLite 写入异常（无需等待 busy_timeout）
-            using (var faultConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString()))
+            using (var faultConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath, Pooling = false }.ToString()))
             {
                 faultConn.Open();
                 using var cmd = faultConn.CreateCommand();
@@ -264,7 +276,7 @@ public sealed class M2DataImagingKillerTests
             Assert.False(db.Upsert(key, "Silver", 32_000_000_000L));
             Assert.Null(db.TryGet(key));
 
-            using (var restoreConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath }.ToString()))
+            using (var restoreConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = dbPath, Pooling = false }.ToString()))
             {
                 restoreConn.Open();
                 using var cmd = restoreConn.CreateCommand();

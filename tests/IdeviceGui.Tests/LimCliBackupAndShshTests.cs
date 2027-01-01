@@ -1014,9 +1014,15 @@ public sealed class LimCliBackupAndShshTests
             CreateNoWindow = true,
         };
         using var p = Process.Start(psi)!;
-        var stdout = p.StandardOutput.ReadToEnd();
-        var stderr = p.StandardError.ReadToEnd();
-        p.WaitForExit(15000);
+        var stdoutTask = p.StandardOutput.ReadToEndAsync();
+        var stderrTask = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(30000))
+        {
+            try { p.Kill(entireProcessTree: true); } catch { }
+            throw new TimeoutException($"mklink /J timed out after 30s: '{linkPath}' -> '{targetDir}'");
+        }
+        var stdout = stdoutTask.GetAwaiter().GetResult();
+        var stderr = stderrTask.GetAwaiter().GetResult();
         if (p.ExitCode != 0)
             throw new InvalidOperationException($"mklink /J failed ({p.ExitCode}): {stdout} {stderr}");
     }
@@ -1092,11 +1098,10 @@ public sealed class LimCliBackupAndShshTests
             finally
             {
                 LimCli.Resources.Strings.Culture = prevLimCulture;
-                IdeviceGui.Services.CoreBridgeBootstrap.Initialize();
-                ShshCoreText.Register(SHSHCheckerWin.Strings.Get, () => SHSHCheckerWin.Strings.CurrentCulture);
+                SHSHCheckerWin.Strings.ApplyLanguage(prevShshCulture.Name);
+                TestGlobalStateHelpers.RestoreAllCoreTextBridges();
                 Thread.CurrentThread.CurrentUICulture = prevUi;
                 CultureInfo.DefaultThreadCurrentUICulture = prevDefaultUi;
-                _ = prevShshCulture;
             }
         }
 

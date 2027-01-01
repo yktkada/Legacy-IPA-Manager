@@ -39,7 +39,7 @@ public sealed class OptMainVmViewsK14Tests
             ? typeof(MainViewModel).GetMethod(name, PrivateInstance, paramTypes)!
             : typeof(MainViewModel).GetMethod(name, PrivateInstance)!;
 
-    private static async Task WithTimeout(Task task, int seconds = 5)
+    private static async Task WithTimeout(Task task, int seconds = 20)
         => await task.WaitAsync(TimeSpan.FromSeconds(seconds), TestContext.Current.CancellationToken);
 
     private static int CountWalCommitFrames(string dbPath)
@@ -338,42 +338,51 @@ public sealed class OptMainVmViewsK14Tests
     public async Task Opt03_InteractiveCallSites_RouteThroughTriggerInteractiveRebuild()
     {
         var prevCtx = SynchronizationContext.Current;
-        SynchronizationContext.SetSynchronizationContext(new TestSyncContext());
-        var vm = new MainViewModel(new FakeCliRunner(), new FakeAfcHelper(), uiTimer: new ImmediateUiTimer());
+        MainViewModel? vm = null;
+        TaskCompletionSource<string> completedSort;
         try
         {
-            var pkgs = Build100kPackages(2_500, pairedGroups: false);
-            var lv = GetField<LibraryView>(vm, "_libraryView");
-            lv.ReplaceAll(pkgs);
-
-            var rebuildCount = 0;
-            vm.LibraryRebuildCompleted += (_, _) => Interlocked.Increment(ref rebuildCount);
-
-            // ToggleMultiSelectMode on >2000 rows must NOT trigger a full rebuild on enter/exit when no appended rows exist (P2)
-            vm.ToggleMultiSelectMode();
-            Assert.True(vm.IsMultiSelectMode);
-            Assert.False(vm.IsOperatingLibrary);
-            Assert.Equal(0, rebuildCount);
-            vm.ToggleMultiSelectMode();
-            Assert.False(vm.IsMultiSelectMode);
-            Assert.False(vm.IsOperatingLibrary);
-            Assert.Equal(0, rebuildCount);
-
-            // ApplySettings changing Sort must also route through TriggerInteractiveRebuild
-            var completedSort = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            vm.LibraryRebuildCompleted += (src, _) =>
+            SynchronizationContext.SetSynchronizationContext(new TestSyncContext());
+            try
             {
-                if (src == "settings") completedSort.TrySetResult(src);
-            };
-            var draft = vm.CaptureSettings();
-            draft.Sort = new LibrarySort(LibrarySortField.Name, Descending: false);
-            vm.ApplySettings(draft, persist: false);
-            Assert.Equal("settings", await completedSort.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+                vm = new MainViewModel(new FakeCliRunner(), new FakeAfcHelper(), uiTimer: new ImmediateUiTimer());
+                var pkgs = Build100kPackages(2_500, pairedGroups: false);
+                var lv = GetField<LibraryView>(vm, "_libraryView");
+                lv.ReplaceAll(pkgs);
+
+                var rebuildCount = 0;
+                vm.LibraryRebuildCompleted += (_, _) => Interlocked.Increment(ref rebuildCount);
+
+                // ToggleMultiSelectMode on >2000 rows must NOT trigger a full rebuild on enter/exit when no appended rows exist (P2)
+                vm.ToggleMultiSelectMode();
+                Assert.True(vm.IsMultiSelectMode);
+                Assert.False(vm.IsOperatingLibrary);
+                Assert.Equal(0, rebuildCount);
+                vm.ToggleMultiSelectMode();
+                Assert.False(vm.IsMultiSelectMode);
+                Assert.False(vm.IsOperatingLibrary);
+                Assert.Equal(0, rebuildCount);
+
+                // ApplySettings changing Sort must also route through TriggerInteractiveRebuild
+                completedSort = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                vm.LibraryRebuildCompleted += (src, _) =>
+                {
+                    if (src == "settings") completedSort.TrySetResult(src);
+                };
+                var draft = vm.CaptureSettings();
+                draft.Sort = new LibrarySort(LibrarySortField.Name, Descending: false);
+                vm.ApplySettings(draft, persist: false);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(prevCtx);
+            }
+
+            Assert.Equal("settings", await completedSort.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
         }
         finally
         {
-            SynchronizationContext.SetSynchronizationContext(prevCtx);
-            vm.DetachAppEvents();
+            vm?.DetachAppEvents();
         }
     }
 
@@ -631,11 +640,11 @@ public sealed class OptMainViewsUiSmokeTests
                         Assert.False(settings.HasLoadedIconDiskStatsForTest);
                         Assert.NotNull(settings.IconsTabForTest);
 
-                        // Simulate switching to Icons tab triggers lazy stats load (poll until ready, bounded at 3s)
+                        // Simulate switching to Icons tab triggers lazy stats load (poll until ready, bounded at 20s)
                         var tabs = (System.Windows.Controls.TabControl)settings.FindName("Tabs")!;
                         tabs.SelectedItem = settings.IconsTabForTest;
                         var frame = new DispatcherFrame();
-                        var deadline = Environment.TickCount64 + 3000;
+                        var deadline = Environment.TickCount64 + 20000;
                         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
                         timer.Tick += (_, _) =>
                         {
@@ -669,7 +678,7 @@ public sealed class OptMainViewsUiSmokeTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "STA UI test timed out");
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "STA UI test timed out");
         if (failure is not null) throw new Xunit.Sdk.XunitException(failure.ToString());
     }
 }

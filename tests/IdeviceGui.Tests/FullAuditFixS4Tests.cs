@@ -490,8 +490,7 @@ public sealed class FullAuditFixS4Tests
             finally
             {
                 LimCli.Resources.Strings.Culture = prevLimCulture;
-                CoreBridgeBootstrap.Initialize();
-                IndexCoreTextRegistration.Register();
+                TestGlobalStateHelpers.RestoreAllCoreTextBridges();
                 Thread.CurrentThread.CurrentUICulture = prevUi;
                 CultureInfo.DefaultThreadCurrentUICulture = prevDefaultUi;
             }

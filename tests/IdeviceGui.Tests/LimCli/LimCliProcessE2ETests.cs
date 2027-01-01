@@ -565,6 +565,7 @@ public sealed class LimCliProcessE2ETests : IDisposable
 
         var outW = new StringWriter();
         var errW = new StringWriter();
+        using var _globalState = TestGlobalStateHelpers.CaptureLimCliGlobalState();
         var code = await LimCliApp.RunAsync(["--lang", "en", "shell"], CreateHostOptions(h, outW, errW, new StringReader(script)), TestContext.Current.CancellationToken);
         Assert.Equal(0, code);
         var stdout = outW.ToString();

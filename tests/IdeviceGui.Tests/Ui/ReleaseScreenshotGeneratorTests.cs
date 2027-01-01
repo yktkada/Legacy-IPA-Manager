@@ -156,101 +156,107 @@ public sealed class ReleaseScreenshotGeneratorTests
                 using var cultureScope = IdeviceGui.Resources.Strings.UseCultureScope(CultureInfo.GetCultureInfo(cultureName));
                 var cfg = new GuiThemeConfig(GuiThemeConfig.StyleFluent, colorMode, false, false).Normalize();
                 var prevTheme = GuiAppTheme.SetActiveConfigForTesting(cfg);
-                var icons = BuildIconBitmaps();
-                var win = new MainWindow(new FakeCliRunner(), new FakeAfcHelper(), scanRootOverride: ws.Root)
-                {
-                    Width = WindowWidth,
-                    Height = WindowHeight,
-                    WindowStartupLocation = WindowStartupLocation.Manual,
-                    Left = 60,
-                    Top = 40,
-                    Topmost = true,
-                    ShowActivated = false,
-                    ShowInTaskbar = false,
-                };
-                var vm = Assert.IsType<MainViewModel>(win.DataContext);
                 try
                 {
-                    GuiAppTheme.EnsureForWindow(win, cfg);
-                    win.Show();
-                    PumpDispatcher(TimeSpan.FromMilliseconds(220));
-
-                    var rows = BuildSampleLibraryRows(MainRowCount, icons);
-                    foreach (var r in rows)
-                        r.RefreshThemeAppearance();
-
-                    BindingOperations.ClearBinding(win.LibraryGrid, ItemsControl.ItemsSourceProperty);
-                    BindingOperations.ClearBinding(win.LibraryGrid, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
-                    win.ApplyLibraryColumns(LibraryColumns.DefaultStates);
-                    win.LibraryGrid.ItemsSource = rows;
-                    win.LibraryGrid.SelectedItem = rows[1];
-
-                    if (win.FindName("LibraryEmptyHintBorder") is UIElement emptyHint)
-                        emptyHint.Visibility = Visibility.Collapsed;
-                    if (win.FindName("LibraryCount") is TextBlock countText)
-                        countText.Text = langTag == "zh" ? $"{MainRowCount:N0} 个包" : $"{MainRowCount:N0} pkgs";
-
-                    var queueBox = win.FindName("QueueList") as ListBox;
-                    if (queueBox is not null)
+                    var icons = BuildIconBitmaps();
+                    var win = new MainWindow(new FakeCliRunner(), new FakeAfcHelper(), scanRootOverride: ws.Root)
                     {
-                        var jobs = new[]
-                        {
-                            new JobViewModel(
-                                new QueueItem
-                                {
-                                    Udid = "demo-device-0001",
-                                    Kind = JobKind.Install,
-                                    BundleId = "com.sample.arcade.001",
-                                    FilePath = Path.Combine(ws.Root, "PocketArcade_1.5.0.ipa"),
-                                    ExpectedUncompressedBytes = 39_100_000,
-                                },
-                                "Demo iPhone 4S")
-                            {
-                                Status = QueueStatus.Installing,
-                                Percent = 62,
-                            },
-                            new JobViewModel(
-                                new QueueItem
-                                {
-                                    Udid = "demo-device-0001",
-                                    Kind = JobKind.Install,
-                                    BundleId = "com.sample.maps.002",
-                                    FilePath = Path.Combine(ws.Root, "ClassicMaps_2.4.1.ipa"),
-                                    ExpectedUncompressedBytes = 52_000_000,
-                                },
-                                "Demo iPhone 4S")
-                            {
-                                Status = QueueStatus.Pending,
-                            },
-                            new JobViewModel(
-                                new QueueItem
-                                {
-                                    Udid = "demo-device-0001",
-                                    Kind = JobKind.Install,
-                                    BundleId = "com.sample.calc.006",
-                                    FilePath = Path.Combine(ws.Root, "CalcPro_3.0.2.ipa"),
-                                    ExpectedUncompressedBytes = 9_800_000,
-                                },
-                                "Demo iPhone 4S")
-                            {
-                                Status = QueueStatus.Done,
-                                Percent = 100,
-                            },
-                        };
-                        BindingOperations.ClearBinding(queueBox, ItemsControl.ItemsSourceProperty);
-                        BindingOperations.ClearBinding(queueBox, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
-                        queueBox.ItemsSource = jobs;
-                    }
+                        Width = WindowWidth,
+                        Height = WindowHeight,
+                        WindowStartupLocation = WindowStartupLocation.Manual,
+                        Left = 60,
+                        Top = 40,
+                        Topmost = true,
+                        ShowActivated = false,
+                        ShowInTaskbar = false,
+                    };
+                    var vm = Assert.IsType<MainViewModel>(win.DataContext);
+                    try
+                    {
+                        GuiAppTheme.EnsureForWindow(win, cfg);
+                        win.Show();
+                        PumpDispatcher(TimeSpan.FromMilliseconds(220));
 
-                    PumpDispatcher(TimeSpan.FromMilliseconds(350));
-                    win.UpdateLayout();
-                    SaveWindowPng(win, Path.Combine(outDir, $"main-{langTag}-{modeTag}.png"));
+                        var rows = BuildSampleLibraryRows(MainRowCount, icons);
+                        foreach (var r in rows)
+                            r.RefreshThemeAppearance();
+
+                        BindingOperations.ClearBinding(win.LibraryGrid, ItemsControl.ItemsSourceProperty);
+                        BindingOperations.ClearBinding(win.LibraryGrid, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
+                        win.ApplyLibraryColumns(LibraryColumns.DefaultStates);
+                        win.LibraryGrid.ItemsSource = rows;
+                        win.LibraryGrid.SelectedItem = rows[1];
+
+                        if (win.FindName("LibraryEmptyHintBorder") is UIElement emptyHint)
+                            emptyHint.Visibility = Visibility.Collapsed;
+                        if (win.FindName("LibraryCount") is TextBlock countText)
+                            countText.Text = langTag == "zh" ? $"{MainRowCount:N0} 个包" : $"{MainRowCount:N0} pkgs";
+
+                        var queueBox = win.FindName("QueueList") as ListBox;
+                        if (queueBox is not null)
+                        {
+                            var jobs = new[]
+                            {
+                                new JobViewModel(
+                                    new QueueItem
+                                    {
+                                        Udid = "demo-device-0001",
+                                        Kind = JobKind.Install,
+                                        BundleId = "com.sample.arcade.001",
+                                        FilePath = Path.Combine(ws.Root, "PocketArcade_1.5.0.ipa"),
+                                        ExpectedUncompressedBytes = 39_100_000,
+                                    },
+                                    "Demo iPhone 4S")
+                                {
+                                    Status = QueueStatus.Installing,
+                                    Percent = 62,
+                                },
+                                new JobViewModel(
+                                    new QueueItem
+                                    {
+                                        Udid = "demo-device-0001",
+                                        Kind = JobKind.Install,
+                                        BundleId = "com.sample.maps.002",
+                                        FilePath = Path.Combine(ws.Root, "ClassicMaps_2.4.1.ipa"),
+                                        ExpectedUncompressedBytes = 52_000_000,
+                                    },
+                                    "Demo iPhone 4S")
+                                {
+                                    Status = QueueStatus.Pending,
+                                },
+                                new JobViewModel(
+                                    new QueueItem
+                                    {
+                                        Udid = "demo-device-0001",
+                                        Kind = JobKind.Install,
+                                        BundleId = "com.sample.calc.006",
+                                        FilePath = Path.Combine(ws.Root, "CalcPro_3.0.2.ipa"),
+                                        ExpectedUncompressedBytes = 9_800_000,
+                                    },
+                                    "Demo iPhone 4S")
+                                {
+                                    Status = QueueStatus.Done,
+                                    Percent = 100,
+                                },
+                            };
+                            BindingOperations.ClearBinding(queueBox, ItemsControl.ItemsSourceProperty);
+                            BindingOperations.ClearBinding(queueBox, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
+                            queueBox.ItemsSource = jobs;
+                        }
+
+                        PumpDispatcher(TimeSpan.FromMilliseconds(350));
+                        win.UpdateLayout();
+                        SaveWindowPng(win, Path.Combine(outDir, $"main-{langTag}-{modeTag}.png"));
+                    }
+                    finally
+                    {
+                        CloseWindowAndPump(win);
+                        PumpUntilCompleted(vm.ShutdownAsync());
+                        vm.DetachAppEvents();
+                    }
                 }
                 finally
                 {
-                    CloseWindowAndPump(win);
-                    PumpUntilCompleted(vm.ShutdownAsync());
-                    vm.DetachAppEvents();
                     GuiAppTheme.SetActiveConfigForTesting(prevTheme);
                 }
             }
@@ -272,45 +278,51 @@ public sealed class ReleaseScreenshotGeneratorTests
             using var cultureScope = IdeviceIndex.Resources.Strings.UseCultureScope(CultureInfo.GetCultureInfo(cultureName));
             var cfg = new IndexThemeConfig(IndexThemeConfig.StyleFluent, colorMode, false, false).Normalize();
             var prevTheme = IndexAppTheme.SetActiveConfigForTesting(cfg);
-            var win = new IdeviceIndex.MainWindow(dbPath)
-            {
-                Width = WindowWidth,
-                Height = WindowHeight,
-                WindowStartupLocation = WindowStartupLocation.Manual,
-                Left = 60,
-                Top = 40,
-                Topmost = true,
-                ShowActivated = false,
-                ShowInTaskbar = false,
-            };
             try
             {
-                IndexAppTheme.EnsureForWindow(win, cfg);
-                win.Show();
-                PumpDispatcher(TimeSpan.FromMilliseconds(850));
-
-                if (win.FindName("PathText") is TextBlock pathText)
-                    pathText.Text = @"index\index.db";
-
-                // Ensure visible rows have crisp icons loaded synchronously before capture.
-                if (win.ResultsGrid.Items.Count > 0)
+                var win = new IdeviceIndex.MainWindow(dbPath)
                 {
-                    var count = Math.Min(30, win.ResultsGrid.Items.Count);
-                    for (var i = 0; i < count; i++)
-                    {
-                        if (win.ResultsGrid.Items[i] is IdeviceIndex.IndexRow row)
-                            row.Icon ??= icons[(i * 5 + 3) % icons.Length];
-                    }
-                    win.ResultsGrid.SelectedIndex = 0;
-                }
+                    Width = WindowWidth,
+                    Height = WindowHeight,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = 60,
+                    Top = 40,
+                    Topmost = true,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                };
+                try
+                {
+                    IndexAppTheme.EnsureForWindow(win, cfg);
+                    win.Show();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(850));
 
-                PumpDispatcher(TimeSpan.FromMilliseconds(950));
-                win.UpdateLayout();
-                SaveWindowPng(win, Path.Combine(outDir, $"index-{langTag}-{modeTag}.png"));
+                    if (win.FindName("PathText") is TextBlock pathText)
+                        pathText.Text = @"index\index.db";
+
+                    // Ensure visible rows have crisp icons loaded synchronously before capture.
+                    if (win.ResultsGrid.Items.Count > 0)
+                    {
+                        var count = Math.Min(30, win.ResultsGrid.Items.Count);
+                        for (var i = 0; i < count; i++)
+                        {
+                            if (win.ResultsGrid.Items[i] is IdeviceIndex.IndexRow row)
+                                row.Icon ??= icons[(i * 5 + 3) % icons.Length];
+                        }
+                        win.ResultsGrid.SelectedIndex = 0;
+                    }
+
+                    PumpDispatcher(TimeSpan.FromMilliseconds(950));
+                    win.UpdateLayout();
+                    SaveWindowPng(win, Path.Combine(outDir, $"index-{langTag}-{modeTag}.png"));
+                }
+                finally
+                {
+                    CloseWindowAndPump(win);
+                }
             }
             finally
             {
-                CloseWindowAndPump(win);
                 IndexAppTheme.SetActiveConfigForTesting(prevTheme);
             }
         });
@@ -328,42 +340,48 @@ public sealed class ReleaseScreenshotGeneratorTests
                 using var cultureScope = CyStrings.UseCultureScope(CultureInfo.GetCultureInfo(cultureName));
                 var cfg = new CyThemeConfig(CyThemeConfig.StyleFluent, colorMode, false, false).Normalize();
                 var prevTheme = CyAppTheme.SetActiveConfigForTesting(cfg);
-                var dbPath = Path.Combine(ws.Root, "cydownload", "archive.db");
-                using var db = ArchiveDatabase.Open(dbPath);
-                var repo = new PackageRepository(db);
-                SeedSampleCyDownloadRepos(db, CyDownloadPackageCount);
-
-                using var log = new CyFileLog(Path.Combine(ws.Root, "logs", "cydownload.log"));
-                using var vm = new CyDownloadMainViewModel(db, repo, new AppSettings
-                {
-                    ThemeStyle = CyThemeConfig.StyleFluent,
-                    ColorMode = colorMode,
-                    MicaEnabled = false,
-                    Language = cultureName,
-                }, log);
-
-                var win = new CyDownloadRefresh.Views.MainWindow(vm)
-                {
-                    Width = WindowWidth,
-                    Height = WindowHeight,
-                    WindowStartupLocation = WindowStartupLocation.Manual,
-                    Left = 60,
-                    Top = 40,
-                    Topmost = true,
-                    ShowInTaskbar = false,
-                    ShowActivated = false,
-                };
                 try
                 {
-                    CyAppTheme.EnsureForWindow(win, cfg);
-                    win.Show();
-                    PumpDispatcher(TimeSpan.FromMilliseconds(600));
-                    win.UpdateLayout();
-                    SaveWindowPng(win, Path.Combine(outDir, $"cydownload-{langTag}-{modeTag}.png"));
+                    var dbPath = Path.Combine(ws.Root, "cydownload", "archive.db");
+                    using var db = ArchiveDatabase.Open(dbPath);
+                    var repo = new PackageRepository(db);
+                    SeedSampleCyDownloadRepos(db, CyDownloadPackageCount);
+
+                    using var log = new CyFileLog(Path.Combine(ws.Root, "logs", "cydownload.log"));
+                    using var vm = new CyDownloadMainViewModel(db, repo, new AppSettings
+                    {
+                        ThemeStyle = CyThemeConfig.StyleFluent,
+                        ColorMode = colorMode,
+                        MicaEnabled = false,
+                        Language = cultureName,
+                    }, log);
+
+                    var win = new CyDownloadRefresh.Views.MainWindow(vm)
+                    {
+                        Width = WindowWidth,
+                        Height = WindowHeight,
+                        WindowStartupLocation = WindowStartupLocation.Manual,
+                        Left = 60,
+                        Top = 40,
+                        Topmost = true,
+                        ShowInTaskbar = false,
+                        ShowActivated = false,
+                    };
+                    try
+                    {
+                        CyAppTheme.EnsureForWindow(win, cfg);
+                        win.Show();
+                        PumpDispatcher(TimeSpan.FromMilliseconds(600));
+                        win.UpdateLayout();
+                        SaveWindowPng(win, Path.Combine(outDir, $"cydownload-{langTag}-{modeTag}.png"));
+                    }
+                    finally
+                    {
+                        CloseWindowAndPump(win);
+                    }
                 }
                 finally
                 {
-                    CloseWindowAndPump(win);
                     CyAppTheme.SetActiveConfigForTesting(prevTheme);
                 }
             });
@@ -863,6 +881,7 @@ public sealed class ReleaseScreenshotGeneratorTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
         done.Wait(TestContext.Current.CancellationToken);
         if (failure is not null)
@@ -914,8 +933,9 @@ public sealed class ReleaseScreenshotGeneratorTests
             task.GetAwaiter().GetResult();
             return;
         }
+        var dispatcher = Dispatcher.CurrentDispatcher;
         var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
+        var timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
         {
             Interval = TimeSpan.FromMilliseconds(timeoutMs),
         };
@@ -925,7 +945,7 @@ public sealed class ReleaseScreenshotGeneratorTests
             frame.Continue = false;
         };
         _ = task.ContinueWith(
-            _ => Dispatcher.CurrentDispatcher.BeginInvoke(() => frame.Continue = false),
+            _ => dispatcher.BeginInvoke(() => frame.Continue = false),
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
@@ -933,6 +953,8 @@ public sealed class ReleaseScreenshotGeneratorTests
         if (!task.IsCompleted)
             Dispatcher.PushFrame(frame);
         timer.Stop();
+        if (!task.IsCompleted)
+            throw new TimeoutException($"PumpUntilCompleted timed out after {timeoutMs}ms waiting for task completion.");
         task.GetAwaiter().GetResult();
     }
 }

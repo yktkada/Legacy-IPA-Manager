@@ -46,7 +46,9 @@ internal static class AppPaths
     /// </summary>
     public static string DataDirectory => ActiveDataDirectoryOverride ?? Path.Combine(WritableRootDirectory, "data");
 
-    private static (string? RawEnv, string? Resolved)? _cachedOverride;
+    private sealed record OverrideCacheEntry(string? RawEnv, string? Resolved);
+
+    private static volatile OverrideCacheEntry? _cachedOverride;
 
     internal static string? ActiveDataDirectoryOverride
     {
@@ -55,11 +57,11 @@ internal static class AppPaths
             if (!AllowDataDirectoryOverride) return null;
             var overridden = Environment.GetEnvironmentVariable(DataDirectoryEnvVar);
             var cached = _cachedOverride;
-            if (cached is { } hit && string.Equals(hit.RawEnv, overridden, StringComparison.Ordinal))
-                return hit.Resolved;
+            if (cached is not null && string.Equals(cached.RawEnv, overridden, StringComparison.Ordinal))
+                return cached.Resolved;
 
             var resolved = TryNormalizeOverridePath(overridden);
-            _cachedOverride = (overridden, resolved);
+            _cachedOverride = new OverrideCacheEntry(overridden, resolved);
             return resolved;
         }
     }

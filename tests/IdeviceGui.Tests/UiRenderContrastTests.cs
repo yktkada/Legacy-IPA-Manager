@@ -70,118 +70,124 @@ public sealed class UiRenderContrastTests
             {
                 using var zhScope = IdeviceGui.Resources.Strings.UseCultureScope(CultureInfo.GetCultureInfo("zh-CN"));
                 var prevTheme = GuiAppTheme.SetActiveConfigForTesting(new GuiThemeConfig(themeStyle, colorMode, false, false));
-                var cli = new FakeCliRunner();
-                var afc = new FakeAfcHelper();
-                var win = new MainWindow(cli, afc, scanRootOverride: ws.Root)
-                {
-                    Width = 1280,
-                    Height = 760,
-                    Left = -32000,
-                    Top = -32000,
-                    ShowActivated = false,
-                    ShowInTaskbar = false,
-                };
-                var vm = Assert.IsType<MainViewModel>(win.DataContext);
                 try
                 {
-                    GuiAppTheme.EnsureForWindow(win, new GuiThemeConfig(themeStyle, colorMode, false, false));
-                    win.Show();
-                    PumpDispatcher(TimeSpan.FromMilliseconds(150));
-
-                    var normalRow = new LibraryRow { Id = 1, BundleId = "com.contrast.normal", Name = "MMMMNormalApp", ExistsFlag = true };
-                    var installedYesRow = new LibraryRow { Id = 2, BundleId = "com.contrast.yes", Name = "MMMMInstalledYes", ExistsFlag = true, InstalledState = LibraryInstalledState.Yes };
-                    var installedOtherRow = new LibraryRow { Id = 3, BundleId = "com.contrast.other", Name = "MMMMInstalledOther", ExistsFlag = true, InstalledState = LibraryInstalledState.OtherVersion };
-                    var multiRow = new LibraryRow { Id = 4, BundleId = "com.contrast.multi", Name = "MMMMMultiSelected", ExistsFlag = true, IsMultiSelected = true };
-                    var missingRow = new LibraryRow { Id = 5, BundleId = "com.contrast.missing", Name = "MMMMMissingApp", ExistsFlag = false };
-                    var rows = new[] { normalRow, installedYesRow, installedOtherRow, multiRow, missingRow };
-                    foreach (var r in rows)
-                        r.RefreshThemeAppearance();
-
-                    BindingOperations.ClearBinding(win.LibraryGrid, ItemsControl.ItemsSourceProperty);
-                    BindingOperations.ClearBinding(win.LibraryGrid, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
-                    win.ApplyLibraryColumns(LibraryColumns.DefaultStates);
-                    win.LibraryGrid.ItemsSource = rows;
-                    win.LibraryGrid.SelectedIndex = -1;
-                    PumpDispatcher(TimeSpan.FromMilliseconds(140));
-                    win.LibraryGrid.UpdateLayout();
-
-                    // 1. Sample unselected rows across all states (Name cell + ✓ cell)
-                    var normalNameBounds = GetCellBoundsInAncestor(win.LibraryGrid, normalRow, "MMMMNormalApp", insetX: 4, insetY: 3);
-                    var yesNameBounds = GetCellBoundsInAncestor(win.LibraryGrid, installedYesRow, "MMMMInstalledYes", insetX: 4, insetY: 3);
-                    var yesTickBounds = GetCellBoundsInAncestor(win.LibraryGrid, installedYesRow, "✓", insetX: 2, insetY: 3);
-                    var otherNameBounds = GetCellBoundsInAncestor(win.LibraryGrid, installedOtherRow, "MMMMInstalledOther", insetX: 4, insetY: 3);
-                    var multiNameBounds = GetCellBoundsInAncestor(win.LibraryGrid, multiRow, "MMMMMultiSelected", insetX: 4, insetY: 3);
-                    var missingNameBounds = GetCellBoundsInAncestor(win.LibraryGrid, missingRow, "MMMMMissingApp", insetX: 4, insetY: 3);
-
-                    var gridBmpBeforeSelect = CaptureBitmap(win.LibraryGrid);
-                    var normalMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, normalNameBounds);
-                    var yesMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, yesNameBounds);
-                    var yesTickMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, yesTickBounds);
-                    var otherMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, otherNameBounds);
-                    var multiMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, multiNameBounds);
-                    var missingMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, missingNameBounds);
-
-                    AssertContrast($"{themeStyle}/{colorMode} Gui NormalRow", normalMetrics, minRatio: 4.5);
-                    AssertContrast($"{themeStyle}/{colorMode} Gui InstalledYes", yesMetrics, minRatio: 4.5);
-                    AssertContrast($"{themeStyle}/{colorMode} Gui InstalledYesTick", yesTickMetrics, minRatio: 4.0);
-                    AssertContrast($"{themeStyle}/{colorMode} Gui InstalledOther", otherMetrics, minRatio: 4.5);
-                    AssertContrast($"{themeStyle}/{colorMode} Gui MultiSelected", multiMetrics, minRatio: 4.0);
-                    AssertContrast($"{themeStyle}/{colorMode} Gui MissingRow", missingMetrics, minRatio: 1.6);
-
-                    // 2. Select normalRow and verify background shifts and text contrast stays >= 4.5
-                    win.LibraryGrid.SelectedItem = normalRow;
-                    PumpDispatcher(TimeSpan.FromMilliseconds(120));
-                    win.LibraryGrid.UpdateLayout();
-
-                    var gridBmpAfterSelect = CaptureBitmap(win.LibraryGrid);
-                    var selectedMetrics = AnalyzeTextContrast(gridBmpAfterSelect, normalNameBounds);
-                    AssertContrast($"{themeStyle}/{colorMode} Gui SelectedRow", selectedMetrics, minRatio: 4.5);
-                    Assert.True(
-                        ColorDelta(normalMetrics.Background, selectedMetrics.Background) >= 6,
-                        $"{themeStyle}/{colorMode} Gui SelectedRow background did not visibly change on selection: {normalMetrics.Background} -> {selectedMetrics.Background}");
-
-                    // 3. Toolbar button rendered contrast (e.g. SettingsButton)
-                    var settingsBtn = Assert.IsType<Button>(win.FindName("SettingsButton"));
-                    var settingsBtnBmp = CaptureBitmap(settingsBtn);
-                    var settingsMetrics = AnalyzeTextContrast(
-                        settingsBtnBmp,
-                        new Int32Rect(3, 3, Math.Max(4, settingsBtnBmp.PixelWidth - 6), Math.Max(4, settingsBtnBmp.PixelHeight - 6)));
-                    AssertContrast($"{themeStyle}/{colorMode} Gui SettingsButton", settingsMetrics, minRatio: 4.5);
-
-                    // 4. QueueList transfer progress stages (Pulse -> 45% -> Paused -> Selected+Progress -> Done)
-                    var queueItem = new QueueItem
+                    var cli = new FakeCliRunner();
+                    var afc = new FakeAfcHelper();
+                    var win = new MainWindow(cli, afc, scanRootOverride: ws.Root)
                     {
-                        Udid = "contrast-udid",
-                        Kind = JobKind.Install,
-                        BundleId = "com.contrast.queue",
-                        FilePath = @"C:\fake\contrast.ipa",
-                        ExpectedUncompressedBytes = 4096,
+                        Width = 1280,
+                        Height = 760,
+                        Left = -32000,
+                        Top = -32000,
+                        ShowActivated = false,
+                        ShowInTaskbar = false,
                     };
-                    var job = new JobViewModel(queueItem, "iPhone 5")
+                    var vm = Assert.IsType<MainViewModel>(win.DataContext);
+                    try
                     {
-                        Status = QueueStatus.Installing,
-                    };
+                        GuiAppTheme.EnsureForWindow(win, new GuiThemeConfig(themeStyle, colorMode, false, false));
+                        win.Show();
+                        PumpDispatcher(TimeSpan.FromMilliseconds(150));
 
-                    var queueBox = Assert.IsType<ListBox>(win.FindName("QueueList"));
-                    BindingOperations.ClearBinding(queueBox, ItemsControl.ItemsSourceProperty);
-                    BindingOperations.ClearBinding(queueBox, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
-                    queueBox.ItemsSource = new[] { job };
-                    queueBox.SelectedIndex = -1;
-                    PumpDispatcher(TimeSpan.FromMilliseconds(120));
-                    queueBox.UpdateLayout();
+                        var normalRow = new LibraryRow { Id = 1, BundleId = "com.contrast.normal", Name = "MMMMNormalApp", ExistsFlag = true };
+                        var installedYesRow = new LibraryRow { Id = 2, BundleId = "com.contrast.yes", Name = "MMMMInstalledYes", ExistsFlag = true, InstalledState = LibraryInstalledState.Yes };
+                        var installedOtherRow = new LibraryRow { Id = 3, BundleId = "com.contrast.other", Name = "MMMMInstalledOther", ExistsFlag = true, InstalledState = LibraryInstalledState.OtherVersion };
+                        var multiRow = new LibraryRow { Id = 4, BundleId = "com.contrast.multi", Name = "MMMMMultiSelected", ExistsFlag = true, IsMultiSelected = true };
+                        var missingRow = new LibraryRow { Id = 5, BundleId = "com.contrast.missing", Name = "MMMMMissingApp", ExistsFlag = false };
+                        var rows = new[] { normalRow, installedYesRow, installedOtherRow, multiRow, missingRow };
+                        foreach (var r in rows)
+                            r.RefreshThemeAppearance();
 
-                    VerifyQueueItemRenderedStates(
-                        queueBox,
-                        labelPrefix: $"{themeStyle}/{colorMode} GuiQueue",
-                        setPercent: p => job.Percent = p,
-                        setPaused: () => job.Status = QueueStatus.Paused,
-                        setDone: () => job.Status = QueueStatus.Done);
+                        BindingOperations.ClearBinding(win.LibraryGrid, ItemsControl.ItemsSourceProperty);
+                        BindingOperations.ClearBinding(win.LibraryGrid, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
+                        win.ApplyLibraryColumns(LibraryColumns.DefaultStates);
+                        win.LibraryGrid.ItemsSource = rows;
+                        win.LibraryGrid.SelectedIndex = -1;
+                        PumpDispatcher(TimeSpan.FromMilliseconds(140));
+                        win.LibraryGrid.UpdateLayout();
+
+                        // 1. Sample unselected rows across all states (Name cell + ✓ cell)
+                        var normalNameBounds = GetCellBoundsInAncestor(win.LibraryGrid, normalRow, "MMMMNormalApp", insetX: 4, insetY: 3);
+                        var yesNameBounds = GetCellBoundsInAncestor(win.LibraryGrid, installedYesRow, "MMMMInstalledYes", insetX: 4, insetY: 3);
+                        var yesTickBounds = GetCellBoundsInAncestor(win.LibraryGrid, installedYesRow, "✓", insetX: 2, insetY: 3);
+                        var otherNameBounds = GetCellBoundsInAncestor(win.LibraryGrid, installedOtherRow, "MMMMInstalledOther", insetX: 4, insetY: 3);
+                        var multiNameBounds = GetCellBoundsInAncestor(win.LibraryGrid, multiRow, "MMMMMultiSelected", insetX: 4, insetY: 3);
+                        var missingNameBounds = GetCellBoundsInAncestor(win.LibraryGrid, missingRow, "MMMMMissingApp", insetX: 4, insetY: 3);
+
+                        var gridBmpBeforeSelect = CaptureBitmap(win.LibraryGrid);
+                        var normalMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, normalNameBounds);
+                        var yesMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, yesNameBounds);
+                        var yesTickMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, yesTickBounds);
+                        var otherMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, otherNameBounds);
+                        var multiMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, multiNameBounds);
+                        var missingMetrics = AnalyzeTextContrast(gridBmpBeforeSelect, missingNameBounds);
+
+                        AssertContrast($"{themeStyle}/{colorMode} Gui NormalRow", normalMetrics, minRatio: 4.5);
+                        AssertContrast($"{themeStyle}/{colorMode} Gui InstalledYes", yesMetrics, minRatio: 4.5);
+                        AssertContrast($"{themeStyle}/{colorMode} Gui InstalledYesTick", yesTickMetrics, minRatio: 4.0);
+                        AssertContrast($"{themeStyle}/{colorMode} Gui InstalledOther", otherMetrics, minRatio: 4.5);
+                        AssertContrast($"{themeStyle}/{colorMode} Gui MultiSelected", multiMetrics, minRatio: 4.0);
+                        AssertContrast($"{themeStyle}/{colorMode} Gui MissingRow", missingMetrics, minRatio: 1.6);
+
+                        // 2. Select normalRow and verify background shifts and text contrast stays >= 4.5
+                        win.LibraryGrid.SelectedItem = normalRow;
+                        PumpDispatcher(TimeSpan.FromMilliseconds(120));
+                        win.LibraryGrid.UpdateLayout();
+
+                        var gridBmpAfterSelect = CaptureBitmap(win.LibraryGrid);
+                        var selectedMetrics = AnalyzeTextContrast(gridBmpAfterSelect, normalNameBounds);
+                        AssertContrast($"{themeStyle}/{colorMode} Gui SelectedRow", selectedMetrics, minRatio: 4.5);
+                        Assert.True(
+                            ColorDelta(normalMetrics.Background, selectedMetrics.Background) >= 6,
+                            $"{themeStyle}/{colorMode} Gui SelectedRow background did not visibly change on selection: {normalMetrics.Background} -> {selectedMetrics.Background}");
+
+                        // 3. Toolbar button rendered contrast (e.g. SettingsButton)
+                        var settingsBtn = Assert.IsType<Button>(win.FindName("SettingsButton"));
+                        var settingsBtnBmp = CaptureBitmap(settingsBtn);
+                        var settingsMetrics = AnalyzeTextContrast(
+                            settingsBtnBmp,
+                            new Int32Rect(3, 3, Math.Max(4, settingsBtnBmp.PixelWidth - 6), Math.Max(4, settingsBtnBmp.PixelHeight - 6)));
+                        AssertContrast($"{themeStyle}/{colorMode} Gui SettingsButton", settingsMetrics, minRatio: 4.5);
+
+                        // 4. QueueList transfer progress stages (Pulse -> 45% -> Paused -> Selected+Progress -> Done)
+                        var queueItem = new QueueItem
+                        {
+                            Udid = "contrast-udid",
+                            Kind = JobKind.Install,
+                            BundleId = "com.contrast.queue",
+                            FilePath = @"C:\fake\contrast.ipa",
+                            ExpectedUncompressedBytes = 4096,
+                        };
+                        var job = new JobViewModel(queueItem, "iPhone 5")
+                        {
+                            Status = QueueStatus.Installing,
+                        };
+
+                        var queueBox = Assert.IsType<ListBox>(win.FindName("QueueList"));
+                        BindingOperations.ClearBinding(queueBox, ItemsControl.ItemsSourceProperty);
+                        BindingOperations.ClearBinding(queueBox, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
+                        queueBox.ItemsSource = new[] { job };
+                        queueBox.SelectedIndex = -1;
+                        PumpDispatcher(TimeSpan.FromMilliseconds(120));
+                        queueBox.UpdateLayout();
+
+                        VerifyQueueItemRenderedStates(
+                            queueBox,
+                            labelPrefix: $"{themeStyle}/{colorMode} GuiQueue",
+                            setPercent: p => job.Percent = p,
+                            setPaused: () => job.Status = QueueStatus.Paused,
+                            setDone: () => job.Status = QueueStatus.Done);
+                    }
+                    finally
+                    {
+                        CloseWindowAndPump(win);
+                        PumpUntilCompleted(vm.ShutdownAsync());
+                        vm.DetachAppEvents();
+                    }
                 }
                 finally
                 {
-                    CloseWindowAndPump(win);
-                    PumpUntilCompleted(vm.ShutdownAsync());
-                    vm.DetachAppEvents();
                     GuiAppTheme.SetActiveConfigForTesting(prevTheme);
                 }
             }
@@ -199,107 +205,120 @@ public sealed class UiRenderContrastTests
     {
         using var ws = new TestWorkspace($"render-idx-{themeStyle}-{colorMode}");
         var dbPath = CreateSampleIndexDb(ws);
-        RunOnSta(() =>
+        try
         {
-            using var zhScope = IdeviceIndex.Resources.Strings.UseCultureScope(CultureInfo.GetCultureInfo("zh-CN"));
-            var prevTheme = IndexAppTheme.SetActiveConfigForTesting(new IndexThemeConfig(themeStyle, colorMode, false, false));
-            var win = new IdeviceIndex.MainWindow(dbPath)
+            RunOnSta(() =>
             {
-                Width = 1280,
-                Height = 760,
-                Left = -32000,
-                Top = -32000,
-                ShowActivated = false,
-                ShowInTaskbar = false,
-            };
-            try
-            {
-                IndexAppTheme.EnsureForWindow(win, new IndexThemeConfig(themeStyle, colorMode, false, false));
-                win.Show();
-                PumpDispatcher(TimeSpan.FromMilliseconds(160));
-
-                var normalRow = new IdeviceIndex.IndexRow
+                using var zhScope = IdeviceIndex.Resources.Strings.UseCultureScope(CultureInfo.GetCultureInfo("zh-CN"));
+                var prevTheme = IndexAppTheme.SetActiveConfigForTesting(new IndexThemeConfig(themeStyle, colorMode, false, false));
+                try
                 {
-                    Id = "r-normal",
-                    BundleId = "com.idx.normal",
-                    Title = "MMMMIndexNormal",
-                    Version = "1.0.0",
-                    MinOs = "6.0",
-                    Size = 1024 * 1024,
-                    SizeExact = true,
-                    DeviceMask = 2,
-                };
-                var multiRow = new IdeviceIndex.IndexRow
+                    var win = new IdeviceIndex.MainWindow(dbPath)
+                    {
+                        Width = 1280,
+                        Height = 760,
+                        Left = -32000,
+                        Top = -32000,
+                        ShowActivated = false,
+                        ShowInTaskbar = false,
+                    };
+                    try
+                    {
+                        IndexAppTheme.EnsureForWindow(win, new IndexThemeConfig(themeStyle, colorMode, false, false));
+                        win.Show();
+                        PumpDispatcher(TimeSpan.FromMilliseconds(160));
+
+                        var normalRow = new IdeviceIndex.IndexRow
+                        {
+                            Id = "r-normal",
+                            BundleId = "com.idx.normal",
+                            Title = "MMMMIndexNormal",
+                            Version = "1.0.0",
+                            MinOs = "6.0",
+                            Size = 1024 * 1024,
+                            SizeExact = true,
+                            DeviceMask = 2,
+                        };
+                        var multiRow = new IdeviceIndex.IndexRow
+                        {
+                            Id = "r-multi",
+                            BundleId = "com.idx.multi",
+                            Title = "MMMMIndexMulti",
+                            Version = "2.0.0",
+                            MinOs = "7.0",
+                            Size = 2048 * 1024,
+                            SizeExact = true,
+                            DeviceMask = 4,
+                            IsMultiSelected = true,
+                        };
+                        normalRow.RefreshThemeAppearance();
+                        multiRow.RefreshThemeAppearance();
+
+                        BindingOperations.ClearBinding(win.ResultsGrid, ItemsControl.ItemsSourceProperty);
+                        BindingOperations.ClearBinding(win.ResultsGrid, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
+                        win.ResultsGrid.ItemsSource = new[] { normalRow, multiRow };
+                        win.ResultsGrid.SelectedIndex = -1;
+                        PumpDispatcher(TimeSpan.FromMilliseconds(140));
+                        win.ResultsGrid.UpdateLayout();
+
+                        var normalBounds = GetCellBoundsInAncestor(win.ResultsGrid, normalRow, "MMMMIndexNormal", insetX: 4, insetY: 3);
+                        var multiBounds = GetCellBoundsInAncestor(win.ResultsGrid, multiRow, "MMMMIndexMulti", insetX: 4, insetY: 3);
+
+                        var bmpBeforeSelect = CaptureBitmap(win.ResultsGrid);
+                        var normalMetrics = AnalyzeTextContrast(bmpBeforeSelect, normalBounds);
+                        var multiMetrics = AnalyzeTextContrast(bmpBeforeSelect, multiBounds);
+
+                        AssertContrast($"{themeStyle}/{colorMode} Idx NormalRow", normalMetrics, minRatio: 4.5);
+                        AssertContrast($"{themeStyle}/{colorMode} Idx MultiSelected", multiMetrics, minRatio: 4.0);
+
+                        // Select normalRow -> background shifts and text contrast stays >= 4.5
+                        win.ResultsGrid.SelectedItem = normalRow;
+                        PumpDispatcher(TimeSpan.FromMilliseconds(120));
+                        win.ResultsGrid.UpdateLayout();
+
+                        var selRowContainer = Assert.IsType<DataGridRow>(win.ResultsGrid.ItemContainerGenerator.ContainerFromItem(normalRow));
+                        var bmpAfterSelect = CaptureBitmap(win.ResultsGrid);
+                        var selectedMetrics = AnalyzeTextContrast(bmpAfterSelect, normalBounds);
+                        AssertContrast($"{themeStyle}/{colorMode} Idx SelectedRow", selectedMetrics, minRatio: 4.5);
+                        Assert.True(
+                            ColorDelta(normalMetrics.Background, selectedMetrics.Background) >= 6,
+                            $"{themeStyle}/{colorMode} Idx SelectedRow bg unchanged: {normalMetrics.Background} -> {selectedMetrics.Background}, sel={selRowContainer.IsSelected}, rowBg={selRowContainer.Background}, selectedItem={(win.ResultsGrid.SelectedItem == normalRow)}");
+
+                        // Download QueueList contrast + progress fill split + selection border
+                        var dlJob = new IdeviceIndex.DownloadJobRow(
+                            normalRow,
+                            IdeviceIndex.DownloadQueueColumns.OrderedVisible(IdeviceIndex.DownloadQueueColumns.Default))
+                        {
+                            Status = IdeviceIndex.DownloadJobStatus.Downloading,
+                        };
+
+                        win.QueueList.ItemsSource = new[] { dlJob };
+                        win.QueueList.SelectedIndex = -1;
+                        PumpDispatcher(TimeSpan.FromMilliseconds(120));
+                        win.QueueList.UpdateLayout();
+
+                        VerifyQueueItemRenderedStates(
+                            win.QueueList,
+                            labelPrefix: $"{themeStyle}/{colorMode} IdxQueue",
+                            setPercent: p => dlJob.Percent = p,
+                            setPaused: () => dlJob.Status = IdeviceIndex.DownloadJobStatus.Paused,
+                            setDone: () => dlJob.Status = IdeviceIndex.DownloadJobStatus.Succeeded);
+                    }
+                    finally
+                    {
+                        CloseWindowAndPump(win);
+                    }
+                }
+                finally
                 {
-                    Id = "r-multi",
-                    BundleId = "com.idx.multi",
-                    Title = "MMMMIndexMulti",
-                    Version = "2.0.0",
-                    MinOs = "7.0",
-                    Size = 2048 * 1024,
-                    SizeExact = true,
-                    DeviceMask = 4,
-                    IsMultiSelected = true,
-                };
-                normalRow.RefreshThemeAppearance();
-                multiRow.RefreshThemeAppearance();
-
-                BindingOperations.ClearBinding(win.ResultsGrid, ItemsControl.ItemsSourceProperty);
-                BindingOperations.ClearBinding(win.ResultsGrid, System.Windows.Controls.Primitives.Selector.SelectedItemProperty);
-                win.ResultsGrid.ItemsSource = new[] { normalRow, multiRow };
-                win.ResultsGrid.SelectedIndex = -1;
-                PumpDispatcher(TimeSpan.FromMilliseconds(140));
-                win.ResultsGrid.UpdateLayout();
-
-                var normalBounds = GetCellBoundsInAncestor(win.ResultsGrid, normalRow, "MMMMIndexNormal", insetX: 4, insetY: 3);
-                var multiBounds = GetCellBoundsInAncestor(win.ResultsGrid, multiRow, "MMMMIndexMulti", insetX: 4, insetY: 3);
-
-                var bmpBeforeSelect = CaptureBitmap(win.ResultsGrid);
-                var normalMetrics = AnalyzeTextContrast(bmpBeforeSelect, normalBounds);
-                var multiMetrics = AnalyzeTextContrast(bmpBeforeSelect, multiBounds);
-
-                AssertContrast($"{themeStyle}/{colorMode} Idx NormalRow", normalMetrics, minRatio: 4.5);
-                AssertContrast($"{themeStyle}/{colorMode} Idx MultiSelected", multiMetrics, minRatio: 4.0);
-
-                // Select normalRow -> background shifts and text contrast stays >= 4.5
-                win.ResultsGrid.SelectedItem = normalRow;
-                PumpDispatcher(TimeSpan.FromMilliseconds(120));
-                win.ResultsGrid.UpdateLayout();
-
-                var selRowContainer = Assert.IsType<DataGridRow>(win.ResultsGrid.ItemContainerGenerator.ContainerFromItem(normalRow));
-                var bmpAfterSelect = CaptureBitmap(win.ResultsGrid);
-                var selectedMetrics = AnalyzeTextContrast(bmpAfterSelect, normalBounds);
-                AssertContrast($"{themeStyle}/{colorMode} Idx SelectedRow", selectedMetrics, minRatio: 4.5);
-                Assert.True(
-                    ColorDelta(normalMetrics.Background, selectedMetrics.Background) >= 6,
-                    $"{themeStyle}/{colorMode} Idx SelectedRow bg unchanged: {normalMetrics.Background} -> {selectedMetrics.Background}, sel={selRowContainer.IsSelected}, rowBg={selRowContainer.Background}, selectedItem={(win.ResultsGrid.SelectedItem == normalRow)}");
-
-                // Download QueueList contrast + progress fill split + selection border
-                var dlJob = new IdeviceIndex.DownloadJobRow(
-                    normalRow,
-                    IdeviceIndex.DownloadQueueColumns.OrderedVisible(IdeviceIndex.DownloadQueueColumns.Default))
-                {
-                    Status = IdeviceIndex.DownloadJobStatus.Downloading,
-                };
-
-                win.QueueList.ItemsSource = new[] { dlJob };
-                win.QueueList.SelectedIndex = -1;
-                PumpDispatcher(TimeSpan.FromMilliseconds(120));
-                win.QueueList.UpdateLayout();
-
-                VerifyQueueItemRenderedStates(
-                    win.QueueList,
-                    labelPrefix: $"{themeStyle}/{colorMode} IdxQueue",
-                    setPercent: p => dlJob.Percent = p,
-                    setPaused: () => dlJob.Status = IdeviceIndex.DownloadJobStatus.Paused,
-                    setDone: () => dlJob.Status = IdeviceIndex.DownloadJobStatus.Succeeded);
-            }
-            finally
-            {
-                CloseWindowAndPump(win);
-                IndexAppTheme.SetActiveConfigForTesting(prevTheme);
-            }
-        });
+                    IndexAppTheme.SetActiveConfigForTesting(prevTheme);
+                }
+            });
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+        }
     }
 
     private static void VerifyQueueItemRenderedStates(
@@ -659,8 +678,12 @@ public sealed class UiRenderContrastTests
             }
         });
         thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
         thread.Start();
-        done.Wait(TestContext.Current.CancellationToken);
+        Assert.True(
+            done.Wait(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken),
+            "UiRenderContrastTests STA thread timed out after 60s.");
+        thread.Join(TimeSpan.FromSeconds(5));
         if (failure is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
@@ -715,8 +738,9 @@ public sealed class UiRenderContrastTests
             return;
         }
 
+        var dispatcher = Dispatcher.CurrentDispatcher;
         var frame = new DispatcherFrame();
-        var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
+        var timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
         {
             Interval = TimeSpan.FromMilliseconds(timeoutMs),
         };
@@ -726,7 +750,7 @@ public sealed class UiRenderContrastTests
             frame.Continue = false;
         };
         _ = task.ContinueWith(
-            _ => Dispatcher.CurrentDispatcher.BeginInvoke(() => frame.Continue = false),
+            _ => dispatcher.BeginInvoke(() => frame.Continue = false),
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
@@ -734,6 +758,8 @@ public sealed class UiRenderContrastTests
         if (!task.IsCompleted)
             Dispatcher.PushFrame(frame);
         timer.Stop();
+        if (!task.IsCompleted)
+            throw new TimeoutException($"PumpUntilCompleted timed out after {timeoutMs}ms waiting for task completion.");
         task.GetAwaiter().GetResult();
     }
 }

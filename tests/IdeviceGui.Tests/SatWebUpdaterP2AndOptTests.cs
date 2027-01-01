@@ -446,9 +446,9 @@ public sealed class SatWebUpdaterP2AndOptTests
         var server = new UpdaterPipeServer(
             pipeName: pipeName,
             settingsPath: settingsPath,
-            idleTimeout: TimeSpan.FromMilliseconds(350),
+            idleTimeout: TimeSpan.FromMilliseconds(1500),
             onIdleTimeout: () => idleExited.TrySetResult(),
-            clientReadTimeout: TimeSpan.FromMilliseconds(150));
+            clientReadTimeout: TimeSpan.FromMilliseconds(300));
         server.Start();
 
         try
@@ -458,7 +458,7 @@ public sealed class SatWebUpdaterP2AndOptTests
             var crashBefore = File.Exists(crashPath) ? new FileInfo(crashPath).Length : 0L;
             await using (var badClient = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
             {
-                await badClient.ConnectAsync(2000, ct);
+                await badClient.ConnectAsync(10000, ct);
                 await UpdaterClient.WriteFrameAsync(badClient, Encoding.UTF8.GetBytes("{bad-json"), ct);
                 var replyBytes = await UpdaterClient.ReadFrameAsync(badClient, ct);
                 Assert.NotNull(replyBytes);
@@ -472,8 +472,8 @@ public sealed class SatWebUpdaterP2AndOptTests
             // 2. Hung client sends nothing; server drops it after read timeout and still hits idle exit.
             using (var hungClient = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly))
             {
-                await hungClient.ConnectAsync(2000, ct);
-                await idleExited.Task.WaitAsync(TimeSpan.FromSeconds(4), ct);
+                await hungClient.ConnectAsync(10000, ct);
+                await idleExited.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
             }
 
             // 3. Double DisposeAsync is safe and idempotent.

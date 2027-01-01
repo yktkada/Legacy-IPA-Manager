@@ -263,9 +263,14 @@ public sealed class LimCliHistoryTests : IDisposable
     [Fact]
     public void Append_拒绝只读素材根且不抛异常()
     {
+        const string protectedPath = @"E:\iOS游戏与程序\logs\lim-history.jsonl";
         var ex = Record.Exception(() =>
-            LimHistoryStore.Append(@"E:\iOS游戏与程序\logs\lim-history.jsonl", MakeEntry("dddd44444444", "device list")));
+            LimHistoryStore.Append(protectedPath, MakeEntry("dddd44444444", "device list")));
         Assert.Null(ex);
+
+        var guardEx = Assert.Throws<LimCliException>(() => LimStartup.EnsureSafeWritePath(protectedPath));
+        Assert.Equal(ExitCodes.UsageError, guardEx.Code);
+        Assert.Equal("ReadOnlyPath", guardEx.ErrorType);
     }
 
     // ── FindById ─────────────────────────────────────────────────────────────

@@ -170,7 +170,7 @@ public sealed class IdeviceUpdaterTests
         await using var server = new UpdaterPipeServer(
             pipeName: pipeName,
             settingsPath: updaterJsonPath,
-            idleTimeout: TimeSpan.FromMilliseconds(400),
+            idleTimeout: TimeSpan.FromMilliseconds(2000),
             checkFunc: async (cfg, token) =>
             {
                 Interlocked.Increment(ref checkCalls);
@@ -238,7 +238,7 @@ public sealed class IdeviceUpdaterTests
         Assert.Equal("1.4.0", synced.State.LastResult!.LatestVersion);
 
         // 5. Idle timeout triggers callback cleanly
-        await idleExited.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await idleExited.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
     }
 
     [Fact]
@@ -346,6 +346,7 @@ public sealed class IdeviceUpdaterTests
     {
         var tempRoot = Path.Combine(AppContext.BaseDirectory, "_test-tmp", "updater-probe-" + Guid.NewGuid().ToString("N"));
         var prevEnv = Environment.GetEnvironmentVariable("IDEVICEUPDATER_DATA");
+        var prevTemp = IdeviceShared.TempDirectoryRedirect.CaptureCurrent();
         try
         {
             Directory.CreateDirectory(tempRoot);
@@ -363,6 +364,7 @@ public sealed class IdeviceUpdaterTests
         }
         finally
         {
+            prevTemp.Restore();
             Environment.SetEnvironmentVariable("IDEVICEUPDATER_DATA", prevEnv);
             try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
         }
@@ -428,7 +430,7 @@ public sealed class IdeviceUpdaterUiTests
                         ShowActivated = false,
                     };
                     win.Show();
-                    PumpUntil(() => !string.IsNullOrWhiteSpace(win.CurrentVersionText.Text) && win.UpdateUrlBox.Text == UpdaterConfig.DefaultUrl, TimeSpan.FromSeconds(5));
+                    PumpUntil(() => !string.IsNullOrWhiteSpace(win.CurrentVersionText.Text) && win.UpdateUrlBox.Text == UpdaterConfig.DefaultUrl, TimeSpan.FromSeconds(15));
                     try
                     {
                         Assert.False(string.IsNullOrWhiteSpace(win.Title));
@@ -437,14 +439,14 @@ public sealed class IdeviceUpdaterUiTests
                         Assert.False(win.ProxyUrlBox.IsEnabled);
 
                         win.ProxyModeCombo.SelectedIndex = 2; // manual
-                        PumpUntil(() => win.ProxyUrlBox.IsEnabled, TimeSpan.FromSeconds(3));
+                        PumpUntil(() => win.ProxyUrlBox.IsEnabled, TimeSpan.FromSeconds(15));
                         Assert.True(win.ProxyUrlBox.IsEnabled);
 
                         // Normalized saved proxy URL compared against bare host:port stays clean unless actually changed.
                         win.ProxyUrlBox.Text = "127.0.0.1:7890";
                         Assert.True(win.HasUnsavedChangesForTests());
                         win.ApplyButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                        PumpUntil(() => !win.HasUnsavedChangesForTests(), TimeSpan.FromSeconds(5));
+                        PumpUntil(() => !win.HasUnsavedChangesForTests(), TimeSpan.FromSeconds(15));
                         Assert.False(win.HasUnsavedChangesForTests());
                         win.ProxyUrlBox.Text = "127.0.0.1:7890";
                         Assert.False(win.HasUnsavedChangesForTests());
@@ -471,7 +473,7 @@ public sealed class IdeviceUpdaterUiTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(15)), "Updater SettingsWindow STA smoke timed out.");
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Updater SettingsWindow STA smoke timed out.");
         if (captured is not null)
             throw new Exception("Updater SettingsWindow STA smoke failed.", captured);
     }
@@ -481,6 +483,7 @@ public sealed class IdeviceUpdaterUiTests
     {
         var tempRoot = Path.Combine(AppContext.BaseDirectory, "_test-tmp", "updater-probe-" + Guid.NewGuid().ToString("N"));
         var prevEnv = Environment.GetEnvironmentVariable("IDEVICEUPDATER_DATA");
+        var prevTemp = IdeviceShared.TempDirectoryRedirect.CaptureCurrent();
         try
         {
             Directory.CreateDirectory(tempRoot);
@@ -491,6 +494,7 @@ public sealed class IdeviceUpdaterUiTests
         }
         finally
         {
+            prevTemp.Restore();
             Environment.SetEnvironmentVariable("IDEVICEUPDATER_DATA", prevEnv);
             try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
         }
@@ -499,7 +503,7 @@ public sealed class IdeviceUpdaterUiTests
     [Fact]
     public void ShshChecker_AboutForm_ConstructsCleanly_InBothLanguages()
     {
-        var prevEn = ShshStrings.ForceEnglish;
+        using var _shshCulture = TestGlobalStateHelpers.CaptureShshCultureState();
         try
         {
             ShshUpdaterClient.OverrideStoreModeForTests.Value = true;
@@ -513,7 +517,6 @@ public sealed class IdeviceUpdaterUiTests
         finally
         {
             ShshUpdaterClient.OverrideStoreModeForTests.Value = null;
-            ShshStrings.ForceEnglish = prevEn;
         }
     }
 

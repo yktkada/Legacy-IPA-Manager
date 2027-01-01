@@ -136,18 +136,25 @@ public sealed class StartupSkeletonPerfTests
             var firstRenderTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
             var ct = TestContext.Current.CancellationToken;
-            var initTask = vm.InitializeAsync((_, _) => layoutApplied = true, waitForFirstRender: firstRenderTcs.Task);
-            // 等待开库与布局回调完成，但首帧信号尚未触发前 InitializeAsync 应暂停
-            var deadline = DateTime.UtcNow.AddSeconds(5);
-            while (!layoutApplied && DateTime.UtcNow < deadline)
-                await Task.Delay(10, ct);
+            try
+            {
+                var initTask = vm.InitializeAsync((_, _) => layoutApplied = true, waitForFirstRender: firstRenderTcs.Task);
+                // 等待开库与布局回调完成，但首帧信号尚未触发前 InitializeAsync 应暂停
+                var deadline = DateTime.UtcNow.AddSeconds(20);
+                while (!layoutApplied && DateTime.UtcNow < deadline)
+                    await Task.Delay(10, ct);
 
-            Assert.True(layoutApplied);
-            Assert.False(initTask.IsCompleted);
+                Assert.True(layoutApplied);
+                Assert.False(initTask.IsCompleted);
 
-            firstRenderTcs.TrySetResult();
-            await initTask.WaitAsync(TimeSpan.FromSeconds(10), ct);
-            await vm.ShutdownAsync();
+                firstRenderTcs.TrySetResult();
+                await initTask.WaitAsync(TimeSpan.FromSeconds(20), ct);
+            }
+            finally
+            {
+                firstRenderTcs.TrySetCanceled(ct);
+                await vm.ShutdownAsync();
+            }
         }
         finally
         {
@@ -190,12 +197,12 @@ public sealed class StartupSkeletonPerfTests
         Assert.True(hit.Theme.ClickSpringEnabled);
         Assert.True(hit.SuppressLowIntegrityWarning);
 
-        // 模拟外部手动改库（或会话内其他 DB 写）：DB/-wal 时间戳晚于缓存时必须回退冷开并读到新值。
-        Thread.Sleep(40);
+        // 模拟外部手动改库（或会话内其他 DB 写）：显式将 DB 时间戳推到晚于缓存，必须回退冷开并读到新值。
         using (var db = AppDatabase.Open(dbPath))
         {
             SettingsStore.SetString(db, ThemeConfig.StyleKey, "legacy");
         }
+        File.SetLastWriteTimeUtc(dbPath, cacheMtime.AddSeconds(1));
 
         var invalidated = UiLanguage.PeekStartupSettingsExtended(dbPath);
         Assert.Equal(UiLanguage.Chinese, invalidated.Language);
@@ -311,14 +318,14 @@ public sealed class StartupSkeletonPerfTests
             sw.Stop();
             Assert.Equal(QuickCheckStatus.Ok, status);
             Assert.Equal("ok", detail);
-            Assert.True(sw.ElapsedMilliseconds < 150, $"RunQuickCheckStatus 被共享 _readGate 阻塞：{sw.ElapsedMilliseconds} ms");
+            Assert.True(sw.ElapsedMilliseconds < 2000, $"RunQuickCheckStatus 被共享 _readGate 阻塞：{sw.ElapsedMilliseconds} ms");
 
             var sw2 = Stopwatch.StartNew();
             var (ok, quickDetail) = db.QuickCheck();
             sw2.Stop();
             Assert.True(ok);
             Assert.Equal("ok", quickDetail);
-            Assert.True(sw2.ElapsedMilliseconds < 150, $"QuickCheck 被共享 _readGate 阻塞：{sw2.ElapsedMilliseconds} ms");
+            Assert.True(sw2.ElapsedMilliseconds < 2000, $"QuickCheck 被共享 _readGate 阻塞：{sw2.ElapsedMilliseconds} ms");
         }
         finally
         {

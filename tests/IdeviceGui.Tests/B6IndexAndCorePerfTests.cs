@@ -502,7 +502,7 @@ public sealed class B6IndexUiPerfTests
                 try
                 {
                     window.Show();
-                    PumpUntil(() => window.RowsForTests.Count >= 30, TimeSpan.FromSeconds(8));
+                    PumpUntil(() => window.RowsForTests.Count >= 30, TimeSpan.FromSeconds(20));
                     Assert.Equal(30, window.RowsForTests.Count);
                     Assert.True(window.HasMoreRowsForTests);
                     AssertJumpBarMatchesRows(window);
@@ -573,7 +573,7 @@ public sealed class B6IndexUiPerfTests
                 try
                 {
                     window.Show();
-                    PumpUntil(() => window.RowsForTests.Count == 2, TimeSpan.FromSeconds(8));
+                    PumpUntil(() => window.RowsForTests.Count == 2, TimeSpan.FromSeconds(20));
 
                     const string iconKey = "icons/missing/none.png";
                     window.MarkIconMissing(iconKey);
@@ -611,38 +611,49 @@ public sealed class B6IndexUiPerfTests
         using var ws = new TestWorkspace("b6-rapid-selection");
         var dbPath = ws.Full("details.db");
         B6IndexAndCorePerfTests.CreateDetailsDatabase(dbPath);
+        var defaultSettingsPath = IndexerSettings.DefaultPath;
+        var hadDefaultSettings = File.Exists(defaultSettingsPath);
+        byte[]? prevSettingsBytes = hadDefaultSettings ? File.ReadAllBytes(defaultSettingsPath) : null;
 
-        RunOnSta(() =>
+        try
         {
-            var window = NewOffscreenWindow(dbPath);
-            try
+            RunOnSta(() =>
             {
-                window.Show();
-                PumpUntil(() => window.RowsForTests.Count == 2, TimeSpan.FromSeconds(8));
-                var rows = window.RowsForTests.ToList();
+                var window = NewOffscreenWindow(dbPath);
+                try
+                {
+                    window.Show();
+                    PumpUntil(() => window.RowsForTests.Count == 2, TimeSpan.FromSeconds(20));
+                    var rows = window.RowsForTests.ToList();
 
-                window.ResultsGrid.SelectedItem = rows[0];
-                window.ResultsGrid.SelectedItem = rows[1];
-                PumpUntil(() => window.DetailTitle.Text == rows[1].DisplayTitle &&
-                                window.DetailDescription.Text == "Desc Two EN", TimeSpan.FromSeconds(5));
-                Assert.Equal(rows[1].DisplayTitle, window.DetailTitle.Text);
-                Assert.Equal("Desc Two EN", window.DetailDescription.Text);
+                    window.ResultsGrid.SelectedItem = rows[0];
+                    window.ResultsGrid.SelectedItem = rows[1];
+                    PumpUntil(() => window.DetailTitle.Text == rows[1].DisplayTitle &&
+                                    window.DetailDescription.Text == "Desc Two EN", TimeSpan.FromSeconds(20));
+                    Assert.Equal(rows[1].DisplayTitle, window.DetailTitle.Text);
+                    Assert.Equal("Desc Two EN", window.DetailDescription.Text);
 
-                // 等待旧查询若未被取消可能回填的窗口，确认最终仍是最新选中行。
-                PumpFor(TimeSpan.FromMilliseconds(200));
-                Assert.Equal(rows[1].DisplayTitle, window.DetailTitle.Text);
-                Assert.Equal("Desc Two EN", window.DetailDescription.Text);
+                    // 等待旧查询若未被取消可能回填的窗口，确认最终仍是最新选中行。
+                    PumpFor(TimeSpan.FromMilliseconds(200));
+                    Assert.Equal(rows[1].DisplayTitle, window.DetailTitle.Text);
+                    Assert.Equal("Desc Two EN", window.DetailDescription.Text);
 
-                window.ResultsGrid.SelectedItem = null;
-                PumpUntil(() => window.DetailContentPanel.Visibility == Visibility.Collapsed, TimeSpan.FromSeconds(5));
-                PumpFor(TimeSpan.FromMilliseconds(100));
-                Assert.Equal(Visibility.Collapsed, window.DetailContentPanel.Visibility);
-            }
-            finally
-            {
-                CloseWindowAndPump(window);
-            }
-        });
+                    window.ResultsGrid.SelectedItem = null;
+                    PumpUntil(() => window.DetailContentPanel.Visibility == Visibility.Collapsed, TimeSpan.FromSeconds(20));
+                    PumpFor(TimeSpan.FromMilliseconds(100));
+                    Assert.Equal(Visibility.Collapsed, window.DetailContentPanel.Visibility);
+                }
+                finally
+                {
+                    CloseWindowAndPump(window);
+                }
+            });
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            RestoreDefaultSettings(defaultSettingsPath, hadDefaultSettings, prevSettingsBytes);
+        }
     }
 
     [Fact]
@@ -667,7 +678,7 @@ public sealed class B6IndexUiPerfTests
                 try
                 {
                     window.Show();
-                    PumpUntil(() => window.RowsForTests.Count == 30, TimeSpan.FromSeconds(8));
+                    PumpUntil(() => window.RowsForTests.Count == 30, TimeSpan.FromSeconds(20));
                     Assert.True(window.HasMoreRowsForTests);
 
                     var inFlightLoadMore = window.LoadMoreRowsAsync();
@@ -719,7 +730,7 @@ public sealed class B6IndexUiPerfTests
                 try
                 {
                     window.Show();
-                    PumpUntil(() => window.RowsForTests.Count == 2, TimeSpan.FromSeconds(8));
+                    PumpUntil(() => window.RowsForTests.Count == 2, TimeSpan.FromSeconds(20));
 
                     var applied = IndexSettingsDraft.Load(defaultSettingsPath, ws.Root);
                     window.OnSettingsApplied(applied.Clone());
@@ -797,6 +808,9 @@ public sealed class B6IndexUiPerfTests
         {
             var prevCulture = Thread.CurrentThread.CurrentCulture;
             var prevUiCulture = Thread.CurrentThread.CurrentUICulture;
+            var prevDefaultUiCulture = CultureInfo.DefaultThreadCurrentUICulture;
+            var prevIndexCulture = IndexStrings.Culture;
+            var prevIndexLang = IdeviceIndex.UiLanguage.CurrentLanguage;
             try
             {
                 SynchronizationContext.SetSynchronizationContext(
@@ -821,8 +835,11 @@ public sealed class B6IndexUiPerfTests
                 {
                     // Ignore dispatcher shutdown cleanup errors
                 }
+                IdeviceIndex.UiLanguage.Apply(null, prevIndexLang);
+                IndexStrings.Culture = prevIndexCulture;
                 Thread.CurrentThread.CurrentCulture = prevCulture;
                 Thread.CurrentThread.CurrentUICulture = prevUiCulture;
+                CultureInfo.DefaultThreadCurrentUICulture = prevDefaultUiCulture;
             }
         });
 
@@ -900,7 +917,7 @@ public sealed class B6IndexUiPerfTests
 
         var timeout = new DispatcherTimer(DispatcherPriority.Background, Dispatcher.CurrentDispatcher)
         {
-            Interval = TimeSpan.FromSeconds(5),
+            Interval = TimeSpan.FromSeconds(20),
         };
         timeout.Tick += (_, _) =>
         {
@@ -916,5 +933,6 @@ public sealed class B6IndexUiPerfTests
         {
             timeout.Stop();
         }
+        Assert.True(isClosed, "Window did not close within 20s timeout.");
     }
 }

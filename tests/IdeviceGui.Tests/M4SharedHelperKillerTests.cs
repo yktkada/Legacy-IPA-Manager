@@ -42,7 +42,7 @@ public sealed class M4SharedHelperKillerTests
         var pipeName = "IdeviceGui.Updater.M4Timeout." + Guid.NewGuid().ToString("N");
         var prevTimeout = UpdaterClient.OverrideRequestIoTimeoutForTests.Value;
         using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        serverCts.CancelAfter(TimeSpan.FromSeconds(5));
+        serverCts.CancelAfter(TimeSpan.FromSeconds(15));
 
         await using var server = new NamedPipeServerStream(
             pipeName,
@@ -78,7 +78,7 @@ public sealed class M4SharedHelperKillerTests
                     pipeName: pipeName,
                     autoStartDaemon: false,
                     ct: TestContext.Current.CancellationToken)
-                .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                .WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
 
             Assert.False(response.Ok);
             Assert.NotNull(response.Error);
@@ -90,9 +90,9 @@ public sealed class M4SharedHelperKillerTests
             serverCts.Cancel();
             try
             {
-                await serverTask.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+                await serverTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
             {
                 // expected
             }
@@ -105,7 +105,7 @@ public sealed class M4SharedHelperKillerTests
         var pipeName = "IdeviceGui.Updater.M4Cancel." + Guid.NewGuid().ToString("N");
         var prevTimeout = UpdaterClient.OverrideRequestIoTimeoutForTests.Value;
         using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        serverCts.CancelAfter(TimeSpan.FromSeconds(5));
+        serverCts.CancelAfter(TimeSpan.FromSeconds(15));
         using var callerCts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
         await using var server = new NamedPipeServerStream(
@@ -143,7 +143,7 @@ public sealed class M4SharedHelperKillerTests
                         pipeName: pipeName,
                         autoStartDaemon: false,
                         ct: callerCts.Token)
-                    .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+                    .WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken));
         }
         finally
         {
@@ -151,9 +151,9 @@ public sealed class M4SharedHelperKillerTests
             serverCts.Cancel();
             try
             {
-                await serverTask.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+                await serverTask.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
             {
                 // expected
             }

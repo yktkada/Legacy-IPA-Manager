@@ -373,6 +373,7 @@ public sealed class AdvancedFilterTests
     [Fact]
     public void 筛选拆分为来源凭证与加密状态两个正交维度_且兼容旧键与英文模式()
     {
+        using var _zhScope = Strings.UseCultureScope(System.Globalization.CultureInfo.GetCultureInfo("zh-CN"));
         var originOpts = IdeviceGui.Views.AdvancedFilterWindow.GetOriginOptions();
         Assert.Equal(3, originOpts.Length);
         Assert.Equal("原始", originOpts.Single(o => o.Value == "原始 App Store").Label);

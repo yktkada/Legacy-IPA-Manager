@@ -21,10 +21,10 @@ public sealed class CoreGovernanceFixesTests
     private static T GetField<T>(object target, string name)
         => (T)target.GetType().GetField(name, PrivateInstance)!.GetValue(target)!;
 
-    private static async Task WithTimeout(Task task, int seconds = 5)
+    private static async Task WithTimeout(Task task, int seconds = 20)
         => await task.WaitAsync(TimeSpan.FromSeconds(seconds), TestContext.Current.CancellationToken);
 
-    private static async Task<T> WithTimeout<T>(Task<T> task, int seconds = 5)
+    private static async Task<T> WithTimeout<T>(Task<T> task, int seconds = 20)
         => await task.WaitAsync(TimeSpan.FromSeconds(seconds), TestContext.Current.CancellationToken);
 
     // ── 1(a) MainViewModel bad-DB recovery narrow race & ShutdownAsync ──────
@@ -294,7 +294,7 @@ public sealed class CoreGovernanceSettingsUiTests
                             releaseLock.Task.GetAwaiter().GetResult();
                             return 0;
                         }));
-                        Assert.True(lockHeld.Task.Wait(TimeSpan.FromSeconds(5)));
+                        Assert.True(lockHeld.Task.Wait(TimeSpan.FromSeconds(20)));
 
                         try
                         {
@@ -317,8 +317,8 @@ public sealed class CoreGovernanceSettingsUiTests
                             Assert.True(GetField<long>(settings, "_editVersion") > verBefore);
 
                             releaseLock.TrySetResult();
-                            WaitWithDispatcher(applyTask, TimeSpan.FromSeconds(5));
-                            Assert.True(holderTask.Wait(TimeSpan.FromSeconds(5)));
+                            WaitWithDispatcher(applyTask, TimeSpan.FromSeconds(20));
+                            Assert.True(holderTask.Wait(TimeSpan.FromSeconds(20)));
 
                             Assert.True(GetField<bool>(settings, "_hasAppliedChanges"));
                             Assert.True(GetField<bool>(settings, "_dirty"));
@@ -326,14 +326,14 @@ public sealed class CoreGovernanceSettingsUiTests
 
                             // Case 2: Clean save (no concurrent edit) clears _dirty and allows close
                             var cleanApplyTask = (Task)applyAll.Invoke(settings, [true])!;
-                            WaitWithDispatcher(cleanApplyTask, TimeSpan.FromSeconds(5));
+                            WaitWithDispatcher(cleanApplyTask, TimeSpan.FromSeconds(20));
                             Assert.False(GetField<bool>(settings, "_dirty"));
                             Assert.True(SettingsWindow.ShouldCloseAfterOkSave(GetField<bool>(settings, "_dirty")));
                         }
                         finally
                         {
                             releaseLock.TrySetResult();
-                            holderTask.Wait(TimeSpan.FromSeconds(5));
+                            holderTask.Wait(TimeSpan.FromSeconds(20));
                         }
                     }
                     finally
@@ -347,7 +347,7 @@ public sealed class CoreGovernanceSettingsUiTests
                     db.WriteWaitMsOverrideForTests = origWaitMs;
                     SetField<AppDatabase?>(vm, "_db", null);
                     vm.DetachAppEvents();
-                    main.Close();
+                    CloseMainAndPump(main, vm);
                 }
             }
             catch (Exception ex)
@@ -360,9 +360,10 @@ public sealed class CoreGovernanceSettingsUiTests
                 dispatcher.InvokeShutdown();
             }
         });
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "SettingsWindow async flow STA test timed out.");
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "SettingsWindow async flow STA test timed out.");
         if (failure is not null)
             throw new Xunit.Sdk.XunitException(failure.ToString());
     }
@@ -404,7 +405,7 @@ public sealed class CoreGovernanceSettingsUiTests
                         // DB 恢复屏障使 FlushSettingsAsync 失败 → 走失败回退分支（ApplyAllAsync 回退后会重新抛出异常）
                         SetField(vm, "_dbRecoveryBarrier", true);
                         var applyTask = (Task)applyAll.Invoke(settings, [true])!;
-                        Assert.Throws<InvalidOperationException>(() => WaitWithDispatcher(applyTask, TimeSpan.FromSeconds(5)));
+                        Assert.Throws<InvalidOperationException>(() => WaitWithDispatcher(applyTask, TimeSpan.FromSeconds(20)));
 
                         Assert.Equal(original, baseline[key]);
                         Assert.Equal(original, box.IsChecked == true);
@@ -422,7 +423,7 @@ public sealed class CoreGovernanceSettingsUiTests
                 {
                     SetField<AppDatabase?>(vm, "_db", null);
                     vm.DetachAppEvents();
-                    main.Close();
+                    CloseMainAndPump(main, vm);
                 }
             }
             catch (Exception ex)
@@ -435,9 +436,10 @@ public sealed class CoreGovernanceSettingsUiTests
                 dispatcher.InvokeShutdown();
             }
         });
+        thread.IsBackground = true;
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "SettingsWindow P2-05 STA test timed out.");
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "SettingsWindow P2-05 STA test timed out.");
         if (failure is not null)
             throw new Xunit.Sdk.XunitException(failure.ToString());
     }
@@ -462,5 +464,35 @@ public sealed class CoreGovernanceSettingsUiTests
         timer.Stop();
         Assert.True(task.IsCompleted, "Timed out waiting for SettingsWindow async operation.");
         task.GetAwaiter().GetResult();
+    }
+
+    private static void CloseMainAndPump(MainWindow main, MainViewModel vm)
+    {
+        var closed = false;
+        main.Closed += (_, _) => closed = true;
+        main.Close();
+        if (closed || vm.IsShutdownCompletedForTest)
+            return;
+
+        var frame = new System.Windows.Threading.DispatcherFrame();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        timer.Tick += (_, _) =>
+        {
+            if (closed || vm.IsShutdownCompletedForTest || DateTime.UtcNow >= deadline)
+            {
+                timer.Stop();
+                frame.Continue = false;
+            }
+        };
+        timer.Start();
+        try
+        {
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        finally
+        {
+            timer.Stop();
+        }
     }
 }

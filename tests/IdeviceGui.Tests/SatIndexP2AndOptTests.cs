@@ -493,9 +493,9 @@ public sealed class SatIndexBenchmarksTests
 
         // 7. DownloadEngine idle RPC polling while paused (8 jobs, 1s)
         using var mockServer = new MockAria2RpcServer();
-        var engine = new DownloadEngine(_ => [], programDir: ws.Root, settingsPath: settingsPath);
+        await using var engine = new DownloadEngine(_ => [], programDir: ws.Root, settingsPath: settingsPath);
         await engine.SetSuspendedAsync(true);
-        var rpcClient = new Aria2RpcClient(mockServer.Port, "secret");
+        using var rpcClient = new Aria2RpcClient(mockServer.Port, "secret");
         var activeJobs = Enumerable.Range(0, 8).Select(i => new DownloadEngine.ActiveJob($"e{i}", $"b{i}", $"t{i}", "1.0", "", 1, CancellationToken.None)).ToList();
         using var pollCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(1000));
         var monitorTasks = activeJobs.Select((j, i) => Task.Run(async () =>
@@ -507,7 +507,6 @@ public sealed class SatIndexBenchmarksTests
             catch (OperationCanceledException) { }
         })).ToArray();
         await Task.WhenAll(monitorTasks);
-        await engine.DisposeAsync();
         sb.AppendLine($"[OPT-13] DownloadEngine paused 8 jobs / 1s RPC calls: total={mockServer.TotalCalls} (tellActive={mockServer.TellActiveCalls}, tellStatus={mockServer.TellStatusCalls})");
 
         File.WriteAllText(ws.Full("bench_after.txt"), sb.ToString());
@@ -569,7 +568,7 @@ public sealed class SatIndexBenchmarksTests
 
     private sealed class MockAria2RpcServer : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loop;
         public int Port { get; }
@@ -579,13 +578,7 @@ public sealed class SatIndexBenchmarksTests
 
         public MockAria2RpcServer()
         {
-            using (var tcp = new TcpListener(IPAddress.Loopback, 0))
-            {
-                tcp.Start();
-                Port = ((IPEndPoint)tcp.LocalEndpoint).Port;
-            }
-            _listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
-            _listener.Start();
+            (_listener, Port) = TestGlobalStateHelpers.StartHttpListenerWithRetry();
             _loop = Task.Run(ServeAsync);
         }
 

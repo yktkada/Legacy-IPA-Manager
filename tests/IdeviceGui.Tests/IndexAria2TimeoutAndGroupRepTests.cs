@@ -265,7 +265,7 @@ public sealed class IndexAria2TimeoutAndProcessIntegrationTests
             return Task.FromResult<string?>("{\"id\":\"1\",\"jsonrpc\":\"2.0\",\"result\":\"OK\"}");
         });
 
-        using var rpc = new Aria2RpcClient(server.Port, "secret", TimeSpan.FromMilliseconds(200));
+        using var rpc = new Aria2RpcClient(server.Port, "secret", TimeSpan.FromMilliseconds(500));
         await using var engine = new DownloadEngine(
             _ => [],
             programDir: ws.Root,
@@ -561,7 +561,7 @@ public sealed class IndexAria2TimeoutAndProcessIntegrationTests
 
     private sealed class MockAria2RpcServer : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _loop;
         private readonly List<Task> _handlers = [];
@@ -571,13 +571,7 @@ public sealed class IndexAria2TimeoutAndProcessIntegrationTests
         public MockAria2RpcServer(Func<string, string, CancellationToken, Task<string?>> handler)
         {
             _handler = handler;
-            using (var tcp = new TcpListener(IPAddress.Loopback, 0))
-            {
-                tcp.Start();
-                Port = ((IPEndPoint)tcp.LocalEndpoint).Port;
-            }
-            _listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
-            _listener.Start();
+            (_listener, Port) = TestGlobalStateHelpers.StartHttpListenerWithRetry();
             _loop = Task.Run(ServeAsync);
         }
 

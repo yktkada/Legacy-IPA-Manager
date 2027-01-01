@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource _windowCts = new();
     private readonly TaskCompletionSource _firstRenderTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile bool _closing;
+    private bool _allowClose;
     private int _pendingExitCode;
     private bool _skipSaveOnClose;
     private bool _addingRoot;
@@ -1981,6 +1982,8 @@ public partial class MainWindow : Window
 
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
+        if (_allowClose)
+            return;
         if (_closing)
         {
             // 二次点 X：清理还没结束，继续取消关闭，避免窗口先关、后台还在用设备/库（体检报告 P1-5）
@@ -2061,7 +2064,29 @@ public partial class MainWindow : Window
             // 关闭路径不再抛异常
         }
 
-        Application.Current?.Shutdown(_pendingExitCode);
+        if (Application.Current is { } app)
+        {
+            app.Shutdown(_pendingExitCode);
+        }
+        else
+        {
+            // 无 Application 的测试宿主下放行二次 Close()，确保 Closed 事件触发、关闭等待不再固定超时空等。
+            // 若 OnClosing 在未挂载 DispatcherSynchronizationContext 的路径下 await，续体可能回到线程池线程，必须切回窗口 Dispatcher。
+            void CloseNow()
+            {
+                _allowClose = true;
+                try { Close(); } catch (InvalidOperationException) { /* Dispatcher 正在退出或窗口已关闭 */ }
+            }
+
+            if (Dispatcher.CheckAccess())
+            {
+                CloseNow();
+            }
+            else if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                _ = Dispatcher.BeginInvoke(CloseNow);
+            }
+        }
     }
 
     // ── 资料库网格（M4-b2，docs/06 §3.1） ───────────────────────────────────

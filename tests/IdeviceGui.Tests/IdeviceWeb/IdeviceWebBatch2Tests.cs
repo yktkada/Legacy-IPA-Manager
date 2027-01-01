@@ -83,31 +83,33 @@ public sealed class IdeviceWebBatch2Tests
     public async Task LibraryRoutes_ServeList_Detail_RangeDownload_AndPinProtectedOta()
     {
         var previousCulture = Strings.Culture;
-        Strings.Culture = CultureInfo.GetCultureInfo("en");
         var root = Path.Combine(AppContext.BaseDirectory, "_test_web_tmp", $"b2-web-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
-        var certsDir = Path.Combine(root, "certs");
-        var iconsDir = Path.Combine(root, "icons");
-        var dbPath = Path.Combine(root, "library.db");
-        Directory.CreateDirectory(iconsDir);
-
-        var ipaPath = Path.Combine(root, "sample.ipa");
-        var ipaBytes = "PK\x03\x04-TEST-IPA-PAYLOAD-0123456789"u8.ToArray();
-        await File.WriteAllBytesAsync(ipaPath, ipaBytes, TestContext.Current.CancellationToken);
-        await File.WriteAllBytesAsync(Path.Combine(iconsDir, "appicon.png"), [0x89, 0x50, 0x4E, 0x47], TestContext.Current.CancellationToken);
-
-        CreateTestLibraryDb(dbPath, conn =>
-        {
-            InsertPackage(conn, 10, "<script>alert(1)</script> & Co", "sample.ipa", ipaPath, "com.example.xss", "1.2.3", "7.0", ipaBytes.Length, "appicon", 1);
-        });
-
-        using var certManager = new CertManager(certsDir);
-        var security = new LanSecurityService();
-        var store = new LibraryReadStore(dbPath, iconsDir);
-        await using var host = new KestrelServerHost(certManager, security, _ => { }, store);
-
+        CertManager? certManager = null;
+        KestrelServerHost? host = null;
         try
         {
+            Strings.Culture = CultureInfo.GetCultureInfo("en");
+            Directory.CreateDirectory(root);
+            var certsDir = Path.Combine(root, "certs");
+            var iconsDir = Path.Combine(root, "icons");
+            var dbPath = Path.Combine(root, "library.db");
+            Directory.CreateDirectory(iconsDir);
+
+            var ipaPath = Path.Combine(root, "sample.ipa");
+            var ipaBytes = "PK\x03\x04-TEST-IPA-PAYLOAD-0123456789"u8.ToArray();
+            await File.WriteAllBytesAsync(ipaPath, ipaBytes, TestContext.Current.CancellationToken);
+            await File.WriteAllBytesAsync(Path.Combine(iconsDir, "appicon.png"), [0x89, 0x50, 0x4E, 0x47], TestContext.Current.CancellationToken);
+
+            CreateTestLibraryDb(dbPath, conn =>
+            {
+                InsertPackage(conn, 10, "<script>alert(1)</script> & Co", "sample.ipa", ipaPath, "com.example.xss", "1.2.3", "7.0", ipaBytes.Length, "appicon", 1);
+            });
+
+            certManager = new CertManager(certsDir);
+            var security = new LanSecurityService();
+            var store = new LibraryReadStore(dbPath, iconsDir);
+            host = new KestrelServerHost(certManager, security, _ => { }, store);
+
             var ct = TestContext.Current.CancellationToken;
             var start = await TestBoundaryHelpers.StartKestrelWithRetryAsync(
                 host,
@@ -254,7 +256,12 @@ public sealed class IdeviceWebBatch2Tests
         finally
         {
             Strings.Culture = previousCulture;
-            await host.StopAsync();
+            if (host is not null)
+            {
+                await host.StopAsync();
+                await host.DisposeAsync();
+            }
+            certManager?.Dispose();
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
@@ -282,6 +289,7 @@ public sealed class IdeviceWebBatch2Tests
         var store = new LibraryReadStore(dbPath, Path.Combine(root, "icons"));
         await using var host = new KestrelServerHost(certManager, security, msg => logs.Add(msg), store);
 
+        global::IdeviceWeb.ViewModels.WebStatusViewModel? vm = null;
         try
         {
             var ct = TestContext.Current.CancellationToken;
@@ -300,7 +308,7 @@ public sealed class IdeviceWebBatch2Tests
             // Toggle EnableLibrary off while running -> auto-restart disables /library.
             var httpPort = TestBoundaryHelpers.GetFreeTcpPort();
             var httpsPort = TestBoundaryHelpers.GetFreeTcpPort(excludePort: httpPort);
-            var vm = new global::IdeviceWeb.ViewModels.WebStatusViewModel(
+            vm = new global::IdeviceWeb.ViewModels.WebStatusViewModel(
                 new WebSettings(HttpPort: httpPort, HttpsPort: httpsPort, EnableLibrary: true, EnableOta: false),
                 settingsPath,
                 host,
@@ -314,7 +322,7 @@ public sealed class IdeviceWebBatch2Tests
             Assert.Equal(HttpStatusCode.OK, beforeOff.StatusCode);
 
             vm.EnableLibrary = false;
-            var deadline = DateTime.UtcNow.AddSeconds(5);
+            var deadline = DateTime.UtcNow.AddSeconds(20);
             HttpStatusCode afterOff = HttpStatusCode.OK;
             while (DateTime.UtcNow < deadline)
             {
@@ -332,10 +340,14 @@ public sealed class IdeviceWebBatch2Tests
                 }
             }
             Assert.Equal(HttpStatusCode.NotFound, afterOff);
-            await vm.FlushPendingSettingsAsync();
         }
         finally
         {
+            if (vm is not null)
+            {
+                await vm.FlushPendingSettingsAsync();
+                await vm.FlushPendingLogsAsync();
+            }
             await host.StopAsync();
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(root))
@@ -347,28 +359,30 @@ public sealed class IdeviceWebBatch2Tests
     public async Task LibraryRoutes_HidesItmsInstallButton_WhenOtaDisabled()
     {
         var previousCulture = Strings.Culture;
-        Strings.Culture = CultureInfo.GetCultureInfo("en");
         var root = Path.Combine(AppContext.BaseDirectory, "_test_web_tmp", $"b2-noota-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
-        var certsDir = Path.Combine(root, "certs");
-        var iconsDir = Path.Combine(root, "icons");
-        var dbPath = Path.Combine(root, "library.db");
-        Directory.CreateDirectory(iconsDir);
-
-        var ipaPath = Path.Combine(root, "sample.ipa");
-        await File.WriteAllBytesAsync(ipaPath, "PK\x03\x04-TEST"u8.ToArray(), TestContext.Current.CancellationToken);
-        CreateTestLibraryDb(dbPath, conn =>
-        {
-            InsertPackage(conn, 10, "TestApp", "sample.ipa", ipaPath, "com.example.test", "1.0", "6.0", 9, null, 1);
-        });
-
-        using var certManager = new CertManager(certsDir);
-        var security = new LanSecurityService();
-        var store = new LibraryReadStore(dbPath, iconsDir);
-        await using var host = new KestrelServerHost(certManager, security, _ => { }, store);
-
+        CertManager? certManager = null;
+        KestrelServerHost? host = null;
         try
         {
+            Strings.Culture = CultureInfo.GetCultureInfo("en");
+            Directory.CreateDirectory(root);
+            var certsDir = Path.Combine(root, "certs");
+            var iconsDir = Path.Combine(root, "icons");
+            var dbPath = Path.Combine(root, "library.db");
+            Directory.CreateDirectory(iconsDir);
+
+            var ipaPath = Path.Combine(root, "sample.ipa");
+            await File.WriteAllBytesAsync(ipaPath, "PK\x03\x04-TEST"u8.ToArray(), TestContext.Current.CancellationToken);
+            CreateTestLibraryDb(dbPath, conn =>
+            {
+                InsertPackage(conn, 10, "TestApp", "sample.ipa", ipaPath, "com.example.test", "1.0", "6.0", 9, null, 1);
+            });
+
+            certManager = new CertManager(certsDir);
+            var security = new LanSecurityService();
+            var store = new LibraryReadStore(dbPath, iconsDir);
+            host = new KestrelServerHost(certManager, security, _ => { }, store);
+
             var ct = TestContext.Current.CancellationToken;
             var start = await TestBoundaryHelpers.StartKestrelWithRetryAsync(
                 host,
@@ -391,7 +405,12 @@ public sealed class IdeviceWebBatch2Tests
         finally
         {
             Strings.Culture = previousCulture;
-            await host.StopAsync();
+            if (host is not null)
+            {
+                await host.StopAsync();
+                await host.DisposeAsync();
+            }
+            certManager?.Dispose();
             SqliteConnection.ClearAllPools();
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);

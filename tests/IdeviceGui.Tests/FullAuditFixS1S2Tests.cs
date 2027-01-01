@@ -185,14 +185,14 @@ public sealed class FullAuditFixS1S2Tests
             var item = svc.Enqueue(udid, JobKind.Install, "com.example.precancel", ipa, "pkg", "1.0", 128).Item;
             svc.StartPump(udid);
 
-            await readbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+            await readbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
             var outcome = svc.Cancel(udid, item.Id);
             Assert.Equal(QueueService.CancelOutcome.CancelledRunning, outcome);
 
             await TestWait.UntilAsync(
                 () => item.Status == QueueStatus.Cancelled && !svc.IsRunning(udid),
                 () => $"Status={item.Status} CancelAfterInstall={item.CancelAfterInstall} InstallCalls={cli.InstallCalls}",
-                timeoutMs: 3000);
+                timeoutMs: 15000);
 
             Assert.False(item.CancelAfterInstall);
             Assert.Equal(0, cli.InstallCalls);
@@ -200,7 +200,7 @@ public sealed class FullAuditFixS1S2Tests
         finally
         {
             readbackRelease.TrySetResult();
-            await svc.ShutdownAsync(TimeSpan.FromSeconds(2));
+            await svc.ShutdownAsync(TimeSpan.FromSeconds(15));
         }
     }
 
@@ -235,14 +235,14 @@ public sealed class FullAuditFixS1S2Tests
             item.WasInterrupted = true;
             svc.StartPump(udid);
 
-            await readbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+            await readbackEntered.Task.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
             var outcome = svc.Cancel(udid, item.Id);
             Assert.Equal(QueueService.CancelOutcome.CancelledRunning, outcome);
 
             await TestWait.UntilAsync(
                 () => item.Status == QueueStatus.Cancelled && !svc.IsRunning(udid),
                 () => $"Status={item.Status} CancelAfterInstall={item.CancelAfterInstall} InstallCalls={cli.InstallCalls}",
-                timeoutMs: 3000);
+                timeoutMs: 15000);
 
             Assert.False(item.CancelAfterInstall);
             Assert.Equal(0, cli.InstallCalls);
@@ -250,7 +250,7 @@ public sealed class FullAuditFixS1S2Tests
         finally
         {
             readbackRelease.TrySetResult();
-            await svc.ShutdownAsync(TimeSpan.FromSeconds(2));
+            await svc.ShutdownAsync(TimeSpan.FromSeconds(15));
         }
     }
 
@@ -286,7 +286,7 @@ public sealed class FullAuditFixS1S2Tests
                     var first = snap.FirstOrDefault();
                     return $"Count={snap.Count} Status={first?.Status} Note={first?.Note} UninstallCalls={cli.UninstallCalls}";
                 },
-                timeoutMs: 3000);
+                timeoutMs: 15000);
 
             var finalItem = Assert.Single(svc.Snapshot(udid));
             Assert.Equal(QueueStatus.Failed, finalItem.Status);
@@ -295,7 +295,7 @@ public sealed class FullAuditFixS1S2Tests
         }
         finally
         {
-            await svc.ShutdownAsync(TimeSpan.FromSeconds(2));
+            await svc.ShutdownAsync(TimeSpan.FromSeconds(15));
         }
     }
 

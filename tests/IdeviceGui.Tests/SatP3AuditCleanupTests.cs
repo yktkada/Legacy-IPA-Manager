@@ -15,6 +15,7 @@ using Xunit;
 
 namespace IdeviceGui.Tests;
 
+[Collection("IdeviceWebL10n")]
 [Trait("Category", "Unit")]
 public sealed class SatP3AuditCleanupTests
 {
@@ -262,11 +263,12 @@ public sealed class SatP3AuditCleanupTests
                     ["returnUrl"] = "/",
                 }),
             };
+            var expectedInvalidPin = global::IdeviceWeb.Resources.Strings.Web_Login_InvalidPin;
             badPinReq.Headers.TryAddWithoutValidation("Cookie", $"{LanSecurityService.LoginCsrfCookieName}={bindingId}");
             var badPinResp = await client.SendAsync(badPinReq, ct);
             Assert.Equal(HttpStatusCode.Unauthorized, badPinResp.StatusCode);
             var badPinBody = await badPinResp.Content.ReadAsStringAsync(ct);
-            Assert.Contains(global::IdeviceWeb.Resources.Strings.Web_Login_InvalidPin, System.Net.WebUtility.HtmlDecode(badPinBody), StringComparison.Ordinal);
+            Assert.Contains(expectedInvalidPin, System.Net.WebUtility.HtmlDecode(badPinBody), StringComparison.Ordinal);
             Assert.Contains($"value=\"{csrf}\"", badPinBody, StringComparison.Ordinal);
 
             // 2. 用同一 Token 重试正确 PIN：成功 302 登录（不误报 403）

@@ -152,35 +152,43 @@ public sealed class IdeviceWebBatch1Tests
     [Fact]
     public void BuildNavigationHtml_RespectsFeatureSwitchesAndImplementedFlags()
     {
-        Strings.Culture = CultureInfo.GetCultureInfo("en");
-        var disabledHtml = KestrelServerHost.BuildNavigationHtml(
-            "http://127.0.0.1:8090",
-            new WebSettings(EnableLibrary: false, EnableRepo: true, EnableRemote: false, EnableOta: false),
-            libraryImplemented: true,
-            repoImplemented: false,
-            remoteImplemented: true);
-        Assert.Contains("(Disabled)", disabledHtml);
-        Assert.Contains("(Coming Soon)", disabledHtml);
-        Assert.DoesNotContain("/library\"", disabledHtml);
-        Assert.DoesNotContain("/remote\"", disabledHtml);
+        var previousCulture = Strings.Culture;
+        try
+        {
+            Strings.Culture = CultureInfo.GetCultureInfo("en");
+            var disabledHtml = KestrelServerHost.BuildNavigationHtml(
+                "http://127.0.0.1:8090",
+                new WebSettings(EnableLibrary: false, EnableRepo: true, EnableRemote: false, EnableOta: false),
+                libraryImplemented: true,
+                repoImplemented: false,
+                remoteImplemented: true);
+            Assert.Contains("(Disabled)", disabledHtml);
+            Assert.Contains("(Coming Soon)", disabledHtml);
+            Assert.DoesNotContain("/library\"", disabledHtml);
+            Assert.DoesNotContain("/remote\"", disabledHtml);
 
-        var enabledHtml = KestrelServerHost.BuildNavigationHtml(
-            "http://127.0.0.1:8090",
-            new WebSettings(EnableLibrary: true, EnableRepo: true, EnableRemote: true, EnableOta: false),
-            libraryImplemented: true,
-            repoImplemented: true,
-            remoteImplemented: true);
-        Assert.Contains("http://127.0.0.1:8090/library", enabledHtml);
-        Assert.Contains("http://127.0.0.1:8090/repo", enabledHtml);
-        Assert.Contains("http://127.0.0.1:8090/remote", enabledHtml);
-        Assert.DoesNotContain("<script", enabledHtml, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("onclick=", enabledHtml, StringComparison.OrdinalIgnoreCase);
+            var enabledHtml = KestrelServerHost.BuildNavigationHtml(
+                "http://127.0.0.1:8090",
+                new WebSettings(EnableLibrary: true, EnableRepo: true, EnableRemote: true, EnableOta: false),
+                libraryImplemented: true,
+                repoImplemented: true,
+                remoteImplemented: true);
+            Assert.Contains("http://127.0.0.1:8090/library", enabledHtml);
+            Assert.Contains("http://127.0.0.1:8090/repo", enabledHtml);
+            Assert.Contains("http://127.0.0.1:8090/remote", enabledHtml);
+            Assert.DoesNotContain("<script", enabledHtml, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("onclick=", enabledHtml, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Strings.Culture = previousCulture;
+        }
     }
 
     [Fact]
     public async Task KestrelServerHost_ServesNavigationLanding_ResolvesPortConflict_AndEnforcesSecurity()
     {
-        Strings.Culture = CultureInfo.GetCultureInfo("en");
+        var previousCulture = Strings.Culture;
         var tempDir = Path.Combine(AppContext.BaseDirectory, "_test_web_tmp", $"host-{Guid.NewGuid():N}");
         using var certManager = new CertManager(tempDir);
         var security = new LanSecurityService();
@@ -192,6 +200,7 @@ public sealed class IdeviceWebBatch1Tests
 
         try
         {
+            Strings.Culture = CultureInfo.GetCultureInfo("en");
             var ct = TestContext.Current.CancellationToken;
             var settings = new WebSettings(HttpPort: busyPort, HttpsPort: busyPort + 20, EnableOta: false);
             var start = await host.StartAsync(settings, "127.0.0.1", ct);
@@ -295,6 +304,7 @@ public sealed class IdeviceWebBatch1Tests
         }
         finally
         {
+            Strings.Culture = previousCulture;
             blocker.Stop();
             await host.StopAsync();
             if (Directory.Exists(tempDir))
@@ -478,3 +488,10 @@ public sealed class IdeviceWebBatch1Tests
         }
     }
 }
+
+/// <summary>
+/// 改写进程级静态属性 <c>IdeviceWeb.Resources.Strings.Culture</c> 的测试必须独占运行，
+/// 防止与并行读取本地化文案或渲染 HTTP 页面的测试发生竞态。
+/// </summary>
+[CollectionDefinition("IdeviceWebL10n", DisableParallelization = true)]
+public sealed class IdeviceWebL10nCollectionDefinition;

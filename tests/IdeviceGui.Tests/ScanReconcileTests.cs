@@ -171,13 +171,46 @@ public sealed class ScanReconcileTests
     public void 批量一千个文件_行数正确_记录耗时()
     {
         using var harness = new ScanHarness();
-        harness.Ws.AddFiles(1000);
+        var logs = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        harness.ReplaceScannerInstance(new IpaScanner(harness.Db, new ScanOptions(), log: logs.Enqueue));
+        var created = harness.Ws.AddFiles(1000);
 
         var result = harness.Scan();
+        var rows = harness.Rows();
 
-        Assert.Equal(1000, result.TotalFiles);
-        Assert.Equal(1000, harness.Rows().Count);
-        Assert.Equal(1000, result.Added);
+        string Diag()
+        {
+            var identityCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var readOk = 0;
+            foreach (var p in created)
+            {
+                if (FileIdentityReader.TryRead(p, out var id))
+                {
+                    readOk++;
+                    var key = $"{id.VolumeSerial:X}:{id.FileIdHigh:X}:{id.FileIdLow:X}";
+                    identityCounts[key] = identityCounts.TryGetValue(key, out var c) ? c + 1 : 1;
+                }
+            }
+
+            var dupKeys = identityCounts.Count(kv => kv.Value > 1);
+            var logList = logs.ToArray();
+            var sampleLogs = string.Join(" | ", logList.Take(10));
+            return $"created={created.Length}, totalFiles={result.TotalFiles}, rows={rows.Count}, " +
+                   $"added={result.Added}, replaced={result.Replaced}, missing={result.Missing}, " +
+                   $"identityFlips={result.IdentityFlips}, rootMissing={result.RootMissing}, " +
+                   $"stoppedAndSaved={result.StoppedAndSaved}, saveCount={result.SaveCount}, " +
+                   $"saveFailed={result.SaveFailed}, saveAborted={result.SaveAborted}, " +
+                   $"parseOk={result.ParseOk}, parseFailed={result.ParseFailed}, " +
+                   $"error={result.Error ?? "<none>"}, fileIdReadOk={readOk}, " +
+                   $"uniqueFileIds={identityCounts.Count}, dupFileIdKeys={dupKeys}, " +
+                   $"TEMP={Environment.GetEnvironmentVariable("TEMP")}, " +
+                   $"SQLITE_TMPDIR={Environment.GetEnvironmentVariable("SQLITE_TMPDIR")}, " +
+                   $"logCount={logList.Length}, sampleLogs=[{sampleLogs}]";
+        }
+
+        Assert.True(result.TotalFiles == 1000, Diag());
+        Assert.True(rows.Count == 1000, Diag());
+        Assert.True(result.Added == 1000, Diag());
         // 原始数据：耗时只记录不判定（规则 R2）
         Assert.True(result.ListPhaseMs >= 0);
         Assert.True(result.ParsePhaseMs >= 0);

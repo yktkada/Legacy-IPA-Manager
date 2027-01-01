@@ -269,6 +269,7 @@ public sealed class AppPathsTests
 
         var prevOverride = IdeviceUpdater.UpdaterSettings.AllowDataDirectoryOverride;
         var prevEnv = Environment.GetEnvironmentVariable(IdeviceUpdater.UpdaterSettings.DataDirectoryEnvVar);
+        var prevTemp = IdeviceShared.TempDirectoryRedirect.CaptureCurrent();
         bool updaterOk;
         string? updaterErr;
         try
@@ -279,6 +280,7 @@ public sealed class AppPathsTests
         }
         finally
         {
+            prevTemp.Restore();
             IdeviceUpdater.UpdaterSettings.AllowDataDirectoryOverride = prevOverride;
             Environment.SetEnvironmentVariable(IdeviceUpdater.UpdaterSettings.DataDirectoryEnvVar, prevEnv);
         }

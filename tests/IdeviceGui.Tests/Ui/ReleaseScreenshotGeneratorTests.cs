@@ -240,7 +240,7 @@ public sealed class ReleaseScreenshotGeneratorTests
 
                     PumpDispatcher(TimeSpan.FromMilliseconds(260));
                     win.UpdateLayout();
-                    SaveWindowPng(win, Path.Combine(outDir, $"main-{langTag}-{modeTag}.png"));
+                    SaveWindowPng(win, Path.Combine(outDir, $"main-{langTag}-{modeTag}.png"), "Legacy IPA Manager", "manager-icon.png", modeTag == "dark");
                 }
                 finally
                 {
@@ -300,7 +300,7 @@ public sealed class ReleaseScreenshotGeneratorTests
 
                 PumpDispatcher(TimeSpan.FromMilliseconds(350));
                 win.UpdateLayout();
-                SaveWindowPng(win, Path.Combine(outDir, $"index-{langTag}-{modeTag}.png"));
+                SaveWindowPng(win, Path.Combine(outDir, $"index-{langTag}-{modeTag}.png"), "IPA Browser", "index-icon.png", modeTag == "dark");
             }
             finally
             {
@@ -351,7 +351,7 @@ public sealed class ReleaseScreenshotGeneratorTests
                     win.Show();
                     PumpDispatcher(TimeSpan.FromMilliseconds(550));
                     win.UpdateLayout();
-                    SaveWindowPng(win, Path.Combine(outDir, $"cydownload-{langTag}-{modeTag}.png"));
+                    SaveWindowPng(win, Path.Combine(outDir, $"cydownload-{langTag}-{modeTag}.png"), "CyDownload", "cydownload-icon.png", modeTag == "dark");
                 }
                 finally
                 {
@@ -732,26 +732,99 @@ public sealed class ReleaseScreenshotGeneratorTests
         });
     }
 
-    private static void SaveWindowPng(Window window, string outputPath)
+    private static ImageSource? LoadAssetIcon(string fileName)
     {
+        try
+        {
+            var path = Path.Combine(DesktopE2ETests.ResolveRepoRoot(), "assets", fileName);
+            if (!File.Exists(path)) return null;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.UriSource = new Uri(path, UriKind.Absolute);
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.DecodePixelWidth = 32;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void SaveWindowPng(Window window, string outputPath, string title, string iconAssetName, bool isDark)
+    {
+        const int titleBarHeight = 32;
         var target = window.Content as FrameworkElement ?? window;
-        var width = Math.Max(1, (int)Math.Ceiling(target.ActualWidth > 1 ? target.ActualWidth : WindowWidth));
-        var height = Math.Max(1, (int)Math.Ceiling(target.ActualHeight > 1 ? target.ActualHeight : WindowHeight));
+        var clientW = Math.Max(1, (int)Math.Ceiling(target.ActualWidth > 1 ? target.ActualWidth : WindowWidth));
+        var clientH = Math.Max(1, (int)Math.Ceiling(target.ActualHeight > 1 ? target.ActualHeight : WindowHeight));
+        var totalH = clientH + titleBarHeight;
+
+        var barBg = new SolidColorBrush(isDark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3));
+        var fg = new SolidColorBrush(isDark ? Color.FromRgb(0xF0, 0xF0, 0xF0) : Color.FromRgb(0x1A, 0x1A, 0x1A));
+        var borderColor = new SolidColorBrush(isDark ? Color.FromRgb(0x38, 0x38, 0x38) : Color.FromRgb(0xD8, 0xD8, 0xD8));
+        barBg.Freeze();
+        fg.Freeze();
+        borderColor.Freeze();
+        var glyphPen = new Pen(fg, 1.0);
+        glyphPen.Freeze();
+        var borderPen = new Pen(borderColor, 1.0);
+        borderPen.Freeze();
+
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
+            // Titlebar background (square corners)
+            dc.DrawRectangle(barBg, null, new Rect(0, 0, clientW, titleBarHeight));
+
+            // Titlebar bottom separator
+            dc.DrawLine(borderPen, new Point(0, titleBarHeight - 0.5), new Point(clientW, titleBarHeight - 0.5));
+
+            // Left 16x16 app icon
+            var icon = LoadAssetIcon(iconAssetName) ?? window.Icon;
+            var textX = 12.0;
+            if (icon is not null)
+            {
+                dc.DrawImage(icon, new Rect(11, (titleBarHeight - 16) / 2.0, 16, 16));
+                textX = 35.0;
+            }
+
+            // Left window title
+            var typeface = new Typeface(new FontFamily("Segoe UI Variable Text, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            var ft = new FormattedText(title, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 12, fg, 1.0);
+            dc.DrawText(ft, new Point(textX, (titleBarHeight - ft.Height) / 2.0));
+
+            // Right Win11 caption buttons (minimize, maximize, close), 46px slot each
+            const double slotW = 46.0;
+            var cy = titleBarHeight / 2.0;
+
+            var minCx = clientW - slotW * 2.5;
+            dc.DrawLine(glyphPen, new Point(minCx - 5, cy + 0.5), new Point(minCx + 5, cy + 0.5));
+
+            var maxCx = clientW - slotW * 1.5;
+            dc.DrawRectangle(null, glyphPen, new Rect(maxCx - 4.5, cy - 4.5, 9, 9));
+
+            var closeCx = clientW - slotW * 0.5;
+            dc.DrawLine(glyphPen, new Point(closeCx - 4.5, cy - 4.5), new Point(closeCx + 4.5, cy + 4.5));
+            dc.DrawLine(glyphPen, new Point(closeCx + 4.5, cy - 4.5), new Point(closeCx - 4.5, cy + 4.5));
+
+            // Client area shifted down by titleBarHeight
             if (window.Background is Brush bg)
-                dc.DrawRectangle(bg, null, new Rect(0, 0, width, height));
+                dc.DrawRectangle(bg, null, new Rect(0, titleBarHeight, clientW, clientH));
             var vb = new VisualBrush(target)
             {
                 Stretch = Stretch.None,
                 AlignmentX = AlignmentX.Left,
                 AlignmentY = AlignmentY.Top,
             };
-            dc.DrawRectangle(vb, null, new Rect(0, 0, width, height));
+            dc.DrawRectangle(vb, null, new Rect(0, titleBarHeight, clientW, clientH));
+
+            // 1px sharp square outer frame border
+            dc.DrawRectangle(null, borderPen, new Rect(0.5, 0.5, clientW - 1.0, totalH - 1.0));
         }
 
-        var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        var rtb = new RenderTargetBitmap(clientW, totalH, 96, 96, PixelFormats.Pbgra32);
         rtb.Render(dv);
         rtb.Freeze();
 

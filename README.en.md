@@ -1,8 +1,10 @@
 # Legacy IPA Manager for Windows
 
 <p>
-  <img src="assets/manager-icon.png" width="92" alt="Legacy IPA Manager icon" />
-  <img src="assets/index-icon.png" width="92" alt="IdeviceIndex icon" />
+  <img src="assets/manager-icon.png" width="76" alt="Legacy IPA Manager icon" />
+  <img src="assets/index-icon.png" width="76" alt="IPA Browser icon" />
+  <img src="assets/cydownload-icon.png" width="76" alt="CyDownload icon" />
+  <img src="assets/shsh-icon.png" width="76" alt="SHSH Checker icon" />
 </p>
 
 **Offline IPA Library Manager & Companion Utilities for Legacy iOS Devices**
@@ -35,12 +37,12 @@ Each app runs as an independent process sharing the same program directory. To u
 
 | Component | Description | Network |
 |---|---|---|
-| **`Legacy IPA Manager.exe`** | Main app (`bin\IdeviceGui.exe`): local library scanning, compatibility/screen filtering, app install/uninstall, backup/restore, and read-only device file browser | No |
-| **`IPA Browser.exe`** | Offline IPA index browser (300k+ rows) with bundled `aria2c` downloading (`bin\IdeviceIndex.exe`) | Yes |
-| **`CyDownload.exe`** | Cydia APT repo sync, Debian dependency closure solver, `.deb` pool, device packages tab, and `sshdeb.tar` generation (`bin\CyDownloadRefresh.exe`); static browser edition at [CyDownload Web](https://yktkada.github.io/Legacy-IPA-Manager/) | Yes |
-| **`SHSH Checker.exe`** | SHSH blob lookup and download via i4 + Cydia (`bin\SHSHChecker.exe`) | Yes |
-| **`LAN Service.exe`** | Read-only LAN Web server, `itms-services://` OTA install, `/repo`, and `/remote` (`bin\IdeviceWeb.exe`) | LAN only |
-| **`Update Checker.exe`** | On-demand GitHub Releases update checker (`bin\IdeviceUpdater.exe`) | Yes |
+| <img src="assets/manager-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`Legacy IPA Manager.exe`** | Main app (`bin\IdeviceGui.exe`): local library scanning, compatibility/screen filtering, app install/uninstall, backup/restore, and read-only device file browser | No |
+| <img src="assets/index-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`IPA Browser.exe`** | Offline IPA index browser (300k+ rows) with bundled `aria2c` downloading (`bin\IdeviceIndex.exe`) | Yes |
+| <img src="assets/cydownload-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`CyDownload.exe`** | Cydia APT repo sync, Debian dependency closure solver, `.deb` pool, device packages tab, and `sshdeb.tar` generation (`bin\CyDownloadRefresh.exe`); static browser edition at [CyDownload Web](https://yktkada.github.io/Legacy-IPA-Manager/) | Yes |
+| <img src="assets/shsh-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`SHSH Checker.exe`** | SHSH blob lookup and download via i4 + Cydia (`bin\SHSHChecker.exe`) | Yes |
+| <img src="assets/manager-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`LAN Service.exe`** | Read-only LAN Web server, `itms-services://` OTA install, `/repo`, and `/remote` (`bin\IdeviceWeb.exe`) | LAN only |
+| <img src="assets/manager-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`Update Checker.exe`** | On-demand GitHub Releases update checker (`bin\IdeviceUpdater.exe`) | Yes |
 | **`bin\lim.exe`** | Unified CLI and interactive `shell` (devices/apps/library/packages/index/backups/SHSH, `--json`, bilingual) | Per command |
 
 | IdeviceIndex Fluent Dark | IdeviceIndex Fluent Light |

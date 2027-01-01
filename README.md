@@ -1,8 +1,10 @@
 # Legacy IPA Manager for Windows
 
 <p>
-  <img src="assets/manager-icon.png" width="92" alt="Legacy IPA Manager 图标" />
-  <img src="assets/index-icon.png" width="92" alt="IdeviceIndex 图标" />
+  <img src="assets/manager-icon.png" width="76" alt="Legacy IPA Manager 图标" />
+  <img src="assets/index-icon.png" width="76" alt="IPA Browser 图标" />
+  <img src="assets/cydownload-icon.png" width="76" alt="CyDownload 图标" />
+  <img src="assets/shsh-icon.png" width="76" alt="SHSH Checker 图标" />
 </p>
 
 **适用于旧版 iOS 设备的软件包资料库管理器与实用工具合集**
@@ -35,12 +37,12 @@
 
 | 组件 | 功能简介 | 联网 |
 |---|---|---|
-| **`Legacy IPA Manager.exe`** | 主程序（内部 `bin\IdeviceGui.exe`）：本地资料库扫描、兼容性/屏幕适配筛选、为设备安装与卸载应用 | 否 |
-| **`IPA Browser.exe`** | 离线 IPA 索引浏览（支持 30 万+ 行）、使用内置 `aria2c` 下载入库（内部 `bin\IdeviceIndex.exe`） | 是 |
-| **`CyDownload.exe`** | Cydia APT 软件源同步、Debian 依赖闭包解析、`.deb` 去重缓存池与 `AutoInstall` 导出（内部 `bin\CyDownloadRefresh.exe`）；另提供纯静态 [CyDownload Web 在线版](https://yktkada.github.io/Legacy-IPA-Manager/) | 是 |
-| **`SHSH Checker.exe`** | 爱思 + Cydia SHSH 备份查询与下载（内部 `bin\SHSHChecker.exe`） | 是 |
-| **`LAN Service.exe`** | 局域网 Web 服务：资料库浏览、无线安装、`/repo` 局域网软件源与 `/remote` 远程下载（内部 `bin\IdeviceWeb.exe`） | 仅局域网 |
-| **`Update Checker.exe`** | 仅检查更新（内部 `bin\IdeviceUpdater.exe`） | 是 |
+| <img src="assets/manager-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`Legacy IPA Manager.exe`** | 主程序（内部 `bin\IdeviceGui.exe`）：本地资料库扫描、兼容性/屏幕适配筛选、为设备安装与卸载应用 | 否 |
+| <img src="assets/index-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`IPA Browser.exe`** | 离线 IPA 索引浏览（支持 30 万+ 行）、使用内置 `aria2c` 下载入库（内部 `bin\IdeviceIndex.exe`） | 是 |
+| <img src="assets/cydownload-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`CyDownload.exe`** | Cydia APT 软件源同步、Debian 依赖闭包解析、`.deb` 去重缓存池与 `AutoInstall` 导出（内部 `bin\CyDownloadRefresh.exe`）；另提供纯静态 [CyDownload Web 在线版](https://yktkada.github.io/Legacy-IPA-Manager/) | 是 |
+| <img src="assets/shsh-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`SHSH Checker.exe`** | 爱思 + Cydia SHSH 备份查询与下载（内部 `bin\SHSHChecker.exe`） | 是 |
+| <img src="assets/manager-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`LAN Service.exe`** | 局域网 Web 服务：资料库浏览、无线安装、`/repo` 局域网软件源与 `/remote` 远程下载（内部 `bin\IdeviceWeb.exe`） | 仅局域网 |
+| <img src="assets/manager-icon.png" width="20" height="20" align="absmiddle" alt="" /> **`Update Checker.exe`** | 仅检查更新（内部 `bin\IdeviceUpdater.exe`） | 是 |
 | **`bin\lim.exe`** | 统一命令行工具与交互式 `shell`（设备/应用/资料库/插件/索引/备份/SHSH，支持 `--json`） | 按子命令 |
 
 | IdeviceIndex Fluent 深色 | IdeviceIndex Fluent 浅色 |

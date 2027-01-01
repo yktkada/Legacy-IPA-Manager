@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -159,8 +161,10 @@ public sealed class ReleaseScreenshotGeneratorTests
                 {
                     Width = WindowWidth,
                     Height = WindowHeight,
-                    Left = -32000,
-                    Top = -32000,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = 60,
+                    Top = 40,
+                    Topmost = true,
                     ShowActivated = false,
                     ShowInTaskbar = false,
                 };
@@ -238,9 +242,9 @@ public sealed class ReleaseScreenshotGeneratorTests
                         queueBox.ItemsSource = jobs;
                     }
 
-                    PumpDispatcher(TimeSpan.FromMilliseconds(260));
+                    PumpDispatcher(TimeSpan.FromMilliseconds(350));
                     win.UpdateLayout();
-                    SaveWindowPng(win, Path.Combine(outDir, $"main-{langTag}-{modeTag}.png"), "Legacy IPA Manager", "manager-icon.png", modeTag == "dark");
+                    SaveWindowPng(win, Path.Combine(outDir, $"main-{langTag}-{modeTag}.png"));
                 }
                 finally
                 {
@@ -272,8 +276,10 @@ public sealed class ReleaseScreenshotGeneratorTests
             {
                 Width = WindowWidth,
                 Height = WindowHeight,
-                Left = -32000,
-                Top = -32000,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = 60,
+                Top = 40,
+                Topmost = true,
                 ShowActivated = false,
                 ShowInTaskbar = false,
             };
@@ -298,9 +304,9 @@ public sealed class ReleaseScreenshotGeneratorTests
                     win.ResultsGrid.SelectedIndex = 0;
                 }
 
-                PumpDispatcher(TimeSpan.FromMilliseconds(350));
+                PumpDispatcher(TimeSpan.FromMilliseconds(950));
                 win.UpdateLayout();
-                SaveWindowPng(win, Path.Combine(outDir, $"index-{langTag}-{modeTag}.png"), "IPA Browser", "index-icon.png", modeTag == "dark");
+                SaveWindowPng(win, Path.Combine(outDir, $"index-{langTag}-{modeTag}.png"));
             }
             finally
             {
@@ -340,8 +346,10 @@ public sealed class ReleaseScreenshotGeneratorTests
                 {
                     Width = WindowWidth,
                     Height = WindowHeight,
-                    Left = -32000,
-                    Top = -32000,
+                    WindowStartupLocation = WindowStartupLocation.Manual,
+                    Left = 60,
+                    Top = 40,
+                    Topmost = true,
                     ShowInTaskbar = false,
                     ShowActivated = false,
                 };
@@ -349,9 +357,9 @@ public sealed class ReleaseScreenshotGeneratorTests
                 {
                     CyAppTheme.EnsureForWindow(win, cfg);
                     win.Show();
-                    PumpDispatcher(TimeSpan.FromMilliseconds(550));
+                    PumpDispatcher(TimeSpan.FromMilliseconds(600));
                     win.UpdateLayout();
-                    SaveWindowPng(win, Path.Combine(outDir, $"cydownload-{langTag}-{modeTag}.png"), "CyDownload", "cydownload-icon.png", modeTag == "dark");
+                    SaveWindowPng(win, Path.Combine(outDir, $"cydownload-{langTag}-{modeTag}.png"));
                 }
                 finally
                 {
@@ -732,106 +740,104 @@ public sealed class ReleaseScreenshotGeneratorTests
         });
     }
 
-    private static ImageSource? LoadAssetIcon(string fileName)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
     {
-        try
-        {
-            var path = Path.Combine(DesktopE2ETests.ResolveRepoRoot(), "assets", fileName);
-            if (!File.Exists(path)) return null;
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.UriSource = new Uri(path, UriKind.Absolute);
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.DecodePixelWidth = 32;
-            bmp.EndInit();
-            bmp.Freeze();
-            return bmp;
-        }
-        catch
-        {
-            return null;
-        }
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+        public int Width => Right - Left;
+        public int Height => Bottom - Top;
     }
 
-    private static void SaveWindowPng(Window window, string outputPath, string title, string iconAssetName, bool isDark)
+    private const int DwmwaExtendedFrameBounds = 9;
+    private const uint PwRenderFullContent = 2;
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out NativeRect pvAttribute, int cbAttribute);
+
+    private static void SaveWindowPng(Window window, string outputPath)
     {
-        const int titleBarHeight = 32;
-        var target = window.Content as FrameworkElement ?? window;
-        var clientW = Math.Max(1, (int)Math.Ceiling(target.ActualWidth > 1 ? target.ActualWidth : WindowWidth));
-        var clientH = Math.Max(1, (int)Math.Ceiling(target.ActualHeight > 1 ? target.ActualHeight : WindowHeight));
-        var totalH = clientH + titleBarHeight;
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+            throw new InvalidOperationException($"Window {window.GetType().Name} has no HWND.");
 
-        var barBg = new SolidColorBrush(isDark ? Color.FromRgb(0x20, 0x20, 0x20) : Color.FromRgb(0xF3, 0xF3, 0xF3));
-        var fg = new SolidColorBrush(isDark ? Color.FromRgb(0xF0, 0xF0, 0xF0) : Color.FromRgb(0x1A, 0x1A, 0x1A));
-        var borderColor = new SolidColorBrush(isDark ? Color.FromRgb(0x38, 0x38, 0x38) : Color.FromRgb(0xD8, 0xD8, 0xD8));
-        barBg.Freeze();
-        fg.Freeze();
-        borderColor.Freeze();
-        var glyphPen = new Pen(fg, 1.0);
-        glyphPen.Freeze();
-        var borderPen = new Pen(borderColor, 1.0);
-        borderPen.Freeze();
+        if (!GetWindowRect(hwnd, out var winRect))
+            throw new InvalidOperationException("GetWindowRect failed.");
 
-        var dv = new DrawingVisual();
-        using (var dc = dv.RenderOpen())
+        var hasExt = DwmGetWindowAttribute(
+            hwnd,
+            DwmwaExtendedFrameBounds,
+            out var extRect,
+            Marshal.SizeOf<NativeRect>()) == 0 && extRect.Width > 0 && extRect.Height > 0;
+        var cropRect = hasExt ? extRect : winRect;
+
+        // First try PrintWindow(PW_RENDERFULLCONTENT) for native DWM titlebar + ClearType client area.
+        using var fullBmp = new System.Drawing.Bitmap(Math.Max(1, winRect.Width), Math.Max(1, winRect.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        bool printed;
+        using (var g = System.Drawing.Graphics.FromImage(fullBmp))
         {
-            // Titlebar background (square corners)
-            dc.DrawRectangle(barBg, null, new Rect(0, 0, clientW, titleBarHeight));
-
-            // Titlebar bottom separator
-            dc.DrawLine(borderPen, new Point(0, titleBarHeight - 0.5), new Point(clientW, titleBarHeight - 0.5));
-
-            // Left 16x16 app icon
-            var icon = LoadAssetIcon(iconAssetName) ?? window.Icon;
-            var textX = 12.0;
-            if (icon is not null)
+            var hdc = g.GetHdc();
+            try
             {
-                dc.DrawImage(icon, new Rect(11, (titleBarHeight - 16) / 2.0, 16, 16));
-                textX = 35.0;
+                printed = PrintWindow(hwnd, hdc, PwRenderFullContent);
             }
-
-            // Left window title
-            var typeface = new Typeface(new FontFamily("Segoe UI Variable Text, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-            var ft = new FormattedText(title, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, 12, fg, 1.0);
-            dc.DrawText(ft, new Point(textX, (titleBarHeight - ft.Height) / 2.0));
-
-            // Right Win11 caption buttons (minimize, maximize, close), 46px slot each
-            const double slotW = 46.0;
-            var cy = titleBarHeight / 2.0;
-
-            var minCx = clientW - slotW * 2.5;
-            dc.DrawLine(glyphPen, new Point(minCx - 5, cy + 0.5), new Point(minCx + 5, cy + 0.5));
-
-            var maxCx = clientW - slotW * 1.5;
-            dc.DrawRectangle(null, glyphPen, new Rect(maxCx - 4.5, cy - 4.5, 9, 9));
-
-            var closeCx = clientW - slotW * 0.5;
-            dc.DrawLine(glyphPen, new Point(closeCx - 4.5, cy - 4.5), new Point(closeCx + 4.5, cy + 4.5));
-            dc.DrawLine(glyphPen, new Point(closeCx + 4.5, cy - 4.5), new Point(closeCx - 4.5, cy + 4.5));
-
-            // Client area shifted down by titleBarHeight
-            if (window.Background is Brush bg)
-                dc.DrawRectangle(bg, null, new Rect(0, titleBarHeight, clientW, clientH));
-            var vb = new VisualBrush(target)
+            finally
             {
-                Stretch = Stretch.None,
-                AlignmentX = AlignmentX.Left,
-                AlignmentY = AlignmentY.Top,
-            };
-            dc.DrawRectangle(vb, null, new Rect(0, titleBarHeight, clientW, clientH));
-
-            // 1px sharp square outer frame border
-            dc.DrawRectangle(null, borderPen, new Rect(0.5, 0.5, clientW - 1.0, totalH - 1.0));
+                g.ReleaseHdc(hdc);
+            }
         }
 
-        var rtb = new RenderTargetBitmap(clientW, totalH, 96, 96, PixelFormats.Pbgra32);
-        rtb.Render(dv);
-        rtb.Freeze();
+        if (printed && !IsMostlyEmptyOrBlack(fullBmp, winRect, cropRect))
+        {
+            var offsetX = Math.Max(0, cropRect.Left - winRect.Left);
+            var offsetY = Math.Max(0, cropRect.Top - winRect.Top);
+            var cropW = Math.Clamp(cropRect.Width, 1, fullBmp.Width - offsetX);
+            var cropH = Math.Clamp(cropRect.Height, 1, fullBmp.Height - offsetY);
+            using var cropped = fullBmp.Clone(
+                new System.Drawing.Rectangle(offsetX, offsetY, cropW, cropH),
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            cropped.Save(outputPath, System.Drawing.Imaging.ImageFormat.Png);
+            return;
+        }
 
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(rtb));
-        using var fs = File.Create(outputPath);
-        encoder.Save(fs);
+        // Fallback: direct screen capture over the DWM extended frame bounds.
+        using var screenBmp = new System.Drawing.Bitmap(Math.Max(1, cropRect.Width), Math.Max(1, cropRect.Height), System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var sg = System.Drawing.Graphics.FromImage(screenBmp))
+        {
+            sg.CopyFromScreen(cropRect.Left, cropRect.Top, 0, 0, screenBmp.Size, System.Drawing.CopyPixelOperation.SourceCopy);
+        }
+        screenBmp.Save(outputPath, System.Drawing.Imaging.ImageFormat.Png);
+    }
+
+    private static bool IsMostlyEmptyOrBlack(System.Drawing.Bitmap bmp, NativeRect winRect, NativeRect cropRect)
+    {
+        var ox = Math.Max(0, cropRect.Left - winRect.Left);
+        var oy = Math.Max(0, cropRect.Top - winRect.Top);
+        var w = Math.Clamp(cropRect.Width, 1, bmp.Width - ox);
+        var h = Math.Clamp(cropRect.Height, 1, bmp.Height - oy);
+        var nonBlack = 0;
+        var total = 0;
+        for (var sy = 0; sy < 12; sy++)
+        {
+            var y = oy + (h - 1) * sy / 11;
+            for (var sx = 0; sx < 12; sx++)
+            {
+                var x = ox + (w - 1) * sx / 11;
+                var px = bmp.GetPixel(x, y);
+                total++;
+                if (px.A > 0 && (px.R > 8 || px.G > 8 || px.B > 8))
+                    nonBlack++;
+            }
+        }
+        return nonBlack < total / 4;
     }
 
     private static void RunOnSta(Action body)

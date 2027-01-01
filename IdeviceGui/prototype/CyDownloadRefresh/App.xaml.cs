@@ -7,6 +7,7 @@ using CyDownloadRefresh.Infrastructure;
 using CyDownloadRefresh.Resources;
 using CyDownloadRefresh.ViewModels;
 using CyDownloadRefresh.Views;
+using IdeviceShared;
 
 namespace CyDownloadRefresh;
 
@@ -76,6 +77,7 @@ public partial class App : Application
         UiLanguage.Apply(options.LanguageArg, settings.Language);
         AppDialog.ConfigureLabels(Strings.Dialog_OK, Strings.Dialog_Cancel, Strings.Dialog_Yes, Strings.Dialog_No);
         AppTheme.Initialize(this, settings.ToThemeConfig());
+        AppTheme.ApplyFontSizeResources(Resources, settings.FontSize, gridRowHeight: 28.0);
 
         _fileLog = new FileLog(AppPaths.LogFilePath);
         _fileLog.Info($"启动 CyDownloadRefresh（数据库：{AppPaths.DatabasePath}）");
@@ -92,6 +94,28 @@ public partial class App : Application
             var window = new MainWindow(_mainViewModel);
             MainWindow = window;
             window.Show();
+
+            // 仅在受限（Low Integrity）目录下非阻断提醒一次；永不自动请求 UAC。
+            if (!options.AllowTestDataDir && !MsixRuntime.IsPackaged && !settings.SuppressLowIntegrityWarning && IdeviceShared.ProcessIntegrity.IsLowIntegrityProcess())
+            {
+                EventHandler? onLowIntegrityWarn = null;
+                onLowIntegrityWarn = (_, _) =>
+                {
+                    window.ContentRendered -= onLowIntegrityWarn;
+                    window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+                    {
+                        if (!window.IsLoaded)
+                            return;
+                        AppDialog.Show(
+                            window,
+                            Strings.App_LowIntegrity_Message,
+                            Strings.App_LowIntegrity_Title,
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Warning);
+                    });
+                };
+                window.ContentRendered += onLowIntegrityWarn;
+            }
         }
         catch (Exception ex)
         {
@@ -147,15 +171,11 @@ public partial class App : Application
     }
 
     internal static void RedirectTempDirectory(string tmpDir)
-    {
-        Directory.CreateDirectory(tmpDir);
-        Environment.SetEnvironmentVariable("TEMP", tmpDir);
-        Environment.SetEnvironmentVariable("TMP", tmpDir);
-        Environment.SetEnvironmentVariable("SQLITE_TMPDIR", tmpDir);
-    }
+        => _ = TempDirectoryRedirect.Apply(tmpDir);
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { SshTerminalLauncher.DisposeAllActiveSessions(); } catch { /* best-effort: shutdown teardown continues */ }
         try { _mainViewModel?.Dispose(); } catch { /* best-effort: shutdown teardown continues */ }
         try { _database?.Checkpoint(); } catch { /* best-effort: shutdown teardown continues */ }
         try { _database?.Dispose(); } catch { /* best-effort: shutdown teardown continues */ }

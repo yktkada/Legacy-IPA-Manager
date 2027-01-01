@@ -113,18 +113,59 @@ internal static class MsixRuntime
         return true;
     }
 
+    /// <summary>便携打包将真实程序置于 <c>&lt;root&gt;\bin\</c> 时，在此目录下放置该标记文件即可将可写根上移到 <c>&lt;root&gt;</c>。</summary>
+    internal const string PortableRootParentMarkerFile = "portable-root.marker";
+
     /// <summary>
-    /// 解析应用可写根目录：仅当调用方未指定自定义 <paramref name="programDir"/>（或传入的就是当前程序目录）
-    /// 且处于 MSIX 包内时切换到 <c>LocalState</c>；否则原样返回 <paramref name="programDir"/>。
+    /// 解析应用可写根目录：
+    /// 1. 调用方显式指定其他 <paramref name="programDir"/> 时原样返回（便于测试与工具）；
+    /// 2. 处于 MSIX 包内（或测试注入覆写）时切换到 <c>LocalState</c>；
+    /// 3. 非打包便携版位于 <c>&lt;root&gt;\bin\</c> 且存在 <see cref="PortableRootParentMarkerFile"/> 时上移到 <c>&lt;root&gt;</c>；
+    /// 4. 其余情况保持与 <see cref="AppContext.BaseDirectory"/> 一致的平铺布局。
     /// </summary>
     public static string ResolveWritableRoot(string? programDir = null)
+        => ResolveWritableRootCore(programDir, AppContext.BaseDirectory);
+
+    internal static string ResolveWritableRootCore(string? programDir, string defaultBase)
     {
-        var fallback = string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir.Trim();
-        var defaultBase = AppContext.BaseDirectory;
+        var fallback = string.IsNullOrWhiteSpace(programDir) ? defaultBase : programDir.Trim();
         if (!PathsEqual(fallback, defaultBase))
             return fallback;
 
-        return TryGetWritableRoot(out var localState) ? localState : fallback;
+        if (TryGetWritableRoot(out var localState))
+            return localState;
+
+        if (TryResolvePortableParentRoot(defaultBase, out var parentRoot))
+            return parentRoot;
+
+        return fallback;
+    }
+
+    internal static bool TryResolvePortableParentRoot(string programDir, out string parentRoot)
+    {
+        parentRoot = "";
+        try
+        {
+            var normalized = NormalizeForCompare(programDir);
+            var leaf = Path.GetFileName(normalized);
+            if (!string.Equals(leaf, "bin", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var marker = Path.Combine(normalized, PortableRootParentMarkerFile);
+            if (!File.Exists(marker))
+                return false;
+
+            var parent = Path.GetDirectoryName(normalized);
+            if (string.IsNullOrWhiteSpace(parent))
+                return false;
+
+            parentRoot = Path.EndsInDirectorySeparator(parent) ? parent : parent + Path.DirectorySeparatorChar;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     internal static bool PathsEqual(string left, string right)

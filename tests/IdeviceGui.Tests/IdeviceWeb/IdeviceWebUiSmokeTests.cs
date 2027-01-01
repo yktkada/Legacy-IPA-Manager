@@ -22,7 +22,6 @@ public sealed class IdeviceWebUiSmokeTests
     {
         yield return [ThemeConfig.StyleFluent, ThemeConfig.ColorLight, "zh-CN"];
         yield return [ThemeConfig.StyleFluent, ThemeConfig.ColorDark, "en"];
-        yield return [ThemeConfig.StyleLegacy, ThemeConfig.ColorLight, "zh-CN"];
     }
 
     [Theory]

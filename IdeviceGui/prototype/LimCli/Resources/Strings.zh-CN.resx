@@ -1,0 +1,1011 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Cli_Description" xml:space="preserve"><value>Legacy IPA Manager 统一命令行接口。</value></data>
+  <data name="Cli_Opt_Json" xml:space="preserve"><value>在 stdout 输出单个 JSON 信封（键名固定英文）。</value></data>
+  <data name="Cli_Opt_Lang" xml:space="preserve"><value>人类可读输出语言：en、zh 或 system。</value></data>
+  <data name="Cli_Opt_Udid" xml:space="preserve"><value>目标设备 UDID；c 或 a 表示自动选择唯一在线设备。兼容口径 c/a 仅适用于 app install、lib list 与 index search。</value></data>
+  <data name="Cli_Opt_Compat" xml:space="preserve"><value>兼容性筛选口径：c（可安装）或 a（已适配）。</value></data>
+  <data name="Cli_Opt_DataDir" xml:space="preserve"><value>覆盖数据目录；默认 &lt;程序目录&gt;\data，用于隔离 library.db、index.db、cydownload\、backups\、extracted\ 与 tmp\。</value></data>
+  <data name="Cli_Opt_Quiet" xml:space="preserve"><value>抑制进度与非必要输出。</value></data>
+  <data name="Cli_Cmd_Device" xml:space="preserve"><value>设备相关命令。</value></data>
+  <data name="Cli_Cmd_Device_List" xml:space="preserve"><value>列出当前在线设备。</value></data>
+  <data name="Cli_Cmd_Device_Info" xml:space="preserve"><value>查看目标设备详细信息。</value></data>
+  <data name="Cli_Cmd_Device_Wait" xml:space="preserve"><value>轮询等待设备上线。</value></data>
+  <data name="Cli_Opt_Timeout" xml:space="preserve"><value>超时秒数（默认 60）。</value></data>
+  <data name="Cli_Cmd_Device_Reboot" xml:space="preserve"><value>身份校验后重启设备。</value></data>
+  <data name="Cli_Cmd_Device_StagingClean" xml:space="preserve"><value>身份校验后清理 /PublicStaging 残留文件。</value></data>
+  <data name="Cli_Cmd_App" xml:space="preserve"><value>设备应用与 IPA 安装。</value></data>
+  <data name="Cli_Cmd_App_List" xml:space="preserve"><value>列出设备已安装应用（默认仅用户应用）。</value></data>
+  <data name="Cli_Opt_System" xml:space="preserve"><value>包含系统应用。</value></data>
+  <data name="Cli_Cmd_App_Install" xml:space="preserve"><value>向设备安装 IPA。</value></data>
+  <data name="Cli_Arg_IpaPath" xml:space="preserve"><value>IPA 文件路径（未传 --lib-id 时必填）。</value></data>
+  <data name="Cli_Opt_LibId" xml:space="preserve"><value>按 'lim lib list' 输出的资料库条目 ID 安装（与 ipa-path 互斥）。</value></data>
+  <data name="Cli_Cmd_App_Uninstall" xml:space="preserve"><value>从设备卸载应用。</value></data>
+  <data name="Cli_Arg_BundleId" xml:space="preserve"><value>应用 BundleId。</value></data>
+  <data name="Cli_Cmd_Lib" xml:space="preserve"><value>本地 IPA 资料库命令。</value></data>
+  <data name="Cli_Cmd_Lib_Roots" xml:space="preserve"><value>管理扫描根目录（不带子命令等同 list）。</value></data>
+  <data name="Cli_Cmd_Lib_Roots_List" xml:space="preserve"><value>列出已配置扫描根。</value></data>
+  <data name="Cli_Cmd_Lib_Roots_Add" xml:space="preserve"><value>添加扫描根目录。</value></data>
+  <data name="Cli_Cmd_Lib_Roots_Remove" xml:space="preserve"><value>移除扫描根目录。</value></data>
+  <data name="Cli_Arg_Dir" xml:space="preserve"><value>目录路径。</value></data>
+  <data name="Cli_Cmd_Lib_Scan" xml:space="preserve"><value>扫描扫描根并写入资料库数据库（对 IPA 只读）。</value></data>
+  <data name="Cli_Opt_Root" xml:space="preserve"><value>只扫描指定根目录（未配置时自动添加）。</value></data>
+  <data name="Cli_Cmd_Lib_List" xml:space="preserve"><value>列出资料库中的 IPA。</value></data>
+  <data name="Cli_Opt_Query" xml:space="preserve"><value>按 BundleId、显示名或文件名过滤。</value></data>
+  <data name="Cli_Opt_Limit" xml:space="preserve"><value>最多显示的条数（默认 100）。</value></data>
+  <data name="Cli_Cmd_Lib_Inspect" xml:space="preserve"><value>离线解析单个 IPA 并输出元数据。</value></data>
+  <data name="Cli_Cmd_Tool" xml:space="preserve"><value>运行白名单内置工具（-- 之后的参数原样透传）。</value></data>
+  <data name="Cli_Arg_ToolName" xml:space="preserve"><value>工具名（ideviceinstaller、idevice_id、ideviceinfo、idevicediagnostics、aria2c）。</value></data>
+  <data name="Cli_Arg_ToolArgs" xml:space="preserve"><value>透传给工具的参数。</value></data>
+  <data name="Err_InvalidArguments" xml:space="preserve"><value>参数错误：{0}</value></data>
+  <data name="Err_NoCommand" xml:space="preserve"><value>未指定命令，请运行 'lim --help' 查看用法。</value></data>
+  <data name="Err_InvalidDataDir" xml:space="preserve"><value>--data-dir 路径非法：{0}</value></data>
+  <data name="Err_InvalidLang" xml:space="preserve"><value>--lang 取值非法：{0}；应为 en、zh 或 system</value></data>
+  <data name="Err_NoOnlineDevice" xml:space="preserve"><value>未发现在线设备。请运行 'lim device list' 或 'lim device wait'。</value></data>
+  <data name="Err_MultipleOnlineDevices" xml:space="preserve"><value>发现多台在线设备（{0}），请改用 --udid &lt;id&gt;。</value></data>
+  <data name="Err_MultipleOnlineDevicesCompat" xml:space="preserve"><value>发现多台在线设备（{0}），请改用 --udid &lt;id&gt; --compat c|a。</value></data>
+  <data name="Err_CompatNotSupported" xml:space="preserve"><value>命令「{0}」不支持 --compat。仅支持：app install、lib list、index search。</value></data>
+  <data name="Err_ConflictUdidCompat" xml:space="preserve"><value>--udid {0} 与 --compat {1} 冲突。</value></data>
+  <data name="Err_InvalidUdid" xml:space="preserve"><value>--udid 取值非法：{0}</value></data>
+  <data name="Err_InvalidCompat" xml:space="preserve"><value>--compat 取值非法：{0}；应为 c 或 a</value></data>
+  <data name="Err_DeviceNotFound" xml:space="preserve"><value>设备不存在或不在线：{0}。请运行 'lim device list' 或 'lim device wait'。</value></data>
+  <data name="Err_UnsupportedLegacyProtocol" xml:space="preserve"><value>不支持的早期设备：{0}，仅支持 Protocol v1 / iPhone OS 1.x，无 IPA 安装协议。</value></data>
+  <data name="Lbl_UnsupportedLegacy" xml:space="preserve"><value>不支持的早期 Protocol v1</value></data>
+  <data name="Err_DeviceIdentityMissing" xml:space="preserve"><value>设备身份信息不完整，缺少 ProductType/ProductVersion：{0}</value></data>
+  <data name="Err_DeviceIdentityMismatch" xml:space="preserve"><value>设备身份不匹配（{0}）：预期 {1} / iOS {2}，实际 {3} / iOS {4}</value></data>
+  <data name="Err_Timeout" xml:space="preserve"><value>操作超时（{0} 秒）。</value></data>
+  <data name="Err_InvalidTimeout" xml:space="preserve"><value>--timeout 取值非法：{0}；应为 {1} 到 {2} 之间的整数。</value></data>
+  <data name="Err_InvalidLimit" xml:space="preserve"><value>--limit 取值非法：{0}；应为正整数</value></data>
+  <data name="Err_FileNotFound" xml:space="preserve"><value>文件不存在：{0}</value></data>
+  <data name="Err_DirectoryNotFound" xml:space="preserve"><value>目录不存在：{0}</value></data>
+  <data name="Err_DatabaseOpenFailed" xml:space="preserve"><value>无法打开资料库数据库：{0}</value></data>
+  <data name="Err_ScanRootAddFailed" xml:space="preserve"><value>添加扫描根失败：{0}</value></data>
+  <data name="Err_ScanRootNotFound" xml:space="preserve"><value>扫描根不存在：{0}</value></data>
+  <data name="Err_NoScanRoots" xml:space="preserve"><value>尚未配置扫描根，请先运行 'lim lib roots add &lt;dir&gt;'。</value></data>
+  <data name="Err_ScanRootMissing" xml:space="preserve"><value>扫描根目录不存在：{0}</value></data>
+  <data name="Err_ScanFailed" xml:space="preserve"><value>扫描失败（{0}）：{1}</value></data>
+  <data name="Err_IpaParseFailed" xml:space="preserve"><value>IPA 解析失败：{0}</value></data>
+  <data name="Err_CompatRequiresDevice" xml:space="preserve"><value>--compat 需要指定设备：请使用 --udid &lt;id&gt; --compat c|a 或 --udid c|a</value></data>
+  <data name="Err_Incompatible" xml:space="preserve"><value>IPA 与目标设备不兼容（{0}）</value></data>
+  <data name="Err_SpaceInsufficient" xml:space="preserve"><value>设备空间不足：需要 {0}，可用 {1}，安全余量 {2}</value></data>
+  <data name="Err_InstallFailed" xml:space="preserve"><value>安装失败：{0}</value></data>
+  <data name="Err_InstallNotConfirmed" xml:space="preserve"><value>安装未确认：回读未找到 {0}</value></data>
+  <data name="Err_UninstallNotFound" xml:space="preserve"><value>设备上不存在该应用：{0}</value></data>
+  <data name="Err_UninstallFailed" xml:space="preserve"><value>卸载失败：{0}</value></data>
+  <data name="Err_UninstallNotConfirmed" xml:space="preserve"><value>卸载未确认：回读显示 {0} 仍存在</value></data>
+  <data name="Err_ReadbackFailed" xml:space="preserve"><value>回读失败：{0}</value></data>
+  <data name="Err_RebootFailed" xml:space="preserve"><value>重启命令失败：{0}</value></data>
+  <data name="Err_StagingCleanFailed" xml:space="preserve"><value>Staging 清理失败：{0}</value></data>
+  <data name="Err_ToolNotAllowed" xml:space="preserve"><value>工具 '{0}' 不在白名单内。仅允许：ideviceinstaller、idevice_id、ideviceinfo、idevicediagnostics、aria2c。</value></data>
+  <data name="Err_ToolNotFound" xml:space="preserve"><value>程序目录工具链中找不到工具：{0}</value></data>
+  <data name="Err_ToolFailed" xml:space="preserve"><value>工具执行失败：{0}</value></data>
+  <data name="Err_Cancelled" xml:space="preserve"><value>已取消。</value></data>
+  <data name="Err_Unexpected" xml:space="preserve"><value>发生未预期错误：{0}</value></data>
+  <data name="Out_ErrorFormat" xml:space="preserve"><value>错误：{0}</value></data>
+  <data name="Out_NoDevices" xml:space="preserve"><value>没有在线设备。</value></data>
+  <data name="Out_DevicesCount" xml:space="preserve"><value>在线设备 {0} 台。</value></data>
+  <data name="Out_DeviceLine" xml:space="preserve"><value>{0}  {1}  {2}{3}{4}</value></data>
+  <data name="Lbl_Udid" xml:space="preserve"><value>UDID</value></data>
+  <data name="Lbl_Name" xml:space="preserve"><value>名称</value></data>
+  <data name="Lbl_Model" xml:space="preserve"><value>机型</value></data>
+  <data name="Lbl_ProductType" xml:space="preserve"><value>机型标识</value></data>
+  <data name="Lbl_IosVersion" xml:space="preserve"><value>iOS 版本</value></data>
+  <data name="Lbl_Build" xml:space="preserve"><value>构建号</value></data>
+  <data name="Lbl_CpuArch" xml:space="preserve"><value>CPU 架构</value></data>
+  <data name="Lbl_Color" xml:space="preserve"><value>颜色</value></data>
+  <data name="Lbl_Ecid" xml:space="preserve"><value>ECID</value></data>
+  <data name="Lbl_Serial" xml:space="preserve"><value>序列号</value></data>
+  <data name="Lbl_ModelNumber" xml:space="preserve"><value>部件号</value></data>
+  <data name="Lbl_HardwareModel" xml:space="preserve"><value>硬件型号</value></data>
+  <data name="Lbl_Space" xml:space="preserve"><value>存储空间</value></data>
+  <data name="Lbl_SpaceValue" xml:space="preserve"><value>可用 {0} / 总计 {1}</value></data>
+  <data name="Lbl_Battery" xml:space="preserve"><value>电量</value></data>
+  <data name="Lbl_BatteryHealth" xml:space="preserve"><value>电池健康</value></data>
+  <data name="Lbl_BatterySpec" xml:space="preserve"><value>电池信息</value></data>
+  <data name="Lbl_Status" xml:space="preserve"><value>状态</value></data>
+  <data name="Lbl_Version" xml:space="preserve"><value>版本</value></data>
+  <data name="Lbl_MinOs" xml:space="preserve"><value>最低 iOS</value></data>
+  <data name="Lbl_DeviceFamily" xml:space="preserve"><value>设备族</value></data>
+  <data name="Lbl_Arch" xml:space="preserve"><value>架构</value></data>
+  <data name="Lbl_Origin" xml:space="preserve"><value>来源</value></data>
+  <data name="Lbl_AppDirectory" xml:space="preserve"><value>应用目录</value></data>
+  <data name="Lbl_File" xml:space="preserve"><value>文件</value></data>
+  <data name="Lbl_FileSize" xml:space="preserve"><value>文件大小</value></data>
+  <data name="Lbl_AppSize" xml:space="preserve"><value>应用体积</value></data>
+  <data name="Lbl_PayloadSize" xml:space="preserve"><value>Payload 体积</value></data>
+  <data name="Lbl_Sdk" xml:space="preserve"><value>SDK</value></data>
+  <data name="Lbl_Icons" xml:space="preserve"><value>图标候选数</value></data>
+  <data name="Lbl_Warning" xml:space="preserve"><value>警告</value></data>
+  <data name="Lbl_Error" xml:space="preserve"><value>错误</value></data>
+  <data name="Lbl_Compatible" xml:space="preserve"><value>兼容</value></data>
+  <data name="Lbl_Incompatible" xml:space="preserve"><value>不兼容</value></data>
+  <data name="Out_WaitingDevice" xml:space="preserve"><value>等待设备 {0} 上线，超时 {1} 秒...</value></data>
+  <data name="Out_WaitingAnyDevice" xml:space="preserve"><value>等待任意设备上线，超时 {0} 秒...</value></data>
+  <data name="Out_DeviceOnline" xml:space="preserve"><value>设备 {0} 已上线。</value></data>
+  <data name="Out_AnyDeviceOnline" xml:space="preserve"><value>已有设备上线：{0}</value></data>
+  <data name="Out_AppsCount" xml:space="preserve"><value>共 {0} 个应用。</value></data>
+  <data name="Out_AppsEmpty" xml:space="preserve"><value>没有找到应用。</value></data>
+  <data name="Out_AppLine" xml:space="preserve"><value>{0}  {1}  {2}</value></data>
+  <data name="Out_Installed" xml:space="preserve"><value>已安装 {0} {1} 到设备 {2}。</value></data>
+  <data name="Out_Uninstalled" xml:space="preserve"><value>已从设备 {1} 卸载 {0}。</value></data>
+  <data name="Out_RebootOk" xml:space="preserve"><value>已请求重启设备 {0}。</value></data>
+  <data name="Out_StagingCleaned" xml:space="preserve"><value>已清理设备 {1} 的 /PublicStaging 残留 {0} 项。</value></data>
+  <data name="Out_RootsCount" xml:space="preserve"><value>共 {0} 个扫描根。</value></data>
+  <data name="Out_RootsEmpty" xml:space="preserve"><value>尚未配置扫描根。</value></data>
+  <data name="Out_RootLine" xml:space="preserve"><value>{0}  {1}</value></data>
+  <data name="Out_RootDisabledSuffix" xml:space="preserve"><value>  [已停用]</value></data>
+  <data name="Out_RootAdded" xml:space="preserve"><value>已添加扫描根：{0}，编号 {1}</value></data>
+  <data name="Out_RootRemoved" xml:space="preserve"><value>已移除扫描根：{0}，连带删除 {1} 条包记录</value></data>
+  <data name="Out_ScanSummary" xml:space="preserve"><value>已扫描 {0} 个根：新增 {1}、更新 {2}、缺失 {3}，共 {4} 个文件。</value></data>
+  <data name="Out_ScanRootLine" xml:space="preserve"><value>根 {0}（{1}）：共 {2}，新增 {3}，更新 {4}，缺失 {5}，解析成功 {6}，解析失败 {7}</value></data>
+  <data name="Out_ListSummary" xml:space="preserve"><value>共匹配 {0} 条，显示 {1} 条。</value></data>
+  <data name="Out_ListEmpty" xml:space="preserve"><value>没有匹配的 IPA。</value></data>
+  <data name="Err_AppInstallSourceRequired" xml:space="preserve"><value>请指定唯一安装来源：&lt;ipa-path&gt; 或 --lib-id &lt;id&gt;，二者互斥且必须提供其一。</value></data>
+  <data name="Err_InvalidLibId" xml:space="preserve"><value>--lib-id 取值非法：{0}；应为 'lim lib list' 返回的正整数。</value></data>
+  <data name="Err_LibPackageNotFound" xml:space="preserve"><value>资料库中不存在条目 ID {0}。请运行 'lim lib list' 查看可用 ID。</value></data>
+  <data name="Err_LibPackageFileMissing" xml:space="preserve"><value>资料库条目 ID {0} 对应的文件不存在：{1}。请运行 'lim lib scan' 或 'lim lib list'。</value></data>
+  <data name="Out_ListItem" xml:space="preserve"><value>{0}  {1}  {2}  {3}  {4}</value></data>
+  <data name="Out_ListItemCompat" xml:space="preserve"><value>{0}  [{1}]</value></data>
+  <data name="Out_ToolExitCode" xml:space="preserve"><value>退出码：{0}</value></data>
+  <data name="Lbl_BundleId" xml:space="preserve"><value>BundleId</value></data>
+  <data name="ErrDetail_ExitCodeFormat" xml:space="preserve"><value>退出码 {0}</value></data>
+  <data name="ErrDetail_Timeout" xml:space="preserve"><value>超时</value></data>
+  <data name="ErrDetail_StartFailedFormat" xml:space="preserve"><value>无法启动：{0}</value></data>
+  <data name="ErrDetail_DeviceUnreachable" xml:space="preserve"><value>设备已断开</value></data>
+  <data name="App_Paths_CopyRetryHint" xml:space="preserve"><value>请将程序复制到可写位置后重试。</value></data>
+  <data name="App_Paths_CreateDataDirFailedFormat" xml:space="preserve"><value>未能创建数据目录：{0}</value></data>
+  <data name="App_Paths_CreateLogsDirFailedFormat" xml:space="preserve"><value>未能创建日志目录：{0}</value></data>
+  <data name="App_Paths_CreateTempDirFailedFormat" xml:space="preserve"><value>未能创建临时目录：{0}</value></data>
+  <data name="App_Paths_DirectoryFormat" xml:space="preserve"><value>目录：{0}</value></data>
+  <data name="App_Paths_ProbeDeleteFailedFormat" xml:space="preserve"><value>写入成功，但无法删除探测文件“{0}”，该目录可能禁止删除子文件：{1}</value></data>
+  <data name="App_Paths_ProgramDirOnlyNote" xml:space="preserve"><value>仅读写程序目录。</value></data>
+  <data name="App_Paths_ProgramDirUnwritableHeader" xml:space="preserve"><value>由于不能写入程序目录，数据与日志未能保存。</value></data>
+  <data name="App_Paths_ReasonFormat" xml:space="preserve"><value>原因：{0}</value></data>
+  <data name="App_Paths_WriteDataDirFailedFormat" xml:space="preserve"><value>数据目录不可写：{0}</value></data>
+  <data name="App_Paths_WriteLogsDirFailedFormat" xml:space="preserve"><value>日志目录不可写：{0}</value></data>
+  <data name="App_Paths_WriteTempDirFailedFormat" xml:space="preserve"><value>未能写入临时目录：{0}</value></data>
+  <data name="Device_Battery_ChargingFormat" xml:space="preserve"><value>{0}% · 充电中</value></data>
+  <data name="Device_Battery_FullyChargedFormat" xml:space="preserve"><value>{0}% · 已充满</value></data>
+  <data name="Device_Battery_HealthUnknown" xml:space="preserve"><value>健康度未知</value></data>
+  <data name="Device_Battery_UnreliablePercentFormat" xml:space="preserve"><value>{0}% · 不可信</value></data>
+  <data name="Device_Color_Black" xml:space="preserve"><value>黑色</value></data>
+  <data name="Device_Color_Gold" xml:space="preserve"><value>金色</value></data>
+  <data name="Device_Color_JetBlack" xml:space="preserve"><value>亮黑色</value></data>
+  <data name="Device_Color_Red" xml:space="preserve"><value>红色特别版</value></data>
+  <data name="Device_Color_RoseGold" xml:space="preserve"><value>玫瑰金</value></data>
+  <data name="Device_Color_Silver" xml:space="preserve"><value>银色</value></data>
+  <data name="Device_Color_SpaceGray" xml:space="preserve"><value>深空灰</value></data>
+  <data name="Device_Color_White" xml:space="preserve"><value>白色</value></data>
+  <data name="Device_Product_China" xml:space="preserve"><value>（中国大陆）</value></data>
+  <data name="Device_Product_Gen1" xml:space="preserve"><value>(第 1 代)</value></data>
+  <data name="Device_Product_Gen2" xml:space="preserve"><value>(第 2 代)</value></data>
+  <data name="Device_Product_Gen3" xml:space="preserve"><value>(第 3 代)</value></data>
+  <data name="Device_Product_Gen4" xml:space="preserve"><value>(第 4 代)</value></data>
+  <data name="Device_Product_Gen5" xml:space="preserve"><value>(第 5 代)</value></data>
+  <data name="Device_Product_Gen6" xml:space="preserve"><value>(第 6 代)</value></data>
+  <data name="Device_Product_Gen7" xml:space="preserve"><value>(第 7 代)</value></data>
+  <data name="Device_Space_FreeFormat" xml:space="preserve"><value>可用 {0} / {1} GB</value></data>
+  <data name="Device_Status_Offline" xml:space="preserve"><value>离线</value></data>
+  <data name="Device_Status_Online" xml:space="preserve"><value>在线</value></data>
+  <data name="Device_UnknownName" xml:space="preserve"><value>未知设备</value></data>
+  <data name="Filter_Origin_AppStore" xml:space="preserve"><value>原始</value></data>
+  <data name="Filter_Origin_Decrypted" xml:space="preserve"><value>已解密</value></data>
+  <data name="Filter_Origin_Resigned" xml:space="preserve"><value>已重签名</value></data>
+  <data name="Library_Common_Multiple" xml:space="preserve"><value>多种</value></data>
+  <data name="Cli_Cmd_Device_Uicache" xml:space="preserve"><value>通过 SSH 执行 uicache（USB 隧道或直连 IP）。</value></data>
+  <data name="Cli_Cmd_Deb" xml:space="preserve"><value>APT / DEB 软件源与包管理命令。</value></data>
+  <data name="Cli_Cmd_Deb_Sync" xml:space="preserve"><value>同步启用的 APT 源（或用 --repo 指定单个源）到 archive.db。</value></data>
+  <data name="Cli_Cmd_Deb_Search" xml:space="preserve"><value>纯离线搜索本地 archive.db 索引。</value></data>
+  <data name="Cli_Cmd_Deb_Resolve" xml:space="preserve"><value>按目标设备或内置机型解析依赖闭包。</value></data>
+  <data name="Cli_Cmd_Deb_Download" xml:space="preserve"><value>解析并下载 DEB 包到对象池，可选导出到目录。</value></data>
+  <data name="Cli_Cmd_Deb_BootstrapAfc2" xml:space="preserve"><value>在设备上安装并启用 AFC2（USB 模式强制身份校验）。</value></data>
+  <data name="Cli_Cmd_Deb_Install" xml:space="preserve"><value>安装本地 .deb 文件或源内包到设备。</value></data>
+  <data name="Cli_Arg_DebQuery" xml:space="preserve"><value>匹配包名、显示名称与描述的搜索文本。</value></data>
+  <data name="Cli_Arg_DebPackages" xml:space="preserve"><value>一个或多个包名。</value></data>
+  <data name="Cli_Arg_DebInstallItems" xml:space="preserve"><value>一个或多个包名或本地 .deb 文件路径。</value></data>
+  <data name="Cli_Opt_Repo" xml:space="preserve"><value>按源 id（源名称）过滤或只同步指定源。</value></data>
+  <data name="Cli_Opt_DebLimit" xml:space="preserve"><value>最大返回结果数（默认 50）。</value></data>
+  <data name="Cli_Opt_DebTarget" xml:space="preserve"><value>内置机型预设名称或 ProductType。</value></data>
+  <data name="Cli_Opt_DebIos" xml:space="preserve"><value>自定义离线解析的目标 iOS 版本。</value></data>
+  <data name="Cli_Opt_DebArch" xml:space="preserve"><value>目标架构（默认 iphoneos-arm）。</value></data>
+  <data name="Cli_Opt_DebOut" xml:space="preserve"><value>将下载的 DEB 导出到此目录；只读素材目录会被拒绝。</value></data>
+  <data name="Cli_Opt_Host" xml:space="preserve"><value>直连 SSH 主机/IP（指定后不走 USB 模式）。</value></data>
+  <data name="Cli_Opt_Port" xml:space="preserve"><value>SSH 端口（默认 22）。</value></data>
+  <data name="Cli_Opt_User" xml:space="preserve"><value>SSH 用户名（默认 root）。</value></data>
+  <data name="Cli_Opt_Password" xml:space="preserve"><value>SSH 密码，默认 alpine；绝不会输出到 stdout 或日志。</value></data>
+  <data name="Cli_Opt_Mode" xml:space="preserve"><value>安装模式：smart（默认）、dpkg 或 autoinstall。</value></data>
+  <data name="Cli_Opt_NoReboot" xml:space="preserve"><value>AFC2 引导完成后不自动重启。</value></data>
+  <data name="Cli_Opt_Uicache" xml:space="preserve"><value>安装完成后执行 uicache。</value></data>
+  <data name="Cli_Opt_Reboot" xml:space="preserve"><value>安装完成后重启设备。</value></data>
+  <data name="Err_InvalidPort" xml:space="preserve"><value>--port 取值非法：{0}；应为 1 到 65535 的整数</value></data>
+  <data name="Err_InvalidMode" xml:space="preserve"><value>--mode 取值非法：{0}；应为 smart、dpkg 或 autoinstall</value></data>
+  <data name="Err_DebRepoNotFound" xml:space="preserve"><value>本地索引中找不到软件源 {0}。可用源：{1}。如需更新请先运行 'lim deb sync'。</value></data>
+  <data name="Err_DebTargetNotFound" xml:space="preserve"><value>未知的内置机型预设 {0}。可选：{1}。</value></data>
+  <data name="Err_DebTargetRequired" xml:space="preserve"><value>请指定解析目标：--target 名称、--ios 版本（可搭配 --arch），或 --udid 设备号。</value></data>
+  <data name="Err_DebIndexMissing" xml:space="preserve"><value>本地 APT 索引不存在，请先运行 lim deb sync：{0}</value></data>
+  <data name="Err_DebPackageNotFound" xml:space="preserve"><value>本地索引中找不到包 {0}，请先运行 lim deb sync。</value></data>
+  <data name="Err_DebResolveFailed" xml:space="preserve"><value>依赖解析失败：{0}</value></data>
+  <data name="Err_DebSyncFailed" xml:space="preserve"><value>APT 源同步失败：{0}</value></data>
+  <data name="Err_DebDownloadFailed" xml:space="preserve"><value>DEB 下载失败：{0}</value></data>
+  <data name="Err_DebReadOnlyOut" xml:space="preserve"><value>导出目录位于只读素材根目录内，已拒绝写入：{0}</value></data>
+  <data name="Err_DebInvalidFile" xml:space="preserve"><value>DEB 文件无效或结构损坏：{0}</value></data>
+  <data name="Err_DebBootstrapFailed" xml:space="preserve"><value>AFC2 引导失败（{0}）：{1}</value></data>
+  <data name="Err_DebInstallFailed" xml:space="preserve"><value>DEB 安装失败（{0}）：{1}</value></data>
+  <data name="Err_DebUicacheFailed" xml:space="preserve"><value>uicache 执行失败（{0}）：{1}</value></data>
+  <data name="Out_DebSyncRepoLine" xml:space="preserve"><value>{0}：{1}，现有 {2}、新增 {3}、更新 {4}、移除 {5}</value></data>
+  <data name="Out_DebSyncRepoFailed" xml:space="preserve"><value>{0}：同步失败 - {1}</value></data>
+  <data name="Out_DebSyncSummary" xml:space="preserve"><value>同步完成：成功 {0} 个源，失败 {1} 个源。</value></data>
+  <data name="Out_DebSearchEmpty" xml:space="preserve"><value>未找到匹配的 DEB 包。</value></data>
+  <data name="Out_DebSearchLine" xml:space="preserve"><value>{0}  {1}  [{2}]  {3}</value></data>
+  <data name="Out_DebSearchSummary" xml:space="preserve"><value>共返回 {0} 个包，上限 {1}。</value></data>
+  <data name="Out_DebResolveSummary" xml:space="preserve"><value>目标：{0}；待下载 {1} 个包，共 {2} 字节；基础已满足 {3} 项，缺失 {4} 项。</value></data>
+  <data name="Out_DebDownloadSummary" xml:space="preserve"><value>新下载 {0} 个包，复用缓存 {1} 个，导出 {2} 个到 {3}。</value></data>
+  <data name="Out_DebAlreadyHasAfc2" xml:space="preserve"><value>设备已启用 AFC2，无需重复安装。</value></data>
+  <data name="Out_DebBootstrapOk" xml:space="preserve"><value>引导已完成，通道：{0}；新装 {1} 个包，跳过 {2} 个。</value></data>
+  <data name="Out_DebUicacheOk" xml:space="preserve"><value>uicache 执行完成，通道：{0}，退出码：{1}。</value></data>
+  <data name="Cli_Cmd_Index" xml:space="preserve"><value>检索与管理 IPA 索引库。</value></data>
+  <data name="Cli_Cmd_Index_Search" xml:space="preserve"><value>检索索引库中的应用条目。</value></data>
+  <data name="Cli_Cmd_Index_Download" xml:space="preserve"><value>通过 aria2c 下载索引中的条目。</value></data>
+  <data name="Cli_Cmd_Index_Import" xml:space="preserve"><value>导入本地索引源或远程 manifest URL。</value></data>
+  <data name="Cli_Arg_IndexQuery" xml:space="preserve"><value>检索关键词（留空则列出全部）。</value></data>
+  <data name="Cli_Arg_IndexEntryIds" xml:space="preserve"><value>要下载的条目 ID（至少一个）。</value></data>
+  <data name="Cli_Arg_IndexSource" xml:space="preserve"><value>源文件路径或 http(s) manifest URL。</value></data>
+  <data name="Cli_Opt_IndexDb" xml:space="preserve"><value>索引 SQLite 数据库路径；默认 &lt;程序目录&gt;\index\index.db，指定 --data-dir 时为 &lt;data&gt;\index.db。</value></data>
+  <data name="Cli_Opt_IndexBundle" xml:space="preserve"><value>按精确 Bundle ID 筛选。</value></data>
+  <data name="Cli_Opt_IndexOs" xml:space="preserve"><value>按最高兼容 iOS 版本筛选（如 7.1.2）。</value></data>
+  <data name="Cli_Opt_IndexDevice" xml:space="preserve"><value>按设备族筛选：iphone、ipad 或 ipod。</value></data>
+  <data name="Cli_Opt_IndexArch" xml:space="preserve"><value>按架构筛选：32 或 64。</value></data>
+  <data name="Cli_Opt_IndexOrigin" xml:space="preserve"><value>按来源筛选：appstore、decrypted 或 resigned。</value></data>
+  <data name="Cli_Opt_IndexGrouped" xml:space="preserve"><value>按 Bundle 聚合显示结果。</value></data>
+  <data name="Cli_Opt_IndexLimit" xml:space="preserve"><value>最多返回的条目数（默认 50）。</value></data>
+  <data name="Cli_Opt_IndexOffset" xml:space="preserve"><value>跳过的匹配条目数（默认 0）。</value></data>
+  <data name="Cli_Opt_IndexOut" xml:space="preserve"><value>下载输出目录（默认使用索引下载配置）。</value></data>
+  <data name="Cli_Opt_IndexConcurrency" xml:space="preserve"><value>并发下载任务数（1-8）。</value></data>
+  <data name="Cli_Opt_IndexDownloadTimeout" xml:space="preserve"><value>下载无响应超时秒数（10-600）。</value></data>
+  <data name="Cli_Opt_IndexMode" xml:space="preserve"><value>导入模式：full 或 incremental（默认 full）。</value></data>
+  <data name="Cli_Opt_IndexNoMergeSources" xml:space="preserve"><value>不合并同一版本的多个下载源。</value></data>
+  <data name="Cli_Opt_IndexNoVerifyBase" xml:space="preserve"><value>增量更新时跳过基线 revision 校验。</value></data>
+  <data name="Cli_Opt_IndexAllowInsecureHttp" xml:space="preserve"><value>允许明文 HTTP 更新或 HTTPS 降级为 HTTP（不安全；默认关闭）。</value></data>
+  <data name="Err_IndexInvalidArgument" xml:space="preserve"><value>参数非法：{0}</value></data>
+  <data name="Err_IndexInvalidArgumentEmptyIds" xml:space="preserve"><value>至少需要提供一个非空条目 ID。</value></data>
+  <data name="Err_IndexDbNotFound" xml:space="preserve"><value>未找到索引数据库：{0}。请先运行 'lim index import &lt;source&gt;'。</value></data>
+  <data name="Err_IndexReadOnlyPath" xml:space="preserve"><value>写入目标位于只读素材目录内，已拒绝：{0}</value></data>
+  <data name="Err_IndexNoDownloadSource" xml:space="preserve"><value>条目无可用下载源：{0}</value></data>
+  <data name="Err_IndexAria2Unavailable" xml:space="preserve"><value>aria2c 工具链缺失或自检失败：{0}</value></data>
+  <data name="Err_IndexDownloadFailed" xml:space="preserve"><value>索引下载失败：{0}</value></data>
+  <data name="Err_IndexBoundaryRejected" xml:space="preserve"><value>写入边界检查拒绝该下载目录：{0}</value></data>
+  <data name="Err_IndexImportFailed" xml:space="preserve"><value>索引导入失败：{0}</value></data>
+  <data name="Err_IndexNetworkFailed" xml:space="preserve"><value>索引网络请求失败：{0}</value></data>
+  <data name="Err_IndexQueryFailed" xml:space="preserve"><value>索引数据库查询失败：{0}</value></data>
+  <data name="Out_IndexSearchSummary" xml:space="preserve"><value>共 {0} 条，返回 {1} 条，分组 {2} 个。</value></data>
+  <data name="Out_IndexSearchLine" xml:space="preserve"><value>{0}  {1}  {2}  最低 iOS {3}  {4}</value></data>
+  <data name="Out_IndexSearchEmpty" xml:space="preserve"><value>没有匹配的索引条目。</value></data>
+  <data name="Out_IndexDownloadSummary" xml:space="preserve"><value>下载完成：共 {0} 个，成功 {1} 个，失败 {2} 个，取消 {3} 个。</value></data>
+  <data name="Out_IndexImportSummary" xml:space="preserve"><value>导入完成：目标 {0}，总条目 {1}，写入 {2}，删除 {3}，revision {4}，增量 {5}。</value></data>
+  <data name="Err_IndexAdaptedUnsupported" xml:space="preserve"><value>索引库不包含屏幕适配元数据，'index search' 不支持已适配模式（a），请改用可安装模式（c）。</value></data>
+  <data name="Aria2_Error_FilesMissingFormat" xml:space="preserve"><value>aria2 完整性校验失败：缺少必需文件（{0}），已停用下载。</value></data>
+  <data name="Aria2_Error_HashMismatchFormat" xml:space="preserve"><value>aria2 SHA-256 校验不匹配：期望 {0}，实际 {1}；已停用下载。</value></data>
+  <data name="Aria2_Error_ManifestInvalidFormat" xml:space="preserve"><value>aria2 完整性校验失败：清单无效（{0}），已停用下载。</value></data>
+  <data name="Aria2_Error_ProcessFailedFormat" xml:space="preserve"><value>aria2 完整性校验失败：无法运行 aria2c.exe（{0}），已停用下载。</value></data>
+  <data name="Aria2_Error_VersionMismatchFormat" xml:space="preserve"><value>aria2 版本不匹配：期望 {0}，实际 {1}；已停用下载。</value></data>
+  <data name="Common_Unknown" xml:space="preserve"><value>未知</value></data>
+  <data name="Download_Error_DaemonFailedFormat" xml:space="preserve"><value>aria2 RPC 启动失败：{0}</value></data>
+  <data name="Download_Error_DeadLink" xml:space="preserve"><value>链接失效（HTTP 404/410）</value></data>
+  <data name="Download_Error_DiskFullFormat" xml:space="preserve"><value>磁盘空间不足：{0}</value></data>
+  <data name="Download_Error_FailedFormat" xml:space="preserve"><value>下载失败：{0}</value></data>
+  <data name="Download_Error_Unavailable" xml:space="preserve"><value>链接不可用（HTTP 403）</value></data>
+  <data name="Download_Hint_ProxyAria2Direct" xml:space="preserve"><value>请检查代理/TUN 规则是否对 aria2c.exe 配了直连，可添加 PROCESS-NAME,aria2c.exe,PROXY</value></data>
+  <data name="Download_Note_ImportFailedFormat" xml:space="preserve"><value>已下载但入库失败：{0}</value></data>
+  <data name="Download_Note_MirrorAttemptFormat" xml:space="preserve"><value>镜像 {0}/{1}</value></data>
+  <data name="Download_Note_NoSources" xml:space="preserve"><value>无可用下载源</value></data>
+  <data name="Download_Note_RetryingFormat" xml:space="preserve"><value>正在重试 ({0}/{1})...</value></data>
+  <data name="Download_Note_SavedNotImportedCancelledFormat" xml:space="preserve"><value>已下载，未入库；已取消：{0}</value></data>
+  <data name="Download_Note_SavedToFormat" xml:space="preserve"><value>已保存：{0}</value></data>
+  <data name="Download_Note_StallRetrying" xml:space="preserve"><value>长时间无数据进展，正在重试...</value></data>
+  <data name="Download_Note_Verifying" xml:space="preserve"><value>正在校验下载文件...</value></data>
+  <data name="Import_Error_BytesMismatchFormat" xml:space="preserve"><value>文件大小与 manifest 记录不一致：期望 {0} 字节，实际 {1} 字节。</value></data>
+  <data name="Import_Error_DbCopyMismatchFormat" xml:space="preserve"><value>数据库副本校验失败：预期 {0} 条，实际 {1} 条。</value></data>
+  <data name="Import_Error_DbIntegrityFormat" xml:space="preserve"><value>数据库完整性校验失败：{0}</value></data>
+  <data name="Import_Error_DbInvalid" xml:space="preserve"><value>无效的索引数据库文件。</value></data>
+  <data name="Import_Error_DbMissing" xml:space="preserve"><value>所选索引数据库文件不存在。</value></data>
+  <data name="Import_Error_DbMissingColumnFormat" xml:space="preserve"><value>数据库表 {0} 缺少必需列：{1}</value></data>
+  <data name="Import_Error_DbMissingTableFormat" xml:space="preserve"><value>数据库缺少必需的数据表：{0}</value></data>
+  <data name="Import_Error_DownloadTooLargeFormat" xml:space="preserve"><value>索引更新文件超过安全上限 {0} MB，已中止下载。</value></data>
+  <data name="Import_Error_FileNotFound" xml:space="preserve"><value>找不到所选索引文件。</value></data>
+  <data name="Import_Error_InsecureHttpRejected" xml:space="preserve"><value>默认禁止明文 HTTP 更新。请改用 HTTPS，或显式勾选「允许不安全更新」。</value></data>
+  <data name="Import_Error_InvalidRow" xml:space="preserve"><value>索引文件中包含无效的 JSON 条目行。</value></data>
+  <data name="Import_Error_JsonTooLargeFormat" xml:space="preserve"><value>JSON 文件过大：{0} 字节，上限为 {1} MB。</value></data>
+  <data name="Import_Error_ManifestInvalid" xml:space="preserve"><value>manifest.json 格式无效。</value></data>
+  <data name="Import_Error_ManifestPathConflictFormat" xml:space="preserve"><value>manifest 中存在重复或冲突的文件路径：{0}</value></data>
+  <data name="Import_Error_MissingBundleId" xml:space="preserve"><value>条目缺少必需的 bundle_id 字段。</value></data>
+  <data name="Import_Error_RevisionMismatchFormat" xml:space="preserve"><value>增量补丁 base_revision 不匹配：需要 {0}，当前为 {1}；需全量重建。</value></data>
+  <data name="Import_Error_SchemaMismatchFormat" xml:space="preserve"><value>不支持的索引结构版本：{0}</value></data>
+  <data name="Import_Error_Sha256MismatchFormat" xml:space="preserve"><value>文件 SHA-256 校验失败：期望 {0}，实际 {1}。</value></data>
+  <data name="Import_Error_TempDirUnwritableFormat" xml:space="preserve"><value>目录不可写，无法保存更新临时文件：{0}</value></data>
+  <data name="Import_Error_TooManyDeltasFormat" xml:space="preserve"><value>manifest 中 deltas 数量过多（{0}），上限为 {1}。</value></data>
+  <data name="Import_Error_UnknownOpFormat" xml:space="preserve"><value>不支持的增量操作类型：{0}</value></data>
+  <data name="Import_Error_UnsafePath" xml:space="preserve"><value>manifest.json 包含不安全或越界的相对路径。</value></data>
+  <data name="Import_Error_UnsupportedFormat" xml:space="preserve"><value>不支持的索引文件格式。</value></data>
+  <data name="Import_Error_UnverifiedDbRejected" xml:space="preserve"><value>直链 .db 缺少配套的 .sha256 校验文件。请使用 manifest.json，或显式勾选「允许不安全更新」。</value></data>
+  <data name="Import_Error_UpdateUrlInvalid" xml:space="preserve"><value>更新链接必须是有效的 http:// 或 https:// 地址。</value></data>
+  <data name="Import_Stage_Downloading" xml:space="preserve"><value>正在下载远程索引更新包…</value></data>
+  <data name="Import_Stage_Finalizing" xml:space="preserve"><value>正在建立索引并完成切换…</value></data>
+  <data name="Links_Error_ProgramMissingFormat" xml:space="preserve"><value>自定义链接打开程序不存在或无效：{0}</value></data>
+  <data name="Policy_Error_DirNotWritableFormat" xml:space="preserve"><value>目标目录不可写（{0}）：{1}</value></data>
+  <data name="Policy_Error_EmptyFile" xml:space="preserve"><value>下载文件为空。</value></data>
+  <data name="Policy_Error_ForbiddenSystemDirFormat" xml:space="preserve"><value>禁止写入系统临时目录或受保护的用户配置目录：{0}</value></data>
+  <data name="Policy_Error_InsufficientSpaceFormat" xml:space="preserve"><value>磁盘空间不足：缺少 {0}。</value></data>
+  <data name="Policy_Error_InvalidZipHeader" xml:space="preserve"><value>文件损坏：无效的 ZIP/IPA 文件头。</value></data>
+  <data name="Policy_Error_MaxFileSizeFormat" xml:space="preserve"><value>文件大小 {0} MB 超过上限 {1} MB。</value></data>
+  <data name="Policy_Error_NotSingleFileFormat" xml:space="preserve"><value>拒绝删除目录或非常规文件：{0}</value></data>
+  <data name="Policy_Error_OutsideProgramDirFormat" xml:space="preserve"><value>安全策略禁止在程序目录外写入：{0}</value></data>
+  <data name="Policy_Error_ReparsePointFormat" xml:space="preserve"><value>拒绝重解析点/符号链接路径：{0}</value></data>
+  <data name="Policy_Error_Sha256Mismatch" xml:space="preserve"><value>文件损坏：SHA-256 校验失败。</value></data>
+  <data name="Policy_Error_SizeMismatchFormat" xml:space="preserve"><value>文件大小不匹配：期望 {0} 字节，实际 {1} 字节。</value></data>
+  <data name="Queue_Col_DeviceFamily" xml:space="preserve"><value>设备族</value></data>
+  <data name="Queue_Col_MinOs" xml:space="preserve"><value>最低 iOS</value></data>
+  <data name="Queue_Col_Name" xml:space="preserve"><value>名称</value></data>
+  <data name="Queue_Col_Note" xml:space="preserve"><value>备注</value></data>
+  <data name="Queue_Col_Size" xml:space="preserve"><value>大小</value></data>
+  <data name="Queue_Col_Source" xml:space="preserve"><value>下载源</value></data>
+  <data name="Queue_Col_Status" xml:space="preserve"><value>状态</value></data>
+  <data name="Queue_Col_TargetPath" xml:space="preserve"><value>保存路径</value></data>
+  <data name="Queue_Col_Version" xml:space="preserve"><value>版本</value></data>
+  <data name="Queue_Note_Suspended" xml:space="preserve"><value>队列已挂起</value></data>
+  <data name="Queue_Note_Waiting" xml:space="preserve"><value>已入队</value></data>
+  <data name="Queue_Status_Cancelled" xml:space="preserve"><value>已取消</value></data>
+  <data name="Queue_Status_Downloading" xml:space="preserve"><value>下载中</value></data>
+  <data name="Queue_Status_Failed" xml:space="preserve"><value>失败</value></data>
+  <data name="Queue_Status_Importing" xml:space="preserve"><value>入库中</value></data>
+  <data name="Queue_Status_Paused" xml:space="preserve"><value>已暂停</value></data>
+  <data name="Queue_Status_Pending" xml:space="preserve"><value>等待中</value></data>
+  <data name="Queue_Status_Succeeded" xml:space="preserve"><value>已完成</value></data>
+  <data name="Queue_Status_Verifying" xml:space="preserve"><value>校验中</value></data>
+  <data name="Queue_SummaryFormat" xml:space="preserve"><value>{0} 等待 · {1} 进行中 · {2} 完成 · {3} 失败</value></data>
+  <data name="Status_SourceLinkInvalid" xml:space="preserve"><value>只允许打开 http/https 链接。</value></data>
+  <data name="Backups_Value_Yes" xml:space="preserve"><value>是</value></data>
+  <data name="Backups_Value_No" xml:space="preserve"><value>否</value></data>
+  <data name="Main_DeviceApps_VersionUnknown" xml:space="preserve"><value>版本未知</value></data>
+  <data name="Backups_Error_NoDevice" xml:space="preserve"><value>当前未选中设备。</value></data>
+  <data name="Backups_Error_DeviceBusy" xml:space="preserve"><value>该设备队列正在运行，请等待当前安装/卸载任务完成后再执行。</value></data>
+  <data name="Backups_Error_DeviceOffline" xml:space="preserve"><value>设备已离线或断开连接。</value></data>
+  <data name="Backups_Error_MissingPathInfo" xml:space="preserve"><value>未能从设备获取应用容器或安装目录路径。</value></data>
+  <data name="Backups_Error_BackupFailedFormat" xml:space="preserve"><value>备份失败：{0}</value></data>
+  <data name="Backups_Error_Afc2Missing" xml:space="preserve"><value>设备未安装 AFC2，iOS 8.4+ 需越狱并安装 AFC2 才能执行此操作。</value></data>
+  <data name="Backups_Error_BundleMismatchFormat" xml:space="preserve"><value>BundleId 不匹配：{0}</value></data>
+  <data name="Backups_Error_RestoreFailedFormat" xml:space="preserve"><value>恢复失败：{0}</value></data>
+  <data name="Backups_Error_VersionDowngradeRejected" xml:space="preserve"><value>已拒绝版本降级：allowDowngrade 为 false。</value></data>
+  <data name="Backups_Error_ExtractFailedFormat" xml:space="preserve"><value>提取 IPA 失败：{0}</value></data>
+  <data name="Backups_Error_IdentityMismatch" xml:space="preserve"><value>设备身份与预期不一致，已中止操作。</value></data>
+  <data name="Backups_Error_AppNotInstalledFormat" xml:space="preserve"><value>目标设备未安装应用 {0}。</value></data>
+  <data name="Shsh_K001" xml:space="preserve"><value>请求超时：服务器无响应，或本机网络无法访问 cydia.saurik.com</value></data>
+  <data name="Shsh_K002" xml:space="preserve"><value>网络错误：</value></data>
+  <data name="Shsh_K003" xml:space="preserve"><value>该记录缺少 build / chip / board，无法下载</value></data>
+  <data name="Shsh_K004" xml:space="preserve"><value>取 BuildManifest 失败（HTTP {0}）</value></data>
+  <data name="Shsh_K005" xml:space="preserve"><value>取 BuildManifest 超时</value></data>
+  <data name="Shsh_K006" xml:space="preserve"><value>请求 Cydia TSS 超时</value></data>
+  <data name="Shsh_K007" xml:space="preserve"><value>Cydia TSS 返回 HTTP {0} {1}</value></data>
+  <data name="Shsh_K008" xml:space="preserve"><value>返回里没有找到 plist 内容</value></data>
+  <data name="Shsh_K009" xml:space="preserve"><value>返回的 plist 里没有有效的 APTicket，不是可用的 SHSH 备份</value></data>
+  <data name="Shsh_K010" xml:space="preserve"><value>Cydia 返回 STATUS={0}</value></data>
+  <data name="Shsh_K011" xml:space="preserve"><value>Cydia 拒绝了该请求</value></data>
+  <data name="Shsh_K012" xml:space="preserve"><value>服务器返回空内容</value></data>
+  <data name="Shsh_K013" xml:space="preserve"><value>返回内容不是 JSON 数组</value></data>
+  <data name="Shsh_K014" xml:space="preserve"><value>返回内容不是 JSON，可能被风控或网关拦截：</value></data>
+  <data name="Shsh_K015" xml:space="preserve"><value>3.5 英寸</value></data>
+  <data name="Shsh_K016" xml:space="preserve"><value>4 英寸</value></data>
+  <data name="Shsh_K017" xml:space="preserve"><value>iPhone SE (第 1 代)</value></data>
+  <data name="Shsh_K018" xml:space="preserve"><value>4.7 英寸</value></data>
+  <data name="Shsh_K019" xml:space="preserve"><value>iPhone SE (第 2 代)</value></data>
+  <data name="Shsh_K020" xml:space="preserve"><value>iPhone SE (第 3 代)</value></data>
+  <data name="Shsh_K021" xml:space="preserve"><value>5.5 英寸</value></data>
+  <data name="Shsh_K022" xml:space="preserve"><value>iPad mini 1 Cellular（中国大陆）</value></data>
+  <data name="Shsh_K023" xml:space="preserve"><value>iPad 4 Cellular（中国大陆）</value></data>
+  <data name="Shsh_K024" xml:space="preserve"><value>iPod touch (第 1 代)</value></data>
+  <data name="Shsh_K025" xml:space="preserve"><value>iPod touch (第 2 代)</value></data>
+  <data name="Shsh_K026" xml:space="preserve"><value>iPod touch (第 3 代)</value></data>
+  <data name="Shsh_K027" xml:space="preserve"><value>iPod touch (第 4 代)</value></data>
+  <data name="Shsh_K028" xml:space="preserve"><value>iPod touch (第 5 代)</value></data>
+  <data name="Shsh_K029" xml:space="preserve"><value>iPod touch (第 6 代)</value></data>
+  <data name="Shsh_K030" xml:space="preserve"><value>iPod touch (第 7 代)</value></data>
+  <data name="Shsh_K031" xml:space="preserve"><value>ECID 不能为空</value></data>
+  <data name="Shsh_K032" xml:space="preserve"><value>ECID 超出 64 位范围</value></data>
+  <data name="Shsh_K033" xml:space="preserve"><value>十六进制 ECID 最多 16 位，即 64 位；十进制 ECID 可直接粘贴，13 位以上自动识别</value></data>
+  <data name="Shsh_K034" xml:space="preserve"><value>ECID 含有非十六进制字符</value></data>
+  <data name="Shsh_K035" xml:space="preserve"><value>ECID 不能为 0</value></data>
+  <data name="Shsh_K036" xml:space="preserve"><value>请求超时：服务器无响应，或本机网络无法访问 i4tool2.i4.cn</value></data>
+  <data name="Shsh_K037" xml:space="preserve"><value>shsh2 文件里没有 APNonce，即 ticket 的 BNCH，无法上传</value></data>
+  <data name="Shsh_K038" xml:space="preserve"><value>服务器已接受该备份</value></data>
+  <data name="Shsh_K039" xml:space="preserve"><value>服务器拒绝该备份，可能是格式或内容不被接受、该版本已不受支持，或触发风控</value></data>
+  <data name="Shsh_K040" xml:space="preserve"><value>上传超时</value></data>
+  <data name="Shsh_K041" xml:space="preserve"><value>服务器返回空内容（HTTP {0}）</value></data>
+  <data name="Shsh_K042" xml:space="preserve"><value>HTTP {0} {1}（{2} 字节）</value></data>
+  <data name="Shsh_K043" xml:space="preserve"><value>下载超时：服务器无响应，或本机网络无法访问 i4tool2.i4.cn</value></data>
+  <data name="Shsh_K044" xml:space="preserve"><value>返回内容不是 JSON 对象（{0}）</value></data>
+  <data name="Shsh_K045" xml:space="preserve"><value>服务器没有返回 shsh 内容</value></data>
+  <data name="Shsh_K046" xml:space="preserve"><value>返回内容不是有效 JSON</value></data>
+  <data name="Shsh_K047" xml:space="preserve"><value>服务器返回 code={0}</value></data>
+  <data name="Shsh_K048" xml:space="preserve"><value>返回内容不是 JSON 对象</value></data>
+  <data name="Shsh_K049" xml:space="preserve"><value>服务器返回 success=true，但没有备份记录</value></data>
+  <data name="Shsh_K050" xml:space="preserve"><value>服务器返回 success=false，签名或参数被拒绝</value></data>
+  <data name="Shsh_K051" xml:space="preserve"><value>接口没有返回 list 字段</value></data>
+  <data name="Shsh_K052" xml:space="preserve"><value>{0} {1}：保存失败 {2}</value></data>
+  <data name="Shsh_K053" xml:space="preserve"><value>没找到 ECID</value></data>
+  <data name="Shsh_K054" xml:space="preserve"><value>没识别出机型：文件名需包含 ProductType，如 iPhone14,5</value></data>
+  <data name="Shsh_K055" xml:space="preserve"><value>没识别出系统版本：文件名需包含版本号，如 17.6-21G5052e</value></data>
+  <data name="Shsh_K056" xml:space="preserve"><value>不是可识别的 SHSH 文件</value></data>
+  <data name="Shsh_K057" xml:space="preserve"><value>没识别出机型，可在上方「机型 / ProductType」选择后重试</value></data>
+  <data name="Shsh_K058" xml:space="preserve"><value>没识别出系统版本</value></data>
+  <data name="Shsh_K059" xml:space="preserve"><value>shsh2 缺少 APNonce</value></data>
+  <data name="Shsh_K060" xml:space="preserve"><value>{0}：文件超过上限 {1} 个，已截断；请选择更小的目录</value></data>
+  <data name="Shsh_K061" xml:space="preserve"><value>{0}：网络路径不可达，请检查共享名、凭据或网络</value></data>
+  <data name="Shsh_K062" xml:space="preserve"><value>{0}：文件不存在</value></data>
+  <data name="Shsh_K063" xml:space="preserve"><value>{0}：文件夹里没有 .shsh / .shsh2 / .plist</value></data>
+  <data name="Shsh_K064" xml:space="preserve"><value>{0}：无法读取文件夹（{1}）</value></data>
+  <data name="Shsh_K180" xml:space="preserve"><value>{0} - {1}（{2}）</value></data>
+  <data name="Shsh_K181" xml:space="preserve"><value>{0} {1}：{2}</value></data>
+  <data name="Shsh_K182" xml:space="preserve"><value>{0} {1}：{2}</value></data>
+  <data name="Shsh_K191" xml:space="preserve"><value>服务端发生跳转，HTTP {0}；已按安全策略拒绝，请反馈</value></data>
+  <data name="Cli_Cmd_Backup" xml:space="preserve"><value>通过 AFC2 备份、恢复应用数据或提取 IPA。</value></data>
+  <data name="Cli_Cmd_Backup_Export" xml:space="preserve"><value>将已安装应用的沙盒数据备份到本地备份目录。</value></data>
+  <data name="Cli_Cmd_Backup_Restore" xml:space="preserve"><value>将应用备份恢复到 BundleId 匹配的目标应用。</value></data>
+  <data name="Cli_Cmd_Backup_ExtractIpa" xml:space="preserve"><value>从设备应用提取 IPA。</value></data>
+  <data name="Cli_Cmd_Shsh" xml:space="preserve"><value>查询 SHSH 备份。</value></data>
+  <data name="Cli_Cmd_Shsh_Check" xml:space="preserve"><value>按 ECID 或在线设备查询可用 SHSH 备份。</value></data>
+  <data name="Cli_Arg_BackupDir" xml:space="preserve"><value>包含 manifest.json 的本地应用备份目录。</value></data>
+  <data name="Cli_Opt_BackupOut" xml:space="preserve"><value>输出目录或 .ipa 文件路径。</value></data>
+  <data name="Cli_Opt_IncludeCaches" xml:space="preserve"><value>备份中包含 Caches 目录。</value></data>
+  <data name="Cli_Opt_Clear" xml:space="preserve"><value>恢复前清空应用容器内已有数据。</value></data>
+  <data name="Cli_Opt_AllowDowngrade" xml:space="preserve"><value>允许将较高版本备份恢复到较低版本应用。</value></data>
+  <data name="Cli_Opt_NoImport" xml:space="preserve"><value>不将提取的 IPA 入库资料库，且不打开 library.db。</value></data>
+  <data name="Cli_Opt_Ecid" xml:space="preserve"><value>设备 ECID（十六进制或十进制）。</value></data>
+  <data name="Cli_Opt_Model" xml:space="preserve"><value>ProductType 机型标识（如 iPhone6,1）。</value></data>
+  <data name="Cli_Opt_Source" xml:space="preserve"><value>SHSH 查询来源：all、i4 或 cydia（默认 all）。</value></data>
+  <data name="Cli_Opt_ShshTimeout" xml:space="preserve"><value>SHSH 查询超时秒数（5–120，默认 20）。</value></data>
+  <data name="Cli_Cmd_Shell" xml:space="preserve"><value>进入进程内交互式设备会话。</value></data>
+  <data name="Shell_Banner" xml:space="preserve"><value>Legacy IPA Manager 交互会话，仅保留进程内存状态。输入 help 查看命令，exit 退出。</value></data>
+  <data name="Shell_Help" xml:space="preserve"><value>内置命令： 
+   list devices | devices         枚举在线设备并编号 1..N，刷新快照 
+   select device &lt;n|udid&gt;         按快照序号或 UDID 绑定默认设备 
+   deselect | clear device        清空当前选中设备 
+   show | status                  显示当前选中设备 
+   help | ?                       显示本帮助 
+   exit | quit                    退出会话，退出码 0 
+ 其余输入按短生命周期上下文透传执行 'lim &lt;args&gt;'；注意 'device list' 不会刷新 1..N 快照。 
+ 禁止嵌套执行 'shell'。单行显式传入 --udid 仅覆盖当次，不改变会话默认设备。</value></data>
+  <data name="Shell_NoDeviceSelected" xml:space="preserve"><value>当前未选中设备。</value></data>
+  <data name="Shell_SelectedDevice" xml:space="preserve"><value>当前选中设备：{1} / iOS {2} [{0}] {3}</value></data>
+  <data name="Shell_Deselected" xml:space="preserve"><value>已清空当前选中设备。</value></data>
+  <data name="Shell_SelectUsage" xml:space="preserve"><value>用法：select device &lt;n|udid&gt;</value></data>
+  <data name="Shell_SelectSnapshotEmpty" xml:space="preserve"><value>尚无设备快照，请先运行 'list devices'。</value></data>
+  <data name="Shell_SelectIndexOutOfRange" xml:space="preserve"><value>设备序号 {0} 超出范围（1–{1}），请先运行 'list devices'。</value></data>
+  <data name="Shell_SelectUnsupportedLegacy" xml:space="preserve"><value>不支持选中早期 Protocol v1 设备：{0}</value></data>
+  <data name="Shell_NestedNotAllowed" xml:space="preserve"><value>活动会话内禁止嵌套执行 'shell' 命令。</value></data>
+  <data name="Shell_IdleCtrlCHint" xml:space="preserve"><value>请输入 'exit' 或 'quit' 退出，或再按一次 Ctrl+C 退出。</value></data>
+  <data name="Shell_DeviceRow" xml:space="preserve"><value>  {0}. {1}  {2}  {3}{4}{5}</value></data>
+  <data name="Shell_IdentityChanged" xml:space="preserve"><value>已选设备 {0} 已断开或身份变更，预期 {1} / iOS {2}。请重新运行 'list devices' 并 'select device'。</value></data>
+  <data name="Err_BackupBundleIdRequired" xml:space="preserve"><value>BundleId 不能为空。</value></data>
+  <data name="Err_BackupDirRequired" xml:space="preserve"><value>备份目录路径不能为空。</value></data>
+  <data name="Err_BackupInvalidPath" xml:space="preserve"><value>备份路径非法或不安全：{0}</value></data>
+  <data name="Err_BackupManifestInvalid" xml:space="preserve"><value>备份 manifest.json 缺失或无效：{0}</value></data>
+  <data name="Err_BackupVersionDowngrade" xml:space="preserve"><value>当前恢复版本档位为 DowngradeOrMissing，即用高版本备份恢复到较低版本；如确认风险，请显式传入 --allow-downgrade。</value></data>
+  <data name="Err_ShshInvalidSource" xml:space="preserve"><value>非法的 --source 参数 {0}；应为 all、i4 或 cydia。</value></data>
+  <data name="Err_ShshInvalidTimeout" xml:space="preserve"><value>--timeout 取值非法：{0}；应为 5–120 秒之间的整数。</value></data>
+  <data name="Err_ShshEcidRequired" xml:space="preserve"><value>缺少 ECID：请传入 --ecid，或传入可读取 UniqueChipID 的 --udid。</value></data>
+  <data name="Err_ShshModelRequired" xml:space="preserve"><value>查询 i4 或 all 时缺少机型型号：请传入 --model（ProductType）。</value></data>
+  <data name="Err_ShshInvalidModel" xml:space="preserve"><value>未知的 --model 机型 ProductType「{0}」：不在 DeviceCatalog 机型目录中。</value></data>
+  <data name="Err_ShshQueryFailed" xml:space="preserve"><value>一个或多个 SHSH 查询来源失败：{0}</value></data>
+  <data name="Shsh_CydiaSkipped" xml:space="preserve"><value>该机型不支持 Cydia SHSH 查询，已跳过。</value></data>
+  <data name="Shsh_SkippedValue" xml:space="preserve"><value>已跳过</value></data>
+  <data name="Out_DebSyncOkLabel" xml:space="preserve"><value>成功</value></data>
+  <data name="Err_DebDuplicatePackageId" xml:space="preserve"><value>包 ID 重复：{0}</value></data>
+  <data name="ErrDetail_MissingBundleId" xml:space="preserve"><value>缺少 CFBundleIdentifier</value></data>
+  <data name="Err_InvalidTimeoutPositive" xml:space="preserve">
+    <value>--timeout 取值非法：{0}；应为正整数。</value>
+  </data>
+  <data name="Err_BackupNotFound" xml:space="preserve">
+    <value>备份目录不存在：{0}。</value>
+  </data>
+  <data name="Out_DebSearchIndexMissing" xml:space="preserve">
+    <value>未找到本地 DEB 索引，请先运行 'lim deb sync'。</value>
+  </data>
+  <data name="Err_ParseRequiredCommand" xml:space="preserve">
+    <value>缺少必填子命令。</value>
+  </data>
+  <data name="Err_ParseMissingArgument" xml:space="preserve">
+    <value>命令 '{0}' 缺少必填参数。</value>
+  </data>
+  <data name="Err_ParseUnrecognizedToken" xml:space="preserve">
+    <value>无法识别的命令或选项 '{0}'。</value>
+  </data>
+  <data name="Err_ParseHint" xml:space="preserve">
+    <value>运行 'lim {0}--help' 查看用法。</value>
+  </data>
+  <data name="Lbl_Yes" xml:space="preserve">
+    <value>是</value>
+  </data>
+  <data name="Lbl_No" xml:space="preserve">
+    <value>否</value>
+  </data>
+  <data name="Shell_UnknownCommandHint" xml:space="preserve">
+    <value>输入 'help' 查看会话内置命令与透传用法。</value>
+  </data>
+  <data name="Ipa_Warning_NoIconCandidates" xml:space="preserve">
+    <value>没有可用图标候选</value>
+  </data>
+  <data name="Cli_Opt_DryRun" xml:space="preserve">
+    <value>仅校验参数并输出计划动作，不执行实际变更</value>
+  </data>
+  <data name="Cli_Cmd_Device_Env" xml:space="preserve">
+    <value>检测设备上的 AFC2、OpenSSH 与 AppSync 状态</value>
+  </data>
+  <data name="Cli_Cmd_Device_Shutdown" xml:space="preserve">
+    <value>关闭设备电源</value>
+  </data>
+  <data name="Cli_Cmd_Device_Sleep" xml:space="preserve">
+    <value>使设备进入休眠</value>
+  </data>
+  <data name="Cli_Cmd_Device_Rename" xml:space="preserve">
+    <value>重命名设备</value>
+  </data>
+  <data name="Cli_Arg_DeviceName" xml:space="preserve">
+    <value>新的设备名称</value>
+  </data>
+  <data name="Cli_Cmd_Device_Ssh" xml:space="preserve">
+    <value>为设备打开独立 SSH 终端窗口</value>
+  </data>
+  <data name="Cli_Cmd_Afc" xml:space="preserve">
+    <value>通过 AFC/AFC2/HouseArrest 浏览与导出文件</value>
+  </data>
+  <data name="Cli_Cmd_Afc_Ls" xml:space="preserve">
+    <value>列出设备上的文件与目录</value>
+  </data>
+  <data name="Cli_Cmd_Afc_Pull" xml:space="preserve">
+    <value>从设备导出文件或目录到本地目录</value>
+  </data>
+  <data name="Cli_Arg_RemotePath" xml:space="preserve">
+    <value>设备上的远程路径</value>
+  </data>
+  <data name="Cli_Arg_LocalOutDir" xml:space="preserve">
+    <value>本地输出目录</value>
+  </data>
+  <data name="Cli_Opt_AfcMode" xml:space="preserve">
+    <value>AFC 通道模式：auto、afc、afc2 或 app</value>
+  </data>
+  <data name="Cli_Opt_AfcBundle" xml:space="preserve">
+    <value>应用 BundleId（--mode app 时必填）</value>
+  </data>
+  <data name="Cli_Cmd_App_Info" xml:space="preserve">
+    <value>查看已安装应用的详细元数据</value>
+  </data>
+  <data name="Cli_Arg_IpaPaths" xml:space="preserve">
+    <value>一个或多个 IPA 文件路径</value>
+  </data>
+  <data name="Cli_Arg_BundleIds" xml:space="preserve">
+    <value>一个或多个应用 BundleId</value>
+  </data>
+  <data name="Cli_Opt_FromFile" xml:space="preserve">
+    <value>从文本文件读取目标列表（每行一项，忽略 # 注释）</value>
+  </data>
+  <data name="Cli_Opt_ContinueOnError" xml:space="preserve">
+    <value>单项失败后继续处理剩余目标</value>
+  </data>
+  <data name="Cli_Opt_StateFile" xml:space="preserve">
+    <value>用于原子记录批量进度与断点续跑的 JSON 状态文件</value>
+  </data>
+  <data name="Cli_Cmd_Lib_Roots_Enable" xml:space="preserve">
+    <value>按目录路径或 ID 启用资料库扫描根</value>
+  </data>
+  <data name="Cli_Cmd_Lib_Roots_Disable" xml:space="preserve">
+    <value>按目录路径或 ID 禁用资料库扫描根</value>
+  </data>
+  <data name="Cli_Arg_DirOrId" xml:space="preserve">
+    <value>扫描根目录路径或数字 ID</value>
+  </data>
+  <data name="Cli_Cmd_Backup_List" xml:space="preserve">
+    <value>列出本地应用备份</value>
+  </data>
+  <data name="Cli_Cmd_Backup_Delete" xml:space="preserve">
+    <value>删除本地应用备份目录</value>
+  </data>
+  <data name="Cli_Opt_BackupAll" xml:space="preserve">
+    <value>备份设备上全部用户应用</value>
+  </data>
+  <data name="Cli_Opt_IncludeIpa" xml:space="preserve">
+    <value>批量备份时同步提取 IPA</value>
+  </data>
+  <data name="Cli_Opt_SkipMatchingIpa" xml:space="preserve">
+    <value>若资料库存在六字段完全匹配包则跳过 IPA 提取</value>
+  </data>
+  <data name="Cli_Opt_BackupBundleFilter" xml:space="preserve">
+    <value>按 BundleId 过滤备份列表</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo" xml:space="preserve">
+    <value>管理 APT/Cydia 软件源</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo_List" xml:space="preserve">
+    <value>列出已配置软件源</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo_Add" xml:space="preserve">
+    <value>添加新的软件源</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo_Remove" xml:space="preserve">
+    <value>按名称移除软件源</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo_Enable" xml:space="preserve">
+    <value>按名称启用软件源</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Repo_Disable" xml:space="preserve">
+    <value>按名称禁用软件源</value>
+  </data>
+  <data name="Cli_Arg_RepoName" xml:space="preserve">
+    <value>软件源名称</value>
+  </data>
+  <data name="Cli_Arg_RepoUrl" xml:space="preserve">
+    <value>软件源基础地址（http 或 https）</value>
+  </data>
+  <data name="Cli_Opt_RepoSuite" xml:space="preserve">
+    <value>发行版 suite（非 --flat 时必填）</value>
+  </data>
+  <data name="Cli_Opt_RepoComponent" xml:space="preserve">
+    <value>软件源 component（非 --flat 时必填）</value>
+  </data>
+  <data name="Cli_Opt_RepoFlat" xml:space="preserve">
+    <value>将软件源视为 flat 布局</value>
+  </data>
+  <data name="Cli_Opt_RepoPriority" xml:space="preserve">
+    <value>软件源优先级整数（默认 0）</value>
+  </data>
+  <data name="Cli_Cmd_Index_Sources" xml:space="preserve">
+    <value>列出索引条目的下载来源</value>
+  </data>
+  <data name="Cli_Arg_IndexEntryId" xml:space="preserve">
+    <value>索引条目 ID</value>
+  </data>
+  <data name="Cli_Cmd_History" xml:space="preserve">
+    <value>查看或清除本地 CLI 执行历史</value>
+  </data>
+  <data name="Cli_Cmd_History_List" xml:space="preserve">
+    <value>列出最近的 CLI 执行记录</value>
+  </data>
+  <data name="Cli_Cmd_History_Show" xml:space="preserve">
+    <value>按 ID 或唯一前缀查看单条执行历史</value>
+  </data>
+  <data name="Cli_Cmd_History_Clear" xml:space="preserve">
+    <value>清除本地 CLI 历史文件</value>
+  </data>
+  <data name="Cli_Arg_HistoryId" xml:space="preserve">
+    <value>历史记录 ID 或唯一前缀</value>
+  </data>
+  <data name="Cli_Opt_HistoryCommand" xml:space="preserve">
+    <value>按命令名过滤历史记录</value>
+  </data>
+  <data name="Cli_Opt_HistoryOk" xml:space="preserve">
+    <value>仅显示成功记录</value>
+  </data>
+  <data name="Cli_Opt_HistoryFailed" xml:space="preserve">
+    <value>仅显示失败记录</value>
+  </data>
+  <data name="Cli_Opt_HistoryLimit" xml:space="preserve">
+    <value>返回的最大历史条数</value>
+  </data>
+  <data name="Cli_Cmd_Deb_PackTar" xml:space="preserve">
+    <value>将本地 .deb 文件现场打包为 Cydia AutoInstall sshdeb.tar（已存在直接覆盖）</value>
+  </data>
+  <data name="Cli_Arg_DebPackTarFiles" xml:space="preserve">
+    <value>一个或多个本地 .deb 文件路径</value>
+  </data>
+  <data name="Cli_Opt_DebPackTarOut" xml:space="preserve">
+    <value>输出 tar 路径（默认 &lt;cydownload&gt;\sshdeb.tar）</value>
+  </data>
+  <data name="Cli_Arg_AppleId" xml:space="preserve">
+    <value>Apple ID 账号</value>
+  </data>
+  <data name="Cli_Arg_DebExportItems" xml:space="preserve">
+    <value>一个或多个包名或 CyDownload 分组名</value>
+  </data>
+  <data name="Cli_Arg_GroupName" xml:space="preserve">
+    <value>分组名称</value>
+  </data>
+  <data name="Cli_Arg_GroupNameOrId" xml:space="preserve">
+    <value>分组名称、ID 或从 1 开始的序号</value>
+  </data>
+  <data name="Cli_Arg_GroupRemoveItems" xml:space="preserve">
+    <value>资料库包 ID、成员序号、BundleId 或文件路径</value>
+  </data>
+  <data name="Cli_Arg_LibIds" xml:space="preserve">
+    <value>一个或多个资料库包 ID</value>
+  </data>
+  <data name="Cli_Cmd_Deb_CleanCache" xml:space="preserve">
+    <value>清理 archive.db / pool 中未被引用的缓存记录与孤立文件</value>
+  </data>
+  <data name="Cli_Cmd_Deb_ExportAutoInstall" xml:space="preserve">
+    <value>按 AutoInstall 拓扑顺序导出插件或分组</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group" xml:space="preserve">
+    <value>管理 CyDownload 插件分组</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_Add" xml:space="preserve">
+    <value>向插件分组添加包名</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_Create" xml:space="preserve">
+    <value>创建插件分组</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_Delete" xml:space="preserve">
+    <value>删除插件分组</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_List" xml:space="preserve">
+    <value>列出插件分组</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_Remove" xml:space="preserve">
+    <value>从插件分组移除包名</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Group_Show" xml:space="preserve">
+    <value>显示插件分组成员</value>
+  </data>
+  <data name="Cli_Cmd_Deb_Installed" xml:space="preserve">
+    <value>通过 dpkg status 列出设备已安装插件</value>
+  </data>
+  <data name="Cli_Cmd_Group" xml:space="preserve">
+    <value>管理资料库应用分组与整组安装</value>
+  </data>
+  <data name="Cli_Cmd_Group_Add" xml:space="preserve">
+    <value>向分组添加资料库条目</value>
+  </data>
+  <data name="Cli_Cmd_Group_Create" xml:space="preserve">
+    <value>创建资料库分组</value>
+  </data>
+  <data name="Cli_Cmd_Group_Delete" xml:space="preserve">
+    <value>删除资料库分组</value>
+  </data>
+  <data name="Cli_Cmd_Group_ExportFromDevice" xml:space="preserve">
+    <value>将设备上精确匹配资料库的已装应用导出为分组</value>
+  </data>
+  <data name="Cli_Cmd_Group_Install" xml:space="preserve">
+    <value>整组安装分组内的可用资料库包</value>
+  </data>
+  <data name="Cli_Cmd_Group_List" xml:space="preserve">
+    <value>列出所有资料库分组</value>
+  </data>
+  <data name="Cli_Cmd_Group_Remove" xml:space="preserve">
+    <value>从资料库分组移除条目</value>
+  </data>
+  <data name="Cli_Cmd_Group_Show" xml:space="preserve">
+    <value>显示资料库分组成员</value>
+  </data>
+  <data name="Cli_Cmd_Lib_AppleId" xml:space="preserve">
+    <value>管理用于已购比对的加密 Apple ID 库</value>
+  </data>
+  <data name="Cli_Cmd_Lib_AppleId_Add" xml:space="preserve">
+    <value>向加密库添加 Apple ID</value>
+  </data>
+  <data name="Cli_Cmd_Lib_AppleId_Clear" xml:space="preserve">
+    <value>清空加密库中的所有 Apple ID</value>
+  </data>
+  <data name="Cli_Cmd_Lib_AppleId_List" xml:space="preserve">
+    <value>列出已配置的 Apple ID（默认脱敏）</value>
+  </data>
+  <data name="Cli_Cmd_Lib_AppleId_Remove" xml:space="preserve">
+    <value>从加密库移除 Apple ID</value>
+  </data>
+  <data name="Cli_Cmd_Lib_CheckDb" xml:space="preserve">
+    <value>对 library.db 执行只读 SQLite quick_check 健康检查</value>
+  </data>
+  <data name="Cli_Cmd_Lib_CleanIcons" xml:space="preserve">
+    <value>清理 icons.db 中未被引用的图标缓存</value>
+  </data>
+  <data name="Cli_Cmd_Lib_Dedup" xml:space="preserve">
+    <value>只读检测重复包组与可释放空间估算</value>
+  </data>
+  <data name="Cli_Cmd_Lib_PruneMissing" xml:space="preserve">
+    <value>清理 ExistsFlag=0 的缺失资料库记录</value>
+  </data>
+  <data name="Cli_Cmd_Lib_Remove" xml:space="preserve">
+    <value>移除资料库记录（显式传 --delete-file 才经安全校验删磁盘文件）</value>
+  </data>
+  <data name="Cli_Cmd_Lib_Stats" xml:space="preserve">
+    <value>输出资料库数量与磁盘占用多维统计</value>
+  </data>
+  <data name="Cli_Opt_AppSort" xml:space="preserve">
+    <value>按指定字段排序已安装应用（name|bundle|size|data-size）</value>
+  </data>
+  <data name="Cli_Opt_AppleIdReveal" xml:space="preserve">
+    <value>仅在标准输出中显示未脱敏 Apple ID</value>
+  </data>
+  <data name="Cli_Opt_GroupNote" xml:space="preserve">
+    <value>可选的分组备注</value>
+  </data>
+  <data name="Cli_Opt_GroupReplace" xml:space="preserve">
+    <value>替换同名已有分组</value>
+  </data>
+  <data name="Cli_Opt_InLibrary" xml:space="preserve">
+    <value>仅显示精确匹配本地资料库的应用</value>
+  </data>
+  <data name="Cli_Opt_LibDedupBy" xml:space="preserve">
+    <value>重复分组口径（bundle|bundle-version）</value>
+  </data>
+  <data name="Cli_Opt_LibDeleteFile" xml:space="preserve">
+    <value>通过安全路径校验后同步删除磁盘上的 IPA 文件</value>
+  </data>
+  <data name="Cli_Opt_LibFilterArch" xml:space="preserve">
+    <value>按架构筛选（v6|v7|v7f|v7s|arm64|unknown）</value>
+  </data>
+  <data name="Cli_Opt_LibFilterCrypt" xml:space="preserve">
+    <value>按加密状态筛选（encrypted|decrypted|unencrypted|mixed|unknown）</value>
+  </data>
+  <data name="Cli_Opt_LibFilterDevice" xml:space="preserve">
+    <value>按设备族筛选（iphone|ipad|universal）</value>
+  </data>
+  <data name="Cli_Opt_LibFilterExcludeMissing" xml:space="preserve">
+    <value>排除缺失记录（默认行为）</value>
+  </data>
+  <data name="Cli_Opt_LibFilterMinOs" xml:space="preserve">
+    <value>筛选最低系统版本 &lt;= 指定 iOS 版本的包</value>
+  </data>
+  <data name="Cli_Opt_LibFilterMissing" xml:space="preserve">
+    <value>仅显示缺失记录（ExistsFlag=0）</value>
+  </data>
+  <data name="Cli_Opt_LibFilterOrigin" xml:space="preserve">
+    <value>按来源筛选（original|resigned|decrypted|unknown）</value>
+  </data>
+  <data name="Cli_Opt_LibFilterRoot" xml:space="preserve">
+    <value>按扫描根目录或 ID 筛选</value>
+  </data>
+  <data name="Cli_Opt_NotInLibrary" xml:space="preserve">
+    <value>仅显示未在本地资料库精确匹配的应用</value>
+  </data>
+  <data name="Cli_Opt_Purchased" xml:space="preserve">
+    <value>仅显示匹配 appleid.vault 中我的 Apple ID 的已购包</value>
+  </data>
+  <data name="Err_AppListLibraryFlagsConflict" xml:space="preserve">
+    <value>不能同时指定 --in-library 和 --not-in-library。</value>
+  </data>
+  <data name="Err_AppleIdDecryptFailed" xml:space="preserve">
+    <value>无法解密 appleid.vault（可能更换了账户或电脑），暂按空库处理。</value>
+  </data>
+  <data name="Err_AppleIdNotFound" xml:space="preserve">
+    <value>加密库中未找到 Apple ID：{0}</value>
+  </data>
+  <data name="Err_AppleIdSaveFailed" xml:space="preserve">
+    <value>保存加密 appleid.vault 失败。</value>
+  </data>
+  <data name="Err_AppleIdVaultEmpty" xml:space="preserve">
+    <value>appleid.vault 中尚未配置任何 Apple ID，请先运行 "lim lib appleid add &lt;id&gt;"。</value>
+  </data>
+  <data name="Err_DebGroupInvalidName" xml:space="preserve">
+    <value>无效的插件分组名“{0}”（{1}）。</value>
+  </data>
+  <data name="Err_DebGroupNotFound" xml:space="preserve">
+    <value>未找到插件分组：{0}</value>
+  </data>
+  <data name="Err_DebInstalledFailed" xml:space="preserve">
+    <value>读取设备已安装插件列表失败：{0}</value>
+  </data>
+  <data name="Err_GroupAlreadyExists" xml:space="preserve">
+    <value>分组已存在：{0}</value>
+  </data>
+  <data name="Err_GroupExportNoMatches" xml:space="preserve">
+    <value>没有设备已装应用精确匹配本地资料库（未匹配 {0} 个）。</value>
+  </data>
+  <data name="Err_GroupNotFound" xml:space="preserve">
+    <value>未找到分组：{0}</value>
+  </data>
+  <data name="Err_GroupReservedName" xml:space="preserve">
+    <value>分组名称为保留字：{0}</value>
+  </data>
+  <data name="Err_GroupSaveFailed" xml:space="preserve">
+    <value>保存 groups.json 失败：{0}</value>
+  </data>
+  <data name="Err_LibDatabaseNotFound" xml:space="preserve">
+    <value>未找到资料库数据库：{0}</value>
+  </data>
+  <data name="Err_LibListMissingFlagsConflict" xml:space="preserve">
+    <value>不能同时指定 --missing 和 --exclude-missing。</value>
+  </data>
+  <data name="Lbl_CryptStatus" xml:space="preserve">
+    <value>加密状态</value>
+  </data>
+  <data name="Lbl_Note" xml:space="preserve">
+    <value>备注</value>
+  </data>
+  <data name="Out_AppleIdAdded" xml:space="preserve">
+    <value>已添加 Apple ID {0}（共 {1} 个）。</value>
+  </data>
+  <data name="Out_AppleIdCleared" xml:space="preserve">
+    <value>已清空加密库中的 {0} 个 Apple ID。</value>
+  </data>
+  <data name="Out_AppleIdCount" xml:space="preserve">
+    <value>Apple ID 总数：{0}</value>
+  </data>
+  <data name="Out_AppleIdEmpty" xml:space="preserve">
+    <value>未配置任何 Apple ID。</value>
+  </data>
+  <data name="Out_AppleIdRemoved" xml:space="preserve">
+    <value>已移除 Apple ID {0}（剩余 {1} 个）。</value>
+  </data>
+  <data name="Out_DebCleanedCache" xml:space="preserve">
+    <value>缓存清理完成：台账 {0} 行，文件 {1} 个，释放 {2}，失败 {3}。</value>
+  </data>
+  <data name="Out_DebExportedAutoInstall" xml:space="preserve">
+    <value>已导出 {0} 个插件包到 {1}。</value>
+  </data>
+  <data name="Out_DebGroupAdded" xml:space="preserve">
+    <value>插件分组“{0}”：新增 {1}，共 {2}。</value>
+  </data>
+  <data name="Out_DebGroupCreated" xml:space="preserve">
+    <value>已创建插件分组：{0}</value>
+  </data>
+  <data name="Out_DebGroupDeleted" xml:space="preserve">
+    <value>已删除插件分组：{0}</value>
+  </data>
+  <data name="Out_DebGroupRemoved" xml:space="preserve">
+    <value>插件分组“{0}”：移除 {1}，共 {2}。</value>
+  </data>
+  <data name="Out_DebGroupsCount" xml:space="preserve">
+    <value>插件分组总数：{0}</value>
+  </data>
+  <data name="Out_DebGroupsEmpty" xml:space="preserve">
+    <value>暂无插件分组。</value>
+  </data>
+  <data name="Out_DebInstalledCount" xml:space="preserve">
+    <value>已安装插件总数：{0}</value>
+  </data>
+  <data name="Out_DebInstalledEmpty" xml:space="preserve">
+    <value>未读取到已安装插件。</value>
+  </data>
+  <data name="Out_GroupAdded" xml:space="preserve">
+    <value>分组“{0}”：新增 {1}，共 {2}。</value>
+  </data>
+  <data name="Out_GroupCreated" xml:space="preserve">
+    <value>已创建分组 [{0}] {1}。</value>
+  </data>
+  <data name="Out_GroupDeleted" xml:space="preserve">
+    <value>已删除分组 [{0}] {1}。</value>
+  </data>
+  <data name="Out_GroupExported" xml:space="preserve">
+    <value>已导出分组“{0}”：精确匹配 {1}，未匹配 {2}。</value>
+  </data>
+  <data name="Out_GroupInstallEmpty" xml:space="preserve">
+    <value>分组“{0}”没有可安装的本地包（跳过缺失：{1}）。</value>
+  </data>
+  <data name="Out_GroupLine" xml:space="preserve">
+    <value>[{0}] {1}  （{2} 项）{3}</value>
+  </data>
+  <data name="Out_GroupRemoved" xml:space="preserve">
+    <value>分组“{0}”：移除 {1}，共 {2}。</value>
+  </data>
+  <data name="Out_GroupShowHeader" xml:space="preserve">
+    <value>[{0}] {1}  总数={2}，可用={3}，缺失={4}</value>
+  </data>
+  <data name="Out_GroupsCount" xml:space="preserve">
+    <value>分组总数：{0}</value>
+  </data>
+  <data name="Out_GroupsEmpty" xml:space="preserve">
+    <value>暂无分组。</value>
+  </data>
+  <data name="Out_LibCheckDb" xml:space="preserve">
+    <value>library.db 健康检查：{0}（{1}）</value>
+  </data>
+  <data name="Out_LibCleanedIcons" xml:space="preserve">
+    <value>已清理 {0} 个未引用图标，释放 {1}（剩余 {2} 个）。</value>
+  </data>
+  <data name="Out_LibDedupEmpty" xml:space="preserve">
+    <value>未发现重复包组。</value>
+  </data>
+  <data name="Out_LibDedupSummary" xml:space="preserve">
+    <value>重复包组：{0}，多余文件：{1}，可释放空间：{2}。</value>
+  </data>
+  <data name="Out_LibPruned" xml:space="preserve">
+    <value>已清理 {0} 条缺失资料库记录。</value>
+  </data>
+  <data name="Out_LibRemoved" xml:space="preserve">
+    <value>已移除 {0} 条记录，删除文件 {1} 个，失败 {2}。</value>
+  </data>
+  <data name="Out_LibStatsSummary" xml:space="preserve">
+    <value>总计={0}（在位={1}，缺失={2}），唯一 BundleId={3}，压缩体积={4}，解压体积={5}</value>
+  </data>
+</root>

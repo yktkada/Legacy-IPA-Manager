@@ -9,13 +9,46 @@ const KEY_ACTIVE_TARGET = 'cydl.activeTarget.v1';
 const KEY_LANG = 'cydl.lang.v1';
 const KEY_THEME = 'cydl.theme.v1';
 
+export function normalizeTarget(raw: unknown): TargetProfile | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || !obj.id.trim()) return null;
+  if (typeof obj.iosVersion !== 'string' || !obj.iosVersion.trim()) return null;
+
+  const arches = Array.isArray(obj.arches)
+    ? obj.arches.filter((a): a is string => typeof a === 'string' && a.trim().length > 0).map((a) => a.trim())
+    : [];
+
+  const extraInstalled: Record<string, string> = {};
+  if (obj.extraInstalled && typeof obj.extraInstalled === 'object' && !Array.isArray(obj.extraInstalled)) {
+    for (const [k, v] of Object.entries(obj.extraInstalled as Record<string, unknown>)) {
+      if (k.trim() && typeof v === 'string') extraInstalled[k.trim()] = v.trim();
+    }
+  }
+
+  return {
+    id: obj.id.trim(),
+    name: typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : obj.id.trim(),
+    productType: typeof obj.productType === 'string' && obj.productType.trim() ? obj.productType.trim() : 'iPhone4,1',
+    iosVersion: obj.iosVersion.trim(),
+    buildVersion: typeof obj.buildVersion === 'string' ? obj.buildVersion.trim() : '',
+    cfVersion: typeof obj.cfVersion === 'string' ? obj.cfVersion.trim() : '',
+    kernelVersion: typeof obj.kernelVersion === 'string' ? obj.kernelVersion.trim() : '',
+    arches: arches.length > 0 ? arches : ['iphoneos-arm'],
+    usePreset31: typeof obj.usePreset31 === 'boolean' ? obj.usePreset31 : true,
+    extraInstalled,
+    builtIn: obj.builtIn === true,
+  };
+}
+
 export function loadTargets(): TargetProfile[] {
   try {
     const raw = localStorage.getItem(KEY_TARGETS);
     if (!raw) return cloneBuiltInTargets();
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed) || parsed.length === 0) return cloneBuiltInTargets();
-    return parsed.filter((x) => x && typeof x.id === 'string' && typeof x.iosVersion === 'string');
+    const normalized = parsed.map(normalizeTarget).filter((x): x is TargetProfile => x !== null);
+    return normalized.length > 0 ? normalized : cloneBuiltInTargets();
   } catch {
     return cloneBuiltInTargets();
   }

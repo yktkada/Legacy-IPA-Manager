@@ -13,6 +13,10 @@ on:
     paths:
       - 'web/**'
       - '.github/workflows/pages.yml'
+  pull_request:
+    paths:
+      - 'web/**'
+      - '.github/workflows/pages.yml'
 
 permissions:
   contents: read
@@ -20,7 +24,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: 'pages'
+  # PR 只跑类型检查/单测/构建，不排队阻塞生产 Pages 部署；部署事件仍共用 'pages' 组串行
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
@@ -50,7 +55,12 @@ jobs:
           npm run typecheck
           npm test
 
+      - name: Python index script tests
+        working-directory: web
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
       - name: Build frozen 5-repo compact index
+        if: github.event_name != 'pull_request'
         working-directory: web
         run: |
           FLAG=""
@@ -62,10 +72,12 @@ jobs:
         run: npm run build
 
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: web/dist
 
   deploy:
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

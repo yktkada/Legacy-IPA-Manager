@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using IdeviceGui.Resources;
 using IdeviceGui.Services;
@@ -102,15 +103,23 @@ public sealed class UiAuditFixTests
             Assert.True(failedFilter.Matches(rowFailed, null, null, null));
             Assert.False(failedFilter.Matches(rowNormal, null, null, null));
 
-            // Multi-arch ("多种") matches fat binaries ("v6, v7") and unknown ("—") matches empty arch.
-            var multiArchKey = Assert.Single(archOptions, o => o.Label == Strings.Filter_Arch_Multiple).Value;
-            var multiArchFilter = new AdvancedFilterState
+            // Multi-arch ("多种") removed in favor of token-contains matching ("v6" matches "v6, v7"; "v7" matches both "v7" and "v6, v7").
+            Assert.DoesNotContain(archOptions, o => o.Value == "多种");
+            var containsV6Filter = new AdvancedFilterState
             {
                 Enabled = true,
-                Groups = { new AdvancedFilterGroup { Conditions = { new AdvancedFilterCondition { Column = AdvancedFilterColumn.Arch, Selected = { multiArchKey } } } } },
+                Groups = { new AdvancedFilterGroup { Conditions = { new AdvancedFilterCondition { Column = AdvancedFilterColumn.Arch, Selected = { "v6" } } } } },
             };
-            Assert.True(multiArchFilter.Matches(rowFailed, null, null, null));
-            Assert.False(multiArchFilter.Matches(rowNormal, null, null, null));
+            Assert.True(containsV6Filter.Matches(rowFailed, null, null, null));
+            Assert.False(containsV6Filter.Matches(rowNormal, null, null, null));
+            var containsV7Filter = new AdvancedFilterState
+            {
+                Enabled = true,
+                Groups = { new AdvancedFilterGroup { Conditions = { new AdvancedFilterCondition { Column = AdvancedFilterColumn.Arch, Selected = { "v7" } } } } },
+            };
+            Assert.True(containsV7Filter.Matches(rowFailed, null, null, null));
+            Assert.True(containsV7Filter.Matches(rowNormal, null, null, null));
+            Assert.False(containsV7Filter.Matches(rowMissing, null, null, null));
 
             var unknownArchFilter = new AdvancedFilterState
             {
@@ -375,6 +384,9 @@ public sealed class UiAuditFixTests
             MakePackage(2, "GroupApp", "com.test.group"),
             MakePackage(3, "KeepVisible", "com.test.keep"),
         ]);
+        // 进入多选不再无条件重建（P2），先显式构建一次网格行
+        typeof(MainViewModel).GetMethod("RefreshLibraryRows", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(vm, new object[] { true });
         vm.ToggleMultiSelectMode();
 
         var groupRow = Assert.Single(vm.LibraryRows, r => r.IsGroup);
@@ -429,6 +441,10 @@ public sealed class UiAuditEnvTests
             await vm.ShutdownAsync();
 
             using var verifyDb = AppDatabase.Open(System.IO.Path.Combine(ws.Root, "library.db"));
+            var settingsFile = new AppSettingsFile(ws.Root);
+            settingsFile.Load();
+            Assert.True(settingsFile.Exists);
+            verifyDb.AttachSettingsFile(settingsFile);
             Assert.True(SettingsStore.GetBool(verifyDb, SettingsStore.LogToFile, false));
             Assert.Equal("detail", SettingsStore.GetString(verifyDb, SettingsStore.LogPanelMode));
             Assert.Equal("7", SettingsStore.GetString(verifyDb, "Device.PollSeconds"));
@@ -467,6 +483,10 @@ public sealed class UiAuditEnvTests
             await vm.ShutdownAsync();
 
             using var verifyDb = AppDatabase.Open(System.IO.Path.Combine(ws.Root, "library.db"));
+            var settingsFile = new AppSettingsFile(ws.Root);
+            settingsFile.Load();
+            Assert.True(settingsFile.Exists);
+            verifyDb.AttachSettingsFile(settingsFile);
             Assert.Equal("5", SettingsStore.GetString(verifyDb, "Device.PollSeconds"));
         }
         finally
@@ -551,16 +571,23 @@ public sealed class UiAuditEnvTests
 
             using (var dbBefore = AppDatabase.Open(System.IO.Path.Combine(ws.Root, "library.db")))
             {
+                var beforeFile = new AppSettingsFile(ws.Root);
+                beforeFile.Load();
+                dbBefore.AttachSettingsFile(beforeFile);
                 Assert.False(SettingsStore.GetBool(dbBefore, SettingsDraft.AllowOutsideProgramDirWriteKey, false));
             }
 
-            // 确认应用后应写入 SQLite Settings 表
+            // 确认应用后应写入 settings.json
             edited.AllowOutsideProgramDirWrite = true;
             vm.ApplySettings(edited, persist: true);
             await vm.FlushSettingsAsync();
             await vm.ShutdownAsync();
 
             using var dbAfter = AppDatabase.Open(System.IO.Path.Combine(ws.Root, "library.db"));
+            var afterFile = new AppSettingsFile(ws.Root);
+            afterFile.Load();
+            Assert.True(afterFile.Exists);
+            dbAfter.AttachSettingsFile(afterFile);
             Assert.True(SettingsStore.GetBool(dbAfter, SettingsDraft.AllowOutsideProgramDirWriteKey, false));
         }
         finally
@@ -599,6 +626,7 @@ public sealed class UiAuditEnvTests
                     AppSize = 100L * 1024 * 1024,
                     FileSize = 50L * 1024 * 1024,
                     ParseState = ParseStates.Ok,
+                    ParseVersion = IdeviceGui.Services.Scanning.IpaScanner.CurrentParseVersion,
                     ExistsFlag = true,
                 };
                 PackageStore.Save(seedDb, [dbPkg]);

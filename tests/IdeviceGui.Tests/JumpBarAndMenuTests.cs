@@ -5,10 +5,12 @@ using System.Windows.Controls;
 using IdeviceGui.Resources;
 using IdeviceGui.Services;
 using IdeviceGui.Services.Data;
+using IdeviceGui.Services.Groups;
 using IdeviceGui.ViewModels;
 using IdeviceGui.ViewModels.Library;
 using IdeviceGui.Views;
 using IdeviceIndex;
+using IdeviceShared;
 using Microsoft.Data.Sqlite;
 using Xunit;
 using GuiJumpBar = IdeviceGui.Views.AlphabetJumpBar;
@@ -470,7 +472,9 @@ public sealed class JumpBarAndMenuTests
         byte[]? prevSettings = hadDefaultSettings ? File.ReadAllBytes(defaultSettingsPath) : null;
         try
         {
-            IndexerSettings.SaveDisplayLimit(0, defaultSettingsPath);
+            var limitDraft = IndexerSettings.LoadDraft(defaultSettingsPath, ws.Root);
+            limitDraft.DisplayLimit = 0;
+            limitDraft.Save(defaultSettingsPath, ws.Root);
             RunOnSta(() =>
             {
                 var win = new IndexWindow(dbPath)
@@ -559,6 +563,87 @@ public sealed class JumpBarAndMenuTests
     }
 
     [Fact]
+    public void P3_03_SingleLibraryContextMenu_FirstOpening_LazyBuildsSingleInstanceWithIconsAndNames()
+    {
+        using var ws = new TestWorkspace("p3-03-lazy-single-menu");
+        var prevAllow = AppPaths.AllowDataDirectoryOverride;
+        var prevEnv = Environment.GetEnvironmentVariable(AppPaths.DataDirectoryEnvVar);
+        AppPaths.AllowDataDirectoryOverride = true;
+        Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, ws.Root);
+        try
+        {
+            RunOnSta(() =>
+            {
+                var win = new IdeviceGui.Views.MainWindow(new FakeCliRunner(), new FakeAfcHelper(), scanRootOverride: ws.Root, pipeNameOverride: "")
+                {
+                    Left = -32000,
+                    Top = -32000,
+                    ShowActivated = false,
+                    ShowInTaskbar = false,
+                };
+                try
+                {
+                    var vm = Assert.IsType<MainViewModel>(win.DataContext);
+                    var field = typeof(IdeviceGui.Views.MainWindow).GetField(
+                        "_singleLibraryContextMenu",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                    var libraryGrid = Assert.IsType<DataGrid>(win.FindName("LibraryGrid"));
+
+                    // 启动期未构造：不驻留菜单对象，不占用名字作用域
+                    Assert.Null(field.GetValue(win));
+                    Assert.Null(libraryGrid.ContextMenu);
+                    Assert.Null(win.FindName("SingleInstallToMenu"));
+
+                    vm.SelectedLibraryRow = new LibraryRow { Id = 1, BundleId = "com.b4.lazy", Name = "Lazy App", FilePath = @"C:\b4\lazy.ipa", FileName = "lazy.ipa" };
+                    var handler = typeof(IdeviceGui.Views.MainWindow).GetMethod(
+                        "OnLibraryContextMenuOpening",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                    var args = (ContextMenuEventArgs)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(ContextMenuEventArgs));
+                    args.RoutedEvent = ContextMenuService.ContextMenuOpeningEvent;
+                    // 模拟键盘菜单键：CursorLeft/CursorTop < 0
+                    foreach (var f in typeof(ContextMenuEventArgs).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic))
+                        if (f.FieldType == typeof(double)) f.SetValue(args, -1.0);
+                    Assert.True(args.CursorLeft < 0 && args.CursorTop < 0);
+
+                    handler.Invoke(win, new object[] { libraryGrid, args });
+
+                    var menu = Assert.IsType<ContextMenu>(field.GetValue(win));
+                    Assert.Same(menu, win.SingleLibraryContextMenu);
+                    Assert.Same(menu, libraryGrid.ContextMenu);
+                    Assert.True(args.Handled);
+                    Assert.True(menu.IsOpen);
+                    menu.IsOpen = false;
+
+                    // 命名项在首次构造时注册（兼容既有 window.FindName 用法）且保留 AutomationId
+                    var installTo = Assert.IsType<MenuItem>(win.FindName("SingleInstallToMenu"));
+                    Assert.Equal(Strings.Main_Toolbar_InstallTo, installTo.Header);
+                    var openFolder = Assert.IsType<MenuItem>(win.FindName("SingleOpenFilePathMenu"));
+                    Assert.Equal("SingleOpenFilePathMenu", System.Windows.Automation.AutomationProperties.GetAutomationId(openFolder));
+
+                    var topItems = menu.Items.OfType<MenuItem>().ToList();
+                    foreach (var item in topItems.Concat(topItems.Where(i => Equals(i.Tag, "C")).SelectMany(i => i.Items.OfType<MenuItem>())))
+                    {
+                        if (item.Tag is string tag && !string.IsNullOrEmpty(tag))
+                        {
+                            Assert.Equal("", item.InputGestureText);
+                            Assert.Equal(tag, Assert.IsType<TextBlock>(item.Icon).Text);
+                        }
+                    }
+                }
+                finally
+                {
+                    win.Close();
+                }
+            });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevEnv);
+            AppPaths.AllowDataDirectoryOverride = prevAllow;
+        }
+    }
+
+    [Fact]
     public void P2_18_FluentDarkTheme_SelfContainedTemplatesAndDarkBrushesHaveNoLightResiduals()
     {
         RunOnSta(() =>
@@ -604,5 +689,287 @@ public sealed class JumpBarAndMenuTests
                 Assert.True(style is not null, $"Theme.Fluent.xaml 缺少 {type.Name} 自包含样式，移除 app.ThemeMode 后暗色将失去兜底");
             }
         });
+    }
+
+    [Fact]
+    public async Task ExportDeviceAppsToGroup_And_EnqueueGroupInstallAsync_ChecksReachabilityAndCountsCorrectly()
+    {
+        using var ws = new TestWorkspace("group-export-install");
+        var prevData = Environment.GetEnvironmentVariable(AppPaths.DataDirectoryEnvVar);
+        Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, ws.Root);
+        try
+        {
+            var rootDir = Path.Combine(ws.Root, "ipas");
+            Directory.CreateDirectory(rootDir);
+            var liveIpa = Path.Combine(rootDir, "live.ipa");
+            var sameVerIpa = Path.Combine(rootDir, "same.ipa");
+            var goneIpa = Path.Combine(rootDir, "gone.ipa");
+            File.WriteAllBytes(liveIpa, [1, 2, 3]);
+            File.WriteAllBytes(sameVerIpa, [4, 5, 6]);
+            // goneIpa deliberately omitted on disk while DB ExistsFlag=true.
+
+            var xmlApps = BuildInstalledXml(
+                ("com.test.live", "1.0", "LiveApp"),
+                ("com.test.same", "2.0", "SameApp"),
+                ("com.test.gone", "3.0", "GoneApp"),
+                ("com.test.missing", "1.0", "UnmatchedApp"));
+            var cli = new FakeCliRunner
+            {
+                Udids = ["udid-group-1"],
+                BlockInstall = true,
+                ListInstalledXmlFactory = (_, _) => Task.FromResult<string?>(xmlApps),
+            };
+            var vm = new MainViewModel(cli, new FakeAfcHelper(), scanRootOverride: rootDir, pipeNameOverride: "");
+            await vm.OpenDatabaseForTestAsync();
+            var db = vm.DatabaseForTest!;
+            var (root, rootErr) = ScanRootStore.Add(db, rootDir);
+            Assert.Null(rootErr);
+
+            PackageStore.Save(db, [
+                new PackageRow
+                {
+                    ScanRootId = root!.Id,
+                    FilePath = liveIpa,
+                    NormalizedPath = liveIpa.ToLowerInvariant(),
+                    FileName = "live.ipa",
+                    DisplayName = "LiveApp",
+                    BundleId = "com.test.live",
+                    Version = "1.0",
+                    MinOs = "6.0",
+                    IdentityKind = IdentityKind.PathFallback,
+                    ParseState = ParseStates.Ok,
+                    ExistsFlag = true,
+                },
+                new PackageRow
+                {
+                    ScanRootId = root.Id,
+                    FilePath = sameVerIpa,
+                    NormalizedPath = sameVerIpa.ToLowerInvariant(),
+                    FileName = "same.ipa",
+                    DisplayName = "SameApp",
+                    BundleId = "com.test.same",
+                    Version = "2.0",
+                    MinOs = "6.0",
+                    IdentityKind = IdentityKind.PathFallback,
+                    ParseState = ParseStates.Ok,
+                    ExistsFlag = true,
+                },
+                new PackageRow
+                {
+                    ScanRootId = root.Id,
+                    FilePath = goneIpa,
+                    NormalizedPath = goneIpa.ToLowerInvariant(),
+                    FileName = "gone.ipa",
+                    DisplayName = "GoneApp",
+                    BundleId = "com.test.gone",
+                    Version = "3.0",
+                    MinOs = "6.0",
+                    IdentityKind = IdentityKind.PathFallback,
+                    ParseState = ParseStates.Ok,
+                    ExistsFlag = true,
+                },
+            ]);
+            vm.LibraryViewForTest.ReplaceAll(PackageStore.LoadAll(db));
+
+            await vm.RefreshDevicesForInstallDialogAsync();
+            var dev = Assert.Single(vm.Devices);
+            vm.SelectedDevice = dev;
+            var initialReadbackApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            dev.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(DeviceQueueViewModel.InstalledApps) && dev.InstalledApps?.Count == 4)
+                    initialReadbackApplied.TrySetResult();
+            };
+            if (dev.InstalledApps?.Count != 4)
+                await initialReadbackApplied.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+            var (expErr, exported, missing, missingNames) = vm.ExportDeviceAppsToGroup("MyExport");
+            Assert.Null(expErr);
+            Assert.Equal(3, exported);
+            Assert.Equal(1, missing);
+            Assert.Contains("UnmatchedApp (1.0)", missingNames);
+
+            // Switch fake readback XML so any subsequent refresh matches the second scenario too.
+            xmlApps = BuildInstalledXml(
+                ("com.test.live", "0.9", "LiveApp"),
+                ("com.test.same", "2.0", "SameApp"),
+                ("com.test.gone", "2.0", "GoneApp"));
+            // live is 0.9 installed so version differs -> should enqueue!
+            dev.Apply(new InstalledAppsEvent(dev.Device.Udid,
+            [
+                new InstalledApp("com.test.live", "0.9", true, "LiveApp"),
+                new InstalledApp("com.test.same", "2.0", true, "SameApp"),
+                new InstalledApp("com.test.gone", "2.0", true, "GoneApp"),
+            ]));
+
+            var (instErr, enqueued, skippedMissing, skippedInstalled, failed) =
+                await vm.EnqueueGroupInstallAsync("MyExport", skipInstalledSameVersion: true);
+            Assert.Null(instErr);
+            Assert.Equal(1, enqueued);         // live.ipa
+            Assert.Equal(1, skippedMissing);   // gone.ipa caught by CheckBatchFilesReachableAsync
+            Assert.Equal(1, skippedInstalled); // same.ipa (2.0 == 2.0)
+            Assert.Equal(0, failed);
+
+            // Wait until the pump has actually moved live.ipa into flight, then re-calling with skipInstalledSameVersion=false
+            // must enqueue same.ipa (new), skip gone.ipa (missing on disk), and NOT miscount live.ipa (AlreadyQueued) as failed (增-03).
+            await cli.InstallStarted.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            var (instErr2, enqueued2, skippedMissing2, skippedInstalled2, failed2) =
+                await vm.EnqueueGroupInstallAsync("MyExport", skipInstalledSameVersion: false);
+            Assert.Null(instErr2);
+            Assert.Equal(1, enqueued2);         // same.ipa newly enqueued
+            Assert.Equal(1, skippedMissing2);   // gone.ipa caught by CheckBatchFilesReachableAsync
+            Assert.Equal(0, skippedInstalled2); // skipInstalledSameVersion=false
+            Assert.Equal(0, failed2);           // live.ipa 已在队列，不计入失败/未入队（增-03）
+
+            cli.ReleaseInstall();
+            await vm.ShutdownAsync();
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
+        }
+    }
+
+    [Fact]
+    public async Task ExportDeviceAppsToGroup_IgnoresStaleDeviceApps_And_EnqueueGroupInstallAsync_ReportsActualTimeoutPath()
+    {
+        using var ws = new TestWorkspace("group-stale-timeout");
+        var prevData = Environment.GetEnvironmentVariable(AppPaths.DataDirectoryEnvVar);
+        Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, ws.Root);
+        var hangGate = new ManualResetEventSlim(false);
+        try
+        {
+            var rootDir = Path.Combine(ws.Root, "ipas");
+            Directory.CreateDirectory(rootDir);
+            var fastPath = Path.Combine(rootDir, "fast.ipa");
+            var slowPath = @"Z:\slow-offline\hang.ipa";
+            File.WriteAllBytes(fastPath, [1, 2, 3]);
+
+            var cli = new FakeCliRunner
+            {
+                Udids = ["udid-a", "udid-b"],
+                ListInstalledXmlFactory = (_, _) => Task.FromResult<string?>(null),
+            };
+            var vm = new MainViewModel(cli, new FakeAfcHelper(), scanRootOverride: rootDir, pipeNameOverride: "");
+            await vm.OpenDatabaseForTestAsync();
+            var db = vm.DatabaseForTest!;
+            var (root, rootErr) = ScanRootStore.Add(db, rootDir);
+            Assert.Null(rootErr);
+            PackageStore.Save(db, [
+                new PackageRow
+                {
+                    ScanRootId = root!.Id,
+                    FilePath = fastPath,
+                    NormalizedPath = fastPath.ToLowerInvariant(),
+                    FileName = "fast.ipa",
+                    DisplayName = "FastApp",
+                    BundleId = "com.test.fast",
+                    Version = "1.0",
+                    MinOs = "6.0",
+                    IdentityKind = IdentityKind.PathFallback,
+                    ParseState = ParseStates.Ok,
+                    ExistsFlag = true,
+                },
+                new PackageRow
+                {
+                    ScanRootId = root.Id,
+                    FilePath = slowPath,
+                    NormalizedPath = slowPath.ToLowerInvariant(),
+                    FileName = "hang.ipa",
+                    DisplayName = "HangApp",
+                    BundleId = "com.test.hang",
+                    Version = "1.0",
+                    MinOs = "6.0",
+                    IdentityKind = IdentityKind.PathFallback,
+                    ParseState = ParseStates.Ok,
+                    ExistsFlag = true,
+                },
+            ]);
+            vm.LibraryViewForTest.ReplaceAll(PackageStore.LoadAll(db));
+
+            // No device / empty group edge cases
+            var (noDevErr, _, _, _, _) = await vm.EnqueueGroupInstallAsync("NoSuchGroup", skipInstalledSameVersion: false);
+            Assert.Equal(Strings.Group_Install_NoDevice, noDevErr);
+
+            await vm.RefreshDevicesForInstallDialogAsync();
+            Assert.Equal(2, vm.Devices.Count);
+            var devA = vm.Devices[0];
+            var devB = vm.Devices[1];
+            var (emptyErr, _, _, _, _) = await vm.EnqueueGroupInstallAsync("EmptyGroup", skipInstalledSameVersion: false);
+            Assert.Equal(Strings.Group_Install_Empty, emptyErr);
+
+            // P3-1: populate stale DeviceApps for devA, then switch to devB (InstalledApps = null) in DeviceApps mode.
+            vm.IsDeviceAppsMode = true;
+            vm.SelectedDevice = devA;
+            devA.Apply(new InstalledAppsEvent(devA.Device.Udid, [new InstalledApp("com.test.fast", "1.0", true, "FastApp")]));
+            vm.DeviceApps.Add(new DeviceAppRow { BundleId = "com.test.fast", Name = "FastApp", VersionText = "1.0" });
+
+            vm.SelectedDevice = devB;
+            Assert.Empty(vm.DeviceApps); // cleared immediately on switch
+            var (nullErr, nullExported, _, _) = vm.ExportDeviceAppsToGroup("ShouldFailNull");
+            Assert.Equal(Strings.Group_Export_NoApps, nullErr);
+            Assert.Equal(0, nullExported);
+
+            // Re-inject stale row into DeviceApps while devB has InstalledApps = [com.test.hang]: export must use devB.InstalledApps.
+            vm.DeviceApps.Add(new DeviceAppRow { BundleId = "com.test.fast", Name = "FastApp", VersionText = "1.0" });
+            devB.Apply(new InstalledAppsEvent(devB.Device.Udid, [new InstalledApp("com.test.hang", "1.0", true, "HangApp")]));
+            var (bErr, bExported, bMissing, _) = vm.ExportDeviceAppsToGroup("DevBExport");
+            Assert.Null(bErr);
+            Assert.Equal(1, bExported);
+            Assert.Equal(0, bMissing);
+
+            // Verify DevBExport actually contains devB's HangApp (not stale FastApp from DeviceApps).
+            var probedPaths = new List<string>();
+            vm.FileExistsProbeForTest = path => { probedPaths.Add(path); return false; };
+            var (devBErr, devBEnq, devBMissing, _, _) = await vm.EnqueueGroupInstallAsync("DevBExport", skipInstalledSameVersion: false);
+            Assert.Null(devBErr);
+            Assert.Equal(0, devBEnq);
+            Assert.Equal(1, devBMissing);
+            Assert.Equal([slowPath], probedPaths);
+
+            // P3-2: timeout on 2nd file must report the 2nd (actual timed-out) path, NOT the 1st fast path.
+            devB.Apply(new InstalledAppsEvent(devB.Device.Udid,
+            [
+                new InstalledApp("com.test.fast", "1.0", true, "FastApp"),
+                new InstalledApp("com.test.hang", "1.0", true, "HangApp"),
+            ]));
+            var (allErr, allExported, _, _) = vm.ExportDeviceAppsToGroup("TwoFiles");
+            Assert.Null(allErr);
+            Assert.Equal(2, allExported);
+
+            vm.BatchFileProbeTimeoutForTest = TimeSpan.FromMilliseconds(120);
+            vm.FileExistsProbeForTest = path =>
+            {
+                if (string.Equals(path, slowPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    hangGate.Wait(TimeSpan.FromSeconds(5));
+                    return false;
+                }
+                return true;
+            };
+            var (timeoutErr, tEnqueued, _, _, _) = await vm.EnqueueGroupInstallAsync("TwoFiles", skipInstalledSameVersion: false);
+            Assert.NotNull(timeoutErr);
+            Assert.Equal(0, tEnqueued);
+            Assert.Contains(slowPath, timeoutErr, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(fastPath, timeoutErr, StringComparison.OrdinalIgnoreCase);
+
+            hangGate.Set();
+            await vm.ShutdownAsync();
+        }
+        finally
+        {
+            hangGate.Set();
+            hangGate.Dispose();
+            Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
+        }
+    }
+
+    private static string BuildInstalledXml(params (string BundleId, string Version, string DisplayName)[] apps)
+    {
+        var items = string.Concat(apps.Select(a =>
+            $"<dict><key>CFBundleIdentifier</key><string>{a.BundleId}</string>" +
+            $"<key>CFBundleShortVersionString</key><string>{a.Version}</string>" +
+            $"<key>CFBundleDisplayName</key><string>{a.DisplayName}</string></dict>"));
+        return $"<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><array>{items}</array></plist>";
     }
 }

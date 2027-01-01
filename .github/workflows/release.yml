@@ -91,10 +91,10 @@ jobs:
           $tag = $env:RELEASE_TAG
           gh release view "$tag" *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload "$tag" dist/*.tar.zst --clobber
+            gh release upload "$tag" dist/*.zip --clobber
           } elseif (Test-Path 'RELEASE_NOTES.md') {
-            gh release create "$tag" dist/*.tar.zst --draft --title "Legacy IPA Manager $tag" --notes-file RELEASE_NOTES.md
+            gh release create "$tag" dist/*.zip --draft --title "Legacy IPA Manager $tag" --notes-file RELEASE_NOTES.md
           } else {
-            gh release create "$tag" dist/*.tar.zst --draft --title "Legacy IPA Manager $tag" --generate-notes
+            gh release create "$tag" dist/*.zip --draft --title "Legacy IPA Manager $tag" --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

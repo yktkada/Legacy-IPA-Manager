@@ -7,9 +7,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>IdeviceWeb</AssemblyName>
     <RootNamespace>IdeviceWeb</RootNamespace>
-    <AssemblyTitle>Legacy IPA Manager - LAN Web</AssemblyTitle>
+    <AssemblyTitle>LAN Service</AssemblyTitle>
     <Product>Legacy IPA Manager</Product>
-    <Description>Legacy IPA Manager - LAN Web Browser, Cydia APT Repo &amp; Remote Index</Description>
+    <Description>LAN Web Browser, Cydia APT Repo &amp; Remote Index</Description>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <DefineConstants>$(DefineConstants);IDEVICEWEB</DefineConstants>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
@@ -42,6 +42,7 @@
     <Compile Include="..\Shared\AppTheme.cs" Link="Views\AppTheme.cs" />
     <Compile Include="..\Shared\MsixRuntime.cs" Link="Infrastructure\MsixRuntime.cs" />
     <Compile Include="..\Shared\ShellFolderOpener.cs" Link="Infrastructure\ShellFolderOpener.cs" />
+    <Compile Include="..\Shared\ProcessIntegrity.cs" Link="Infrastructure\ProcessIntegrity.cs" />
     <Compile Include="..\Shared\UpdaterAboutUiHelper.cs" Link="Infrastructure\UpdaterAboutUiHelper.cs" />
     <Compile Include="..\Shared\UpdaterClient.cs" Link="Infrastructure\UpdaterClient.cs" />
   </ItemGroup>

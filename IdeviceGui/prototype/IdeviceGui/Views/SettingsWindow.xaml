@@ -21,6 +21,38 @@
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Margin" Value="0,0,8,0" />
         </Style>
+        <DataTemplate x:Key="StatsBucketRowTemplate">
+            <Grid Margin="0,2,0,2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="68" />
+                    <ColumnDefinition Width="62" />
+                    <ColumnDefinition Width="96" />
+                    <ColumnDefinition Width="96" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Label}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding CountText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{Binding RatioText}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                <TextBlock Grid.Column="3" Text="{Binding FileSizeText}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="4" Text="{Binding AppSizeText}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+            </Grid>
+        </DataTemplate>
+        <ControlTemplate x:Key="StatsTableHeaderTemplate" TargetType="Control">
+            <Grid Margin="0,0,0,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="68" />
+                    <ColumnDefinition Width="62" />
+                    <ColumnDefinition Width="96" />
+                    <ColumnDefinition Width="96" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{x:Static res:Strings.Settings_Stats_ColGroup}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                <TextBlock Grid.Column="1" Text="{x:Static res:Strings.Settings_Stats_ColCount}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                <TextBlock Grid.Column="2" Text="{x:Static res:Strings.Settings_Stats_ColRatio}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                <TextBlock Grid.Column="3" Text="{x:Static res:Strings.Settings_Stats_ColFileSize}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                <TextBlock Grid.Column="4" Text="{x:Static res:Strings.Settings_Stats_ColAppSize}" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+            </Grid>
+        </ControlTemplate>
     </Window.Resources>
 
     <DockPanel Margin="{DynamicResource Theme_DialogMargin}">
@@ -119,6 +151,9 @@
                         </Grid>
                         <CheckBox x:Name="MissingCheck" Content="{x:Static res:Strings.Settings_Library_ShowMissingFiles}" Margin="0,2,0,2" Click="OnAnyChanged" />
                         <CheckBox x:Name="DeviceFamilyRetinaCheck" Content="{x:Static res:Strings.Settings_Library_DeviceFamilyRetina}" Margin="0,6,0,2" Click="OnAnyChanged" />
+                        <CheckBox x:Name="SimpleArchDisplayCheck" Content="{x:Static res:Strings.Settings_Library_SimpleArchDisplay}"
+                                  ToolTip="{x:Static res:Strings.Settings_Library_SimpleArchDisplayToolTip}"
+                                  Margin="0,6,0,2" Click="OnAnyChanged" />
                         <TextBlock Text="{x:Static res:Strings.Settings_Library_ColumnsSection}" Style="{StaticResource SectionTitle}" />
                         <WrapPanel x:Name="ColumnsPanel" Orientation="Horizontal" />
                     </StackPanel>
@@ -253,6 +288,23 @@
                                   Margin="0,2,0,2" Click="OnAnyChanged" />
                         <CheckBox x:Name="IconLoadWhileDraggingCheck" Content="{x:Static res:Strings.Settings_Icons_LoadWhileDragging}"
                                   Margin="0,2,0,2" Click="OnAnyChanged" />
+                        <CheckBox x:Name="HighPerformanceScrollingCheck" Content="{x:Static res:Strings.Settings_Icons_HighPerfScrolling}"
+                                  Margin="0,2,0,2" Click="OnAnyChanged"
+                                  ToolTip="{x:Static res:Strings.Settings_Icons_HighPerfScrollingToolTip}" />
+                        <StackPanel Orientation="Horizontal" Margin="20,4,0,2">
+                            <TextBlock Text="{x:Static res:Strings.Settings_Icons_ScrollPreviewThreshold}" Style="{StaticResource RowLabel}" Margin="0,0,8,0" />
+                            <TextBox x:Name="ScrollPreviewThresholdBox" Width="80" VerticalContentAlignment="Center"
+                                     TextChanged="OnNumericTextChanged" LostFocus="OnNumericLostFocus"
+                                     ToolTip="{x:Static res:Strings.Settings_Icons_ScrollPreviewThresholdToolTip}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="20,4,0,2">
+                            <TextBlock Text="{x:Static res:Strings.Settings_Icons_ScrollPreviewInterval}" Style="{StaticResource RowLabel}" Margin="0,0,8,0" />
+                            <TextBox x:Name="ScrollPreviewIntervalBox" Width="80" VerticalContentAlignment="Center"
+                                     TextChanged="OnNumericTextChanged" LostFocus="OnNumericLostFocus"
+                                     ToolTip="{x:Static res:Strings.Settings_Icons_ScrollPreviewIntervalToolTip}" />
+                        </StackPanel>
+                        <CheckBox x:Name="ShowLowIntegrityWarningCheck" Content="{x:Static res:Strings.Settings_Icons_ShowLowIntegrityWarning}"
+                                  Margin="0,2,0,2" Click="OnAnyChanged" />
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
                             <Button x:Name="EvictIconsButton" Content="{x:Static res:Strings.Settings_Icons_EvictButton}"
                                     Style="{DynamicResource Theme_SecondaryButtonStyle}"
@@ -276,6 +328,9 @@
                                   Margin="0,2,0,2" Click="OnAnyChanged" />
                         <CheckBox x:Name="LogHiddenCheck" Content="{x:Static res:Strings.Settings_Layout_HideLog}"
                                   Margin="0,8,0,2" Click="OnAnyChanged" />
+                        <CheckBox x:Name="ShowHorizontalScrollBarCheck"
+                                  Content="{x:Static res:Strings.Settings_Layout_ShowHorizontalScrollBar}"
+                                  Margin="0,6,0,2" Click="OnAnyChanged" />
                         <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="138" />
@@ -300,24 +355,6 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{DynamicResource Theme_SettingsScrollPadding}">
                     <StackPanel>
                         <Border Style="{DynamicResource Theme_SettingsCardStyle}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{x:Static res:Strings.Settings_Appearance_ThemeStyle}" FontWeight="SemiBold" />
-                                </StackPanel>
-                                <ComboBox x:Name="ThemeStyleCombo" Grid.Column="1" Width="175" VerticalAlignment="Center"
-                                          SelectionChanged="OnThemeStyleSelectionChanged"
-                                          AutomationProperties.AutomationId="SettingsThemeStyleCombo">
-                                    <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_StyleFluent}" Tag="fluent" />
-                                    <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_StyleLegacy}" Tag="legacy" />
-                                </ComboBox>
-                            </Grid>
-                        </Border>
-
-                        <Border Style="{DynamicResource Theme_SettingsCardStyle}">
                             <StackPanel>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -337,10 +374,6 @@
                                         <ComboBoxItem Content="{x:Static res:Strings.Settings_Appearance_ColorDark}" Tag="dark" />
                                     </ComboBox>
                                 </Grid>
-                                <TextBlock x:Name="AppearanceLegacyHint"
-                                           Text="{x:Static res:Strings.Settings_Appearance_LegacyLockedHint}"
-                                           Foreground="{DynamicResource Theme_TextMutedBrush}" FontSize="11" TextWrapping="Wrap"
-                                           Margin="0,6,0,0" Visibility="Collapsed" />
                             </StackPanel>
                         </Border>
 
@@ -363,6 +396,30 @@
                                     <ComboBoxItem Content="{x:Static res:Strings.Settings_Layout_Language_En}" Tag="en" />
                                 </ComboBox>
                             </Grid>
+                        </Border>
+
+                        <Border Style="{DynamicResource Theme_SettingsCardStyle}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Static res:Strings.Settings_Appearance_FontSize}" FontWeight="SemiBold" />
+                                        <TextBlock Text="{x:Static res:Strings.Settings_Appearance_FontSizeDesc}"
+                                                   Foreground="{DynamicResource Theme_TextSecondaryBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Slider x:Name="FontSizeSlider" Width="96" Minimum="10" Maximum="16"
+                                                TickFrequency="0.5" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                                ValueChanged="OnFontSizeSliderChanged" />
+                                        <TextBox x:Name="FontSizeBox" Width="54" Margin="8,0,0,0"
+                                                 TextChanged="OnNumericTextChanged" LostFocus="OnNumericLostFocus" />
+                                        <TextBlock Text="DIP" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
                         </Border>
 
                         <Border Style="{DynamicResource Theme_SettingsCardStyle}">
@@ -405,16 +462,11 @@
                         <TextBlock Text="{x:Static res:Strings.Settings_Queue_FieldsSection}" Style="{StaticResource FirstSectionTitle}" />
                         <ListBox x:Name="QueueFieldsList" Style="{DynamicResource Theme_CardListBoxStyle}"
                                  MinHeight="54"
+                                 ItemTemplate="{DynamicResource Theme_SortableCheckListItemTemplate}"
+                                 CheckBox.Click="OnQueueFieldCheckChanged"
                                  ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                  ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                                 AutomationProperties.AutomationId="SettingsQueueFieldsList">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <CheckBox Content="{Binding Name}" IsChecked="{Binding Visible, Mode=TwoWay}"
-                                              Click="OnQueueFieldCheckChanged" />
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                                 AutomationProperties.AutomationId="SettingsQueueFieldsList" />
                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                             <Button Content="{x:Static res:Strings.Settings_Button_MoveUp}" Padding="10,2" Click="OnQueueFieldUpClick" />
                             <Button Content="{x:Static res:Strings.Settings_Button_MoveDown}" Padding="10,2" Margin="8,0,0,0" Click="OnQueueFieldDownClick" />
@@ -451,6 +503,9 @@
                                      ToolTip="{x:Static res:Strings.Settings_Device_StableSecondsToolTip}" />
                         </Grid>
                         <CheckBox x:Name="AutoResumeCheck" Content="{x:Static res:Strings.Settings_Device_AutoResume}" Margin="0,10,0,2" Click="OnAnyChanged" />
+                        <CheckBox x:Name="RelaxIphone6To4InchCheck" Content="{x:Static res:Strings.Settings_Device_RelaxIphone6To4Inch}"
+                                  ToolTip="{x:Static res:Strings.Settings_Device_RelaxIphone6To4InchToolTip}"
+                                  Margin="0,4,0,2" Click="OnAnyChanged" />
                         <Grid Margin="0,8,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="138" />
@@ -464,16 +519,11 @@
                         <TextBlock Text="{x:Static res:Strings.Settings_Device_FieldsSection}" Style="{StaticResource SectionTitle}" />
                         <ListBox x:Name="FieldsList" Style="{DynamicResource Theme_CardListBoxStyle}"
                                  MinHeight="54"
+                                 ItemTemplate="{DynamicResource Theme_SortableCheckListItemTemplate}"
+                                 CheckBox.Click="OnFieldCheckChanged"
                                  ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                  ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                                 AutomationProperties.AutomationId="SettingsFieldsList">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <CheckBox Content="{Binding Name}" IsChecked="{Binding Visible, Mode=TwoWay}"
-                                              Click="OnFieldCheckChanged" />
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
+                                 AutomationProperties.AutomationId="SettingsFieldsList" />
                         <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                             <Button Content="{x:Static res:Strings.Settings_Button_MoveUp}" Padding="10,2" Click="OnFieldUpClick" />
                             <Button Content="{x:Static res:Strings.Settings_Button_MoveDown}" Padding="10,2" Margin="8,0,0,0" Click="OnFieldDownClick" />
@@ -495,10 +545,225 @@
                                    TextWrapping="Wrap" Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="20,6,0,0" LineHeight="18" />
                         <TextBlock Text="{x:Static res:Strings.Settings_Security_RiskNote}"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Theme_WarningFgBrush}" Margin="20,8,0,0" LineHeight="18" />
+                        <CheckBox x:Name="BackupFlushToDiskCheck"
+                                  Content="{x:Static res:Strings.Settings_Security_BackupFlushToDisk}"
+                                  Margin="0,16,0,0"
+                                  Click="OnAnyChanged" />
+                        <TextBlock Text="{x:Static res:Strings.Settings_Security_BackupFlushToDiskNote}"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="20,6,0,0" LineHeight="18" />
+                        <TextBlock Text="{x:Static res:Strings.Settings_Security_IpaExtractMode}"
+                                   Margin="0,16,0,6" />
+                        <ComboBox x:Name="IpaExtractModeCombo"
+                                  HorizontalAlignment="Left"
+                                  MinWidth="300"
+                                  SelectionChanged="OnAnyChanged">
+                            <ComboBoxItem Tag="afc" Content="{x:Static res:Strings.Settings_Security_IpaExtractMode_Afc}" />
+                            <ComboBoxItem Tag="ssh-tar" Content="{x:Static res:Strings.Settings_Security_IpaExtractMode_SshTar}" />
+                        </ComboBox>
+                        <TextBlock Text="{x:Static res:Strings.Settings_Security_IpaExtractModeNote}"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="0,6,0,0" LineHeight="18" />
+                        <CheckBox x:Name="SimpleCryptDisplayCheck"
+                                  Content="{x:Static res:Strings.Settings_Security_SimpleCryptDisplay}"
+                                  Margin="0,16,0,0"
+                                  Click="OnAnyChanged" />
+                        <TextBlock Text="{x:Static res:Strings.Settings_Security_SimpleCryptDisplayNote}"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="20,6,0,0" LineHeight="18" />
+                        <TextBlock Text="{x:Static res:Strings.Settings_Security_MyAppleIds}"
+                                   TextWrapping="Wrap" Margin="0,16,0,6" />
+                        <TextBox x:Name="MyAppleIdsBox"
+                                 AcceptsReturn="True"
+                                 VerticalScrollBarVisibility="Auto"
+                                 MinHeight="72" MaxHeight="140"
+                                 TextChanged="OnAnyChanged" />
+                        <TextBlock Text="{x:Static res:Strings.Settings_Security_MyAppleIdsNote}"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="0,6,0,0" LineHeight="18" />
+                        <TextBlock x:Name="VaultDecryptWarningText"
+                                   Text="{x:Static res:Strings.Settings_Security_VaultDecryptWarning}"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Theme_WarningFgBrush}" Margin="0,8,0,0" LineHeight="18"
+                                   Visibility="Collapsed" />
+                        <TextBlock Text="{x:Static res:Strings.Settings_Security_MyDsids}"
+                                   TextWrapping="Wrap" Margin="0,16,0,6" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="MyDsidInputBox"
+                                     Grid.Column="0"
+                                     ToolTip="{x:Static res:Strings.Settings_Security_MyDsidInputHint}"
+                                     KeyDown="OnMyDsidInputKeyDown" />
+                            <Button x:Name="AddMyDsidButton"
+                                    Grid.Column="1"
+                                    Content="{x:Static res:Strings.Settings_Security_MyDsidAdd}"
+                                    Padding="10,2"
+                                    Margin="6,0,0,0"
+                                    Click="OnAddMyDsidClick" />
+                            <Button x:Name="ClearMyDsidsButton"
+                                    Grid.Column="2"
+                                    Content="{x:Static res:Strings.Settings_Security_MyDsidClear}"
+                                    Padding="10,2"
+                                    Margin="6,0,0,0"
+                                    Click="OnClearMyDsidsClick" />
+                        </Grid>
+                        <TextBlock x:Name="MyDsidErrorText"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Theme_WarningFgBrush}" Margin="0,4,0,0" LineHeight="18"
+                                   Visibility="Collapsed" />
+                        <TextBlock x:Name="MyDsidsManualEmptyText"
+                                   Text="{x:Static res:Strings.Settings_Security_MyDsidsManualEmpty}"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="0,6,0,0" LineHeight="18" />
+                        <ItemsControl x:Name="MyDsidsList" Margin="0,4,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,2,0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding DisplayText}" VerticalAlignment="Center" />
+                                        <Button Grid.Column="1"
+                                                Content="{x:Static res:Strings.Settings_Security_MyDsidRemove}"
+                                                Padding="8,1"
+                                                Tag="{Binding Value}"
+                                                Click="OnRemoveMyDsidClick" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{x:Static res:Strings.Settings_Security_MyAutoDsids}"
+                                   TextWrapping="Wrap" Margin="0,12,0,4" />
+                        <TextBlock x:Name="MyAutoDsidsEmptyText"
+                                   Text="{x:Static res:Strings.Settings_Security_MyAutoDsidsEmpty}"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="0,2,0,0" LineHeight="18" />
+                        <ItemsControl x:Name="MyAutoDsidsList" Margin="0,2,0,0">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayText}" Margin="0,1,0,1"
+                                               Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{x:Static res:Strings.Settings_Security_MyDsidsNote}"
+                                   TextWrapping="Wrap" Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="0,6,0,0" LineHeight="18" />
                         <TextBlock x:Name="SingleInstanceFallbackWarning"
                                    Text="{x:Static res:Strings.Settings_Security_SingleInstanceFallbackWarning}"
                                    TextWrapping="Wrap" Foreground="{DynamicResource Theme_WarningFgBrush}" Margin="0,14,0,0" LineHeight="18"
                                    Visibility="Collapsed" />
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- 统计：只读按需统计，不参与应用 / 取消 / 恢复默认 -->
+            <TabItem Header="{x:Static res:Strings.Settings_Tab_Stats}"
+                     theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Detail}"
+                     AutomationProperties.AutomationId="SettingsStatsTab">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="{DynamicResource Theme_SettingsScrollPadding}">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock x:Name="StatsSummaryText" Grid.Column="0" VerticalAlignment="Center"
+                                       FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,8,0" />
+                            <Button x:Name="StatsRefreshButton" Grid.Column="1"
+                                    Content="{x:Static res:Strings.Settings_Stats_Refresh}"
+                                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Refresh}"
+                                    Padding="10,2" VerticalAlignment="Center"
+                                    Click="OnStatsRefreshClick" />
+                        </Grid>
+
+                        <TextBlock Text="{x:Static res:Strings.Settings_Stats_RootsSection}" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{DynamicResource Theme_SettingsCardStyle}">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <Button Content="{x:Static res:Strings.Settings_Stats_SelectAll}" Padding="8,1" Click="OnStatsSelectAllRootsClick" />
+                                    <Button Content="{x:Static res:Strings.Settings_Stats_SelectNone}" Padding="8,1" Margin="6,0,0,0" Click="OnStatsSelectNoneRootsClick" />
+                                </StackPanel>
+                                <ItemsControl x:Name="StatsRootsList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,2,0,2">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                          Click="OnStatsRootCheckChanged"
+                                                          VerticalAlignment="Center" Margin="0,0,10,0">
+                                                    <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ToolTipText}" />
+                                                </CheckBox>
+                                                <TextBlock Grid.Column="1" Text="{Binding SummaryText}"
+                                                           FontSize="11.5" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock x:Name="StatsEmptyText" Text="{x:Static res:Strings.Settings_Stats_Empty}"
+                                   Foreground="{DynamicResource Theme_TextSecondaryBrush}" Margin="0,8,0,0" Visibility="Collapsed" />
+
+                        <TextBlock Text="{x:Static res:Strings.Main_Column_Origin}" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{DynamicResource Theme_SettingsCardStyle}">
+                            <StackPanel>
+                                <Control Template="{StaticResource StatsTableHeaderTemplate}" Focusable="False" />
+                                <ItemsControl x:Name="StatsOriginList" ItemTemplate="{StaticResource StatsBucketRowTemplate}" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="{x:Static res:Strings.Main_DeviceApps_ColCryptStatus}" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{DynamicResource Theme_SettingsCardStyle}">
+                            <StackPanel>
+                                <Control Template="{StaticResource StatsTableHeaderTemplate}" Focusable="False" />
+                                <ItemsControl x:Name="StatsCryptList" ItemTemplate="{StaticResource StatsBucketRowTemplate}" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="{x:Static res:Strings.Main_Column_Arch}" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{DynamicResource Theme_SettingsCardStyle}">
+                            <StackPanel>
+                                <Control Template="{StaticResource StatsTableHeaderTemplate}" Focusable="False" />
+                                <ItemsControl x:Name="StatsArchList" ItemTemplate="{StaticResource StatsBucketRowTemplate}" />
+                                <TextBlock Text="{x:Static res:Strings.Settings_Stats_ArchNote}"
+                                           FontSize="11" TextWrapping="Wrap" Margin="0,6,0,0"
+                                           Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="{x:Static res:Strings.Main_Column_DeviceFamily}" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{DynamicResource Theme_SettingsCardStyle}">
+                            <StackPanel>
+                                <Control Template="{StaticResource StatsTableHeaderTemplate}" Focusable="False" />
+                                <ItemsControl x:Name="StatsFamilyList" ItemTemplate="{StaticResource StatsBucketRowTemplate}" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="{x:Static res:Strings.Settings_Stats_Section_State}" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{DynamicResource Theme_SettingsCardStyle}">
+                            <StackPanel>
+                                <Control Template="{StaticResource StatsTableHeaderTemplate}" Focusable="False" />
+                                <ItemsControl x:Name="StatsStateList" ItemTemplate="{StaticResource StatsBucketRowTemplate}" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="{x:Static res:Strings.Settings_Stats_Section_FileSize}" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{DynamicResource Theme_SettingsCardStyle}">
+                            <StackPanel>
+                                <Control Template="{StaticResource StatsTableHeaderTemplate}" Focusable="False" />
+                                <ItemsControl x:Name="StatsFileSizeList" ItemTemplate="{StaticResource StatsBucketRowTemplate}" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="{x:Static res:Strings.Settings_Stats_Section_AppSize}" Style="{StaticResource SectionTitle}" />
+                        <Border Style="{DynamicResource Theme_SettingsCardStyle}">
+                            <StackPanel>
+                                <Control Template="{StaticResource StatsTableHeaderTemplate}" Focusable="False" />
+                                <ItemsControl x:Name="StatsAppSizeList" ItemTemplate="{StaticResource StatsBucketRowTemplate}" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -594,13 +859,14 @@
                                 <Button x:Name="CheckUpdateNowButton"
                                         Content="{x:Static res:Strings.Settings_About_CheckNow}"
                                         theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Refresh}"
-                                        Padding="12,3"
+                                        Style="{DynamicResource Theme_ToolbarButtonStyle}"
+                                        Padding="12,0"
                                         Click="OnCheckUpdateNowClick" />
                                 <Button x:Name="OpenUpdaterSettingsButton"
                                         Content="{x:Static res:Strings.Settings_About_OpenUpdaterSettings}"
                                         theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Settings}"
-                                        Style="{DynamicResource Theme_SecondaryButtonStyle}"
-                                        Padding="12,3" Margin="8,0,0,0"
+                                        Style="{DynamicResource Theme_ToolbarButtonStyle}"
+                                        Padding="12,0" Margin="8,0,0,0"
                                         Click="OnOpenUpdaterSettingsClick" />
                             </StackPanel>
                             <TextBlock x:Name="AboutUpdateStatusText"

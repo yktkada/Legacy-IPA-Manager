@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using IdeviceGui.Services.Data;
 using IdeviceGui.Services.Parsing;
+using IdeviceGui.Services.Security;
 
 namespace IdeviceGui.ViewModels.Library;
 
@@ -22,7 +24,10 @@ internal sealed partial class LibraryView
         public required string? DeviceProductType { get; init; }
         public required string? DeviceVersion { get; init; }
         public required string? DeviceHardwareModel { get; init; }
+        public required bool RelaxIphone6To4Inch { get; init; }
         public required AdvancedFilterState AdvancedFilter { get; init; }
+        public required AppleIdFilterSnapshot VaultSnapshot { get; init; }
+        public required uint? ParsedQueryDsid { get; init; }
         public required bool UseRetinaText { get; init; }
         public required HashSet<long>? GroupRowIds { get; init; }
         public required long GroupFilterVersion { get; init; }
@@ -40,10 +45,25 @@ internal sealed partial class LibraryView
 
     internal sealed class BackgroundBuildResult
     {
+        private List<LibraryRow>? _sortedMaster;
+        private HashSet<LibraryRow>? _filteredSet;
+        private List<LibraryRow>? _filteredSorted;
+
         public required BackgroundBuildInput Input { get; init; }
-        public required List<LibraryRow> SortedMaster { get; init; }
-        public required HashSet<LibraryRow> FilteredSet { get; init; }
-        public required List<LibraryRow> FilteredSorted { get; init; }
+        internal required LibraryRow[] SortedMasterArray { get; init; }
+        internal required bool ReusedCachedMaster { get; init; }
+        internal required bool HasAnyFilter { get; init; }
+        internal HashSet<LibraryRow>? RawFilteredSet { get => _filteredSet; init => _filteredSet = value; }
+        internal LibraryRow[]? FilteredSortedArray { get; init; }
+        internal List<LibraryRow>? RawFilteredSortedList { get => _filteredSorted; init => _filteredSorted = value; }
+
+        public List<LibraryRow> SortedMaster => _sortedMaster ??= new List<LibraryRow>(SortedMasterArray);
+        public HashSet<LibraryRow> FilteredSet => _filteredSet ??= HasAnyFilter
+            ? new HashSet<LibraryRow>()
+            : new HashSet<LibraryRow>(SortedMasterArray);
+        public List<LibraryRow> FilteredSorted => _filteredSorted ??= FilteredSortedArray is not null
+            ? new List<LibraryRow>(FilteredSortedArray)
+            : new List<LibraryRow>();
         public required Dictionary<string, List<LibraryRow>> GroupMembers { get; init; }
         public required Dictionary<string, LibraryRow> GroupRows { get; init; }
         public required long MinGroupRowSeq { get; init; }
@@ -52,9 +72,11 @@ internal sealed partial class LibraryView
         public required List<string>? NewlyDiscoveredGroups { get; init; }
         public required List<LibraryRow> AssembledRows { get; init; }
         public required List<LibraryRow> FinalRows { get; init; }
+        public bool HasAppendedSelectedRows { get; init; }
         public required List<(LibraryRow Row, byte Flags)> ChangedBorderRows { get; init; }
         public required List<LibraryRow> VisibleFiltered { get; init; }
         public required Dictionary<LibraryRow, int> VisibleIndex { get; init; }
+        public required Dictionary<LibraryRow, int> FullRowIndex { get; init; }
         public required (int Files, int Groups, int Missing) Counts { get; init; }
         public required int[] JumpCounts { get; init; }
         public required int[] JumpFirstIndices { get; init; }
@@ -68,14 +90,35 @@ internal sealed partial class LibraryView
     internal BackgroundBuildInput CaptureBackgroundBuildInput()
     {
         var allCount = _rows.Count + _transient.Count;
-        var allRows = new LibraryRow[allCount];
-        _rows.CopyTo(allRows, 0);
-        if (_transient.Count > 0) _transient.CopyTo(allRows, _rows.Count);
+        LibraryRow[] allRows;
+        if (_allRowsSnapshot is not null && _allRowsSnapshotVersion == _dataVersion && _allRowsSnapshot.Length == allCount)
+        {
+            allRows = _allRowsSnapshot;
+        }
+        else
+        {
+            allRows = new LibraryRow[allCount];
+            _rows.CopyTo(allRows, 0);
+            if (_transient.Count > 0) _transient.CopyTo(allRows, _rows.Count);
+            _allRowsSnapshot = allRows;
+            _allRowsSnapshotVersion = _dataVersion;
+        }
 
-        var masterSig = string.Join("|", _dataVersion, Sort.Field, Sort.Descending);
-        LibraryRow[]? cachedMaster = string.Equals(masterSig, _sigMasterSort, StringComparison.Ordinal) && _sortedMaster.Count == allCount
-            ? _sortedMaster.ToArray()
-            : null;
+        var masterSig = BuildMasterSig();
+        LibraryRow[]? cachedMaster = null;
+        if (_sortedMasterSnapshot is not null &&
+            string.Equals(masterSig, _sortedMasterSnapshotSig, StringComparison.Ordinal) &&
+            _sortedMasterSnapshot.Length == allCount)
+        {
+            cachedMaster = _sortedMasterSnapshot;
+        }
+        else if (string.Equals(masterSig, _sigMasterSort, StringComparison.Ordinal) &&
+                 _sortedMaster.Count == allCount)
+        {
+            cachedMaster = _sortedMaster.ToArray();
+            _sortedMasterSnapshot = cachedMaster;
+            _sortedMasterSnapshotSig = masterSig;
+        }
 
         int[]? prefetchOrder = null;
         if (cachedMaster is null &&
@@ -89,9 +132,14 @@ internal sealed partial class LibraryView
         var searchQuery = SearchText.Trim();
         var scopeSig = searchQuery.Length == 0 ? "" : Scope.Format();
         var modeSig = searchQuery.Length == 0 ? SearchMatchMode.Contains : MatchMode;
+        var vaultSnapshot = CaptureVaultSnapshotIfNeeded(searchQuery, Scope.IsEmpty);
+        var parsedQueryDsid = searchQuery.Length > 0 && (Scope.IsEmpty || Scope.IsPurchaserAccount) && AppleIdVault.TryParseDsid(searchQuery, out var qd)
+            ? qd
+            : (uint?)null;
         var filterSig = string.Join("|", _dataVersion, searchQuery, scopeSig, modeSig,
             CompatFilter, DeviceProductType, DeviceVersion, DeviceHardwareModel, LibraryRow.UseRetinaText,
-            AdvancedFilter.Version, AdvancedFilter.Enabled, _groupFilterVersion, _hiddenRootsVersion);
+            RelaxIphone6To4Inch, AdvancedFilter.Version, AdvancedFilter.Enabled, _groupFilterVersion, _hiddenRootsVersion,
+            _rowStateVersion, vaultSnapshot.Version);
 
         HashSet<string>? collapsedSnap = null;
         HashSet<string>? knownSnap = null;
@@ -134,7 +182,10 @@ internal sealed partial class LibraryView
             DeviceProductType = DeviceProductType,
             DeviceVersion = DeviceVersion,
             DeviceHardwareModel = DeviceHardwareModel,
+            RelaxIphone6To4Inch = RelaxIphone6To4Inch,
             AdvancedFilter = AdvancedFilter.Clone(),
+            VaultSnapshot = vaultSnapshot,
+            ParsedQueryDsid = parsedQueryDsid,
             UseRetinaText = LibraryRow.UseRetinaText,
             GroupRowIds = _groupRowIds is not null ? new HashSet<long>(_groupRowIds) : null,
             GroupFilterVersion = _groupFilterVersion,
@@ -161,9 +212,11 @@ internal sealed partial class LibraryView
 
         // 1. Sort master list (or reuse cached/prefetched order)
         LibraryRow[] sortedMaster;
+        var reusedCachedMaster = false;
         if (input.CachedMasterSorted is not null)
         {
             sortedMaster = input.CachedMasterSorted;
+            reusedCachedMaster = true;
         }
         else if (input.PrefetchOrder is not null)
         {
@@ -173,16 +226,21 @@ internal sealed partial class LibraryView
             for (var i = 0; i < order.Length; i++)
                 sortedMaster[i] = all[order[i]];
         }
+        else if (input.Sort.Field == LibrarySortField.Name)
+        {
+            sortedMaster = SortRowsByNameBucketsToArray(input.AllRows, input.Sort.Descending, ct);
+        }
         else
         {
-            var list = new List<LibraryRow>(input.AllRows);
+            var list = new List<LibraryRow>(input.AllRows.Length);
+            list.AddRange(input.AllRows);
             SortRowListFast(list, input.Sort, ct);
             sortedMaster = list.ToArray();
         }
 
         ct.ThrowIfCancellationRequested();
 
-        // 2. Filter sortedMaster (parallelized on large libraries)
+        // 2. Filter sortedMaster (parallelized on large libraries; skip HashSet when unfiltered)
         var searchQuery = input.SearchText.Trim();
         var searchFields = input.SearchFields;
         var hasAnyFilter =
@@ -193,16 +251,30 @@ internal sealed partial class LibraryView
             (searchQuery.Length > 0 && searchFields.Length > 0);
 
         var n = sortedMaster.Length;
-        var filteredSet = new HashSet<LibraryRow>(n);
-        List<LibraryRow> filteredSorted;
+        HashSet<LibraryRow>? filteredSet = null;
+        LibraryRow[]? filteredSortedArray = null;
+        List<LibraryRow>? filteredSortedList = null;
+        IReadOnlyList<LibraryRow> filteredSorted;
 
         if (!hasAnyFilter)
         {
-            filteredSorted = new List<LibraryRow>(sortedMaster);
-            for (var i = 0; i < n; i++) filteredSet.Add(sortedMaster[i]);
+            filteredSortedArray = sortedMaster;
+            filteredSorted = sortedMaster;
         }
         else
         {
+            var compatCtx = DeviceCompatContext.Create(
+                input.CompatFilter,
+                input.DeviceProductType,
+                input.DeviceVersion,
+                input.DeviceHardwareModel,
+                input.RelaxIphone6To4Inch);
+            input.AdvancedFilter.PrepareForParallelRead(
+                input.DeviceProductType,
+                input.DeviceVersion,
+                input.DeviceHardwareModel,
+                input.RelaxIphone6To4Inch);
+
             var mask = new bool[n];
             if (n >= 2048)
             {
@@ -213,7 +285,7 @@ internal sealed partial class LibraryView
                     {
                         for (var i = range.Item1; i < range.Item2; i++)
                         {
-                            if (MatchesInput(sortedMaster[i], input, searchQuery, searchFields))
+                            if (MatchesInput(sortedMaster[i], input, searchQuery, searchFields, in compatCtx))
                                 mask[i] = true;
                         }
                     });
@@ -222,19 +294,21 @@ internal sealed partial class LibraryView
             {
                 for (var i = 0; i < n; i++)
                 {
-                    if (MatchesInput(sortedMaster[i], input, searchQuery, searchFields))
+                    if (MatchesInput(sortedMaster[i], input, searchQuery, searchFields, in compatCtx))
                         mask[i] = true;
                 }
             }
 
-            filteredSorted = new List<LibraryRow>(n);
+            filteredSet = new HashSet<LibraryRow>(n);
+            filteredSortedList = new List<LibraryRow>(n);
             for (var i = 0; i < n; i++)
             {
                 if (!mask[i]) continue;
                 var row = sortedMaster[i];
                 filteredSet.Add(row);
-                filteredSorted.Add(row);
+                filteredSortedList.Add(row);
             }
+            filteredSorted = filteredSortedList;
         }
 
         var t1 = Stopwatch.GetTimestamp();
@@ -249,7 +323,7 @@ internal sealed partial class LibraryView
 
         if (input.BundleMode != LibraryBundleDisplayMode.Off)
         {
-            var firstByBundle = new Dictionary<string, LibraryRow>(StringComparer.OrdinalIgnoreCase);
+            var firstByBundle = new Dictionary<string, LibraryRow>(filteredSorted.Count, StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < filteredSorted.Count; i++)
             {
                 if ((i & 0xFFF) == 0) ct.ThrowIfCancellationRequested();
@@ -324,6 +398,13 @@ internal sealed partial class LibraryView
             }
         }
 
+        // 超过 MaxKnownGroups 时与同步 Build() 保持一致：以展开态渲染，防止 UI 与 _collapsed 反转
+        if (input.BundleMode == LibraryBundleDisplayMode.Collapsed && groupRows.Count > MaxKnownGroups)
+        {
+            foreach (var gr in groupRows.Values)
+                gr.IsCollapsed = false;
+        }
+
         var t2 = Stopwatch.GetTimestamp();
         var regroupMs = Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds;
 
@@ -333,9 +414,9 @@ internal sealed partial class LibraryView
         var missingMatched = 0;
         var mergeActive = input.BundleMode != LibraryBundleDisplayMode.Off;
         var collapsible = input.BundleMode == LibraryBundleDisplayMode.Collapsed;
-        var groupIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var groupIndex = new Dictionary<string, int>(collapsible ? groupMembers.Count : 0, StringComparer.OrdinalIgnoreCase);
         var emittedGroups = mergeActive && groupMembers.Count > 0
-            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            ? new HashSet<string>(groupMembers.Count, StringComparer.OrdinalIgnoreCase)
             : null;
 
         for (var idx = 0; idx < filteredSorted.Count; idx++)
@@ -423,6 +504,7 @@ internal sealed partial class LibraryView
         }
 
         var finalRows = assembled;
+        var hasAppendedSelectedRows = false;
         if (multiSelectActive)
         {
             var visibleIds = new HashSet<long>(visibleFiltered.Count);
@@ -435,6 +517,7 @@ internal sealed partial class LibraryView
             }
             if (appended.Count > 0)
             {
+                hasAppendedSelectedRows = true;
                 finalRows = new List<LibraryRow>(assembled.Count + appended.Count + 1);
                 finalRows.AddRange(assembled);
                 if (finalRows.Count > 0)
@@ -450,6 +533,10 @@ internal sealed partial class LibraryView
             }
         }
 
+        var fullRowIndex = new Dictionary<LibraryRow, int>(finalRows.Count);
+        for (var i = 0; i < finalRows.Count; i++)
+            fullRowIndex[finalRows[i]] = i;
+
         var t4 = Stopwatch.GetTimestamp();
         var indexMapMs = Stopwatch.GetElapsedTime(t3, t4).TotalMilliseconds;
 
@@ -464,7 +551,8 @@ internal sealed partial class LibraryView
             jumpFirstIndices);
         var jumpIndexMs = Stopwatch.GetElapsedTime(tj0).TotalMilliseconds;
 
-        // 后台预筛真正需要更新组边界标记的行；无 UI 订阅者的行在后台直接静默写入，避免 UI 线程对 100k 行触发通知（P2-14）。
+        // 后台仅预筛真正需要更新组边界标记的行，绝不在后台线程改写活行对象；
+        // 真正写入（含无订阅者静默快路径）一律延后到 UI 线程通过版本校验后的 CommitBackgroundBuild。
         var changedBorderRows = new List<(LibraryRow Row, byte Flags)>();
         for (var i = 0; i < finalRows.Count; i++)
         {
@@ -472,18 +560,19 @@ internal sealed partial class LibraryView
             if (row.IsGroup || row.IsAppendedSeparator) continue;
             var f = borderFlags[i];
             var cur = (byte)((row.IsGroupMember ? 1 : 0) | (row.IsGroupStart ? 2 : 0) | (row.IsGroupEnd ? 4 : 0));
-            if (cur != f && !row.TrySetGroupFlagsSilent((f & 1) != 0, (f & 2) != 0, (f & 4) != 0))
+            if (cur != f)
                 changedBorderRows.Add((row, f));
         }
-
-        var sortedMasterList = new List<LibraryRow>(sortedMaster);
 
         return new BackgroundBuildResult
         {
             Input = input,
-            SortedMaster = sortedMasterList,
-            FilteredSet = filteredSet,
-            FilteredSorted = filteredSorted,
+            SortedMasterArray = sortedMaster,
+            ReusedCachedMaster = reusedCachedMaster,
+            HasAnyFilter = hasAnyFilter,
+            RawFilteredSet = filteredSet,
+            FilteredSortedArray = filteredSortedArray,
+            RawFilteredSortedList = filteredSortedList,
             GroupMembers = groupMembers,
             GroupRows = groupRows,
             MinGroupRowSeq = minGroupRowSeq,
@@ -492,9 +581,11 @@ internal sealed partial class LibraryView
             NewlyDiscoveredGroups = newlyDiscoveredGroups,
             AssembledRows = assembled,
             FinalRows = finalRows,
+            HasAppendedSelectedRows = hasAppendedSelectedRows,
             ChangedBorderRows = changedBorderRows,
             VisibleFiltered = visibleFiltered,
             VisibleIndex = visibleIndex,
+            FullRowIndex = fullRowIndex,
             Counts = (
                 filteredSorted.Count - missingMatched,
                 mergeActive ? groupMembers.Count : 0,
@@ -509,6 +600,24 @@ internal sealed partial class LibraryView
         };
     }
 
+    // 审查 B8（2026-11-03）：已知组 / 收起集合会话内只增不减，长期跑会缓慢膨胀。
+    // 超过上限时优先按当前活跃组裁剪，保持活跃组收起/展开状态与渲染一致；
+    // 若活跃组本身超过上限，则整体清空以守住内存边界。
+    private const int MaxKnownGroups = 5000;
+
+    private void TrimKnownGroupsIfNeeded(Dictionary<string, LibraryRow> activeGroupRows)
+    {
+        if (activeGroupRows.Count > MaxKnownGroups)
+        {
+            _knownGroups.Clear();
+            _collapsed.Clear();
+            return;
+        }
+        if (_knownGroups.Count <= MaxKnownGroups) return;
+        _knownGroups.IntersectWith(activeGroupRows.Keys);
+        _collapsed.IntersectWith(activeGroupRows.Keys);
+    }
+
     internal void CommitBackgroundBuild(BackgroundBuildResult result)
     {
         var input = result.Input;
@@ -516,15 +625,27 @@ internal sealed partial class LibraryView
         for (var i = 0; i < changed.Count; i++)
         {
             var (row, f) = changed[i];
-            row.SetGroupFlags((f & 1) != 0, (f & 2) != 0, (f & 4) != 0);
+            var isMember = (f & 1) != 0;
+            var isStart = (f & 2) != 0;
+            var isEnd = (f & 4) != 0;
+            if (!row.TrySetGroupFlagsSilent(isMember, isStart, isEnd))
+                row.SetGroupFlags(isMember, isStart, isEnd);
         }
 
         // O(1) 整体引用交换后台新构集合，彻底消除 UI 线程 100k HashSet/Dictionary/List 拷贝阻塞（P2-14）。
-        _sortedMaster = result.SortedMaster;
+        _sortedMasterSnapshot = result.SortedMasterArray;
+        _sortedMasterSnapshotSig = input.ExpectedMasterSig;
+        if (!result.ReusedCachedMaster && _sortedMaster.Count > 0)
+            _sortedMaster.Clear();
         _sigMasterSort = input.ExpectedMasterSig;
 
-        _filteredSet = result.FilteredSet;
-        _filteredSorted = result.FilteredSorted;
+        _filteredSetMatchesAll = !result.HasAnyFilter;
+        _filteredSet = result.RawFilteredSet ?? EmptyFilteredSet;
+        _filteredSortedArray = result.FilteredSortedArray;
+        if (result.RawFilteredSortedList is not null)
+            _filteredSorted = result.RawFilteredSortedList;
+        else if (_filteredSorted.Count > 0)
+            _filteredSorted.Clear();
 
         if (!string.Equals(_sigFilter, input.ExpectedFilterSig, StringComparison.Ordinal))
         {
@@ -532,27 +653,25 @@ internal sealed partial class LibraryView
             _filterVersion++;
         }
         _stage1Version++;
+        _lastFilteredSortedStage1Version = _stage1Version;
 
         _groupMembers = result.GroupMembers;
         _groupRows = result.GroupRows;
         _groupRowSeq = Math.Min(_groupRowSeq, result.MinGroupRowSeq);
 
-        if (_groupRowsVersion != input.DataVersion) _groupSnapshots.Clear();
         _groupRowsVersion = input.DataVersion;
         if (result.NewCollapsedSnapshots is not null)
         {
-            if (_groupSnapshots.Count == 0)
-            {
-                _groupSnapshots = result.NewCollapsedSnapshots;
-            }
-            else
-            {
-                foreach (var (k, s) in result.NewCollapsedSnapshots)
-                    _groupSnapshots[k] = s;
-            }
+            _groupSnapshots = result.NewCollapsedSnapshots;
+        }
+        else
+        {
+            _groupSnapshots.Clear();
         }
 
-        if (result.NewlyDiscoveredGroups is not null)
+        TrimKnownGroupsIfNeeded(result.GroupRows);
+
+        if (result.GroupRows.Count <= MaxKnownGroups && result.NewlyDiscoveredGroups is not null)
         {
             foreach (var bundleId in result.NewlyDiscoveredGroups)
             {
@@ -574,50 +693,28 @@ internal sealed partial class LibraryView
         LastAssembleMs = result.AssembleMs;
     }
 
-    private static bool MatchesInput(LibraryRow row, BackgroundBuildInput input, string searchQuery, SearchField[] searchFields)
+    private static bool MatchesInput(
+        LibraryRow row,
+        BackgroundBuildInput input,
+        string searchQuery,
+        SearchField[] searchFields,
+        in DeviceCompatContext compatCtx)
     {
         if (input.HiddenRootIds is not null && row.ScanRootId > 0 && input.HiddenRootIds.Contains(row.ScanRootId)) return false;
         if (input.GroupRowIds is not null && !input.GroupRowIds.Contains(row.Id)) return false;
-        if (input.CompatFilter != CompatFilterMode.Off &&
-            !DeviceCompat.Pass(row, input.CompatFilter, input.DeviceProductType, input.DeviceVersion, input.DeviceHardwareModel)) return false;
-        if (!input.AdvancedFilter.Matches(row, input.DeviceProductType, input.DeviceVersion, input.DeviceHardwareModel)) return false;
+        if (!compatCtx.Bypass && !compatCtx.Pass(row)) return false;
+        if (!input.AdvancedFilter.Matches(row, input.DeviceProductType, input.DeviceVersion, input.DeviceHardwareModel, input.RelaxIphone6To4Inch, input.VaultSnapshot)) return false;
 
         if (searchQuery.Length == 0 || searchFields.Length == 0) return true;
         foreach (var field in searchFields)
         {
-            if (SearchMatch.IsMatch(FieldText(row, field), searchQuery, input.MatchMode)) return true;
+            if (MatchesField(row, field, searchQuery, input.MatchMode, input.VaultSnapshot, input.ParsedQueryDsid)) return true;
         }
         return false;
     }
 
     private static GroupSnapshot BuildGroupSnapshotStatic(List<LibraryRow> members)
-    {
-        var first = members[0];
-        var appSizes = members.Where(m => m.AppSize > 0).Select(m => m.AppSize).ToList();
-        var fileSizes = members.Where(m => m.FileSize > 0).Select(m => m.FileSize).ToList();
-        var minOsOrdered = members.Select(m => m.MinOs)
-            .Where(v => !string.IsNullOrEmpty(v))
-            .OrderBy(v => v, Comparer<string>.Create(CompareVersion))
-            .ToList();
-
-        return new GroupSnapshot
-        {
-            Members = members,
-            Name = first.Name,
-            VersionText = VersionRange(members),
-            MinOs = CommonValue(members.Select(m => m.MinOs)),
-            DeviceFamily = CommonValue(members.Select(m => m.DeviceFamilyText)),
-            OriginKind = CommonOrigin(members.Select(m => m.OriginKind)),
-            Arch = LibraryRow.FormatArch(string.Join(",", members.Select(m => m.Arch))),
-            AppSize = members.Sum(m => m.AppSize),
-            FileSize = members.Sum(m => m.FileSize),
-            ParseState = members.Any(m => m.ParseState == ParseStates.Failed) ? ParseStates.Failed : ParseStates.Ok,
-            RangeAppSizeText = appSizes.Count == 0 ? "—" : LibraryRow.FormatBytesRange(appSizes.Min(), appSizes.Max()),
-            RangeFileSizeText = fileSizes.Count == 0 ? "—" : LibraryRow.FormatBytesRange(fileSizes.Min(), fileSizes.Max()),
-            RangeMinOsText = minOsOrdered.Count == 0 ? "—" : RangeText(minOsOrdered[0], minOsOrdered[^1], text => text),
-            Count = members.Count,
-        };
-    }
+        => BuildGroupSnapshotCore(members);
 
     private static LibraryRow CreateDetachedGroupRow(long id, string bundleId, GroupSnapshot snapshot, bool collapsed)
     {
@@ -953,15 +1050,100 @@ internal sealed partial class LibraryView
         }
     }
 
-    private static void SortWithinNameBucket(List<LibraryRow> bucketList, bool descending)
+    private readonly struct NameBucketComparer(bool descending) : IComparer<LibraryRow>
     {
-        if (bucketList.Count <= 1) return;
-        bucketList.Sort((left, right) =>
+        public int Compare(LibraryRow? left, LibraryRow? right)
         {
+            if (ReferenceEquals(left, right)) return 0;
+            if (left is null) return -1;
+            if (right is null) return 1;
             var cmp = AlphabetBuckets.CompareWithinBucket(left.Name, right.Name);
             if (cmp != 0) return descending ? -cmp : cmp;
             return left.Id.CompareTo(right.Id);
-        });
+        }
+    }
+
+    private static LibraryRow[] SortRowsByNameBucketsToArray(LibraryRow[] source, bool descending, CancellationToken ct)
+    {
+        var count = source.Length;
+        var sorted = new LibraryRow[count];
+        if (count == 0) return sorted;
+        if (count == 1)
+        {
+            sorted[0] = source[0];
+            return sorted;
+        }
+
+        var bucketCount = AlphabetBuckets.BucketCount;
+        var rowBuckets = new byte[count];
+        var counts = new int[bucketCount];
+        for (var i = 0; i < count; i++)
+        {
+            var b = AlphabetBuckets.ClassifyIndex(source[i].Name);
+            rowBuckets[i] = (byte)b;
+            counts[b]++;
+        }
+
+        var buckets = new LibraryRow[bucketCount][];
+        var writePos = new int[bucketCount];
+        for (var b = 0; b < bucketCount; b++)
+            buckets[b] = counts[b] == 0 ? Array.Empty<LibraryRow>() : new LibraryRow[counts[b]];
+
+        for (var i = 0; i < count; i++)
+        {
+            var b = rowBuckets[i];
+            buckets[b][writePos[b]++] = source[i];
+        }
+
+        var comparer = new NameBucketComparer(descending);
+        if (count >= 2048)
+        {
+            Parallel.For(0, bucketCount, new ParallelOptions { CancellationToken = ct }, b =>
+            {
+                var bucket = buckets[b];
+                if (bucket.Length > 1)
+                    bucket.AsSpan().Sort(comparer);
+            });
+        }
+        else
+        {
+            for (var b = 0; b < bucketCount; b++)
+            {
+                var bucket = buckets[b];
+                if (bucket.Length > 1)
+                    bucket.AsSpan().Sort(comparer);
+            }
+        }
+
+        var cursor = 0;
+        if (descending)
+        {
+            for (var b = bucketCount - 1; b >= 0; b--)
+            {
+                var bucket = buckets[b];
+                if (bucket.Length == 0) continue;
+                bucket.CopyTo(sorted, cursor);
+                cursor += bucket.Length;
+            }
+        }
+        else
+        {
+            for (var b = 0; b < bucketCount; b++)
+            {
+                var bucket = buckets[b];
+                if (bucket.Length == 0) continue;
+                bucket.CopyTo(sorted, cursor);
+                cursor += bucket.Length;
+            }
+        }
+
+        return sorted;
+    }
+
+    private static void SortWithinNameBucket(List<LibraryRow> bucketList, bool descending)
+    {
+        if (bucketList.Count <= 1) return;
+        CollectionsMarshal.AsSpan(bucketList).Sort(new NameBucketComparer(descending));
     }
 
     private static void SortRowsByStateBuckets(List<LibraryRow> files, bool descending, CancellationToken ct)

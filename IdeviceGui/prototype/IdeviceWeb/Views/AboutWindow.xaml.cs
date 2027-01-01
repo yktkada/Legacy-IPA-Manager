@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using IdeviceShared;
@@ -9,8 +8,10 @@ namespace IdeviceWeb.Views;
 
 public partial class AboutWindow : Window
 {
+    internal static readonly TimeSpan ActivatedRefreshThrottle = AboutSyncCoordinator.DefaultThrottle;
     private readonly Action<UpdaterStateSnapshot>? _onUpdateStateChanged;
     private readonly bool _allowAutoSyncOnLoad;
+    private readonly AboutSyncCoordinator _aboutSync = new();
     private UpdaterStateSnapshot? _latestUpdateState;
     private bool _closed;
 
@@ -25,9 +26,11 @@ public partial class AboutWindow : Window
         bool allowAutoSyncOnLoad = true)
     {
         _latestUpdateState = initialUpdateState;
+        _aboutSync.SeedRevision(_latestUpdateState?.StateRevision);
         _onUpdateStateChanged = onUpdateStateChanged;
         _allowAutoSyncOnLoad = allowAutoSyncOnLoad;
 
+        AppTheme.EnsureDeferredThemeMerged(this);
         InitializeComponent();
         AboutAppIconImage.Source = AppTheme.LoadLargeAppIcon(typeof(AboutWindow).Assembly, minLargePx: 48);
         VersionText.Text = Strings.Format(
@@ -42,15 +45,22 @@ public partial class AboutWindow : Window
         Loaded += (_, _) =>
         {
             if (_allowAutoSyncOnLoad)
-                _ = RefreshUpdateStateFromDaemonAsync();
+                _ = RefreshUpdateStateFromDaemonAsync(ignoreThrottle: true);
         };
         Activated += (_, _) =>
         {
             if (_allowAutoSyncOnLoad)
-                _ = RefreshUpdateStateFromDaemonAsync();
+                _ = RefreshUpdateStateFromDaemonAsync(ignoreThrottle: false);
         };
-        Closed += (_, _) => _closed = true;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _aboutSync.Dispose();
+        };
     }
+
+    internal bool ShouldRefreshOnActivated(long nowTickMs)
+        => _aboutSync.TryConsumeThrottleWindow(nowTickMs);
 
     private UpdaterAboutUiTargets CreateUpdateTargets() => new(
         UpdateBanner,
@@ -73,19 +83,22 @@ public partial class AboutWindow : Window
         _onUpdateStateChanged?.Invoke(state);
     }
 
-    private Task RefreshUpdateStateFromDaemonAsync()
+    private Task RefreshUpdateStateFromDaemonAsync(bool ignoreThrottle)
         => UpdaterAboutUiHelper.RefreshStateAsync(
             CreateUpdateTargets(),
             CreateUpdateLabels(),
             () => !_closed,
-            UpdateSyncedState);
+            UpdateSyncedState,
+            coordinator: _aboutSync,
+            ignoreThrottle: ignoreThrottle);
 
     private async void CheckNow_Click(object sender, RoutedEventArgs e)
         => await UpdaterAboutUiHelper.CheckNowAsync(
             CreateUpdateTargets(),
             CreateUpdateLabels(),
             () => !_closed,
-            UpdateSyncedState);
+            UpdateSyncedState,
+            coordinator: _aboutSync);
 
     private async void OpenUpdaterSettings_Click(object sender, RoutedEventArgs e)
     {
@@ -108,15 +121,11 @@ public partial class AboutWindow : Window
     private void ApplyUpdateStateToUi(UpdaterStateSnapshot? state)
         => UpdaterAboutUiHelper.ApplyState(CreateUpdateTargets(), CreateUpdateLabels(), state);
 
-    private void OpenFolder_Click(object sender, RoutedEventArgs e)
+    private async void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
         try
         {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = AppContext.BaseDirectory,
-                UseShellExecute = true
-            });
+            await ShellFolderOpener.RevealAsync(AppContext.BaseDirectory);
         }
         catch
         {

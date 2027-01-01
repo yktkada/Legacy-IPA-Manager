@@ -44,7 +44,7 @@ public static class Strings
     public static string Dialog_OK => Get(nameof(Dialog_OK));
     public static string Dialog_Yes => Get(nameof(Dialog_Yes));
     public static string Settings_Title => Get(nameof(Settings_Title));
-    public static string Settings_Subtitle => Get(nameof(Settings_Subtitle));
+    public static string Settings_HeaderTitle => Get(nameof(Settings_HeaderTitle));
     public static string Settings_CurrentVersionFormat => Get(nameof(Settings_CurrentVersionFormat));
     public static string Settings_StoreManagedUpdates => Get(nameof(Settings_StoreManagedUpdates));
     public static string Settings_UpdateAvailableFormat => Get(nameof(Settings_UpdateAvailableFormat));
@@ -78,4 +78,7 @@ public static class Strings
     public static string Settings_Button_Ok => Get(nameof(Settings_Button_Ok));
     public static string Settings_Button_Apply => Get(nameof(Settings_Button_Apply));
     public static string Settings_Button_Close => Get(nameof(Settings_Button_Close));
+    public static string Settings_DaemonUnavailable => Get(nameof(Settings_DaemonUnavailable));
+    public static string Settings_BusyWaitHint => Get(nameof(Settings_BusyWaitHint));
+    public static string Settings_InvalidIntervalDaysFormat => Get(nameof(Settings_InvalidIntervalDaysFormat));
 }

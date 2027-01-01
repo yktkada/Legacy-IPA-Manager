@@ -210,7 +210,7 @@ public sealed class MultiProcessPipeTests
             Assert.Equal(MainAppPipeClient.ProtocolVersion, hello.Protocol);
             Assert.Equal(ipaRoot, hello.LibraryPath);
             Assert.True(File.Exists(dbPath) && new FileInfo(dbPath).Length > 0, "Expected non-empty library.db.");
-            Assert.Equal(2, ReadSqliteUserVersion(dbPath));
+            Assert.Equal(3, ReadSqliteUserVersion(dbPath));
             Assert.Equal("wal", ReadSqliteJournalMode(dbPath));
 
             var refresh = await WaitForPipeResultAsync(

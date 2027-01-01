@@ -38,25 +38,34 @@ internal sealed class ImportPipeServer : IAsyncDisposable
     public const string DefaultPipeName = "IdeviceGui.Import.v1";
     public const int ProtocolVersion = 1;
     public const int MaxFrameBytes = 65536;
+    public const int MaxConcurrentClients = 16;
     private static readonly TimeSpan RequestIoTimeout = TimeSpan.FromSeconds(120);
+    // P2-A1：超时错误帧必须用独立短超时写回（请求令牌此时已被 CancelAfter 取消，复用必然写不出去）
+    private static readonly TimeSpan TimeoutResponseWriteBudget = TimeSpan.FromSeconds(2);
+    // P2-A1：权限受限等临时异常不永久杀死监听循环，退避后重试
+    private static readonly TimeSpan AcceptRetryBackoff = TimeSpan.FromMilliseconds(500);
 
     private readonly IImportPipeHandler _handler;
     private readonly string _pipeName;
     private readonly Action<string>? _log;
+    private readonly TimeSpan _requestIoTimeout;
     private readonly CancellationTokenSource _cts = new();
+    private readonly SemaphoreSlim _clientSlots = new(MaxConcurrentClients, MaxConcurrentClients);
     private readonly ConcurrentDictionary<int, Task> _inFlight = new();
     private int _nextClientId;
     private Task? _acceptTask;
-    private bool _disposed;
+    private int _disposed;
 
     public ImportPipeServer(
         IImportPipeHandler handler,
         string? pipeName = null,
-        Action<string>? log = null)
+        Action<string>? log = null,
+        TimeSpan? requestIoTimeout = null)
     {
         _handler = handler ?? throw new ArgumentNullException(nameof(handler));
         _pipeName = string.IsNullOrWhiteSpace(pipeName) ? DefaultPipeName : pipeName;
         _log = log;
+        _requestIoTimeout = requestIoTimeout is { } t && t > TimeSpan.Zero ? t : RequestIoTimeout;
     }
 
     public string PipeName => _pipeName;
@@ -65,7 +74,7 @@ internal sealed class ImportPipeServer : IAsyncDisposable
 
     public void Start()
     {
-        if (_disposed || _acceptTask is not null) return;
+        if (Volatile.Read(ref _disposed) != 0 || _acceptTask is not null) return;
         _acceptTask = Task.Run(AcceptLoopAsync);
     }
 
@@ -73,9 +82,13 @@ internal sealed class ImportPipeServer : IAsyncDisposable
     {
         while (!_cts.IsCancellationRequested)
         {
+            var slotAcquired = false;
             NamedPipeServerStream? stream = null;
             try
             {
+                await _clientSlots.WaitAsync(_cts.Token).ConfigureAwait(false);
+                slotAcquired = true;
+
                 stream = CreateServerStream();
                 await stream.WaitForConnectionAsync(_cts.Token).ConfigureAwait(false);
 
@@ -85,23 +98,35 @@ internal sealed class ImportPipeServer : IAsyncDisposable
                 // 先登记 _inFlight 再放行任务移除，消除短请求提前结束导致 _inFlight 残留的竞态
                 var registered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var clientTask = Task.Run(() => HandleClientTrackedAsync(clientId, connected, registered.Task));
+                slotAcquired = false; // 槽位所有权已随 connected 移交给 HandleClientTrackedAsync
                 _inFlight[clientId] = clientTask;
                 registered.SetResult();
             }
             catch (OperationCanceledException)
             {
                 stream?.Dispose();
+                if (slotAcquired) _clientSlots.Release();
                 break;
             }
             catch (UnauthorizedAccessException ex)
             {
                 stream?.Dispose();
+                if (slotAcquired) _clientSlots.Release();
                 _log?.Invoke($"IPC 管道权限受限（同用户不同完整性级别或 ACL 拒绝）：{ex.Message}");
-                break;
+                // P2-A1：权限类临时异常退避重试，避免一次瞬时失败就永久停掉整个监听循环
+                try
+                {
+                    await Task.Delay(AcceptRetryBackoff, _cts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
             }
             catch (Exception ex)
             {
                 stream?.Dispose();
+                if (slotAcquired) _clientSlots.Release();
                 _log?.Invoke($"IPC 管道监听异常：{ex.GetType().Name}: {ex.Message}");
                 try
                 {
@@ -124,14 +149,35 @@ internal sealed class ImportPipeServer : IAsyncDisposable
         }
         finally
         {
-            _inFlight.TryRemove(clientId, out _);
-            await stream.DisposeAsync().ConfigureAwait(false);
+            // P2-A1：槽位归还必须放进可靠 finally——即使 DisposeAsync 抛异常也不泄漏信号量；
+            // 顺序上先归还槽位再从 _inFlight 移除，避免 DisposeAsync 看到空表后抢先 Dispose 信号量。
+            try
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke($"IPC 客户端管道释放异常：{ex.GetType().Name}: {ex.Message}");
+            }
+            finally
+            {
+                try
+                {
+                    _clientSlots.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // 服务整体关闭时信号量可能已释放
+                }
+
+                _inFlight.TryRemove(clientId, out _);
+            }
         }
     }
 
     private async Task HandleClientAsync(NamedPipeServerStream stream)
     {
-        if (_disposed || _cts.IsCancellationRequested) return;
+        if (Volatile.Read(ref _disposed) != 0 || _cts.IsCancellationRequested) return;
         CancellationTokenSource reqCts;
         try
         {
@@ -142,10 +188,11 @@ internal sealed class ImportPipeServer : IAsyncDisposable
             return;
         }
         using var _ = reqCts;
-        reqCts.CancelAfter(RequestIoTimeout);
+        reqCts.CancelAfter(_requestIoTimeout);
         var ct = reqCts.Token;
 
         JsonObject response;
+        var timedOut = false;
         try
         {
             var payload = await PipeFrameIO.ReadFrameAsync(stream, MaxFrameBytes, ct).ConfigureAwait(false);
@@ -160,6 +207,7 @@ internal sealed class ImportPipeServer : IAsyncDisposable
         }
         catch (OperationCanceledException) when (!_cts.IsCancellationRequested)
         {
+            timedOut = true;
             response = ErrorObject("timeout");
         }
         catch (OperationCanceledException)
@@ -174,17 +222,32 @@ internal sealed class ImportPipeServer : IAsyncDisposable
 
         try
         {
-            await PipeFrameIO.WriteJsonFrameAsync(
-                stream,
-                response,
-                MaxFrameBytes,
-                static () => ErrorObject("invalid_request"),
-                flush: true,
-                ct).ConfigureAwait(false);
+            if (timedOut)
+            {
+                // P2-A1：请求令牌已被超时取消，timeout 错误帧改用独立短超时写回，确保客户端能收到响应
+                using var timeoutWriteCts = new CancellationTokenSource(TimeoutResponseWriteBudget);
+                await PipeFrameIO.WriteJsonFrameAsync(
+                    stream,
+                    response,
+                    MaxFrameBytes,
+                    static () => ErrorObject("invalid_request"),
+                    flush: true,
+                    timeoutWriteCts.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                await PipeFrameIO.WriteJsonFrameAsync(
+                    stream,
+                    response,
+                    MaxFrameBytes,
+                    static () => ErrorObject("invalid_request"),
+                    flush: true,
+                    ct).ConfigureAwait(false);
+            }
         }
         catch
         {
-            // 客户端提前断开时忽略写回异常
+            // 客户端提前断开或独立写回超时时忽略写回异常
         }
     }
 
@@ -290,7 +353,7 @@ internal sealed class ImportPipeServer : IAsyncDisposable
     private NamedPipeServerStream CreateServerStream() => new(
         _pipeName,
         PipeDirection.InOut,
-        NamedPipeServerStream.MaxAllowedServerInstances,
+        MaxConcurrentClients,
         PipeTransmissionMode.Byte,
         PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
@@ -303,8 +366,7 @@ internal sealed class ImportPipeServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _cts.Cancel();
 
         if (_acceptTask is not null)
@@ -332,7 +394,10 @@ internal sealed class ImportPipeServer : IAsyncDisposable
             }
         }
 
-        if (_inFlight.IsEmpty)
+        if (_inFlight.IsEmpty && (_acceptTask is null || _acceptTask.IsCompleted))
+        {
+            _clientSlots.Dispose();
             _cts.Dispose();
+        }
     }
 }

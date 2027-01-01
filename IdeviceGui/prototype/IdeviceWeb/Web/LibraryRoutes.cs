@@ -25,7 +25,7 @@ internal static class LibraryRoutes
         int httpsPort,
         Action<string> log)
     {
-        app.MapGet("/library", (HttpContext ctx) =>
+        app.MapGet("/library", (HttpContext ctx) => ExecuteWithFallback(ctx, "/library 列表页", log, () =>
         {
             var q = ctx.Request.Query["q"].ToString();
             var sort = ctx.Request.Query["sort"].ToString();
@@ -36,11 +36,11 @@ internal static class LibraryRoutes
 
             var pageResult = store.QueryPage(q, sort, desc, page, DefaultPageSize);
             var itmsBaseUrl = ResolveItmsBaseUrl(ctx, settings, lanIp, httpsPort);
-            var html = BuildListHtml(store.IsAvailable, pageResult, q, sort, desc, itmsBaseUrl, settings.EnableOta);
+            var html = BuildListHtml(store.IsAvailable, pageResult, q, sort, desc, itmsBaseUrl, settings.EnableOta, settings.RequirePinForRead);
             return Results.Content(html, "text/html; charset=utf-8");
-        });
+        }));
 
-        app.MapGet("/library/{id:long}", (long id, HttpContext ctx) =>
+        app.MapGet("/library/{id:long}", (long id, HttpContext ctx) => ExecuteWithFallback(ctx, $"/library/{id} 详情页", log, () =>
         {
             var detail = store.GetDetail(id);
             if (detail is null)
@@ -49,125 +49,175 @@ internal static class LibraryRoutes
             var sidCookie = ctx.Request.Cookies[LanSecurityService.SessionCookieName];
             var authenticated = security.TryValidateSessionToken(sidCookie, out var sessionId);
             var csrf = authenticated ? security.CreateCsrfToken(sessionId) : null;
-            var loginCsrf = authenticated ? null : security.CreateLoginCsrfToken();
+            var loginCsrf = authenticated ? null : KestrelServerHost.IssueLoginCsrfToken(ctx, security);
             var itmsBaseUrl = ResolveItmsBaseUrl(ctx, settings, lanIp, httpsPort);
-            var html = BuildDetailHtml(detail, settings.EnableOta, authenticated, csrf, loginCsrf, itmsBaseUrl);
+            var html = BuildDetailHtml(detail, settings.EnableOta, settings.RequirePinForRead, authenticated, csrf, loginCsrf, itmsBaseUrl);
             return Results.Content(html, "text/html; charset=utf-8");
-        });
+        }));
 
         IResult ServeLibraryIcon(long id, HttpContext ctx)
-        {
-            if (!store.TryGetIconPath(id, out var iconPath))
-                return Results.NotFound();
+            => ExecuteWithFallback(ctx, $"/library/icon/{id}", log, () =>
+            {
+                if (!store.TryGetIconPath(id, out var iconPath))
+                    return Results.NotFound();
 
-            ctx.Response.Headers["Cache-Control"] = "public, max-age=3600";
-            return Results.File(iconPath, "image/png");
-        }
+                ctx.Response.Headers["Cache-Control"] = "public, max-age=3600";
+                return Results.File(iconPath, "image/png");
+            });
 
         app.MapMethods("/library/icon/{id:long}", ["GET", "HEAD"], ServeLibraryIcon);
         app.MapMethods("/library/icon/{id:long}.png", ["GET", "HEAD"], ServeLibraryIcon);
 
-        IResult ServeLibraryIpa(long id)
+        IResult ServeLibraryIpa(long id, HttpContext ctx)
         {
-            if (!store.TryGetDownloadFile(id, out var filePath, out var downloadName))
-                return Results.NotFound();
+            return ExecuteWithFallback(ctx, $"/library/download/{id}", log, () =>
+            {
+                if (!store.TryGetDownloadFile(id, out var filePath, out var downloadName))
+                    return Results.NotFound();
 
-            return Results.File(filePath, "application/octet-stream", downloadName, enableRangeProcessing: true);
+                return Results.File(filePath, "application/octet-stream", downloadName, enableRangeProcessing: true);
+            });
         }
 
         app.MapMethods("/library/download/{id:long}", ["GET", "HEAD"], ServeLibraryIpa);
         app.MapMethods("/library/download/{id:long}.ipa", ["GET", "HEAD"], ServeLibraryIpa);
 
         app.MapMethods("/library/manifest/{id:long}.plist", ["GET", "HEAD"], (long id, HttpContext ctx) =>
-        {
-            var detail = store.GetDetail(id);
-            if (detail is null || !store.TryGetDownloadFile(id, out _, out _))
-                return Results.NotFound();
+            ExecuteWithFallback(ctx, $"/library/manifest/{id}.plist", log, () =>
+            {
+                var detail = store.GetDetail(id);
+                if (detail is null || !store.TryGetDownloadFile(id, out _, out _))
+                    return Results.NotFound();
 
-            var baseUrl = ResolveRequestBaseUrl(ctx, lanIp);
-            var ipaUrl = $"{baseUrl}/library/download/{id}.ipa";
-            var displayImageUrl = detail.HasIcon ? $"{baseUrl}/library/icon/{id}.png" : null;
-            var plistXml = BuildManifestPlistXml(detail, ipaUrl, displayImageUrl);
-            log($"[Manifest] #{id} ipaUrl={ipaUrl} -> {ctx.Connection.RemoteIpAddress}");
-            return Results.Content(plistXml, "text/xml; charset=utf-8");
-        });
+                var baseUrl = ResolveRequestBaseUrl(ctx, lanIp);
+                var ipaUrl = $"{baseUrl}/library/download/{id}.ipa";
+                var displayImageUrl = detail.HasIcon ? $"{baseUrl}/library/icon/{id}.png" : null;
+                var plistXml = BuildManifestPlistXml(detail, ipaUrl, displayImageUrl);
+                log($"[Manifest] #{id} ipaUrl={ipaUrl} -> {ctx.Connection.RemoteIpAddress}");
+                return Results.Content(plistXml, "text/xml; charset=utf-8");
+            }));
 
         app.MapPost("/ota/request", async (HttpContext ctx) =>
         {
-            if (!settings.EnableOta)
-                return Results.NotFound();
-
-            var sidCookie = ctx.Request.Cookies[LanSecurityService.SessionCookieName];
-            if (!security.TryValidateSessionToken(sidCookie, out var sessionId))
-                return Results.Unauthorized();
-
-            var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted).ConfigureAwait(false);
-            var csrf = form["csrf"].ToString();
-            if (!security.ValidateCsrfToken(sessionId, csrf))
+            try
             {
-                log($"[Security] OTA CSRF validation failed from {ctx.Connection.RemoteIpAddress}");
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
+                if (!settings.EnableOta)
+                    return Results.NotFound();
+
+                if (!KestrelServerHost.IsSameOriginBrowserPost(ctx))
+                {
+                    log($"[安全] 已拦截跨站 /ota/request POST（来源 {ctx.Connection.RemoteIpAddress}）");
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                }
+
+                var sidCookie = ctx.Request.Cookies[LanSecurityService.SessionCookieName];
+                if (!security.TryValidateSessionToken(sidCookie, out var sessionId))
+                    return Results.Unauthorized();
+
+                var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted).ConfigureAwait(false);
+                var csrf = form["csrf"].ToString();
+                if (!security.ValidateCsrfToken(sessionId, csrf))
+                {
+                    log($"[安全] OTA CSRF 校验失败（来源 {ctx.Connection.RemoteIpAddress}）");
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                }
+
+                if (!long.TryParse(form["packageId"].ToString(), out var packageId) || packageId <= 0)
+                    return Results.BadRequest();
+
+                var detail = store.GetDetail(packageId);
+                if (detail is null || !store.TryGetDownloadFile(packageId, out _, out _))
+                    return Results.NotFound();
+
+                var clientIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                var ticket = security.CreateOtaTicket(packageId, clientIp);
+                var otaBaseUrl = ResolveHttpsBaseUrl(ctx, lanIp, httpsPort);
+                var manifestUrl = $"{otaBaseUrl}/ota/{ticket}/manifest.plist";
+                var itmsUrl = $"itms-services://?action=download-manifest&url={Uri.EscapeDataString(manifestUrl)}";
+                log($"[OTA] 已为包 #{packageId} 签发安装票据（来源 {clientIp}）");
+
+                var html = BuildOtaReadyHtml(detail, itmsUrl);
+                return Results.Content(html, "text/html; charset=utf-8");
             }
-
-            if (!long.TryParse(form["packageId"].ToString(), out var packageId) || packageId <= 0)
-                return Results.BadRequest();
-
-            var detail = store.GetDetail(packageId);
-            if (detail is null || !store.TryGetDownloadFile(packageId, out _, out _))
-                return Results.NotFound();
-
-            var clientIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            var ticket = security.CreateOtaTicket(packageId, clientIp);
-            var manifestUrl = $"https://{lanIp}:{httpsPort}/ota/{ticket}/manifest.plist";
-            var itmsUrl = $"itms-services://?action=download-manifest&url={Uri.EscapeDataString(manifestUrl)}";
-            log($"[OTA] Issued ticket for package #{packageId} to {clientIp}");
-
-            var html = BuildOtaReadyHtml(detail, itmsUrl);
-            return Results.Content(html, "text/html; charset=utf-8");
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return HandleFallbackException(ctx, "Library", "/ota/request", log, ex);
+            }
         });
 
         app.MapMethods("/ota/{ticket}/manifest.plist", ["GET", "HEAD"], (string ticket, HttpContext ctx) =>
-        {
-            if (!settings.EnableOta)
-                return Results.NotFound();
-
-            var clientIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            if (!LanSecurityService.TryParseOtaTicketPackageId(ticket, out var packageId)
-                || !security.TryValidateOtaTicket(ticket, packageId, clientIp))
+            ExecuteWithFallback(ctx, "/ota manifest.plist", log, () =>
             {
-                log($"[Security] Invalid OTA manifest ticket from {clientIp}");
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
+                if (!settings.EnableOta)
+                    return Results.NotFound();
 
-            var detail = store.GetDetail(packageId);
-            if (detail is null || !store.TryGetDownloadFile(packageId, out _, out _))
-                return Results.NotFound();
+                var clientIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                if (!LanSecurityService.TryParseOtaTicketPackageId(ticket, out var packageId)
+                    || !security.TryValidateOtaTicket(ticket, packageId, clientIp))
+                {
+                    log($"[安全] 无效的 OTA manifest 票据（来源 {clientIp}）");
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                }
 
-            var ipaUrl = $"https://{lanIp}:{httpsPort}/ota/{ticket}/app.ipa";
-            var displayImageUrl = detail.HasIcon ? $"https://{lanIp}:{httpsPort}/library/icon/{packageId}.png" : null;
-            var plistXml = BuildManifestPlistXml(detail, ipaUrl, displayImageUrl);
-            return Results.Content(plistXml, "application/xml; charset=utf-8");
-        });
+                var detail = store.GetDetail(packageId);
+                if (detail is null || !store.TryGetDownloadFile(packageId, out _, out _))
+                    return Results.NotFound();
+
+                var otaBaseUrl = ResolveHttpsBaseUrl(ctx, lanIp, httpsPort);
+                var ipaUrl = $"{otaBaseUrl}/ota/{ticket}/app.ipa";
+                var displayImageUrl = !settings.RequirePinForRead && detail.HasIcon ? $"{otaBaseUrl}/library/icon/{packageId}.png" : null;
+                var plistXml = BuildManifestPlistXml(detail, ipaUrl, displayImageUrl);
+                return Results.Content(plistXml, "application/xml; charset=utf-8");
+            }));
 
         app.MapMethods("/ota/{ticket}/app.ipa", ["GET", "HEAD"], (string ticket, HttpContext ctx) =>
-        {
-            if (!settings.EnableOta)
-                return Results.NotFound();
-
-            var clientIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            if (!LanSecurityService.TryParseOtaTicketPackageId(ticket, out var packageId)
-                || !security.TryValidateOtaTicket(ticket, packageId, clientIp))
+            ExecuteWithFallback(ctx, "/ota app.ipa", log, () =>
             {
-                log($"[Security] Invalid OTA download ticket from {clientIp}");
-                return Results.StatusCode(StatusCodes.Status403Forbidden);
-            }
+                if (!settings.EnableOta)
+                    return Results.NotFound();
 
-            if (!store.TryGetDownloadFile(packageId, out var filePath, out var downloadName))
-                return Results.NotFound();
+                var clientIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                if (!LanSecurityService.TryParseOtaTicketPackageId(ticket, out var packageId)
+                    || !security.TryValidateOtaTicket(ticket, packageId, clientIp))
+                {
+                    log($"[安全] 无效的 OTA 下载票据（来源 {clientIp}）");
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                }
 
-            return Results.File(filePath, "application/octet-stream", downloadName, enableRangeProcessing: true);
-        });
+                if (!store.TryGetDownloadFile(packageId, out var filePath, out var downloadName))
+                    return Results.NotFound();
+
+                return Results.File(filePath, "application/octet-stream", downloadName, enableRangeProcessing: true);
+            }));
     }
+
+    internal static IResult ExecuteWithFallback(HttpContext ctx, string operation, Action<string> log, Func<IResult> action)
+        => ExecuteWithFallbackCore(ctx, "Library", operation, log, action);
+
+    internal static IResult ExecuteWithFallbackCore(HttpContext ctx, string scope, string operation, Action<string> log, Func<IResult> action)
+    {
+        try
+        {
+            return action();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return HandleFallbackException(ctx, scope, operation, log, ex);
+        }
+    }
+
+    private static IResult HandleFallbackException(HttpContext ctx, string scope, string operation, Action<string> log, Exception ex)
+    {
+        log($"[{scope}] {operation} 失败，降级返回 503：{ex.GetType().Name}: {ex.Message}");
+        if (ctx.Response.HasStarted)
+            return Results.Empty;
+
+        ctx.Response.Headers.RetryAfter = "30";
+        return CreateServiceUnavailableResult();
+    }
+
+    internal static IResult CreateServiceUnavailableResult()
+        => Results.Text(Strings.Web_ServiceUnavailable, "text/plain; charset=utf-8", statusCode: StatusCodes.Status503ServiceUnavailable);
 
     internal static string BuildManifestPlistXml(LibraryItemDetail detail, string ipaUrl, string? displayImageUrl = null)
     {
@@ -227,15 +277,20 @@ internal static class LibraryRoutes
         return $"{scheme}://{host}";
     }
 
+    internal static string ResolveHttpsBaseUrl(HttpContext ctx, string lanIp, int httpsPort)
+    {
+        var hostOnly = ctx.Request.Host.HasValue && !string.IsNullOrWhiteSpace(ctx.Request.Host.Host)
+            ? ctx.Request.Host.Host
+            : lanIp;
+        if (hostOnly.Contains(':') && !hostOnly.StartsWith('['))
+            hostOnly = $"[{hostOnly}]";
+        return $"https://{hostOnly}:{httpsPort}";
+    }
+
     private static string ResolveItmsBaseUrl(HttpContext ctx, WebSettings settings, string lanIp, int httpsPort)
     {
         if (settings.EnableOta || ctx.Request.IsHttps)
-        {
-            var hostOnly = ctx.Request.Host.HasValue && !string.IsNullOrWhiteSpace(ctx.Request.Host.Host)
-                ? ctx.Request.Host.Host
-                : lanIp;
-            return $"https://{hostOnly}:{httpsPort}";
-        }
+            return ResolveHttpsBaseUrl(ctx, lanIp, httpsPort);
 
         return ResolveRequestBaseUrl(ctx, lanIp);
     }
@@ -253,7 +308,8 @@ internal static class LibraryRoutes
         string sort,
         bool desc,
         string itmsBaseUrl,
-        bool enableOta)
+        bool enableOta,
+        bool requirePinForRead)
     {
         var enc = HtmlEncoder.Default;
         var sb = new StringBuilder(4096);
@@ -314,7 +370,7 @@ internal static class LibraryRoutes
                     sb.Append($" · iOS {enc.Encode(item.MinOs)}+");
                 sb.Append("</div>");
                 sb.Append($"<div class=\"acts\"><a class=\"btn btn-sec\" href=\"/library/{item.Id}\">{enc.Encode(Strings.Web_Lib_Details)}</a> ");
-                if (enableOta)
+                if (enableOta && !requirePinForRead)
                     sb.Append($"<a class=\"btn\" href=\"{enc.Encode(BuildItmsUrl(itmsBaseUrl, item.Id))}\">{enc.Encode(Strings.Web_Lib_ItmsInstall)}</a> ");
                 sb.Append($"<a class=\"btn btn-sec\" href=\"/library/download/{item.Id}\">{enc.Encode(Strings.Web_Lib_DownloadIpa)}</a></div>");
                 sb.Append("</td></tr>");
@@ -336,7 +392,7 @@ internal static class LibraryRoutes
         return sb.ToString();
     }
 
-    private static string BuildDetailHtml(LibraryItemDetail detail, bool enableOta, bool authenticated, string? csrf, string? loginCsrf, string itmsBaseUrl)
+    private static string BuildDetailHtml(LibraryItemDetail detail, bool enableOta, bool requirePinForRead, bool authenticated, string? csrf, string? loginCsrf, string itmsBaseUrl)
     {
         var enc = HtmlEncoder.Default;
         var sb = new StringBuilder(2048);
@@ -355,7 +411,7 @@ internal static class LibraryRoutes
         AppendMetaRow(sb, Strings.Web_Lib_File, detail.FileName);
         AppendMetaRow(sb, Strings.Web_Lib_Origin, detail.OriginKind);
         sb.Append("<p>");
-        if (enableOta)
+        if (enableOta && !requirePinForRead)
             sb.Append($"<a class=\"btn\" href=\"{enc.Encode(BuildItmsUrl(itmsBaseUrl, detail.Id))}\">{enc.Encode(Strings.Web_Lib_ItmsInstall)}</a> ");
         sb.Append($"<a class=\"btn btn-sec\" href=\"/library/download/{detail.Id}\">{enc.Encode(Strings.Web_Lib_DownloadIpa)}</a></p>");
         if (enableOta)
@@ -455,13 +511,7 @@ internal static class LibraryRoutes
     }
 
     private static string FormatSize(long bytes)
-    {
-        if (bytes <= 0) return "0 B";
-        if (bytes < 1024) return $"{bytes} B";
-        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:F1} KB";
-        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):F1} MB";
-        return $"{bytes / (1024.0 * 1024.0 * 1024.0):F2} GB";
-    }
+        => bytes <= 0 ? "0 B" : IdeviceShared.ByteSizeFormatter.FormatFixed1Gb2(bytes);
 
     private sealed class Utf8StringWriter : StringWriter
     {

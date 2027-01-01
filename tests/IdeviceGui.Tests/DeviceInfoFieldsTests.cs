@@ -10,14 +10,13 @@ namespace IdeviceGui.Tests;
 public sealed class DeviceInfoFieldsTests
 {
     [Fact]
-    public void 默认配置_七项按名称型号版本容量颜色电池健康ECID排序()
+    public void 默认配置_六项按型号版本容量颜色电池健康ECID排序_名称默认隐藏()
     {
         var visible = DeviceInfoFields.OrderedVisible(DeviceInfoFields.Default);
 
         Assert.Equal(
             new[]
             {
-                DeviceInfoField.Name,
                 DeviceInfoField.Product,
                 DeviceInfoField.Version,
                 DeviceInfoField.Capacity,
@@ -26,7 +25,8 @@ public sealed class DeviceInfoFieldsTests
                 DeviceInfoField.Ecid,
             },
             visible);
-        Assert.All(DeviceInfoFields.Default, s => Assert.True(s.Visible));
+        Assert.False(DeviceInfoFields.Default.First(s => s.Field == DeviceInfoField.Name).Visible);
+        Assert.All(DeviceInfoFields.Default.Where(s => s.Field != DeviceInfoField.Name), s => Assert.True(s.Visible));
     }
 
     [Fact]
@@ -142,13 +142,64 @@ public sealed class DeviceInfoTests : IDisposable
     }
 
     [Fact]
-    public void 命名色_显示原文并标记不画色块()
+    public void 命名色_映射颜色名并画色块()
     {
         var device = MakeDevice();
         device.Color = "white";
 
-        Assert.Equal("white", device.ColorText);
-        Assert.False(device.HasColorSwatch);
+        Assert.Equal(IdeviceGui.Resources.Strings.Device_Color_White, device.ColorText);
+        Assert.True(device.HasColorSwatch);
+        Assert.NotNull(device.ColorBrush);
+    }
+
+    [Fact]
+    public void 数字色码_按机型映射颜色名与色块_未知码回退原文()
+    {
+        var iphone8 = MakeDevice();
+        iphone8.Product = "iPhone10,1";
+        iphone8.Color = "8";
+
+        Assert.Equal(IdeviceGui.Resources.Strings.Device_Color_SpaceGray, iphone8.ColorText);
+        Assert.True(iphone8.HasColorSwatch);
+        Assert.NotNull(iphone8.ColorBrush);
+
+        var iphone7 = MakeDevice();
+        iphone7.Product = "iPhone9,1";
+        iphone7.Color = "5";
+
+        Assert.Equal(IdeviceGui.Resources.Strings.Device_Color_JetBlack, iphone7.ColorText);
+        Assert.True(iphone7.HasColorSwatch);
+        Assert.NotNull(iphone7.ColorBrush);
+
+        var iphone8FrontCode = MakeDevice();
+        iphone8FrontCode.Product = "iPhone10,1";
+        iphone8FrontCode.Color = "1";
+
+        Assert.Equal("1", iphone8FrontCode.ColorText);
+        Assert.False(iphone8FrontCode.HasColorSwatch);
+        Assert.Null(iphone8FrontCode.ColorBrush);
+
+        var otherModelNumeric = MakeDevice();
+        otherModelNumeric.Product = "iPhone12,1";
+        otherModelNumeric.Color = "1";
+
+        Assert.Equal("1", otherModelNumeric.ColorText);
+        Assert.False(otherModelNumeric.HasColorSwatch);
+        Assert.Null(otherModelNumeric.ColorBrush);
+
+        var unknown = MakeDevice();
+        unknown.Product = "iPhone10,1";
+        unknown.Color = "99";
+
+        Assert.Equal("99", unknown.ColorText);
+        Assert.False(unknown.HasColorSwatch);
+        Assert.Null(unknown.ColorBrush);
+
+        Assert.True(DeviceInfo.NeedsEnclosureColorLookup("1"));
+        Assert.False(DeviceInfo.NeedsEnclosureColorLookup(""));
+        Assert.False(DeviceInfo.NeedsEnclosureColorLookup("   "));
+        Assert.False(DeviceInfo.NeedsEnclosureColorLookup("#e1e4e3"));
+        Assert.False(DeviceInfo.NeedsEnclosureColorLookup("black"));
     }
 
     [Fact]

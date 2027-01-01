@@ -3,6 +3,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows.Media.Imaging;
+using ProcessRunner = IdeviceShared.ProcessRunner;
+using ProcessRunOptions = IdeviceShared.ProcessRunOptions;
+using ProcessRunResult = IdeviceShared.ProcessRunResult;
 
 namespace IdeviceGui.Services.Imaging;
 
@@ -89,9 +92,9 @@ internal static class DeviceIconService
                     "--json", jsonPath,
                 },
                 WorkingDirectory = AppPaths.ProgramDirectory,
-                IdleTimeout = TimeSpan.FromSeconds(30),
-                TotalTimeout = TimeSpan.FromSeconds(30),
-                HardTimeout = TimeSpan.FromSeconds(35),
+                IdleTimeout = IdeviceShared.DeviceToolTimeouts.IconHelperNoOutputTimeout,
+                TotalTimeout = IdeviceShared.DeviceToolTimeouts.IconHelperTotalTimeout,
+                HardTimeout = IdeviceShared.DeviceToolTimeouts.IconHelperHardTimeout,
             }, ct).ConfigureAwait(false);
 
             if (run.Canceled) throw new OperationCanceledException(ct);

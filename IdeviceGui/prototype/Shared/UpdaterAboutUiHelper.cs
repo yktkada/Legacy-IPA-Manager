@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using IdeviceShared;
 
 #if IDEVICEINDEX
 namespace IdeviceIndex;
@@ -32,11 +33,31 @@ internal sealed record UpdaterAboutUiLabels(
 /// </summary>
 internal static class UpdaterAboutUiHelper
 {
-    public static async Task RefreshStateAsync(
+    public static Task RefreshStateAsync(
         UpdaterAboutUiTargets targets,
         UpdaterAboutUiLabels labels,
         Func<bool> isAlive,
-        Action<UpdaterStateSnapshot> onStateSynced)
+        Action<UpdaterStateSnapshot> onStateSynced,
+        AboutSyncCoordinator? coordinator = null,
+        bool ignoreThrottle = true)
+    {
+        if (!isAlive() || MsixRuntime.IsStoreMode)
+            return Task.CompletedTask;
+
+        if (coordinator is null)
+            return RefreshStateCoreAsync(targets, labels, isAlive, onStateSynced, coordinator: null);
+
+        return coordinator.RunRefreshAsync(
+            () => RefreshStateCoreAsync(targets, labels, isAlive, onStateSynced, coordinator),
+            ignoreThrottle: ignoreThrottle);
+    }
+
+    private static async Task RefreshStateCoreAsync(
+        UpdaterAboutUiTargets targets,
+        UpdaterAboutUiLabels labels,
+        Func<bool> isAlive,
+        Action<UpdaterStateSnapshot> onStateSynced,
+        AboutSyncCoordinator? coordinator)
     {
         if (!isAlive() || MsixRuntime.IsStoreMode)
             return;
@@ -45,6 +66,8 @@ internal static class UpdaterAboutUiHelper
         {
             var resp = await UpdaterClient.GetStateAsync().ConfigureAwait(true);
             if (!isAlive() || !resp.Ok || resp.State is null)
+                return;
+            if (coordinator is not null && !coordinator.TryAcceptRevision(resp.State.StateRevision))
                 return;
 
             onStateSynced(resp.State);
@@ -60,7 +83,8 @@ internal static class UpdaterAboutUiHelper
         UpdaterAboutUiTargets targets,
         UpdaterAboutUiLabels labels,
         Func<bool> isAlive,
-        Action<UpdaterStateSnapshot> onStateSynced)
+        Action<UpdaterStateSnapshot> onStateSynced,
+        AboutSyncCoordinator? coordinator = null)
     {
         if (!isAlive())
             return;
@@ -82,6 +106,9 @@ internal static class UpdaterAboutUiHelper
                     resp.Error ?? "");
                 return;
             }
+
+            if (coordinator is not null && !coordinator.TryAcceptRevision(resp.State.StateRevision))
+                return;
 
             onStateSynced(resp.State);
             ApplyState(targets, labels, resp.State);
@@ -127,7 +154,8 @@ internal static class UpdaterAboutUiHelper
     public static async Task OpenReleasePageAsync(
         UpdaterAboutUiTargets targets,
         Func<bool> isAlive,
-        UpdaterStateSnapshot? latestState)
+        UpdaterStateSnapshot? latestState,
+        string? openProgram = null)
     {
         var url = latestState?.LastResult?.ReleaseUrl;
         if (string.IsNullOrWhiteSpace(url))
@@ -135,7 +163,7 @@ internal static class UpdaterAboutUiHelper
         if (string.IsNullOrWhiteSpace(url))
             url = UpdaterConfig.DefaultUrl;
 
-        var (ok, err) = await UpdaterClient.TryOpenReleasePageAsync(url, openProgram: null).ConfigureAwait(true);
+        var (ok, err) = await UpdaterClient.TryOpenReleasePageAsync(url, openProgram: openProgram).ConfigureAwait(true);
         if (!ok && isAlive() && !string.IsNullOrWhiteSpace(err))
             targets.StatusText.Text = err;
     }

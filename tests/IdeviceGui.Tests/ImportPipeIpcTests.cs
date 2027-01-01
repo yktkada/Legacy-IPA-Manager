@@ -137,7 +137,7 @@ public sealed partial class ImportPipeIpcTests
         var outsideDir = Directory.CreateDirectory(ws.Full("outside")).FullName;
 
         using var db = AppDatabase.Open(ws.Full("data/library.db"));
-        Assert.Equal(2, db.UserVersion);
+        Assert.Equal(SchemaSql.CurrentVersion, db.UserVersion);
         ScanRootStore.Add(db, rootDir);
 
         var parsedCallbacks = new List<IReadOnlyList<PackageRow>>();
@@ -166,7 +166,7 @@ public sealed partial class ImportPipeIpcTests
         var dbRows = PackageStore.LoadAll(db);
         Assert.Single(dbRows);
         Assert.Equal(ParseStates.Ok, dbRows[0].ParseState);
-        Assert.Equal(2, db.UserVersion);
+        Assert.Equal(SchemaSql.CurrentVersion, db.UserVersion);
 
         // 2) Re-importing same file updates in place (same PackageId, no duplicate row)
         ws.RewriteIpaSameBundle("root/Demo 1.0 (com.demo.app).ipa", "com.demo.app", padBytes: 64, version: "2.0");
@@ -369,7 +369,9 @@ public sealed class ImportPipeIpcIntegrationTests
             AutoImport = true,
             AutoRefreshFallback = true,
         };
-        IndexerSettings.SaveDownloadSettings(dlSettings, settingsPath, indexProgDir);
+        var dlDraft = IndexerSettings.LoadDraft(settingsPath, indexProgDir);
+        dlDraft.Download = dlSettings;
+        dlDraft.Save(settingsPath, indexProgDir);
 
         using var db = AppDatabase.Open(ws.Full("main-data/library.db"));
         ScanRootStore.Add(db, scanRootDir);
@@ -438,7 +440,7 @@ public sealed class ImportPipeIpcIntegrationTests
         Assert.Equal("3.2.1", imported.Version);
         Assert.Equal("E2E Sample", imported.DisplayName);
         Assert.Single(parsedRows);
-        Assert.Equal(2, db.UserVersion);
+        Assert.Equal(SchemaSql.CurrentVersion, db.UserVersion);
 
         await engine.DisposeAsync();
         var leftover = Process.GetProcessesByName("aria2c");

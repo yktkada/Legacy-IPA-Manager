@@ -5,5 +5,15 @@ obj/
 *.suo
 artifacts/
 *.log
-dist/
+/dist/
+/probe/dist/
 TestResults/
+/data/
+/logs/
+/cydownload/
+/backups/
+appleid.vault
+*.db
+*.db-wal
+*.db-shm
+sshdeb.tar

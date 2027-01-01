@@ -36,10 +36,12 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
     private bool _isDrainingSettings;
     private Task _persistTask = Task.CompletedTask;
     private CancellationTokenSource? _restartDebounceCts;
+    private int _isShuttingDown;
     private bool _restartPending;
 
     private WebSettings _settings;
     private LanInterfaceInfo? _selectedInterface;
+    private bool _suppressInterfacePersist;
     private string _httpPortText;
     private string _httpsPortText;
     private bool _isRunning;
@@ -98,9 +100,12 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
         {
             if (Equals(_selectedInterface, value)) return;
             _selectedInterface = value;
-            _settings = _settings with { PreferredInterfaceIp = value?.IpAddress };
             OnPropertyChanged();
             UpdateNavigationUrl();
+            if (_suppressInterfacePersist)
+                return;
+
+            _settings = _settings with { PreferredInterfaceIp = value?.IpAddress };
             PersistSettingsSafe();
         }
     }
@@ -133,8 +138,13 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
         set
         {
             if (_settings.EnableLibrary == value) return;
-            _settings = _settings with { EnableLibrary = value };
+            var otaCleared = !value && _settings.EnableOta;
+            _settings = otaCleared
+                ? _settings with { EnableLibrary = false, EnableOta = false }
+                : _settings with { EnableLibrary = value };
             OnPropertyChanged();
+            if (otaCleared)
+                OnPropertyChanged(nameof(EnableOta));
             PersistSettingsSafe();
             ScheduleRestartIfRunning();
         }
@@ -202,6 +212,7 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(StatusText));
             OnPropertyChanged(nameof(ToggleButtonText));
+            UpdateNavigationUrl();
         }
     }
 
@@ -283,16 +294,27 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
     public void RefreshInterfaces()
     {
         var previousIp = SelectedInterface?.IpAddress ?? _settings.PreferredInterfaceIp;
-        Interfaces.Clear();
+        // R2 P2-1：WPF ComboBox TwoWay 绑定会在 Reset 时把 SelectedInterface 回写 null；
+        // 清理、填充与自动选回必须整体处于抑制窗口内，避免 PreferredInterfaceIp 被清空落盘。
+        _suppressInterfacePersist = true;
+        try
+        {
+            Interfaces.Clear();
 
-        foreach (var item in LanNetworkDetector.GetAvailableLanInterfaces())
-            Interfaces.Add(item);
+            foreach (var item in LanNetworkDetector.GetAvailableLanInterfaces())
+                Interfaces.Add(item);
 
-        if (Interfaces.Count == 0)
-            Interfaces.Add(new LanInterfaceInfo("Loopback", IPAddress.Loopback.ToString(), false));
+            if (Interfaces.Count == 0)
+                Interfaces.Add(new LanInterfaceInfo("Loopback", IPAddress.Loopback.ToString(), false));
 
-        SelectedInterface = Interfaces.FirstOrDefault(i => string.Equals(i.IpAddress, previousIp, StringComparison.Ordinal))
-                            ?? Interfaces[0];
+            // 自动刷新/回退选择网卡只更新界面选中项，不覆盖用户持久化的首选网卡。
+            SelectedInterface = Interfaces.FirstOrDefault(i => string.Equals(i.IpAddress, previousIp, StringComparison.Ordinal))
+                                ?? Interfaces[0];
+        }
+        finally
+        {
+            _suppressInterfacePersist = false;
+        }
 
         if (IsRunning
             && !string.Equals(_server.ActiveLanIp, IPAddress.Loopback.ToString(), StringComparison.Ordinal)
@@ -334,23 +356,36 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
         }
     }
 
-    private async Task<bool> StartServerCoreAsync()
+    private bool TryParsePorts(out int httpPort, out int httpsPort)
     {
-        if (!int.TryParse(HttpPortText.Trim(), out var httpPort)
-            || !int.TryParse(HttpsPortText.Trim(), out var httpsPort)
+        if (!int.TryParse(HttpPortText.Trim(), out httpPort)
+            || !int.TryParse(HttpsPortText.Trim(), out httpsPort)
             || !PortConflictResolver.IsValidPort(httpPort)
             || !PortConflictResolver.IsValidPort(httpsPort)
             || httpPort == httpsPort)
+        {
+            httpPort = 0;
+            httpsPort = 0;
+            return false;
+        }
+        return true;
+    }
+
+    private async Task<bool> StartServerCoreAsync()
+    {
+        if (!TryParsePorts(out var httpPort, out var httpsPort))
         {
             FeedbackMessage = Strings.Main_PortInvalid;
             AppendLog($"[Web] {FeedbackMessage}");
             return false;
         }
 
+        var effectiveOta = _settings.EnableLibrary && _settings.EnableOta;
         var targetSettings = _settings with
         {
             HttpPort = httpPort,
             HttpsPort = httpsPort,
+            EnableOta = effectiveOta,
             PreferredInterfaceIp = SelectedInterface?.IpAddress
         };
 
@@ -389,12 +424,31 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
 
     private void ScheduleRestartIfRunning()
     {
+        if (Volatile.Read(ref _isShuttingDown) != 0) return;
+        if (IsBusy)
+        {
+            _restartPending = true;
+            return;
+        }
         if (!IsRunning) return;
-        _restartDebounceCts?.Cancel();
-        _restartDebounceCts?.Dispose();
         var cts = new CancellationTokenSource();
-        _restartDebounceCts = cts;
+        var prev = Interlocked.Exchange(ref _restartDebounceCts, cts);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch { /* best-effort cancel */ }
+            prev.Dispose();
+        }
         _ = DebouncedRestartAsync(cts.Token);
+    }
+
+    private void CancelAndDisposeRestartDebounce()
+    {
+        var prev = Interlocked.Exchange(ref _restartDebounceCts, null);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch { /* best-effort cancel */ }
+            prev.Dispose();
+        }
     }
 
     private async Task DebouncedRestartAsync(CancellationToken ct)
@@ -412,17 +466,24 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
 
     private async Task RestartIfRunningAsync()
     {
-        if (!IsRunning) return;
+        if (!IsRunning || Volatile.Read(ref _isShuttingDown) != 0) return;
         if (IsBusy)
         {
             _restartPending = true;
             return;
         }
 
+        if (!TryParsePorts(out _, out _))
+        {
+            FeedbackMessage = Strings.Main_PortInvalid;
+            AppendLog($"[Web] {FeedbackMessage}");
+            return;
+        }
+
         IsBusy = true;
         try
         {
-            if (!IsRunning) return;
+            if (!IsRunning || Volatile.Read(ref _isShuttingDown) != 0) return;
             await _server.StopAsync().ConfigureAwait(true);
             IsRunning = false;
             await StartServerCoreAsync().ConfigureAwait(true);
@@ -453,7 +514,7 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
             return;
         }
 
-        int? httpsPort = _settings.EnableOta ? _server.ActiveHttpsPort : null;
+        int? httpsPort = (_settings.EnableLibrary && _settings.EnableOta) ? _server.ActiveHttpsPort : null;
         var check = await FirewallHelper.CheckInboundRuleAsync(
             Environment.ProcessPath,
             _server.ActiveHttpPort,
@@ -515,7 +576,7 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
         try
         {
             var httpPort = IsRunning ? _server.ActiveHttpPort : _settings.HttpPort;
-            int? httpsPort = _settings.EnableOta
+            int? httpsPort = (_settings.EnableLibrary && _settings.EnableOta)
                 ? (IsRunning ? _server.ActiveHttpsPort : _settings.HttpsPort)
                 : null;
 
@@ -573,15 +634,22 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
 
     public void OpenNavigationUrl()
     {
-        if (string.IsNullOrWhiteSpace(NavigationUrl)) return;
-        try
+        var url = NavigationUrl;
+        if (string.IsNullOrWhiteSpace(url)) return;
+        var dispatcher = Application.Current?.Dispatcher;
+        _ = Task.Run(() =>
         {
-            Process.Start(new ProcessStartInfo(NavigationUrl) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            FeedbackMessage = ex.Message;
-        }
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                var msg = ex.Message;
+                if (dispatcher is not null && !dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
+                    _ = dispatcher.BeginInvoke(() => FeedbackMessage = msg);
+            }
+        });
     }
 
     public void AppendLog(string message)
@@ -594,6 +662,8 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
 
     public async Task FlushPendingLogsAsync()
     {
+        Volatile.Write(ref _isShuttingDown, 1);
+        CancelAndDisposeRestartDebounce();
         NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
         _logChannel.Writer.TryComplete();
         try
@@ -635,13 +705,28 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
             }
 
             var dispatcher = Application.Current?.Dispatcher;
-            if (dispatcher is null)
+            if (dispatcher is null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished || Volatile.Read(ref _isShuttingDown) != 0)
                 continue;
 
             if (dispatcher.CheckAccess())
+            {
                 AddLogBatch(snapshot);
+            }
             else
-                _ = dispatcher.BeginInvoke(() => AddLogBatch(snapshot));
+            {
+                try
+                {
+                    _ = dispatcher.BeginInvoke(() =>
+                    {
+                        if (Volatile.Read(ref _isShuttingDown) == 0)
+                            AddLogBatch(snapshot);
+                    });
+                }
+                catch
+                {
+                    // best-effort: dispatcher shutting down during log flush
+                }
+            }
 
             if (!_logChannel.Reader.Completion.IsCompleted)
                 await Task.Delay(200).ConfigureAwait(false);
@@ -658,7 +743,9 @@ internal sealed class WebStatusViewModel : INotifyPropertyChanged
 
     private void UpdateNavigationUrl()
     {
-        var ip = SelectedInterface?.IpAddress ?? IPAddress.Loopback.ToString();
+        var ip = IsRunning && !string.IsNullOrWhiteSpace(_server.ActiveLanIp)
+            ? _server.ActiveLanIp
+            : SelectedInterface?.IpAddress ?? IPAddress.Loopback.ToString();
         var port = IsRunning ? _server.ActiveHttpPort : _settings.HttpPort;
         NavigationUrl = $"http://{ip}:{port}/";
     }

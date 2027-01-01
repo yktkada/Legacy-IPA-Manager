@@ -522,13 +522,17 @@ public sealed class IdeviceIndexDownloadTests
         Assert.Equal(Path.GetFullPath(altDir1), IndexerSettings.LoadDownloadSettings(settingsPath, ws.Root).Dir);
 
         var cur = IndexerSettings.LoadDownloadSettings(settingsPath, ws.Root);
-        IndexerSettings.SaveDownloadSettings(cur with { RememberLastDir = false }, settingsPath, ws.Root);
+        var draft1 = IndexerSettings.LoadDraft(settingsPath, ws.Root);
+        draft1.Download = cur with { RememberLastDir = false };
+        draft1.Save(settingsPath, ws.Root);
         Assert.False(IndexerSettings.RecordLastDownloadDir(altDir2, settingsPath, ws.Root));
         Assert.Equal(Path.GetFullPath(altDir1), IndexerSettings.LoadDownloadSettings(settingsPath, ws.Root).Dir);
 
         // Verify ChangeGlobalOptionAsync succeeds against real aria2c.exe
         var verified = VerifyToolkitAria2();
-        IndexerSettings.SaveDownloadSettings(cur with { Dir = defaultLib, RememberLastDir = true }, settingsPath, ws.Root);
+        var draft2 = IndexerSettings.LoadDraft(settingsPath, ws.Root);
+        draft2.Download = cur with { Dir = defaultLib, RememberLastDir = true };
+        draft2.Save(settingsPath, ws.Root);
         await using var daemon = await Aria2Daemon.StartAsync(
             verified,
             IndexerSettings.LoadDownloadSettings(settingsPath, ws.Root),
@@ -564,7 +568,8 @@ public sealed class IdeviceIndexDownloadTests
         var settingsPath = Path.Combine(ws.Root, "data", "indexer.json");
         var dlDir = Path.Combine(ws.Root, "library");
         Directory.CreateDirectory(dlDir);
-        IndexerSettings.SaveDownloadSettings(new DownloadSettings
+        var dlDraft = IndexerSettings.LoadDraft(settingsPath, ws.Root);
+        dlDraft.Download = new DownloadSettings
         {
             Dir = dlDir,
             Connections = 1,
@@ -577,7 +582,8 @@ public sealed class IdeviceIndexDownloadTests
             KeepPartFiles = false,
             SpaceMarginMB = 1,
             MaxFileSizeMB = 1,
-        }, settingsPath, ws.Root);
+        };
+        dlDraft.Save(settingsPath, ws.Root);
 
         var testCt = TestContext.Current.CancellationToken;
         await using var server = new LocalHttpServer(async ctx =>
@@ -639,7 +645,8 @@ public sealed class IdeviceIndexDownloadTests
         var settingsPath = Path.Combine(ws.Root, "data", "indexer.json");
         var dlDir = Path.Combine(ws.Root, "library");
         Directory.CreateDirectory(dlDir);
-        IndexerSettings.SaveDownloadSettings(new DownloadSettings
+        var dlDraft = IndexerSettings.LoadDraft(settingsPath, ws.Root);
+        dlDraft.Download = new DownloadSettings
         {
             Dir = dlDir,
             Connections = 1,
@@ -651,7 +658,8 @@ public sealed class IdeviceIndexDownloadTests
             ProxyMode = DownloadSettings.ProxyNone,
             KeepPartFiles = true,
             SpaceMarginMB = 1,
-        }, settingsPath, ws.Root);
+        };
+        dlDraft.Save(settingsPath, ws.Root);
 
         var testCt = TestContext.Current.CancellationToken;
         using var stallRelease = CancellationTokenSource.CreateLinkedTokenSource(testCt);
@@ -708,14 +716,73 @@ public sealed class IdeviceIndexDownloadTests
         Assert.Equal(DownloadJobStatus.Succeeded, final.Status);
         Assert.True(hits >= 2, $"Expected stall reconnect hit >= 2, got {hits}");
 
-        // Part B: Verify "waiting" status resets stall clock in MonitorDownloadGidAsync via local mock JSON-RPC
+        // Part B: Verify P3-05 waiting contract in MonitorDownloadGidAsync via local mock JSON-RPC:
+        // (1) Non-suspended prolonged "waiting" (> stallLimitMs) times out as Stalled and calls forceRemove.
+        var forceRemoveCalls = 0;
+        await using var mockStallServer = new LocalHttpServer(ctx =>
+        {
+            using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+            var body = reader.ReadToEnd();
+            if (body.Contains("aria2.forceRemove", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref forceRemoveCalls);
+                var rmResp = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = "1", result = "g-wait-stall" });
+                var rmBytes = Encoding.UTF8.GetBytes(rmResp);
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "application/json";
+                ctx.Response.ContentLength64 = rmBytes.Length;
+                ctx.Response.OutputStream.Write(rmBytes, 0, rmBytes.Length);
+                ctx.Response.Close();
+                return;
+            }
+
+            var resp = JsonSerializer.Serialize(new
+            {
+                jsonrpc = "2.0",
+                id = "1",
+                result = new
+                {
+                    gid = "g-wait-stall",
+                    status = "waiting",
+                    totalLength = "1024",
+                    completedLength = "0",
+                    downloadSpeed = "0",
+                    connections = "0",
+                },
+            });
+            var bytes = Encoding.UTF8.GetBytes(resp);
+            ctx.Response.StatusCode = 200;
+            ctx.Response.ContentType = "application/json";
+            ctx.Response.ContentLength64 = bytes.Length;
+            ctx.Response.OutputStream.Write(bytes, 0, bytes.Length);
+            ctx.Response.Close();
+        });
+
+        using var stallRpc = new Aria2RpcClient(mockStallServer.Port, "secret");
+        engine.StallTimeoutOverride = TimeSpan.FromMilliseconds(350);
+        var waitStallActive = new DownloadEngine.ActiveJob("wait-stall", "com.wait", "Wait", "1.0", "", 1, CancellationToken.None);
+        var stallOutcome = await engine.MonitorDownloadGidAsync(
+            stallRpc,
+            waitStallActive,
+            "g-wait-stall",
+            dlDir,
+            dlSettingsForMock(),
+            null,
+            testCt);
+        Assert.Equal(DownloadEngine.AttemptOutcomeKind.Stalled, stallOutcome.Kind);
+        Assert.True(Volatile.Read(ref forceRemoveCalls) >= 1);
+
+        // (2) Brief "waiting" (poll-counter state machine: 2 waiting polls -> active -> complete) completes cleanly.
+        var waitPolls = 0;
         var activePolls = 0;
-        var waitingStart = Environment.TickCount64;
         await using var mockRpcServer = new LocalHttpServer(ctx =>
         {
-            var elapsed = Environment.TickCount64 - waitingStart;
+            using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
+            _ = reader.ReadToEnd();
+
             string status;
-            if (elapsed < 700)
+            var poll = Interlocked.Increment(ref waitPolls);
+            if (poll <= 2)
             {
                 status = "waiting";
             }
@@ -759,6 +826,7 @@ public sealed class IdeviceIndexDownloadTests
             null,
             testCt);
         Assert.Equal(DownloadEngine.AttemptOutcomeKind.Completed, outcome.Kind);
+        Assert.True(Volatile.Read(ref waitPolls) >= 4);
         Assert.True(Volatile.Read(ref activePolls) >= 2);
 
         await engine.DisposeAsync();
@@ -779,7 +847,8 @@ public sealed class IdeviceIndexDownloadTests
         var settingsPath = Path.Combine(ws.Root, "data", "indexer.json");
         var dlDir = Path.Combine(ws.Root, "library");
         Directory.CreateDirectory(dlDir);
-        IndexerSettings.SaveDownloadSettings(new DownloadSettings
+        var dlDraft = IndexerSettings.LoadDraft(settingsPath, ws.Root);
+        dlDraft.Download = new DownloadSettings
         {
             Dir = dlDir,
             Connections = 1,
@@ -791,7 +860,8 @@ public sealed class IdeviceIndexDownloadTests
             ProxyMode = DownloadSettings.ProxyNone,
             KeepPartFiles = false,
             SpaceMarginMB = 1,
-        }, settingsPath, ws.Root);
+        };
+        dlDraft.Save(settingsPath, ws.Root);
 
         using var slowRelease = new CancellationTokenSource();
         var hostAConnections = 0;
@@ -1103,7 +1173,8 @@ public sealed class IdeviceIndexDownloadTests
         var settingsPath = Path.Combine(rootDir, "data", "indexer.json");
         var dlDir = Path.Combine(rootDir, "library");
         Directory.CreateDirectory(dlDir);
-        IndexerSettings.SaveDownloadSettings(new DownloadSettings
+        var dlDraft = IndexerSettings.LoadDraft(settingsPath, rootDir);
+        dlDraft.Download = new DownloadSettings
         {
             Dir = dlDir,
             Connections = 2,
@@ -1116,7 +1187,8 @@ public sealed class IdeviceIndexDownloadTests
             SessionDirMode = DownloadSettings.SessionProgram,
             KeepPartFiles = keepPartFiles,
             SpaceMarginMB = 1,
-        }, settingsPath, rootDir);
+        };
+        dlDraft.Save(settingsPath, rootDir);
         return settingsPath;
     }
 

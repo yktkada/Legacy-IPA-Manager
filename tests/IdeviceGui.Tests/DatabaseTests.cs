@@ -15,7 +15,7 @@ public sealed class DatabaseTests
         using var ws = new TestWorkspace("db");
         using var db = AppDatabase.Open(ws.Full("library.db"));
 
-        Assert.Equal(2, db.UserVersion);
+        Assert.Equal(SchemaSql.CurrentVersion, db.UserVersion);
         Assert.Equal("wal", db.JournalMode);
         Assert.Equal(15000, db.BusyTimeout);   // 2026-10-30 用户拍板 5 s → 15 s
         Assert.True(File.Exists(ws.Full("library.db")));
@@ -65,7 +65,7 @@ public sealed class DatabaseTests
         }
 
         using var reopened = AppDatabase.Open(ws.Full("library.db"));
-        Assert.Equal(2, reopened.UserVersion);
+        Assert.Equal(SchemaSql.CurrentVersion, reopened.UserVersion);
         Assert.Equal("false", SettingsStore.GetString(reopened, "Log.ToFile"));
     }
 
@@ -257,8 +257,8 @@ public sealed class DatabaseTests
     public async Task Write_跨线程锁被占满超时_抛Timeout而不是无限等()
     {
         var db = OpenTempDatabase();
-        var original = AppDatabase.WriteWaitMs;
-        AppDatabase.WriteWaitMs = 200;
+        var original = db.WriteWaitMsOverrideForTests;
+        db.WriteWaitMsOverrideForTests = 200;
         try
         {
             using var held = new ManualResetEventSlim(false);
@@ -278,7 +278,7 @@ public sealed class DatabaseTests
         }
         finally
         {
-            AppDatabase.WriteWaitMs = original;
+            db.WriteWaitMsOverrideForTests = original;
         }
     }
 

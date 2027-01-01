@@ -42,6 +42,12 @@ internal sealed class SettingsDraft
     public bool IconMatchDisplayScale { get; set; } = true;
     public bool IconDownscaleCache { get; set; } = true;
     public bool IconLoadWhileDragging { get; set; } = true;
+    public const string HighPerformanceScrollingKey = "Ui.HighPerformanceScrolling";
+    public bool HighPerformanceScrolling { get; set; } = true;
+    public const string ScrollPreviewThresholdKey = "Grid.ScrollPreviewRowsPer100Ms";
+    public int ScrollPreviewThresholdRows { get; set; } = IdeviceShared.DeferredScrollPreviewController.DefaultSpeedThresholdRowsPer100Ms;
+    public const string ScrollPreviewIntervalKey = "Grid.ScrollPreviewIntervalMs";
+    public int ScrollPreviewIntervalMs { get; set; } = IdeviceShared.DeferredScrollPreviewController.DefaultPreviewIntervalMs;
     public int IconBucketRound { get; set; } = 16;
 
     // ── 日志（2026-12-13 拍板：默认开 + 7 天轮转）──
@@ -49,6 +55,8 @@ internal sealed class SettingsDraft
     public bool LogDetailMode { get; set; }
 
     // ── 布局（三栏比例由窗口上的按钮即时复位，不进草稿）──
+    public const string ShowHorizontalScrollBarKey = "Grid.ShowHorizontalScrollBar";
+    public bool ShowHorizontalScrollBar { get; set; } = true;
     public bool LogHidden { get; set; } = true;
     public double LogOverlayWidth { get; set; } = 420;
     public string UiLanguage { get; set; } = Services.UiLanguage.SystemSetting;
@@ -60,6 +68,8 @@ internal sealed class SettingsDraft
     public int PollSeconds { get; set; } = 2;
     public bool AutoResume { get; set; } = true;
     public int ReconnectStableSeconds { get; set; } = 3;
+    public const string RelaxIphone6To4InchKey = "Device.RelaxIphone6To4Inch";
+    public bool RelaxIphone6To4Inch { get; set; }
     public int AutoRetryAttempts { get; set; } = 2;
     public IReadOnlyList<DeviceInfoFieldSetting> DeviceFields { get; set; } = DeviceInfoFields.Default;
 
@@ -68,7 +78,21 @@ internal sealed class SettingsDraft
 
     // ── 安全（docs/12 §3.4.2） ──
     public const string AllowOutsideProgramDirWriteKey = "Security.AllowOutsideProgramDirWrite";
+    public const string BackupFlushToDiskKey = "Security.BackupFlushToDisk";
+    public const string IpaExtractModeKey = "Security.IpaExtractMode";
+    public const string SimpleCryptDisplayKey = "Security.SimpleCryptDisplay";
+    public const string SimpleArchDisplayKey = "Library.SimpleArchDisplay";
+    public const string SuppressLowIntegrityWarningKey = "Ui.SuppressLowIntegrityWarning";
     public bool AllowOutsideProgramDirWrite { get; set; }
+    public bool BackupFlushToDisk { get; set; } = true;
+    public string IpaExtractMode { get; set; } = "afc";
+    public bool SimpleCryptDisplay { get; set; }
+    public bool SimpleArchDisplay { get; set; }
+    /// <summary>用户自填的 Apple ID / 邮箱（每行一个；仅存于 DPAPI 加密库 appleid.vault，不写 library.db）。</summary>
+    public string MyAppleIdsText { get; set; } = "";
+    /// <summary>用户手动添加的 FairPlay DSID 列表（仅存于 DPAPI 加密库 appleid.vault，不写 library.db）。</summary>
+    public List<uint> MyDsids { get; set; } = new();
+    public bool SuppressLowIntegrityWarning { get; set; }
 
     /// <summary>深拷贝（"取消/回滚"用）。</summary>
     public SettingsDraft Clone() => new()
@@ -92,9 +116,13 @@ internal sealed class SettingsDraft
         IconMatchDisplayScale = IconMatchDisplayScale,
         IconDownscaleCache = IconDownscaleCache,
         IconLoadWhileDragging = IconLoadWhileDragging,
+        HighPerformanceScrolling = HighPerformanceScrolling,
+        ScrollPreviewThresholdRows = ScrollPreviewThresholdRows,
+        ScrollPreviewIntervalMs = ScrollPreviewIntervalMs,
         IconBucketRound = IconBucketRound,
         LogToFile = LogToFile,
         LogDetailMode = LogDetailMode,
+        ShowHorizontalScrollBar = ShowHorizontalScrollBar,
         LogHidden = LogHidden,
         LogOverlayWidth = LogOverlayWidth,
         UiLanguage = UiLanguage,
@@ -103,9 +131,17 @@ internal sealed class SettingsDraft
         AutoResume = AutoResume,
         ReconnectStableSeconds = ReconnectStableSeconds,
         AutoRetryAttempts = AutoRetryAttempts,
+        RelaxIphone6To4Inch = RelaxIphone6To4Inch,
         DeviceFields = DeviceFields.ToList(),
         QueueColumns = QueueColumns.ToList(),
         AllowOutsideProgramDirWrite = AllowOutsideProgramDirWrite,
+        BackupFlushToDisk = BackupFlushToDisk,
+        IpaExtractMode = IpaExtractMode,
+        SimpleCryptDisplay = SimpleCryptDisplay,
+        SimpleArchDisplay = SimpleArchDisplay,
+        MyAppleIdsText = MyAppleIdsText,
+        MyDsids = MyDsids.ToList(),
+        SuppressLowIntegrityWarning = SuppressLowIntegrityWarning,
     };
 
     internal static SearchScope CloneScope(SearchScope source)
@@ -128,6 +164,7 @@ internal sealed class SettingsDraft
                 SearchDebounceRows = LibraryPrefs.DefaultSearchDebounceRows;
                 SearchDebounceMs = LibraryPrefs.DefaultSearchDebounceMs;
                 DeviceFamilyRetinaText = true;
+                SimpleArchDisplay = false;
                 BundleDisplayMode = LibraryBundleDisplayMode.Adjacent;
                 ShowMissingFiles = true;
                 HiddenLibraryRoots.Clear();
@@ -144,6 +181,9 @@ internal sealed class SettingsDraft
                 IconMatchDisplayScale = true;
                 IconDownscaleCache = true;
                 IconLoadWhileDragging = true;
+                HighPerformanceScrolling = true;
+                ScrollPreviewThresholdRows = IdeviceShared.DeferredScrollPreviewController.DefaultSpeedThresholdRowsPer100Ms;
+                ScrollPreviewIntervalMs = IdeviceShared.DeferredScrollPreviewController.DefaultPreviewIntervalMs;
                 IconBucketRound = 16;
                 break;
             case SettingsGroup.Log:
@@ -151,6 +191,7 @@ internal sealed class SettingsDraft
                 LogDetailMode = false;
                 break;
             case SettingsGroup.Layout:
+                ShowHorizontalScrollBar = true;
                 LogHidden = true;
                 LogOverlayWidth = 420;
                 UiLanguage = Services.UiLanguage.SystemSetting;
@@ -160,6 +201,7 @@ internal sealed class SettingsDraft
                 AutoResume = true;
                 ReconnectStableSeconds = 3;
                 AutoRetryAttempts = 2;
+                RelaxIphone6To4Inch = false;
                 DeviceFields = DeviceInfoFields.Default;
                 break;
             case SettingsGroup.Queue:
@@ -167,6 +209,11 @@ internal sealed class SettingsDraft
                 break;
             case SettingsGroup.Security:
                 AllowOutsideProgramDirWrite = false;
+                BackupFlushToDisk = true;
+                SimpleCryptDisplay = false;
+                MyAppleIdsText = "";
+                MyDsids.Clear();
+                SuppressLowIntegrityWarning = false;
                 break;
             case SettingsGroup.Appearance:
                 Theme = IdeviceGui.Views.ThemeConfig.Default;

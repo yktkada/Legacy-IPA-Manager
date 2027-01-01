@@ -16,8 +16,8 @@ public partial class SettingsWindow : Window
     private readonly CyDownloadMainViewModel _vm;
     private readonly Action<UpdaterStateSnapshot>? _onUpdateStateChanged;
     private readonly IReadOnlyList<TargetProfile> _presets = BuiltInTargets.All();
-    private string _savedFluentColorMode = ThemeConfig.ColorSystem;
     private UpdaterStateSnapshot? _latestUpdateState;
+    private readonly AboutSyncCoordinator _aboutSync = new();
     private bool _loading;
     private bool _closed;
     private bool _dirty;
@@ -33,8 +33,10 @@ public partial class SettingsWindow : Window
     {
         _vm = vm;
         _latestUpdateState = initialUpdateState;
+        _aboutSync.SeedRevision(_latestUpdateState?.StateRevision);
         _onUpdateStateChanged = onUpdateStateChanged;
         AppTheme.EnsureForWindow(this);
+        AppTheme.EnsureDeferredThemeMerged(this);
         InitializeComponent();
 
         AboutIconImage.Source = AppTheme.LoadLargeAppIcon(typeof(SettingsWindow).Assembly);
@@ -51,8 +53,8 @@ public partial class SettingsWindow : Window
         AboutUpdateActionsPanel.Visibility = isStore ? Visibility.Collapsed : Visibility.Visible;
         AboutStoreUpdatesText.Visibility = isStore ? Visibility.Visible : Visibility.Collapsed;
         ApplyUpdateStateToUi(_latestUpdateState);
-        Loaded += (_, _) => _ = RefreshUpdateStateFromDaemonAsync();
-        Activated += (_, _) => _ = RefreshUpdateStateFromDaemonAsync();
+        Loaded += (_, _) => _ = RefreshUpdateStateFromDaemonAsync(ignoreThrottle: true);
+        Activated += (_, _) => _ = RefreshUpdateStateFromDaemonAsync(ignoreThrottle: false);
         UpdateFooterState();
     }
 
@@ -80,6 +82,7 @@ public partial class SettingsWindow : Window
                 TargetPresetCombo.SelectedIndex = _presets.Count;
             }
 
+            AutoTargetCheck.IsChecked = s.AutoTargetEnabled;
             ProductTypeBox.Text = s.Target.ProductType;
             IosVersionBox.Text = s.Target.IosVersion;
             BuildVersionBox.Text = s.Target.BuildVersion ?? "";
@@ -96,15 +99,18 @@ public partial class SettingsWindow : Window
             MaxPerRepoBox.Text = s.MaxPerRepoConcurrency.ToString(CultureInfo.InvariantCulture);
 
             MergeSameGroupsCheck.IsChecked = s.MergeSameGroups;
+            ShowLowIntegrityWarningCheck.IsChecked = !s.SuppressLowIntegrityWarning;
+            SelectComboTag(BrowseDoubleClickCombo, s.BrowseDoubleClickAction);
+            DevicePushUiCacheCheck.IsChecked = s.DevicePushRunUiCache;
+            DevicePushAutoRestartCheck.IsChecked = s.DevicePushAutoRestart;
             ArchiveDirBox.Text = AppPaths.ArchiveDirectory;
             LogsDirBox.Text = AppPaths.LogsDirectory;
 
-            _savedFluentColorMode = ThemeConfig.NormalizeColorMode(s.ColorMode);
-            SelectComboTag(ThemeStyleCombo, ThemeConfig.NormalizeStyle(s.ThemeStyle));
+            SelectComboTag(ColorModeCombo, ThemeConfig.NormalizeColorMode(s.ColorMode));
+            FontSizeBox.Text = ThemeConfig.FormatFontSize(s.FontSize);
             MicaBackdropCheck.IsChecked = s.MicaEnabled;
             ClickSpringCheck.IsChecked = s.ClickSpringEnabled;
             SelectComboTag(LanguageCombo, UiLanguage.NormalizeSetting(s.Language));
-            UpdateAppearanceControlsState();
         }
         finally
         {
@@ -165,53 +171,16 @@ public partial class SettingsWindow : Window
         }
     }
 
-    private void OnThemeStyleChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_loading && !_closed) UpdateAppearanceControlsState();
-    }
-
-    private void OnColorModeChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_loading || _closed) return;
-        var style = GetSelectedComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
-        if (string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal))
-            _savedFluentColorMode = ThemeConfig.NormalizeColorMode(GetSelectedComboTag(ColorModeCombo, ThemeConfig.ColorSystem));
-    }
-
-    private void UpdateAppearanceControlsState()
-    {
-        var style = GetSelectedComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
-        var isFluent = string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal);
-
-        ColorModeCombo.IsEnabled = isFluent;
-        MicaBackdropCheck.IsEnabled = isFluent;
-        ClickSpringCheck.IsEnabled = isFluent;
-        LegacyHintText.Visibility = isFluent ? Visibility.Collapsed : Visibility.Visible;
-
-        var wasLoading = _loading;
-        _loading = true;
-        try
-        {
-            SelectComboTag(ColorModeCombo, isFluent ? _savedFluentColorMode : ThemeConfig.ColorLight);
-        }
-        finally
-        {
-            _loading = wasLoading;
-        }
-    }
-
     private AppSettings BuildUpdatedSettings()
     {
         var current = _vm.Settings;
-        var style = GetSelectedComboTag(ThemeStyleCombo, ThemeConfig.StyleFluent);
-        var colorMode = string.Equals(style, ThemeConfig.StyleFluent, StringComparison.Ordinal)
-            ? GetSelectedComboTag(ColorModeCombo, ThemeConfig.ColorSystem)
-            : _savedFluentColorMode;
+        var colorMode = ThemeConfig.NormalizeColorMode(GetSelectedComboTag(ColorModeCombo, ThemeConfig.ColorSystem));
 
         var target = BuildTargetSettings(current.Target);
 
         return (current with
         {
+            AutoTargetEnabled = AutoTargetCheck.IsChecked != false,
             Target = target,
             BaseMode = GetSelectedComboTag(BaseModeCombo, "preset"),
             MaxNodes = ParseInt(MaxNodesBox.Text, current.MaxNodes),
@@ -221,35 +190,98 @@ public partial class SettingsWindow : Window
             MaxParallelDownloads = ParseInt(MaxParallelBox.Text, current.MaxParallelDownloads),
             MaxPerRepoConcurrency = ParseInt(MaxPerRepoBox.Text, current.MaxPerRepoConcurrency),
             MergeSameGroups = MergeSameGroupsCheck.IsChecked != false,
+            SuppressLowIntegrityWarning = ShowLowIntegrityWarningCheck.IsChecked != true,
+            BrowseDoubleClickAction = GetSelectedComboTag(BrowseDoubleClickCombo, "download_deps"),
+            DevicePushRunUiCache = DevicePushUiCacheCheck.IsChecked != false,
+            DevicePushAutoRestart = DevicePushAutoRestartCheck.IsChecked != false,
             LibraryBundleMode = MergeSameGroupsCheck.IsChecked != false
                 ? (current.LibraryBundleMode == "adjacent" ? "adjacent" : "collapse")
                 : "off",
             ShowDisabledSources = true,
-            ThemeStyle = style,
+            ThemeStyle = ThemeConfig.StyleFluent,
             ColorMode = colorMode,
+            FontSize = ThemeConfig.ParseFontSize(FontSizeBox.Text, current.FontSize),
             MicaEnabled = MicaBackdropCheck.IsChecked != false,
             ClickSpringEnabled = ClickSpringCheck.IsChecked == true,
             Language = GetSelectedComboTag(LanguageCombo, UiLanguage.SystemSetting),
         }).Normalize();
     }
 
-    private void ApplyChanges()
+    private bool TryValidateInputs(out string? error)
     {
+        error = null;
+        if (string.IsNullOrWhiteSpace(ProductTypeBox.Text) || string.IsNullOrWhiteSpace(IosVersionBox.Text))
+        {
+            error = Strings.Settings_Error_RequiredFields;
+            return false;
+        }
+
+        if (!TryValidateIntRange(MaxNodesBox.Text, Strings.Settings_Target_MaxNodes.TrimEnd(':', '：'), 50, 5000, out error))
+            return false;
+        if (!TryValidateIntRange(MaxCandidatesBox.Text, Strings.Settings_Target_MaxCandidates.TrimEnd(':', '：'), 1, 10, out error))
+            return false;
+        if (!TryValidateIntRange(HttpNoProgressBox.Text, Strings.Settings_Network_NoProgressSec.TrimEnd(':', '：'), 5, 600, out error))
+            return false;
+        if (!TryValidateIntRange(HttpTotalMinutesBox.Text, Strings.Settings_Network_TotalMinutes.TrimEnd(':', '：'), 1, 60, out error))
+            return false;
+        if (!TryValidateIntRange(MaxParallelBox.Text, Strings.Settings_Network_MaxParallel.TrimEnd(':', '：'), 1, 16, out error))
+            return false;
+        if (!TryValidateIntRange(MaxPerRepoBox.Text, Strings.Settings_Network_MaxPerRepo.TrimEnd(':', '：'), 1, 8, out error))
+            return false;
+        if (!ThemeConfig.TryParseFontSize(FontSizeBox.Text, out var fontSizeVal))
+        {
+            error = string.Format(CultureInfo.InvariantCulture, Strings.Settings_Error_InvalidNumberFormat, Strings.Settings_Appearance_FontSize.TrimEnd(':', '：'), (int)ThemeConfig.MinFontSize, (int)ThemeConfig.MaxFontSize);
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryValidateIntRange(string? raw, string label, int min, int max, out string? error)
+    {
+        if (int.TryParse((raw ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var val) &&
+            val >= min && val <= max)
+        {
+            error = null;
+            return true;
+        }
+
+        error = string.Format(CultureInfo.InvariantCulture, Strings.Settings_Error_InvalidNumberFormat, label, min, max);
+        return false;
+    }
+
+    private bool ApplyChanges()
+    {
+        if (!TryValidateInputs(out var validationError))
+        {
+            AppDialog.Show(
+                this,
+                validationError ?? Strings.Settings_Error_RequiredFields,
+                Strings.Settings_Title,
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return false;
+        }
+
         var next = BuildUpdatedSettings();
+        var nextTheme = next.ToThemeConfig();
         var wasLoading = _loading;
         _loading = true;
         try
         {
             _vm.UpdateSettings(next);
-            if (Application.Current is { } app)
-                AppTheme.ApplyLive(app, next.ToThemeConfig());
-            _vm.RefreshThemeAppearance();
+            if (Application.Current is { } app && AppTheme.ApplyLive(app, nextTheme))
+            {
+                AppTheme.ApplyFontSizeResources(app.Resources, nextTheme.FontSize, gridRowHeight: 28.0);
+                _vm.RefreshThemeAppearance();
+            }
             _vm.Library.MergeSameGroups = next.MergeSameGroups;
         }
         finally
         {
             _loading = wasLoading;
         }
+        return true;
     }
 
     private void MarkDirty()
@@ -278,12 +310,13 @@ public partial class SettingsWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        _aboutSync.Dispose();
         base.OnClosed(e);
     }
 
     private void OnApplyClick(object sender, RoutedEventArgs e)
     {
-        ApplyChanges();
+        if (!ApplyChanges()) return;
         _dirty = false;
         _hasAppliedChanges = true;
         UpdateFooterState();
@@ -291,7 +324,7 @@ public partial class SettingsWindow : Window
 
     private void OnOkClick(object sender, RoutedEventArgs e)
     {
-        ApplyChanges();
+        if (!ApplyChanges()) return;
         _dirty = false;
         _hasAppliedChanges = true;
         DialogResult = true;
@@ -299,11 +332,45 @@ public partial class SettingsWindow : Window
 
     private void OnCancelClick(object sender, RoutedEventArgs e) => Close();
 
+    private void RevealPath(string path, string operationName)
+        => SafeFireAndForget.Run(() => RevealPathCoreAsync(path), operationName, _vm.Log, _vm.SetStatus);
+
+    private async Task RevealPathCoreAsync(string path)
+    {
+        var result = await ShellFolderOpener.RevealAsync(path);
+        if (result.Ok || result.SkippedBusy)
+            return;
+
+        var message = string.Format(
+            CultureInfo.InvariantCulture,
+            result.LowIntegrityBlocked
+                ? Strings.Main_Status_OpenFilePathLowIntegrityFormat
+                : Strings.Main_Status_OpenFilePathFailedFormat,
+            path);
+        _vm.Log.Error(message);
+        _vm.SetStatus(message);
+
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            return;
+
+        await Dispatcher.BeginInvoke(() =>
+        {
+            if (_closed || !IsLoaded)
+                return;
+            AppDialog.Show(
+                this,
+                message,
+                result.LowIntegrityBlocked ? Strings.App_LowIntegrity_Title : Strings.App_Title,
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        });
+    }
+
     private void OnOpenArchiveDirClick(object sender, RoutedEventArgs e)
-        => SafeFireAndForget.Run(() => ShellFolderOpener.RevealAsync(AppPaths.ArchiveDirectory, "--open-folder"), "OpenArchiveDir", _vm.Log);
+        => RevealPath(AppPaths.ArchiveDirectory, "OpenArchiveDir");
 
     private void OnOpenLogsDirClick(object sender, RoutedEventArgs e)
-        => SafeFireAndForget.Run(() => ShellFolderOpener.RevealAsync(AppPaths.LogsDirectory, "--open-folder"), "OpenLogsDir", _vm.Log);
+        => RevealPath(AppPaths.LogsDirectory, "OpenLogsDir");
 
     private void OnOpenPrimaryLicenseClick(object sender, RoutedEventArgs e)
         => LicenseDialogWindow.ShowPrimaryLicense(
@@ -328,7 +395,9 @@ public partial class SettingsWindow : Window
             Strings.License_Dialog_Close,
             Strings.License_Dialog_MissingPathFormat,
             Strings.License_Dialog_CopyAll,
-            Strings.License_Dialog_Copied);
+            Strings.License_Dialog_Copied,
+            Strings.Main_Status_OpenFilePathLowIntegrityFormat,
+            Strings.Main_Status_OpenFilePathFailedFormat);
 
     private UpdaterAboutUiTargets CreateUpdateTargets() => new(
         AboutUpdateBanner,
@@ -351,19 +420,22 @@ public partial class SettingsWindow : Window
         _onUpdateStateChanged?.Invoke(state);
     }
 
-    private Task RefreshUpdateStateFromDaemonAsync()
+    private Task RefreshUpdateStateFromDaemonAsync(bool ignoreThrottle)
         => UpdaterAboutUiHelper.RefreshStateAsync(
             CreateUpdateTargets(),
             CreateUpdateLabels(),
             () => !_closed,
-            UpdateSyncedState);
+            UpdateSyncedState,
+            coordinator: _aboutSync,
+            ignoreThrottle: ignoreThrottle);
 
     private async void OnCheckUpdateNowClick(object sender, RoutedEventArgs e)
         => await UpdaterAboutUiHelper.CheckNowAsync(
             CreateUpdateTargets(),
             CreateUpdateLabels(),
             () => !_closed,
-            UpdateSyncedState);
+            UpdateSyncedState,
+            coordinator: _aboutSync);
 
     private async void OnOpenUpdaterSettingsClick(object sender, RoutedEventArgs e)
     {

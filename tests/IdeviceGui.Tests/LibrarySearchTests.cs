@@ -109,13 +109,16 @@ public sealed class LibrarySearchTests
     }
 
     [Fact]
-    public void 空范围不按字段过滤()
+    public void 空范围匹配全部字段()
     {
         var view = NewView(Row(1, "Alpha", "com.x.alpha"), Row(2, "Beta", "com.x.beta"));
         view.Scope = SearchScope.Parse(SearchScope.EmptyToken);
 
         view.SearchText = "zzz";
-        Assert.Equal(2, view.Build().Count);
+        Assert.Empty(view.Build());
+
+        view.SearchText = "alpha";
+        Assert.Single(view.Build());
     }
 
     [Fact]

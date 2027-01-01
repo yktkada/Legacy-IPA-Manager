@@ -55,6 +55,25 @@ internal static class LayoutStore
         }
     }
 
+    /// <summary>启动期批量快照重载：语义与 <see cref="Load(AppDatabase?)"/> 一致，零额外 SQLite 查询。</summary>
+    public static LayoutState LoadFromSettings(IReadOnlyDictionary<string, string?> settings)
+    {
+        try
+        {
+            var columns = ParseColumns(GetRaw(settings, ColumnsKey));
+            var hidden = SettingsStore.ParseBool(GetRaw(settings, LogHiddenKey), fallback: true);
+            var overlay = ParseWidth(GetRaw(settings, LogOverlayWidthKey), DefaultOverlayWidth);
+            return new LayoutState(columns, hidden, overlay);
+        }
+        catch
+        {
+            return LayoutState.Default;
+        }
+    }
+
+    private static string? GetRaw(IReadOnlyDictionary<string, string?> settings, string key)
+        => settings.TryGetValue(key, out var value) ? value : null;
+
     /// <summary>写布局；一次事务写三行（关窗时只抢一次写锁）。失败只记文件日志，不影响关窗。</summary>
     public static void Save(AppDatabase? db, LayoutState state, Action<string>? log = null)
     {

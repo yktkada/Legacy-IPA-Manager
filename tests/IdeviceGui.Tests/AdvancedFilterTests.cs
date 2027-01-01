@@ -370,4 +370,102 @@ public sealed class AdvancedFilterTests
         Assert.False(missingFilter.Matches(resignedNormal, "iPhone5,2", "8.1.2", "N42AP"));
     }
 
+    [Fact]
+    public void 筛选拆分为来源凭证与加密状态两个正交维度_且兼容旧键与英文模式()
+    {
+        var originOpts = IdeviceGui.Views.AdvancedFilterWindow.GetOriginOptions();
+        Assert.Equal(3, originOpts.Length);
+        Assert.Equal("原始", originOpts.Single(o => o.Value == "原始 App Store").Label);
+        Assert.Equal("重签名", originOpts.Single(o => o.Value == "已重签名").Label);
+        Assert.Equal("无凭证", originOpts.Single(o => o.Value == "已解密").Label);
+
+        var cryptOpts = IdeviceGui.Views.AdvancedFilterWindow.GetCryptStatusOptions();
+        Assert.Equal(6, cryptOpts.Length);
+        Assert.Equal("加密", cryptOpts.Single(o => o.Value == "加密").Label);
+        Assert.Equal("仅32位解密", cryptOpts.Single(o => o.Value == "仅32位解密").Label);
+        Assert.Equal("仅64位解密", cryptOpts.Single(o => o.Value == "仅64位解密").Label);
+        Assert.Equal("部分加密", cryptOpts.Single(o => o.Value == "部分加密").Label);
+        Assert.Equal("已解密", cryptOpts.Single(o => o.Value == "已解密").Label);
+        Assert.Equal("未加密", cryptOpts.Single(o => o.Value == "未加密").Label);
+
+        // 同步文案校验：解压占用 & 同 ID 子菜单去重
+        Assert.Equal("解压占用", Strings.Main_Column_AppSize);
+        Assert.Equal("解压占用", Strings.Settings_Queue_ColInstalledSize);
+        Assert.Equal("折叠", Strings.Main_Library_BundleModeCollapsed);
+        Assert.Equal("相邻", Strings.Main_Library_BundleModeAdjacent);
+        Assert.Equal("关", Strings.Main_Library_BundleModeOff);
+
+        var rowEncryptedOriginal = Row();
+        rowEncryptedOriginal.OriginKind = PackageOrigin.Original;
+        rowEncryptedOriginal.CryptState = new IdeviceShared.MachOCryptInfo(IdeviceShared.MachOCryptState.Encrypted, "armv7:1").ToProtocolToken();
+        rowEncryptedOriginal.CryptDetail = "armv7:1";
+
+        var rowDecrypted32 = Row();
+        rowDecrypted32.OriginKind = PackageOrigin.Resigned;
+        rowDecrypted32.CryptState = new IdeviceShared.MachOCryptInfo(IdeviceShared.MachOCryptState.Mixed, "armv7:0,arm64:1").ToProtocolToken();
+        rowDecrypted32.CryptDetail = "armv7:0,arm64:1";
+
+        var rowDecrypted64 = Row();
+        rowDecrypted64.OriginKind = PackageOrigin.Decrypted;
+        rowDecrypted64.CryptState = new IdeviceShared.MachOCryptInfo(IdeviceShared.MachOCryptState.Mixed, "armv7:1,arm64:0").ToProtocolToken();
+        rowDecrypted64.CryptDetail = "armv7:1,arm64:0";
+
+        var rowUnencrypted = Row();
+        rowUnencrypted.OriginKind = PackageOrigin.Decrypted;
+        rowUnencrypted.CryptState = new IdeviceShared.MachOCryptInfo(IdeviceShared.MachOCryptState.Unencrypted, "armv7:none").ToProtocolToken();
+        rowUnencrypted.CryptDetail = "armv7:none";
+
+        var rowDecryptedOnly = Row();
+        rowDecryptedOnly.OriginKind = PackageOrigin.Decrypted;
+        rowDecryptedOnly.CryptState = new IdeviceShared.MachOCryptInfo(IdeviceShared.MachOCryptState.Decrypted, "armv7:0").ToProtocolToken();
+        rowDecryptedOnly.CryptDetail = "armv7:0";
+
+        // 维度 1（来源凭证）内部互斥，不混入加密状态
+        Assert.True(rowEncryptedOriginal.MatchesOriginFilter(["原始 App Store"]));
+        Assert.False(rowEncryptedOriginal.MatchesOriginFilter(["已重签名"]));
+        Assert.False(rowEncryptedOriginal.MatchesOriginFilter(["加密"]));
+
+        Assert.True(rowDecrypted32.MatchesOriginFilter(["已重签名"]));
+        Assert.False(rowDecrypted32.MatchesOriginFilter(["原始 App Store"]));
+
+        Assert.True(rowDecrypted64.MatchesOriginFilter(["已解密"])); // 无凭证
+        Assert.True(rowUnencrypted.MatchesOriginFilter(["已解密"])); // 无凭证
+        Assert.True(rowDecryptedOnly.MatchesOriginFilter(["已解密"]));
+
+        // 维度 2（加密状态）内部互斥，可与凭证正交组合
+        Assert.True(rowEncryptedOriginal.MatchesCryptStatusFilter(["加密"]));
+        Assert.False(rowEncryptedOriginal.MatchesCryptStatusFilter(["已解密"]));
+
+        Assert.True(rowDecrypted32.MatchesCryptStatusFilter(["仅32位解密"]));
+        Assert.False(rowDecrypted32.MatchesCryptStatusFilter(["仅64位解密"]));
+
+        Assert.True(rowDecrypted64.MatchesCryptStatusFilter(["仅64位解密"]));
+        Assert.False(rowDecrypted64.MatchesCryptStatusFilter(["已解密"]));
+
+        Assert.True(rowUnencrypted.MatchesCryptStatusFilter(["未加密"]));
+        Assert.False(rowUnencrypted.MatchesCryptStatusFilter(["已解密"]));
+
+        Assert.True(rowDecryptedOnly.MatchesCryptStatusFilter(["已解密"]));
+
+        // 组合筛选：重签名 + 仅32位解密
+        // 主开关独立于快捷条件编辑，必须显式开启才参与匹配。
+        var combo = new AdvancedFilterState { Enabled = true };
+        Assert.True(combo.ToggleQuickSelected(AdvancedFilterColumn.Origin, "已重签名", true));
+        Assert.True(combo.ToggleQuickSelected(AdvancedFilterColumn.CryptStatus, "仅32位解密", true));
+        Assert.True(combo.Matches(rowDecrypted32, "iPhone5,2", "8.1.2", "N42AP"));
+        Assert.False(combo.Matches(rowEncryptedOriginal, "iPhone5,2", "8.1.2", "N42AP"));
+        Assert.False(combo.Matches(rowDecrypted64, "iPhone5,2", "8.1.2", "N42AP"));
+
+        using var _ = Strings.UseCultureScope(CultureInfo.GetCultureInfo("en"));
+        Assert.Equal("Unpacked Size", Strings.Main_Column_AppSize);
+        Assert.Equal("Unpacked Size", Strings.Settings_Queue_ColInstalledSize);
+        Assert.Equal("Collapsed", Strings.Main_Library_BundleModeCollapsed);
+        Assert.Equal("Adjacent", Strings.Main_Library_BundleModeAdjacent);
+        Assert.Equal("Off", Strings.Main_Library_BundleModeOff);
+        Assert.Equal("No Credential", IdeviceGui.Views.AdvancedFilterWindow.GetOriginOptions().Single(o => o.Value == "已解密").Label);
+        Assert.True(rowDecrypted32.MatchesCryptStatusFilter(["仅32位解密"]));
+        Assert.True(rowDecrypted64.MatchesCryptStatusFilter(["仅64位解密"]));
+        Assert.True(rowUnencrypted.MatchesCryptStatusFilter(["未加密"]));
+    }
+
 }

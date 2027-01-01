@@ -1,4 +1,6 @@
+using System.Buffers.Binary;
 using IdeviceGui.ViewModels.Library;
+using IdeviceShared;
 using Xunit;
 
 namespace IdeviceGui.Tests;
@@ -56,5 +58,108 @@ public sealed class ArchDisplayTests
         } });
 
         Assert.Equal("v7, arm64", row.ArchText);
+    }
+
+    // ── F16/F4：MachOCryptInspector.ReadArchSummary ────────────────────────────
+
+    private const uint CpuTypeArm = 12;
+    private const uint CpuTypeArm64 = 0x0100000Cu;
+
+    private static byte[] ThinMachOHeader(uint cpuType, uint subType)
+    {
+        var buf = new byte[28];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0, 4), 0xFEEDFACE);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(4, 4), cpuType);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(8, 4), subType);
+        return buf;
+    }
+
+    private static byte[] FatMachOHeader(params (uint CpuType, uint SubType)[] archs)
+    {
+        const int stride = 20;
+        var buf = new byte[8 + archs.Length * stride];
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(0, 4), 0xBEBAFECA); // bytes CA FE BA BE
+        BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(4, 4), (uint)archs.Length);
+        for (var i = 0; i < archs.Length; i++)
+        {
+            var off = 8 + i * stride;
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(off, 4), archs[i].CpuType);
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(off + 4, 4), archs[i].SubType);
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(off + 8, 4), (uint)((i + 1) * 0x1000));
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(off + 12, 4), 0x1000);
+            BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(off + 16, 4), 12);
+        }
+        return buf;
+    }
+
+    [Theory]
+    [InlineData(CpuTypeArm, 9u, "armv7")]
+    [InlineData(CpuTypeArm, 10u, "armv7f")]
+    [InlineData(CpuTypeArm, 11u, "armv7s")]
+    [InlineData(CpuTypeArm, 12u, "armv7k")]
+    [InlineData(CpuTypeArm, 13u, "armv8")]
+    [InlineData(CpuTypeArm64, 0u, "arm64")]
+    [InlineData(CpuTypeArm64, 2u, "arm64e")]
+    public void MachO_ReadArchSummary_ThinMapsKnownArmSubTypes(uint cpuType, uint subType, string expected)
+        => Assert.Equal(expected, MachOCryptInspector.ReadArchSummary(ThinMachOHeader(cpuType, subType)));
+
+    [Theory]
+    [InlineData(CpuTypeArm, 0u)]      // arm0 占位值必须过滤
+    [InlineData(CpuTypeArm, 5u)]
+    [InlineData(7u, 3u)]              // i386 → cpu7 占位值必须过滤
+    [InlineData(0x01000007u, 3u)]     // x86_64 → cpu16777223 占位值必须过滤
+    public void MachO_ReadArchSummary_ThinFiltersUnknownPlaceholders(uint cpuType, uint subType)
+        => Assert.Equal("", MachOCryptInspector.ReadArchSummary(ThinMachOHeader(cpuType, subType)));
+
+    [Fact]
+    public void MachO_ReadArchSummary_TruncatedHeader_ReturnsEmpty()
+    {
+        Assert.Equal("", MachOCryptInspector.ReadArchSummary(ReadOnlySpan<byte>.Empty));
+        Assert.Equal("", MachOCryptInspector.ReadArchSummary(new byte[8]));
+        Assert.Equal("", MachOCryptInspector.ReadArchSummary(new byte[11]));
+    }
+
+    [Fact]
+    public void MachO_ReadArchSummary_FatBinary_DedupsSortsAndFiltersUnknown()
+    {
+        var head = FatMachOHeader(
+            (CpuTypeArm, 11u),     // armv7s
+            (CpuTypeArm64, 0u),    // arm64
+            (CpuTypeArm64, 2u),    // arm64e
+            (CpuTypeArm, 10u),     // armv7f
+            (CpuTypeArm, 0u),      // arm0 → 过滤
+            (CpuTypeArm, 11u),     // armv7s 重复
+            (CpuTypeArm, 6u),      // armv6
+            (7u, 3u));             // cpu7 → 过滤
+
+        Assert.Equal("arm64+arm64e+armv6+armv7f+armv7s", MachOCryptInspector.ReadArchSummary(head));
+    }
+
+    [Fact]
+    public void MachO_ReadArchSummary_FatCountBeyondHead_ReturnsEmpty()
+    {
+        var head = FatMachOHeader((CpuTypeArm, 9u), (CpuTypeArm64, 2u));
+        BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(4, 4), 3u);   // 声明 3 个架构但头仅够 2 个
+        Assert.Equal("", MachOCryptInspector.ReadArchSummary(head));
+    }
+
+    [Theory]
+    [InlineData(CpuTypeArm, 6u, "armv6")]
+    [InlineData(CpuTypeArm, 9u, "armv7")]
+    [InlineData(CpuTypeArm, 10u, "armv7f")]
+    [InlineData(CpuTypeArm, 11u, "armv7s")]
+    [InlineData(CpuTypeArm, 12u, "armv7k")]
+    [InlineData(CpuTypeArm, 13u, "armv8")]
+    [InlineData(CpuTypeArm, 5u, "arm5")]
+    [InlineData(CpuTypeArm, 0x80000009u, "armv7")]
+    [InlineData(CpuTypeArm64, 0u, "arm64")]
+    [InlineData(CpuTypeArm64, 2u, "arm64e")]
+    [InlineData(CpuTypeArm64, 0x80000002u, "arm64e")]
+    [InlineData(7u, 3u, "cpu7")]
+    public void IpaDeepReader_MachOReadArch_MatchesSharedArchLabel(uint cpuType, uint subType, string expected)
+    {
+        var head = ThinMachOHeader(cpuType, subType);
+        Assert.Equal(expected, MachOCryptInspector.ArchLabel(cpuType, subType));
+        Assert.Equal(expected, IdeviceGui.Services.Parsing.MachO.ReadArch(head));
     }
 }

@@ -13,20 +13,20 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="App_Title" xml:space="preserve">
-    <value>IPA Index</value>
+    <value>IPA Browser</value>
   </data>
   <data name="App_SingleInstance_Title" xml:space="preserve">
-    <value>IPA Index is already running</value>
+    <value>IPA Browser is already running</value>
   </data>
   <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve">
-    <value>An instance of IPA Index is already running in this session. Please switch to the existing window.</value>
+    <value>An instance of IPA Browser is already running in this session. Please switch to the existing window.</value>
   </data>
   <data name="App_DbOpenFailedFormat" xml:space="preserve">
     <value>Failed to open index database:
 {0}</value>
   </data>
   <data name="Window_Title" xml:space="preserve">
-    <value>IPA Index - Legacy IPA Manager</value>
+    <value>IPA Browser</value>
   </data>
   <data name="Common_Unknown" xml:space="preserve">
     <value>Unknown</value>
@@ -83,7 +83,7 @@
     <value>Enable or disable advanced filter conditions</value>
   </data>
   <data name="Filter_Button" xml:space="preserve">
-    <value>Filter Options…</value>
+    <value>Filter ▾</value>
   </data>
   <data name="Filter_ButtonToolTip" xml:space="preserve">
     <value>Configure multi-group SQLite filter rules</value>
@@ -129,6 +129,9 @@
   </data>
   <data name="Filter_Col_SizeMb" xml:space="preserve">
     <value>Size (MB)</value>
+  </data>
+  <data name="Filter_Error_InvalidSizeFormat" xml:space="preserve">
+    <value>Invalid size value "{0}". Please enter a non-negative number in MB.</value>
   </data>
   <data name="Filter_Col_Developer" xml:space="preserve">
     <value>Developer</value>
@@ -232,15 +235,6 @@
   <data name="Toolbar_ClearSelectionToolTip" xml:space="preserve">
     <value>Clear multi-selected entries</value>
   </data>
-  <data name="Toolbar_HideRight" xml:space="preserve">
-    <value>Hide Side Panel</value>
-  </data>
-  <data name="Toolbar_ShowRight" xml:space="preserve">
-    <value>Show Side Panel</value>
-  </data>
-  <data name="Toolbar_RightToggleToolTip" xml:space="preserve">
-    <value>Show / hide right queue &amp; details panel (Ctrl+L)</value>
-  </data>
   <data name="ContextMenu_Enqueue" xml:space="preserve">
     <value>Enqueue Download</value>
   </data>
@@ -261,6 +255,21 @@
   </data>
   <data name="ContextMenu_CopyMinOs" xml:space="preserve">
     <value>Copy Min iOS</value>
+  </data>
+  <data name="ContextMenu_CopyRow" xml:space="preserve">
+    <value>Copy Row</value>
+  </data>
+  <data name="ContextMenu_CopyPath" xml:space="preserve">
+    <value>Copy Path</value>
+  </data>
+  <data name="ContextMenu_OpenFolder" xml:space="preserve">
+    <value>Open Containing Folder</value>
+  </data>
+  <data name="ContextMenu_CancelDownload" xml:space="preserve">
+    <value>Cancel Download</value>
+  </data>
+  <data name="ContextMenu_ClearFinished" xml:space="preserve">
+    <value>Clear Finished</value>
   </data>
   <data name="ContextMenu_RowHeight" xml:space="preserve">
     <value>Row Height</value>
@@ -383,7 +392,7 @@
     <value>Already in queue: {0}</value>
   </data>
   <data name="Status_BatchEnqueuedFormat" xml:space="preserve">
-    <value>Enqueued {0} item(s) ({1} already in queue)</value>
+    <value>Enqueued {0} item(s); {1} were already in queue</value>
   </data>
   <data name="Status_QueueCancelledFormat" xml:space="preserve">
     <value>Cancelled: {0}</value>
@@ -410,10 +419,10 @@
     <value>aria2 integrity check failed: unable to run aria2c.exe ({0}). Downloads are disabled.</value>
   </data>
   <data name="Aria2_Error_VersionMismatchFormat" xml:space="preserve">
-    <value>aria2 version mismatch (expected {0}, got {1}). Downloads are disabled.</value>
+    <value>aria2 version mismatch: expected {0}, got {1}. Downloads are disabled.</value>
   </data>
   <data name="Aria2_Error_HashMismatchFormat" xml:space="preserve">
-    <value>aria2 SHA-256 checksum mismatch (expected {0}, got {1}). Downloads are disabled.</value>
+    <value>aria2 SHA-256 checksum mismatch: expected {0}, got {1}. Downloads are disabled.</value>
   </data>
   <data name="Aria2_Disabled_BannerFormat" xml:space="preserve">
     <value>Downloads disabled: {0}</value>
@@ -431,7 +440,7 @@
     <value>Target directory is not writable ({0}): {1}</value>
   </data>
   <data name="Policy_Error_MaxFileSizeFormat" xml:space="preserve">
-    <value>File size ({0} MB) exceeds configured limit ({1} MB).</value>
+    <value>File size {0} MB exceeds configured limit {1} MB.</value>
   </data>
   <data name="Policy_Error_InsufficientSpaceFormat" xml:space="preserve">
     <value>Insufficient disk space: {0} short.</value>
@@ -440,7 +449,7 @@
     <value>Downloaded file is empty.</value>
   </data>
   <data name="Policy_Error_SizeMismatchFormat" xml:space="preserve">
-    <value>File size mismatch (expected {0} bytes, got {1} bytes).</value>
+    <value>File size mismatch: expected {0} bytes, got {1} bytes.</value>
   </data>
   <data name="Policy_Error_InvalidZipHeader" xml:space="preserve">
     <value>Corrupted file: invalid ZIP/IPA header.</value>
@@ -485,7 +494,7 @@
     <value>Saved: {0}</value>
   </data>
   <data name="Download_Note_SavedNotImportedCancelledFormat" xml:space="preserve">
-    <value>Downloaded, not imported (cancelled): {0}</value>
+    <value>Downloaded, not imported; cancelled: {0}</value>
   </data>
   <data name="Download_Note_ImportFailedFormat" xml:space="preserve">
     <value>Downloaded, library import failed: {0}</value>
@@ -739,14 +748,26 @@
   <data name="Settings_Security_ConfirmEnable" xml:space="preserve">
     <value>Enable</value>
   </data>
-  <data name="Sources_ChooseProgram" xml:space="preserve">
-    <value>Choose Program...</value>
+  <data name="Status_FiltersCleared" xml:space="preserve">
+    <value>All filters cleared</value>
   </data>
-  <data name="Sources_ChooseProgramMenu" xml:space="preserve">
-    <value>Open with Program...</value>
+  <data name="Settings_Download_ExternalDownloader" xml:space="preserve">
+    <value>External Downloader Path</value>
+  </data>
+  <data name="Sources_OpenInExternalDownloader" xml:space="preserve">
+    <value>Open in External Downloader</value>
+  </data>
+  <data name="Sources_ExternalDownloaderConfiguredToolTipFormat" xml:space="preserve">
+    <value>Open with configured external downloader: {0}</value>
+  </data>
+  <data name="Sources_ExternalDownloaderUnconfiguredToolTip" xml:space="preserve">
+    <value>No external downloader configured. Click to choose a program or configure it in Settings.</value>
   </data>
   <data name="Links_ChooseProgramDialogTitle" xml:space="preserve">
     <value>Choose Program to Open Link</value>
+  </data>
+  <data name="Links_ChooseExternalDownloaderDialogTitle" xml:space="preserve">
+    <value>Choose External Downloader</value>
   </data>
   <data name="Links_ExecutableFilter" xml:space="preserve">
     <value>Executable Files (*.exe)|*.exe</value>
@@ -754,13 +775,18 @@
   <data name="Links_Error_ProgramMissingFormat" xml:space="preserve">
     <value>Custom link opener executable not found or invalid: {0}</value>
   </data>
-  <data name="Links_SaveDefaultTitle" xml:space="preserve">
-    <value>Save Default Link Opener</value>
+  <data name="Links_ExternalDownloaderPromptTitle" xml:space="preserve">
+    <value>External Downloader</value>
   </data>
-  <data name="Links_SaveDefaultPromptFormat" xml:space="preserve">
-    <value>Save this program as the default link opener?
+  <data name="Links_ExternalDownloaderNotConfiguredPrompt" xml:space="preserve">
+    <value>No external downloader path is configured yet. Choose an executable now? You can also change it later in Settings → Download.</value>
+  </data>
+  <data name="Links_ExternalDownloaderInvalidPromptFormat" xml:space="preserve">
+    <value>The configured external downloader path is invalid or missing:
 
-{0}</value>
+{0}
+
+Choose a new executable now?</value>
   </data>
   <data name="Download_Hint_ProxyAria2Direct" xml:space="preserve">
     <value>Check proxy/TUN rules for PROCESS-NAME,aria2c.exe,DIRECT and add PROCESS-NAME,aria2c.exe,PROXY</value>
@@ -801,14 +827,11 @@
   <data name="Toolbar_ImportIndex" xml:space="preserve">
     <value>Import Index...</value>
   </data>
-  <data name="Toolbar_ImportIndexToolTip" xml:space="preserve">
-    <value>Import local index.db, manifest.json, JSONL, or incremental patch</value>
-  </data>
   <data name="Banner_MissingDbText" xml:space="preserve">
     <value>No index database is currently loaded. Import a local index.db, manifest.json, entries.jsonl.gz, or JSON patch to browse and download.</value>
   </data>
   <data name="Status_NoIndexLoaded" xml:space="preserve">
-    <value>(No index loaded)</value>
+    <value>No index loaded</value>
   </data>
   <data name="Status_NoIndexHint" xml:space="preserve">
     <value>No index database loaded — click "Import Index..." to load one</value>
@@ -874,10 +897,10 @@
     <value>Importing entries: {0:N0}...</value>
   </data>
   <data name="Import_SuccessDbFormat" xml:space="preserve">
-    <value>Database ready ({0:N0} entries).</value>
+    <value>Database ready: {0:N0} entries.</value>
   </data>
   <data name="Import_SuccessJsonFormat" xml:space="preserve">
-    <value>Import complete: {0:N0} total ({1:N0} upserted, {2:N0} deleted).</value>
+    <value>Import complete: {0:N0} total, {1:N0} upserted, {2:N0} deleted.</value>
   </data>
   <data name="Import_Cancelled" xml:space="preserve">
     <value>Import cancelled; previous index remains unchanged.</value>
@@ -887,6 +910,15 @@
   </data>
   <data name="Import_Error_DbMissingTableFormat" xml:space="preserve">
     <value>Database is missing required table: {0}</value>
+  </data>
+  <data name="Import_Error_DbMissingColumnFormat" xml:space="preserve">
+    <value>Database table {0} is missing required column: {1}</value>
+  </data>
+  <data name="Import_Error_DbCopyMismatchFormat" xml:space="preserve">
+    <value>Database copy verification failed: expected {0} entries, got {1}.</value>
+  </data>
+  <data name="Import_Error_DbIntegrityFormat" xml:space="preserve">
+    <value>Database integrity check failed: {0}</value>
   </data>
   <data name="Import_Error_SchemaMismatchFormat" xml:space="preserve">
     <value>Unsupported index schema version: {0}</value>
@@ -898,7 +930,7 @@
     <value>Selected index file was not found.</value>
   </data>
   <data name="Import_Error_RevisionMismatchFormat" xml:space="preserve">
-    <value>Incremental base_revision mismatch (expected {0}, current {1}); full rebuild required.</value>
+    <value>Incremental base_revision mismatch: expected {0}, current {1}; full rebuild required.</value>
   </data>
   <data name="Import_Error_UnsupportedFormat" xml:space="preserve">
     <value>Unsupported index file format.</value>
@@ -910,10 +942,10 @@
     <value>Manifest contains an unsafe or escaping file path.</value>
   </data>
   <data name="Import_Error_BytesMismatchFormat" xml:space="preserve">
-    <value>Manifest file size mismatch (expected {0} bytes, got {1} bytes).</value>
+    <value>Manifest file size mismatch: expected {0} bytes, got {1} bytes.</value>
   </data>
   <data name="Import_Error_Sha256MismatchFormat" xml:space="preserve">
-    <value>Manifest SHA-256 mismatch (expected {0}, got {1}).</value>
+    <value>Manifest SHA-256 mismatch: expected {0}, got {1}.</value>
   </data>
   <data name="Import_Error_InvalidRow" xml:space="preserve">
     <value>Invalid JSON entry object in index file.</value>
@@ -930,11 +962,8 @@
   <data name="App_TempDirWarningFormat" xml:space="preserve">
     <value>Unable to write temporary directory in program folder ({0}); falling back to system temp: {1}</value>
   </data>
-  <data name="Toolbar_Index" xml:space="preserve">
-    <value>Index</value>
-  </data>
   <data name="Import_RemoteGroup" xml:space="preserve">
-    <value>Remote update URL (HTTPS default)</value>
+    <value>Remote update URL; HTTPS only by default</value>
   </data>
   <data name="Import_UpdateUrlLabel" xml:space="preserve">
     <value>Update URL</value>
@@ -950,6 +979,15 @@
   </data>
   <data name="Import_Error_DownloadTooLargeFormat" xml:space="preserve">
     <value>Index update download exceeds the {0} MB safety limit.</value>
+  </data>
+  <data name="Import_Error_JsonTooLargeFormat" xml:space="preserve">
+    <value>JSON file too large: {0} bytes; limit {1} MB.</value>
+  </data>
+  <data name="Import_Error_TooManyDeltasFormat" xml:space="preserve">
+    <value>Manifest lists too many deltas ({0}); the maximum is {1}.</value>
+  </data>
+  <data name="Import_Error_ManifestPathConflictFormat" xml:space="preserve">
+    <value>Manifest contains a duplicate or conflicting file path: {0}</value>
   </data>
   <data name="Import_Stage_Downloading" xml:space="preserve">
     <value>Downloading remote index package...</value>
@@ -972,15 +1010,6 @@
   <data name="Settings_Tab_Appearance" xml:space="preserve">
     <value>Appearance</value>
   </data>
-  <data name="Settings_Appearance_ThemeStyle" xml:space="preserve">
-    <value>Theme Style</value>
-  </data>
-  <data name="Settings_Appearance_StyleFluent" xml:space="preserve">
-    <value>Fluent</value>
-  </data>
-  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve">
-    <value>Legacy</value>
-  </data>
   <data name="Settings_Appearance_ColorMode" xml:space="preserve">
     <value>Color Mode</value>
   </data>
@@ -999,8 +1028,11 @@
   <data name="Settings_Appearance_ClickSpring" xml:space="preserve">
     <value>Enable button click spring animation</value>
   </data>
-  <data name="Settings_Appearance_LegacyHint" xml:space="preserve">
-    <value>Classic theme uses the built-in light palette; color mode, Mica, and spring animation require Fluent.</value>
+  <data name="Settings_Appearance_FontSize" xml:space="preserve">
+    <value>Font size (DIP)</value>
+  </data>
+  <data name="Settings_Appearance_FontSizeHint" xml:space="preserve">
+    <value>10–16 DIP, step 0.5, default 12. Tables auto-clamp to row height to prevent clipping.</value>
   </data>
   <data name="Settings_Appearance_RestartHint" xml:space="preserve">
     <value>Language changes require a restart.</value>
@@ -1138,7 +1170,7 @@ Open the release page now?</value>
     <value>Updates for this Microsoft Store edition are managed automatically by Microsoft Store.</value>
   </data>
   <data name="Import_AllowInsecureUpdateCheck" xml:space="preserve">
-    <value>Allow insecure updates (plain HTTP / unverified direct .db links)</value>
+    <value>Allow insecure updates: plain HTTP or .db links without SHA-256 verification</value>
   </data>
   <data name="Import_Error_InsecureHttpRejected" xml:space="preserve">
     <value>Plain HTTP update URLs are blocked by default. Use HTTPS or check "Allow insecure updates".</value>
@@ -1148,5 +1180,92 @@ Open the release page now?</value>
   </data>
   <data name="Import_InsecureUrlWarning" xml:space="preserve">
     <value>Warning: Plain HTTP or direct .db without SHA-256 can be tampered with on the network.</value>
+  </data>
+  <data name="App_LowIntegrity_Title" xml:space="preserve">
+    <value>Restricted Permissions Warning</value>
+  </data>
+  <data name="App_LowIntegrity_Message" xml:space="preserve">
+    <value>The app is running in a Low Integrity restricted folder, so opening browsers or folders may fail. Move the app to a regular folder such as Desktop or C:\Tools\; for temporary use, close it and choose "Run as administrator" from the right-click menu.</value>
+  </data>
+  <data name="Main_Status_OpenFilePathLowIntegrityFormat" xml:space="preserve">
+    <value>Cannot open folder while running in a Low Integrity restricted directory: {0}. Move the app to a regular folder such as Desktop or C:\Tools\; for temporary use, right-click and choose "Run as administrator".</value>
+  </data>
+  <data name="Main_Status_OpenFilePathFailedFormat" xml:space="preserve">
+    <value>Failed to open path: {0}</value>
+  </data>
+  <data name="Main_Status_StartupFailedFormat" xml:space="preserve">
+    <value>Index startup could not complete: {0}</value>
+  </data>
+  <data name="Settings_General_ShowLowIntegrityWarning" xml:space="preserve">
+    <value>Show low-integrity restricted-folder warning on startup</value>
+  </data>
+  <data name="Settings_General_HighPerfScrolling" xml:space="preserve">
+    <value>High-performance scrolling</value>
+  </data>
+  <data name="Settings_General_HighPerfScrollingToolTip" xml:space="preserve">
+    <value>Decouples scrollbar thumb dragging from per-frame row recycling, shows a right-side position bubble, switches to throttled preview refreshes above the speed threshold, and defers icon loads during fast bursts. Uncheck to revert to a larger pre-cache.</value>
+  </data>
+  <data name="Settings_General_ScrollPreviewThreshold" xml:space="preserve">
+    <value>Preview throttle speed threshold (rows/100 ms)</value>
+  </data>
+  <data name="Settings_General_ScrollPreviewThresholdToolTip" xml:space="preserve">
+    <value>Drag slower than this speed for real-time updates; at or above it, switch to throttled preview refreshes. Set 0 to throttle throughout, range 0–1000, default 25.</value>
+  </data>
+  <data name="Settings_General_ScrollPreviewInterval" xml:space="preserve">
+    <value>Preview refresh interval (ms)</value>
+  </data>
+  <data name="Settings_General_ScrollPreviewIntervalToolTip" xml:space="preserve">
+    <value>List preview refresh interval during fast thumb dragging: 16–1000 ms, default 100 ms.</value>
+  </data>
+  <data name="Settings_Validation_IntRangeFormat" xml:space="preserve">
+    <value>{0} must be an integer between {1} and {2}.</value>
+  </data>
+  <data name="Settings_Validation_IntMinFormat" xml:space="preserve">
+    <value>{0} must be an integer ≥ {1}.</value>
+  </data>
+  <data name="Filter_Quick_DeviceSection" xml:space="preserve">
+    <value>Device</value>
+  </data>
+  <data name="Filter_Quick_BundleModeSection" xml:space="preserve">
+    <value>Same BundleId Display</value>
+  </data>
+  <data name="Filter_Quick_MasterSwitchOff" xml:space="preserve">
+    <value>Filter switch is off; adding a filter enables it</value>
+  </data>
+  <data name="Filter_Quick_ConfiguredInOtherGroup" xml:space="preserve">
+    <value>Configured in another group</value>
+  </data>
+  <data name="Filter_Quick_Clear" xml:space="preserve">
+    <value>Clear Quick Filters</value>
+  </data>
+  <data name="Filter_Quick_AdvancedDialog" xml:space="preserve">
+    <value>Advanced Filter…</value>
+  </data>
+  <data name="Filter_Quick_SizeAny" xml:space="preserve">
+    <value>Any size</value>
+  </data>
+  <data name="Filter_Quick_SizeUnder50" xml:space="preserve">
+    <value>&lt; 50 MB</value>
+  </data>
+  <data name="Filter_Quick_Size50To200" xml:space="preserve">
+    <value>50 – 200 MB</value>
+  </data>
+  <data name="Filter_Quick_Size200To1024" xml:space="preserve">
+    <value>200 MB – 1 GB</value>
+  </data>
+  <data name="Filter_Quick_SizeOver1024" xml:space="preserve">
+    <value>&gt; 1 GB</value>
+  </data>
+  <data name="Filter_Quick_SizeMinHint" xml:space="preserve">
+    <value>Min</value>
+  </data>
+  <data name="Filter_Quick_SizeMaxHint" xml:space="preserve">
+    <value>Max</value>
+  </data>
+  <data name="Filter_Quick_SizeApply" xml:space="preserve">
+    <value>Apply</value>
+  </data>
+  <data name="Filter_Quick_InvalidSizeRange" xml:space="preserve">
+    <value>Enter valid non-negative numbers in MB</value>
   </data>
 </root>

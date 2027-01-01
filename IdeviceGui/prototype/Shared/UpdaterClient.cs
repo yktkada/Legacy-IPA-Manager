@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -8,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using IdeviceShared;
 
 #if IDEVICEINDEX
 namespace IdeviceIndex;
@@ -187,6 +187,7 @@ internal static class UpdaterClient
     public const int ProtocolVersion = 1;
     public const int MaxFrameBytes = 65536;
     public const string ExecutableName = "IdeviceUpdater.exe";
+    internal const string NoUpdaterDaemonEnvVar = "IDEVICEGUI_NO_UPDATER_DAEMON";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -201,6 +202,7 @@ internal static class UpdaterClient
     internal static readonly AsyncLocal<bool?> OverrideStoreModeForTests = new();
     internal static readonly AsyncLocal<string?> OverridePipeNameForTests = new();
     internal static readonly AsyncLocal<bool?> OverrideAutoStartDaemonForTests = new();
+    internal static readonly AsyncLocal<TimeSpan?> OverrideRequestIoTimeoutForTests = new();
 
     public static bool IsPackagedStoreMode()
     {
@@ -282,9 +284,10 @@ internal static class UpdaterClient
             if (program.Length > 0)
             {
                 var fullExe = Path.GetFullPath(program);
-                if (!File.Exists(fullExe))
+                if (!string.Equals(Path.GetExtension(fullExe), ".exe", StringComparison.OrdinalIgnoreCase) ||
+                    !File.Exists(fullExe))
                 {
-                    error = $"Program not found: {fullExe}";
+                    error = $"Program not found or not an executable (.exe): {fullExe}";
                     return false;
                 }
 
@@ -294,11 +297,11 @@ internal static class UpdaterClient
                     UseShellExecute = false,
                 };
                 psiCustom.ArgumentList.Add(uri.AbsoluteUri);
-                Process.Start(psiCustom);
+                using var _ = Process.Start(psiCustom);
                 return true;
             }
 
-            Process.Start(new ProcessStartInfo
+            using var __ = Process.Start(new ProcessStartInfo
             {
                 FileName = uri.AbsoluteUri,
                 UseShellExecute = true,
@@ -421,6 +424,21 @@ internal static class UpdaterClient
         CancellationToken ct = default)
         => SendRequestAsync("set_config", config, pipeName, updaterExePath, autoStartDaemon, ct);
 
+    internal static bool ResolveAutoStartDaemon(
+        bool autoStartDaemon,
+        bool? overrideAutoStart = null,
+        Func<string, string?>? getEnvironmentVariable = null)
+    {
+        if (overrideAutoStart is bool forced)
+            return forced;
+
+        var raw = (getEnvironmentVariable ?? Environment.GetEnvironmentVariable)(NoUpdaterDaemonEnvVar);
+        if (string.Equals(raw?.Trim(), "1", StringComparison.Ordinal))
+            return false;
+
+        return autoStartDaemon;
+    }
+
     public static async Task<UpdaterPipeResponse> SendRequestAsync(
         string op,
         UpdaterConfig? config = null,
@@ -434,7 +452,7 @@ internal static class UpdaterClient
             : (!string.IsNullOrWhiteSpace(OverridePipeNameForTests.Value)
                 ? OverridePipeNameForTests.Value!.Trim()
                 : DefaultPipeName);
-        var effectiveAutoStart = OverrideAutoStartDaemonForTests.Value ?? autoStartDaemon;
+        var effectiveAutoStart = ResolveAutoStartDaemon(autoStartDaemon, OverrideAutoStartDaemonForTests.Value);
         var request = new UpdaterPipeRequest(ProtocolVersion, op, config);
 
         var firstTry = await TryConnectAndSendAsync(effectivePipe, request, ct).ConfigureAwait(false);
@@ -533,7 +551,7 @@ internal static class UpdaterClient
             }
 
             using var ioCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            ioCts.CancelAfter(RequestIoTimeout);
+            ioCts.CancelAfter(OverrideRequestIoTimeoutForTests.Value ?? RequestIoTimeout);
 
             var payload = JsonSerializer.SerializeToUtf8Bytes(request, JsonOptions);
             await WriteFrameAsync(pipe, payload, ioCts.Token).ConfigureAwait(false);
@@ -548,57 +566,26 @@ internal static class UpdaterClient
         {
             throw;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new UpdaterPipeResponse(ProtocolVersion, false, "Timed out waiting for updater daemon response");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             return new UpdaterPipeResponse(ProtocolVersion, false, ex.Message);
         }
     }
 
-    internal static async Task WriteFrameAsync(Stream stream, byte[] payload, CancellationToken ct)
+    internal static Task WriteFrameAsync(Stream stream, byte[] payload, CancellationToken ct)
     {
         if (payload.Length > MaxFrameBytes)
             throw new InvalidDataException($"Frame size {payload.Length} exceeds limit {MaxFrameBytes}.");
 
-        var header = new byte[4];
-        BinaryPrimitives.WriteInt32LittleEndian(header, payload.Length);
-        await stream.WriteAsync(header, ct).ConfigureAwait(false);
-        await stream.WriteAsync(payload, ct).ConfigureAwait(false);
-        await stream.FlushAsync(ct).ConfigureAwait(false);
+        return PipeFrameIO.WriteBytesFrameAsync(stream, payload, flush: true, ct);
     }
 
-    internal static async Task<byte[]?> ReadFrameAsync(Stream stream, CancellationToken ct)
-    {
-        var header = new byte[4];
-        var headerRead = await ReadExactAsync(stream, header, ct).ConfigureAwait(false);
-        if (headerRead == 0)
-            return null;
-        if (headerRead < 4)
-            throw new EndOfStreamException("Incomplete pipe frame header.");
-
-        var length = BinaryPrimitives.ReadInt32LittleEndian(header);
-        if (length <= 0 || length > MaxFrameBytes)
-            throw new InvalidDataException($"Invalid pipe frame length: {length}.");
-
-        var body = new byte[length];
-        var bodyRead = await ReadExactAsync(stream, body, ct).ConfigureAwait(false);
-        if (bodyRead < length)
-            throw new EndOfStreamException("Incomplete pipe frame body.");
-
-        return body;
-    }
-
-    private static async Task<int> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)
-    {
-        var total = 0;
-        while (total < buffer.Length)
-        {
-            var read = await stream.ReadAsync(buffer.AsMemory(total, buffer.Length - total), ct).ConfigureAwait(false);
-            if (read == 0)
-                return total;
-            total += read;
-        }
-        return total;
-    }
+    internal static Task<byte[]?> ReadFrameAsync(Stream stream, CancellationToken ct)
+        => PipeFrameIO.ReadFrameStrictAsync(stream, MaxFrameBytes, ct);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int GetCurrentPackageFamilyName(

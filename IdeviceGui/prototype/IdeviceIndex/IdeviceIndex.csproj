@@ -9,7 +9,7 @@
     <RootNamespace>IdeviceIndex</RootNamespace>
     <AssemblyTitle>IPA 索引</AssemblyTitle>
     <Product>Legacy IPA Manager</Product>
-    <Description>Legacy IPA Manager - IPA 索引浏览</Description>
+    <Description>IPA 索引浏览</Description>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <DefineConstants>$(DefineConstants);IDEVICEINDEX</DefineConstants>
     <NoWarn>$(NoWarn);WPF0001</NoWarn>
@@ -34,7 +34,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="..\Shared\AlphabetBuckets.cs" Link="AlphabetBuckets.cs" />
     <Compile Include="..\Shared\AlphabetJumpBar.cs" Link="AlphabetJumpBar.cs" />
     <Compile Include="..\Shared\AppDialog.cs" Link="AppDialog.cs" />
     <Compile Include="..\Shared\AppTheme.cs" Link="AppTheme.cs" />
@@ -42,9 +41,9 @@
       <DependentUpon>LicenseDialogWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="..\Shared\MenuShortcutIcons.cs" Link="MenuShortcutIcons.cs" />
-    <Compile Include="..\Shared\MsixRuntime.cs" Link="MsixRuntime.cs" />
     <Compile Include="..\Shared\ResponsiveToolbarWrapPanel.cs" Link="ResponsiveToolbarWrapPanel.cs" />
     <Compile Include="..\Shared\ShellFolderOpener.cs" Link="ShellFolderOpener.cs" />
+    <Compile Include="..\Shared\ProcessIntegrity.cs" Link="ProcessIntegrity.cs" />
     <Compile Include="..\Shared\UpdaterAboutUiHelper.cs" Link="UpdaterAboutUiHelper.cs" />
     <Compile Include="..\Shared\UpdaterClient.cs" Link="UpdaterClient.cs" />
     <Page Include="..\Shared\LicenseDialogWindow.xaml" Link="LicenseDialogWindow.xaml">
@@ -74,6 +73,7 @@
   </Target>
   <ItemGroup>
     <ProjectReference Include="..\IdeviceShared.Wpf\IdeviceShared.Wpf.csproj" />
+    <ProjectReference Include="..\IdeviceIndex.Core\IdeviceIndex.Core.csproj" />
   </ItemGroup>
 
 </Project>

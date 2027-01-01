@@ -5,23 +5,21 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <data name="App_DbOpenFailedFormat" xml:space="preserve"><value>打开存档库失败：{0}</value></data>
-  <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve"><value>CyDownload Refresh 已在运行。</value></data>
-  <data name="App_SingleInstance_Title" xml:space="preserve"><value>CyDownload Refresh</value></data>
-  <data name="App_Title" xml:space="preserve"><value>CyDownload Refresh</value></data>
+  <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve"><value>CyDownload 已在运行。</value></data>
+  <data name="App_SingleInstance_Title" xml:space="preserve"><value>CyDownload</value></data>
+  <data name="App_Title" xml:space="preserve"><value>CyDownload</value></data>
   <data name="App_WritableRootFailedFormat" xml:space="preserve"><value>程序目录不可写，请移动到可写目录：{0}</value></data>
   <data name="Browse_Action_Detail" xml:space="preserve"><value>详情</value></data>
   <data name="Browse_Action_DownloadDeps" xml:space="preserve"><value>解析并下载</value></data>
-  <data name="Browse_Action_DownloadDirect" xml:space="preserve"><value>仅下载 deb（不解依赖）</value></data>
+  <data name="Browse_Action_DownloadDirect" xml:space="preserve"><value>仅下载 deb，不解析依赖</value></data>
   <data name="Browse_Action_ResolveClosure" xml:space="preserve"><value>预览依赖闭包</value></data>
-  <data name="Browse_Action_Sync" xml:space="preserve"><value>同步当前源</value></data>
-  <data name="Browse_AggregateToolTip" xml:space="preserve"><value>版本显示模式（默认按包名折叠，最新一版置顶，可展开全部历史版本）</value></data>
+  <data name="Browse_AggregateToolTip" xml:space="preserve"><value>版本显示模式：默认按包名折叠，最新版本置顶，可展开查看全部历史版本</value></data>
   <data name="Browse_Aggregate_Collapse" xml:space="preserve"><value>折叠多版本</value></data>
   <data name="Browse_Aggregate_Flat" xml:space="preserve"><value>平铺全部</value></data>
   <data name="Browse_AllSections" xml:space="preserve"><value>全部分类</value></data>
   <data name="Browse_AllSources" xml:space="preserve"><value>全部已启用源</value></data>
-  <data name="Browse_Col_Versions" xml:space="preserve"><value>版本数</value></data>
-  <data name="Browse_ConfirmDeleteSourceWithCountFormat" xml:space="preserve"><value>确定删除软件源「{0}」吗？
-这将同时移除 {1} 条已索引包记录（本地缓存池的 deb 文件不会被删）。</value></data>
+  <data name="Browse_ConfirmDeleteSourceWithCountFormat" xml:space="preserve"><value>确定删除软件源「{0}」吗？ 
+ 这将同时移除 {1} 条已索引包记录；本地缓存池中的 deb 文件不会被删除。</value></data>
   <data name="Browse_ConfirmResetSources" xml:space="preserve"><value>确定恢复默认内置软件源吗？
 这将还原内置源的地址、目录结构与默认启用状态。</value></data>
   <data name="Browse_CopyPackageId" xml:space="preserve"><value>复制 Package ID</value></data>
@@ -63,7 +61,7 @@
   <data name="Closure_Col_RequiredBy" xml:space="preserve"><value>依赖方</value></data>
   <data name="Closure_Col_Role" xml:space="preserve"><value>角色</value></data>
   <data name="Closure_Col_SatisfiedBy" xml:space="preserve"><value>满足来源</value></data>
-  <data name="Closure_CyclesFormat" xml:space="preserve"><value>检测到依赖环（导出时已自动打破）：{0}</value></data>
+  <data name="Closure_CyclesFormat" xml:space="preserve"><value>检测到依赖环，导出时已自动打破：{0}</value></data>
   <data name="Closure_Role_Dependency" xml:space="preserve"><value>前置依赖</value></data>
   <data name="Closure_Role_Target" xml:space="preserve"><value>目标包</value></data>
   <data name="Closure_SummaryFormat" xml:space="preserve"><value>待下载 {0} 个（{1}） | 基线满足 {2} 个 | 未解析 {3} 个</value></data>
@@ -77,7 +75,7 @@
   <data name="Col_Name" xml:space="preserve"><value>名称</value></data>
   <data name="Col_PackageId" xml:space="preserve"><value>包名 (Package ID)</value></data>
   <data name="Col_Repo" xml:space="preserve"><value>来源</value></data>
-  <data name="Col_RepoTarget" xml:space="preserve"><value>源 / 目标环境</value></data>
+  <data name="Col_Compatibility" xml:space="preserve"><value>兼容性</value></data>
   <data name="Col_Section" xml:space="preserve"><value>分类</value></data>
   <data name="Col_Size" xml:space="preserve"><value>大小</value></data>
   <data name="Col_Time" xml:space="preserve"><value>时间</value></data>
@@ -100,17 +98,16 @@
   <data name="Dialog_No" xml:space="preserve"><value>否</value></data>
   <data name="Dialog_OK" xml:space="preserve"><value>确定</value></data>
   <data name="Dialog_Yes" xml:space="preserve"><value>是</value></data>
-  <data name="Export_SelectFolderTitle" xml:space="preserve"><value>选择导出目录（如 AutoInstall 文件夹）</value></data>
+  <data name="Export_SelectFolderTitle" xml:space="preserve"><value>选择导出目录，例如 Cydia 的 AutoInstall 文件夹</value></data>
   <data name="GroupMgr_AddGroup" xml:space="preserve"><value>新建</value></data>
-  <data name="GroupMgr_AddSelectedFormat" xml:space="preserve"><value>将已选 ({0}) 项加入此组</value></data>
   <data name="GroupMgr_DeleteGroup" xml:space="preserve"><value>删除</value></data>
+  <data name="GroupMgr_DeleteConfirmFormat" xml:space="preserve">
+    <value>确认删除分组「{0}」？</value>
+  </data>
   <data name="GroupMgr_Error_DuplicateName" xml:space="preserve"><value>已存在同名分组。</value></data>
   <data name="GroupMgr_Error_EmptyName" xml:space="preserve"><value>分组名称不能为空。</value></data>
   <data name="GroupMgr_Error_ReservedName" xml:space="preserve"><value>该名称为系统保留关键字，请更换其他名称。</value></data>
-  <data name="GroupMgr_Groups" xml:space="preserve"><value>分组列表</value></data>
-  <data name="GroupMgr_Members" xml:space="preserve"><value>组内成员</value></data>
-  <data name="GroupMgr_NewGroupHint" xml:space="preserve"><value>输入分组名称（新建或重命名）</value></data>
-  <data name="GroupMgr_RemoveMember" xml:space="preserve"><value>移除</value></data>
+  <data name="GroupMgr_NewGroupHint" xml:space="preserve"><value>输入分组名称，用于新建或重命名</value></data>
   <data name="GroupMgr_RenameGroup" xml:space="preserve"><value>重命名</value></data>
   <data name="GroupMgr_Title" xml:space="preserve"><value>用户分组管理</value></data>
   <data name="GroupName_Title" xml:space="preserve"><value>新建分组</value></data>
@@ -122,15 +119,13 @@
   <data name="Library_Action_ToggleExpand" xml:space="preserve"><value>展开 / 收起</value></data>
   <data name="Library_AddToGroup" xml:space="preserve"><value>添加到分组</value></data>
   <data name="Library_AddToGroup_NewOrManage" xml:space="preserve"><value>新建分组 / 管理分组…</value></data>
-  <data name="Library_AddToGroup_NoneYet" xml:space="preserve"><value>（暂无自定义分组）</value></data>
+  <data name="Library_AddToGroup_NoneYet" xml:space="preserve"><value>暂无自定义分组</value></data>
   <data name="Library_AddedToGroupStatusFormat" xml:space="preserve"><value>已将 {0} 个包加入分组「{1}」</value></data>
-  <data name="Library_BundleModeToolTip" xml:space="preserve"><value>同包显示方式（折叠 / 相邻 / 关闭分组）</value></data>
+  <data name="Library_BundleModeToolTip" xml:space="preserve"><value>同包显示方式：折叠、相邻或关闭分组</value></data>
   <data name="Library_BundleMode_Adjacent" xml:space="preserve"><value>同包相邻</value></data>
   <data name="Library_BundleMode_Collapse" xml:space="preserve"><value>同包折叠</value></data>
   <data name="Library_BundleMode_Off" xml:space="preserve"><value>关闭分组</value></data>
   <data name="Library_ConfirmDeleteMissing" xml:space="preserve"><value>确定删除所有本地 .deb 文件已缺失的资料库台账记录吗？</value></data>
-  <data name="Library_ConfirmDeleteRunFormat" xml:space="preserve"><value>确定删除所选的 {0} 条导出/下载历史记录吗？
-仅删除记录，不会删除本地缓存池中的 deb 文件。</value></data>
   <data name="Library_DeleteMissingDoneFormat" xml:space="preserve"><value>已清理 {0} 条缺失文件台账记录</value></data>
   <data name="Library_DeleteMissingNone" xml:space="preserve"><value>未发现缺失文件记录</value></data>
   <data name="Library_EmptyHint" xml:space="preserve"><value>请先在「软件源」刷新源并下载插件包。</value></data>
@@ -214,13 +209,13 @@
   <data name="RepoArchive_AutoGroupCheck" xml:space="preserve"><value>下载完成后自动归入资料库自定义分组：</value></data>
   <data name="RepoArchive_DefaultGroupNameFormat" xml:space="preserve"><value>存档 · {0}</value></data>
   <data name="RepoArchive_HeaderFormat" xml:space="preserve"><value>软件源：{0}</value></data>
-  <data name="RepoArchive_ScopeAll" xml:space="preserve"><value>下载全部历史版本（完整镜像存档）</value></data>
-  <data name="RepoArchive_ScopeHeader" xml:space="preserve"><value>存档范围（跳过依赖解析，按并发控制直接下载 deb 并入本地池，已缓存自动跳过）：</value></data>
+  <data name="RepoArchive_ScopeAll" xml:space="preserve"><value>下载全部历史版本，建立完整镜像存档</value></data>
+  <data name="RepoArchive_ScopeHeader" xml:space="preserve"><value>存档范围：跳过依赖解析，按并发设置直接下载 deb 并入本地池，已缓存的文件自动跳过。</value></data>
   <data name="RepoArchive_ScopeLatest" xml:space="preserve"><value>仅下载每个包最新版本（推荐）</value></data>
   <data name="RepoArchive_StartButton" xml:space="preserve"><value>开始下载</value></data>
   <data name="RepoArchive_StartedStatusFormat" xml:space="preserve"><value>已将源「{1}」的 {0} 个软件包直接加入下载队列准备存档。</value></data>
   <data name="RepoArchive_StatsKnownFormat" xml:space="preserve"><value>共 {0} 个包，合计 {1}，{2} 个已缓存</value></data>
-  <data name="RepoArchive_StatsWithUnknownFormat" xml:space="preserve"><value>共 {0} 个包，约 {1}（{2} 个未知大小），{3} 个已缓存</value></data>
+  <data name="RepoArchive_StatsWithUnknownFormat" xml:space="preserve"><value>共 {0} 个包，约 {1}，其中 {2} 个大小未知；{3} 个已缓存</value></data>
   <data name="RepoArchive_Title" xml:space="preserve"><value>下载整源软件包存档</value></data>
   <data name="Search_ClearToolTip" xml:space="preserve"><value>清空搜索</value></data>
   <data name="Search_MatchModeHeader" xml:space="preserve"><value>匹配方式</value></data>
@@ -233,6 +228,8 @@
   <data name="Settings_About_ThirdPartyButton" xml:space="preserve"><value>第三方组件声明…</value></data>
   <data name="Settings_About_VersionFormat" xml:space="preserve"><value>版本 {0}</value></data>
   <data name="Settings_Appearance_ClickSpring" xml:space="preserve"><value>启用 0.97× 按钮点击弹性缩放动画</value></data>
+  <data name="Settings_Appearance_FontSize" xml:space="preserve"><value>界面字号 (DIP)：</value></data>
+  <data name="Settings_Appearance_FontSizeHint" xml:space="preserve"><value>10–16 DIP（默认 12）</value></data>
   <data name="Settings_Appearance_ColorDark" xml:space="preserve"><value>深色</value></data>
   <data name="Settings_Appearance_ColorLight" xml:space="preserve"><value>浅色</value></data>
   <data name="Settings_Appearance_ColorMode" xml:space="preserve"><value>明暗模式：</value></data>
@@ -240,12 +237,8 @@
   <data name="Settings_Appearance_LangHeader" xml:space="preserve"><value>界面语言</value></data>
   <data name="Settings_Appearance_LangSystem" xml:space="preserve"><value>跟随系统（中 / 英）</value></data>
   <data name="Settings_Appearance_Language" xml:space="preserve"><value>界面语言：</value></data>
-  <data name="Settings_Appearance_LegacyHint" xml:space="preserve"><value>经典 (Legacy) 主题固定紧凑浅色；深色/云母/回弹仅 Fluent 可用。</value></data>
   <data name="Settings_Appearance_Mica" xml:space="preserve"><value>支持时启用 Windows 11 Mica 云母材质背景</value></data>
   <data name="Settings_Appearance_RestartHint" xml:space="preserve"><value>切换语言需重启后生效。</value></data>
-  <data name="Settings_Appearance_Style" xml:space="preserve"><value>界面风格：</value></data>
-  <data name="Settings_Appearance_StyleFluent" xml:space="preserve"><value>Fluent 现代风格（默认）</value></data>
-  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve"><value>经典浅色风格 (Legacy)</value></data>
   <data name="Settings_Appearance_ThemeHeader" xml:space="preserve"><value>主题与外观（实时生效）</value></data>
   <data name="Settings_Button_Apply" xml:space="preserve"><value>应用</value></data>
   <data name="Settings_Button_Ok" xml:space="preserve"><value>确定</value></data>
@@ -255,26 +248,26 @@
   <data name="Settings_Library_Header" xml:space="preserve"><value>资料库与源显示</value></data>
   <data name="Settings_Library_LogsDir" xml:space="preserve"><value>独立日志目录：</value></data>
   <data name="Settings_Library_MergeGroups" xml:space="preserve"><value>按根插件名合并显示资料库组行</value></data>
-  <data name="Settings_Library_PathsHeader" xml:space="preserve"><value>隔离存储路径（仅程序目录 / LocalState）</value></data>
+  <data name="Settings_Library_PathsHeader" xml:space="preserve"><value>隔离存储路径：仅程序目录或 LocalState</value></data>
   <data name="Settings_Network_ConcurrencyHeader" xml:space="preserve"><value>并发下载控制</value></data>
-  <data name="Settings_Network_HttpHeader" xml:space="preserve"><value>HTTP 超时（老源耐受保护）</value></data>
+  <data name="Settings_Network_HttpHeader" xml:space="preserve"><value>HTTP 超时：兼容老式软件源的耐受设置</value></data>
   <data name="Settings_Network_MaxParallel" xml:space="preserve"><value>全局并发下载数：</value></data>
   <data name="Settings_Network_MaxPerRepo" xml:space="preserve"><value>单源并发上限：</value></data>
-  <data name="Settings_Network_MaxPerRepoHint" xml:space="preserve"><value>老式 Cydia 源并发过高易返回 502（建议 ≤ 2）。</value></data>
+  <data name="Settings_Network_MaxPerRepoHint" xml:space="preserve"><value>老式 Cydia 源并发过高易返回 502，建议不超过 2。</value></data>
   <data name="Settings_Network_NoProgressHint" xml:space="preserve"><value>仅在连续无数据收发时超时，慢速持续传输不误杀。</value></data>
   <data name="Settings_Network_NoProgressSec" xml:space="preserve"><value>无新字节判卡死 (秒)：</value></data>
   <data name="Settings_Network_TotalMinutes" xml:space="preserve"><value>单次请求总上限 (分)：</value></data>
-  <data name="Settings_Network_TotalMinutesHint" xml:space="preserve"><value>单次索引或 deb 下载的兜底总时长上限（1 - 60 分钟）。</value></data>
+  <data name="Settings_Network_TotalMinutesHint" xml:space="preserve"><value>单次索引或 deb 下载的兜底总时长上限，范围 1–60 分钟。</value></data>
   <data name="Settings_Tab_About" xml:space="preserve"><value>关于</value></data>
   <data name="Settings_Tab_Appearance" xml:space="preserve"><value>外观与语言</value></data>
   <data name="Settings_Tab_Library" xml:space="preserve"><value>资料库与路径</value></data>
   <data name="Settings_Tab_Network" xml:space="preserve"><value>网络与队列</value></data>
   <data name="Settings_Tab_Target" xml:space="preserve"><value>目标设备</value></data>
   <data name="Settings_Target_Arches" xml:space="preserve"><value>目标架构：</value></data>
-  <data name="Settings_Target_ArchesHint" xml:space="preserve"><value>如 iphoneos-arm 或 iphoneos-arm64（逗号分隔）</value></data>
+  <data name="Settings_Target_ArchesHint" xml:space="preserve"><value>如 iphoneos-arm 或 iphoneos-arm64，多个用逗号分隔</value></data>
   <data name="Settings_Target_BaseMode" xml:space="preserve"><value>已装基线假定：</value></data>
-  <data name="Settings_Target_BaseNone" xml:space="preserve"><value>不假定基线（下载全部可达依赖）</value></data>
-  <data name="Settings_Target_BasePreset" xml:space="preserve"><value>31 包越狱基线（推荐新越狱/日常使用）</value></data>
+  <data name="Settings_Target_BaseNone" xml:space="preserve"><value>不假定基线，下载全部可达依赖</value></data>
+  <data name="Settings_Target_BasePreset" xml:space="preserve"><value>31 包越狱基线，推荐用于新越狱或日常使用</value></data>
   <data name="Settings_Target_CfVersion" xml:space="preserve"><value>CoreFoundation 版本：</value></data>
   <data name="Settings_Target_Header" xml:space="preserve"><value>依赖解析目标环境</value></data>
   <data name="Settings_Target_IosVersion" xml:space="preserve"><value>iOS 版本：</value></data>
@@ -285,19 +278,19 @@
   <data name="Settings_Target_Preset" xml:space="preserve"><value>设备预设：</value></data>
   <data name="Settings_Target_ProductType" xml:space="preserve"><value>设备型号 (ProductType)：</value></data>
   <data name="Settings_Target_ResolverLimits" xml:space="preserve"><value>求解器保护阈值</value></data>
-  <data name="Settings_Title" xml:space="preserve"><value>设置 - CyDownload Refresh</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>设置 - CyDownload</value></data>
   <data name="SourceEdit_ArchAndPriority" xml:space="preserve"><value>架构 / 优先级：</value></data>
   <data name="SourceEdit_Component" xml:space="preserve"><value>组件 (Component)：</value></data>
   <data name="SourceEdit_DistsNeedSuiteComponent" xml:space="preserve"><value>dists 结构必须填写 Suite 与 Component。</value></data>
   <data name="SourceEdit_DuplicateNameFormat" xml:space="preserve"><value>已存在名为「{0}」的软件源，请使用其他名称。</value></data>
-  <data name="SourceEdit_Enabled" xml:space="preserve"><value>启用此源（参与批量同步与解析）</value></data>
+  <data name="SourceEdit_Enabled" xml:space="preserve"><value>启用此源，参与批量同步与解析</value></data>
   <data name="SourceEdit_InvalidUrlFormat" xml:space="preserve"><value>无效的源地址：{0}</value></data>
   <data name="SourceEdit_Layout" xml:space="preserve"><value>目录结构：</value></data>
   <data name="SourceEdit_MissingName" xml:space="preserve"><value>无法推导源名称，请手动输入。</value></data>
   <data name="SourceEdit_Name" xml:space="preserve"><value>名称标识：</value></data>
   <data name="SourceEdit_NameHint" xml:space="preserve"><value>留空则自动从域名推导。</value></data>
   <data name="SourceEdit_Preview" xml:space="preserve"><value>索引地址预览：</value></data>
-  <data name="SourceEdit_PriorityHint" xml:space="preserve"><value>数字越小优先级越高（冲突时优先选用）。</value></data>
+  <data name="SourceEdit_PriorityHint" xml:space="preserve"><value>数字越小优先级越高，冲突时优先选用。</value></data>
   <data name="SourceEdit_Suite" xml:space="preserve"><value>发行代号 (Suite)：</value></data>
   <data name="SourceEdit_Title" xml:space="preserve"><value>编辑 APT 源</value></data>
   <data name="SourceEdit_Url" xml:space="preserve"><value>源地址：</value></data>
@@ -305,7 +298,7 @@
   <data name="Tab_Library" xml:space="preserve"><value>资料库</value></data>
   <data name="Tab_Queue" xml:space="preserve"><value>下载队列</value></data>
   <data name="Target_CustomLabel" xml:space="preserve"><value>自定义...</value></data>
-  <data name="Window_Title" xml:space="preserve"><value>CyDownload Refresh - Legacy IPA Manager</value></data>
+  <data name="Window_Title" xml:space="preserve"><value>CyDownload</value></data>
   <data name="Settings_About_CheckNow" xml:space="preserve"><value>立即检查</value></data>
   <data name="Settings_About_Checking" xml:space="preserve"><value>正在检查更新…</value></data>
   <data name="Settings_About_UpToDateFormat" xml:space="preserve"><value>当前已是最新版本（{0}）。</value></data>
@@ -321,4 +314,244 @@
 当前版本：{1}
 
 是否立即打开发布页面查看更新？</value></data>
+  <data name="App_LowIntegrity_Title" xml:space="preserve"><value>受限权限提醒</value></data>
+  <data name="App_LowIntegrity_Message" xml:space="preserve"><value>当前程序运行在低完整性受限目录中，打开浏览器或文件目录可能失败。请将程序移至桌面或 C:\Tools\ 等普通目录；临时使用也可关闭程序后右键选择“以管理员身份运行”。</value></data>
+  <data name="Main_Status_OpenFilePathLowIntegrityFormat" xml:space="preserve"><value>当前程序运行在低完整性受限目录中，无法打开文件目录：{0}。请将程序移至桌面或 C:\Tools\ 等普通目录；临时使用也可右键选择“以管理员身份运行”。</value></data>
+  <data name="Main_Status_OpenFilePathFailedFormat" xml:space="preserve"><value>未能打开文件路径：{0}</value></data>
+  <data name="Settings_Library_ShowLowIntegrityWarning" xml:space="preserve"><value>启动时显示低完整性受限目录提示</value></data>
+  <data name="Main_Toolbar_Afc2Bootstrap" xml:space="preserve"><value>引导 AFC2</value></data>
+  <data name="Afc2_Title" xml:space="preserve"><value>SSH 自动引导安装 AFC2</value></data>
+  <data name="Afc2_Description" xml:space="preserve"><value>通过 USB 或手动 IP:端口连接已越狱且开启 OpenSSH 的 iOS 4–10 设备，自动安装 Apple File Conduit 2（com.saurik.afc2d）及前置依赖。已安装更新版本的包不会被降级覆盖。</value></data>
+  <data name="Afc2_Label_Device" xml:space="preserve"><value>USB 设备</value></data>
+  <data name="Afc2_Label_Connection" xml:space="preserve"><value>连接方式</value></data>
+  <data name="Afc2_Label_ManualHost" xml:space="preserve"><value>手动 IP / 端口</value></data>
+  <data name="Afc2_Label_Username" xml:space="preserve"><value>用户名</value></data>
+  <data name="Afc2_Label_Password" xml:space="preserve"><value>密码</value></data>
+  <data name="Afc2_Label_InstallMode" xml:space="preserve"><value>安装方式</value></data>
+  <data name="Afc2_Label_Log" xml:space="preserve"><value>执行日志</value></data>
+  <data name="Afc2_Mode_DpkgImmediate" xml:space="preserve"><value>通过 dpkg -i -G 立即安装（推荐）</value></data>
+  <data name="Afc2_Mode_AutoInstall" xml:space="preserve"><value>投递到 /var/root/Media/Cydia/AutoInstall/，重启后安装</value></data>
+  <data name="Afc2_Option_AutoRestart" xml:space="preserve"><value>完成后自动重启设备</value></data>
+  <data name="Afc2_Button_Refresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="Afc2_Button_Start" xml:space="preserve"><value>开始引导</value></data>
+  <data name="Afc2_Button_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Afc2_Status_Ready" xml:space="preserve"><value>就绪</value></data>
+  <data name="Afc2_Status_RefreshingDevices" xml:space="preserve"><value>正在刷新 USB 设备…</value></data>
+  <data name="Afc2_Status_NoDevices" xml:space="preserve"><value>未检测到在线 USB iOS 设备。</value></data>
+  <data name="Afc2_Status_DevicesFoundFormat" xml:space="preserve"><value>已检测到 {0} 台设备。</value></data>
+  <data name="Afc2_Status_RefreshFailedFormat" xml:space="preserve"><value>刷新设备失败：{0}</value></data>
+  <data name="Afc2_Log_Started" xml:space="preserve"><value>已开始执行 AFC2 引导…</value></data>
+  <data name="Afc2_Result_AlreadyEnabled" xml:space="preserve"><value>该设备已开启 AFC2，无需重复引导。</value></data>
+  <data name="Afc2_Result_DeviceNotFound" xml:space="preserve"><value>在 usbmuxd 中未找到目标设备。</value></data>
+  <data name="Afc2_Result_OpenSshNotRunning" xml:space="preserve"><value>SSH 端口拒连。请先在 Cydia 中安装或启用 OpenSSH 后重试。</value></data>
+  <data name="Afc2_Result_AuthFailed" xml:space="preserve"><value>SSH 认证失败，请确认用户名和密码。</value></data>
+  <data name="Afc2_Result_ConflictFormat" xml:space="preserve"><value>检测到冲突的 AFC2 包：{0}。请先在 Cydia 中卸载后重试。</value></data>
+  <data name="Afc2_Result_DownloadFailedFormat" xml:space="preserve"><value>安装包下载或校验失败：{0}</value></data>
+  <data name="Afc2_Result_UploadFailedFormat" xml:space="preserve"><value>上传失败：{0}</value></data>
+  <data name="Afc2_Result_InstallFailedFormat" xml:space="preserve"><value>安装失败：{0}</value></data>
+  <data name="Afc2_Result_VerifyFailedFormat" xml:space="preserve"><value>安装后回检失败：{0}</value></data>
+  <data name="Afc2_Result_Canceled" xml:space="preserve"><value>操作已取消。</value></data>
+  <data name="Afc2_Result_SuccessRestartTriggered" xml:space="preserve"><value>引导已完成并发送重启指令，请在设备重启后重新检测 AFC2。</value></data>
+  <data name="Afc2_Result_SuccessVerified" xml:space="preserve"><value>引导已完成，回检确认 AFC2 已可用。</value></data>
+  <data name="Afc2_Result_SuccessPendingRestart" xml:space="preserve"><value>引导已完成，请重启设备以激活 AFC2。</value></data>
+  <data name="Afc2_Mode_AutoSmart" xml:space="preserve"><value>智能优选：优先通过 AFC2/SSH 立即安装，SSH 不可用时回退 AutoInstall</value></data>
+  <data name="Afc2_Option_RunUiCache" xml:space="preserve"><value>安装后自动执行 uicache 刷新图标缓存</value></data>
+  <data name="Afc2_Result_FallbackAutoInstall" xml:space="preserve"><value>SSH 不可用，已通过 AFC2 自动回退投递至 AutoInstall，重启后生效。</value></data>
+  <data name="Afc2_Result_SuccessDpkgFormat" xml:space="preserve"><value>安装完成：通道 {0}，已安装 {1} 项。</value></data>
+  <data name="Afc2_Result_SuccessAutoInstallFormat" xml:space="preserve"><value>已通过 {0} 通道投递至 AutoInstall，共 {1} 项；请重启设备完成安装。</value></data>
+  <data name="DevicePush_Title" xml:space="preserve"><value>推送并安装插件到设备</value></data>
+  <data name="DevicePush_DescriptionFormat" xml:space="preserve"><value>将以下 {0} 个 deb 包连同依赖推送到设备：{1}</value></data>
+  <data name="DevicePush_Button_Start" xml:space="preserve"><value>开始推送</value></data>
+  <data name="Browse_Action_PushToDevice" xml:space="preserve"><value>下载并推送…</value></data>
+  <data name="Library_Action_PushToDevice" xml:space="preserve"><value>推送到设备…</value></data>
+  <data name="Closure_Button_PushToDevice" xml:space="preserve"><value>推送到设备…</value></data>
+  <data name="Settings_Behavior_Header" xml:space="preserve"><value>交互与设备推送</value></data>
+  <data name="Settings_Behavior_DoubleClick" xml:space="preserve"><value>软件源列表双击行为：</value></data>
+  <data name="Settings_Behavior_DoubleClick_DownloadDeps" xml:space="preserve"><value>带依赖下载（默认）</value></data>
+  <data name="Settings_Behavior_DoubleClick_PreviewClosure" xml:space="preserve"><value>预览依赖闭包</value></data>
+  <data name="Settings_Behavior_DoubleClick_ShowDetail" xml:space="preserve"><value>查看包详情</value></data>
+  <data name="Settings_Behavior_PushRunUiCache" xml:space="preserve"><value>推送安装完成后默认自动执行 uicache</value></data>
+  <data name="Settings_Behavior_PushAutoRestart" xml:space="preserve"><value>推送安装完成后默认自动重启设备</value></data>
+  <data name="Afc2_Device_TrustPromptFormat" xml:space="preserve"><value>请在设备上授权 ({0}…)</value></data>
+  <data name="Afc2_Progress_VerifyDevice" xml:space="preserve"><value>正在确认目标设备在线状态与身份…</value></data>
+  <data name="Afc2_Progress_Probe" xml:space="preserve"><value>正在预检设备 AFC2 状态…</value></data>
+  <data name="Afc2_Progress_DownloadPrepareFormat" xml:space="preserve"><value>正在准备并校验 {0} 个 deb 包…</value></data>
+  <data name="Afc2_Progress_DownloadFileWithTotalFormat" xml:space="preserve"><value>正在下载 {0}（{1:N0} / {2:N0} B）</value></data>
+  <data name="Afc2_Progress_DownloadFileFormat" xml:space="preserve"><value>正在下载 {0}（{1:N0} B）</value></data>
+  <data name="Afc2_Progress_Connect" xml:space="preserve"><value>正在通过 SSH 连接设备…</value></data>
+  <data name="Afc2_Progress_Inspect" xml:space="preserve"><value>正在检查设备已装包与冲突项…</value></data>
+  <data name="Afc2_Progress_UploadAfc2Format" xml:space="preserve"><value>正在通过 AFC2 推送 {0} 个 deb…</value></data>
+  <data name="Afc2_Progress_UploadSftpFormat" xml:space="preserve"><value>正在通过 SFTP 上传 {0}…</value></data>
+  <data name="Afc2_Progress_UploadAutoInstallPrep" xml:space="preserve"><value>正在准备 Cydia AutoInstall 目录…</value></data>
+  <data name="Afc2_Progress_UploadAutoInstallSftpFormat" xml:space="preserve"><value>正在投递 {0} 至 AutoInstall…</value></data>
+  <data name="Afc2_Progress_UploadAutoInstallAfc2" xml:space="preserve"><value>正在通过 AFC2 投递至 Cydia AutoInstall…</value></data>
+  <data name="Afc2_Progress_UploadAutoInstallFallback" xml:space="preserve"><value>SSH 不可用，正在通过 AFC2 回退投递至 AutoInstall…</value></data>
+  <data name="Afc2_Progress_Install" xml:space="preserve"><value>正在执行 dpkg -i -G 安装…</value></data>
+  <data name="Afc2_Progress_UiCache" xml:space="preserve"><value>正在刷新图标缓存（uicache）…</value></data>
+  <data name="Afc2_Progress_Restart" xml:space="preserve"><value>正在触发设备重启…</value></data>
+  <data name="Afc2_Progress_Verify" xml:space="preserve"><value>正在回检 AFC2 状态…</value></data>
+  <data name="Afc2_Progress_Done" xml:space="preserve"><value>操作已完成。</value></data>
+  <data name="Afc2_Progress_DoneNoChanges" xml:space="preserve"><value>已完成，无需新装。</value></data>
+  <data name="Afc2_Progress_DoneAutoInstall" xml:space="preserve"><value>已投递至 AutoInstall，重启后生效。</value></data>
+  <data name="Afc2_Progress_DoneAutoInstallFallback" xml:space="preserve"><value>已回退投递至 AutoInstall，重启后生效。</value></data>
+  <data name="Tab_Device" xml:space="preserve"><value>设备</value></data>
+  <data name="Device_Tab_RefreshToolTip" xml:space="preserve"><value>刷新已连接设备</value></data>
+  <data name="Device_Tab_OfflineToolTip" xml:space="preserve"><value>设备已离线</value></data>
+  <data name="Device_Tab_EmptyText" xml:space="preserve"><value>未检测到 USB 设备</value></data>
+  <data name="Device_Ssh_HostLabel" xml:space="preserve"><value>SSH 主机：</value></data>
+  <data name="Device_Ssh_HostToolTip" xml:space="preserve"><value>留空走 USB usbmuxd 隧道，或填写手动 IP 地址</value></data>
+  <data name="Device_Ssh_PortLabel" xml:space="preserve"><value>端口：</value></data>
+  <data name="Device_Ssh_UserLabel" xml:space="preserve"><value>用户：</value></data>
+  <data name="Device_Ssh_PassLabel" xml:space="preserve"><value>密码：</value></data>
+  <data name="Device_Ssh_Connect" xml:space="preserve"><value>连接 / 刷新</value></data>
+  <data name="Device_Ssh_OpenBootstrap" xml:space="preserve"><value>AFC2 / OpenSSH 引导…</value></data>
+  <data name="Device_Filter_SearchPlaceholder" xml:space="preserve"><value>搜索名称 / 包 ID / 分类</value></data>
+  <data name="Device_Filter_HideSystemBase" xml:space="preserve"><value>隐藏系统基础包</value></data>
+  <data name="Device_Col_LibraryStatus" xml:space="preserve"><value>✓</value></data>
+  <data name="Device_Col_Size" xml:space="preserve"><value>占用</value></data>
+  <data name="Device_Col_State" xml:space="preserve"><value>状态</value></data>
+  <data name="Device_State_Installed" xml:space="preserve"><value>已安装</value></data>
+  <data name="Device_State_PendingConfig" xml:space="preserve"><value>待配置</value></data>
+  <data name="Device_State_ConfigFilesOnly" xml:space="preserve"><value>仅残留配置</value></data>
+  <data name="Device_State_Broken" xml:space="preserve"><value>异常</value></data>
+  <data name="Device_Lib_SameVersion" xml:space="preserve"><value>资料库已有相同版本（{0}）</value></data>
+  <data name="Device_Lib_LibraryNewer" xml:space="preserve"><value>资料库有更新版本（{0}）</value></data>
+  <data name="Device_Lib_DeviceNewer" xml:space="preserve"><value>设备版本较新，资料库为 {0}</value></data>
+  <data name="Device_Empty_NoDeviceTitle" xml:space="preserve"><value>未连接 iOS 设备</value></data>
+  <data name="Device_Empty_NoDeviceHint" xml:space="preserve"><value>请通过 USB 连接设备后点击刷新，或在上方填写手动 SSH IP。</value></data>
+  <data name="Device_Empty_NotConnectedTitle" xml:space="preserve"><value>尚未读取已装插件</value></data>
+  <data name="Device_Empty_NotConnectedHint" xml:space="preserve"><value>点击「连接 / 刷新」通过 SSH 读取 dpkg 已装列表；若未安装 OpenSSH 或 AFC2，请先运行引导。</value></data>
+  <data name="Device_Empty_BootstrapFailedTitle" xml:space="preserve"><value>SSH 连接失败</value></data>
+  <data name="Device_Action_ExportToLibrary" xml:space="preserve"><value>导出到资料库</value></data>
+  <data name="Device_Action_ExportSelected" xml:space="preserve"><value>导出选中到资料库</value></data>
+  <data name="Device_Action_SaveCopy" xml:space="preserve"><value>另存为 .deb 副本…</value></data>
+  <data name="Device_Action_InstallFromLibrary" xml:space="preserve"><value>从资料库安装/更新</value></data>
+  <data name="Device_Action_Uninstall" xml:space="preserve"><value>卸载…</value></data>
+  <data name="Device_Action_Detail" xml:space="preserve"><value>查看详情</value></data>
+  <data name="Device_SummaryFormat" xml:space="preserve"><value>已显示 {0} / 共 {1} 个包</value></data>
+  <data name="Device_Export_DoneFormat" xml:space="preserve"><value>已导出 {0}/{1} 个包：{2} 个原始缓存，{3} 个重打包</value></data>
+  <data name="Device_Export_SavedCopyFormat" xml:space="preserve"><value>已另存 {0}/{1} 个 .deb 到 {2}</value></data>
+  <data name="Device_Uninstall_ConfirmFormat" xml:space="preserve"><value>确认卸载 {0}（{1}）？</value></data>
+  <data name="Device_Uninstall_EssentialWarning" xml:space="preserve"><value>警告：这是系统基础包（Essential / required），卸载可能导致设备无法开机或 Cydia 失效！</value></data>
+  <data name="Device_Uninstall_DependentsWarningFormat" xml:space="preserve"><value>以下已装包依赖它：{0}</value></data>
+  <data name="Device_Uninstall_DoneFormat" xml:space="preserve"><value>已卸载 {0}，已通过 dpkg -s 回读确认</value></data>
+  <data name="Device_Uninstall_StillPresentFormat" xml:space="preserve"><value>卸载未完成：{0} 仍存在于 dpkg 状态中（rc={1}）</value></data>
+  <data name="Device_InstallFromLib_NoMatch" xml:space="preserve"><value>资料库中未找到对应的 .deb 文件。</value></data>
+  <data name="Device_Status_ConnectedFormat" xml:space="preserve"><value>已读取 {0} 个已装包</value></data>
+  <data name="Device_Status_NoSshFormat" xml:space="preserve"><value>无法连接 SSH：{0}</value></data>
+  <data name="Device_Status_Busy" xml:space="preserve"><value>当前设备正在执行操作，请稍候…</value></data>
+  <data name="Device_Status_DeviceMismatch" xml:space="preserve"><value>设备已断开或信息变化，已中止操作。</value></data>
+  <data name="Library_Action_DeleteFilesAndRecords" xml:space="preserve"><value>删除文件与记录</value></data>
+  <data name="Library_Action_DeleteGroup_ToolTip" xml:space="preserve"><value>删除所选历史或资料库记录，保留磁盘上的 .deb 文件</value></data>
+  <data name="Library_Action_DeleteFilesAndRecords_ToolTip" xml:space="preserve"><value>删除所选记录并清理未被其他记录引用的磁盘 .deb 文件</value></data>
+  <data name="Library_ConfirmDeleteRecordsFormat" xml:space="preserve"><value>确定删除 {0} 个历史记录组和 {1} 条资料库记录吗？
+
+磁盘上的 .deb 文件将被保留。</value></data>
+  <data name="Library_ConfirmDeleteFilesAndRecordsFormat" xml:space="preserve"><value>确定删除 {0} 个历史记录组、{1} 条资料库记录，并永久删除未被其他记录引用的磁盘 .deb 文件吗？
+
+仍被其他记录引用的共享文件将会保留。</value></data>
+  <data name="Library_DeleteRecordsDoneFormat" xml:space="preserve"><value>已删除 {0} 个组、{1} 条记录，文件已保留</value></data>
+  <data name="Library_DeleteFilesDoneFormat" xml:space="preserve"><value>已删除 {0} 个组、{1} 条记录、{2} 个文件（{3}）</value></data>
+  <data name="Library_SaveGroupsFailedFormat" xml:space="preserve"><value>保存自定义分组失败：{0}</value></data>
+  <data name="Queue_ExportFailedSuffixFormat" xml:space="preserve"><value>导出失败：{0}</value></data>
+  <data name="Queue_ExportMissingSuffixFormat" xml:space="preserve"><value>导出缺失 {0} 个文件</value></data>
+  <data name="Device_Col_LibraryStatusToolTip" xml:space="preserve"><value>✓ 资料库已有相同版本
+↑ 资料库有更新版本
+↓ 设备版本较新</value></data>
+  <data name="Device_Error_InvalidPort" xml:space="preserve"><value>SSH 端口无效（1-65535）。</value></data>
+  <data name="Device_Error_SshUnreachable" xml:space="preserve"><value>无法连接 OpenSSH 22 端口</value></data>
+  <data name="Device_Error_SshAuthFailed" xml:space="preserve"><value>SSH 认证失败</value></data>
+  <data name="Device_Status_DpkgStatusFailedFormat" xml:space="preserve"><value>读取 dpkg 状态失败（rc={0}）：{1}</value></data>
+  <data name="Device_Uninstall_VerifyFailedFormat" xml:space="preserve"><value>卸载回读确认失败（rc={0}）：{1}</value></data>
+  <data name="Afc2_ConfirmCloseWhileBusy" xml:space="preserve"><value>当前正在执行操作，确定中止并关闭窗口吗？</value></data>
+  <data name="Afc2_Channel_Probing" xml:space="preserve"><value>正在探测设备通道（AFC2 / SSH）…</value></data>
+  <data name="Afc2_Channel_BothAvailable" xml:space="preserve"><value>探测结果：AFC2 与 SSH 均已就绪。</value></data>
+  <data name="Afc2_Channel_SshOnly" xml:space="preserve"><value>探测结果：仅 SSH 可用 — 将通过 SSH 安装 AFC2。</value></data>
+  <data name="Afc2_Channel_Afc2Only" xml:space="preserve"><value>探测结果：仅 AFC2 可用，将通过 AFC2 投递 OpenSSH 至 AutoInstall，重启后生效。</value></data>
+  <data name="Afc2_Channel_Neither" xml:space="preserve"><value>探测结果：AFC2 与 SSH 均不可用，请先在 Cydia 手动安装其一。</value></data>
+  <data name="Afc2_Channel_ProbeFailedFormat" xml:space="preserve"><value>通道探测失败：{0}</value></data>
+  <data name="Afc2_OpenSsh_MissingFromRepo" xml:space="preserve"><value>无法从本地源解析 openssh 依赖闭包，请先同步包含 OpenSSH 的源。</value></data>
+  <data name="Afc2_OpenSsh_MissingLocalDebsFormat" xml:space="preserve"><value>已解析 OpenSSH 闭包，但资料库缺少 {0} 个本地 .deb 文件：{1}。请先在「源浏览」中下载。</value></data>
+  <data name="Afc2_OpenSsh_StagedReboot" xml:space="preserve"><value>OpenSSH 安装包已投递至 Cydia AutoInstall，请重启设备完成安装。</value></data>
+  <data name="Afc2_Result_ManualInstallRequired" xml:space="preserve"><value>设备既无 AFC2 也无 SSH，请先在 Cydia 中手动安装其一。</value></data>
+  <data name="Settings_Target_BuildVersion" xml:space="preserve"><value>内部版本：</value></data>
+  <data name="Settings_Target_KernelVersion" xml:space="preserve"><value>内核版本：</value></data>
+  <data name="Settings_Error_RequiredFields" xml:space="preserve"><value>机型标识与 iOS 版本不能为空。</value></data>
+  <data name="Settings_Error_InvalidNumberFormat" xml:space="preserve"><value>「{0}」必须是 {1} 到 {2} 之间的整数。</value></data>
+  <data name="Target_AutoLabel" xml:space="preserve"><value>自动：按包兼容性拼装依赖</value></data>
+  <data name="Target_AutoSummary" xml:space="preserve"><value>自动：按包兼容性拼装依赖</value></data>
+  <data name="Settings_Target_AutoEnabled" xml:space="preserve"><value>按包兼容性自动匹配目标 iOS 与设备（推荐）</value></data>
+  <data name="Filter_Button" xml:space="preserve"><value>筛选 ▾</value></data>
+  <data name="Filter_ButtonToolTip" xml:space="preserve"><value>配置多条件组高级筛选 (Ctrl+Shift+F)</value></data>
+  <data name="Filter_ToggleName" xml:space="preserve"><value>启用高级筛选</value></data>
+  <data name="Filter_ToggleToolTip" xml:space="preserve"><value>开启/关闭高级筛选 (Ctrl+Alt+F)</value></data>
+  <data name="Filter_Title_Browse" xml:space="preserve"><value>高级筛选 — 软件源</value></data>
+  <data name="Filter_Title_Library" xml:space="preserve"><value>高级筛选 — 资料库</value></data>
+  <data name="Filter_Hint" xml:space="preserve"><value>可添加多个条件组：组间为「且」，组内可选「且」或「或」；同一列不可重复添加。</value></data>
+  <data name="Filter_Group_HeaderFormat" xml:space="preserve"><value>条件组 {0}</value></data>
+  <data name="Filter_Group_JoinLabel" xml:space="preserve"><value>  组内关系：</value></data>
+  <data name="Filter_Join_And" xml:space="preserve"><value>且 (AND)</value></data>
+  <data name="Filter_Join_Or" xml:space="preserve"><value>或 (OR)</value></data>
+  <data name="Filter_AddCondition" xml:space="preserve"><value>+ 条件</value></data>
+  <data name="Filter_RemoveGroup" xml:space="preserve"><value>删除组</value></data>
+  <data name="Filter_AddGroup" xml:space="preserve"><value>+ 新增条件组</value></data>
+  <data name="Filter_ClearAll" xml:space="preserve"><value>清空全部</value></data>
+  <data name="Filter_Apply" xml:space="preserve"><value>应用</value></data>
+  <data name="Filter_DuplicateColumnFormat" xml:space="preserve"><value>列「{0}」重复出现，每列只能配置一个条件。</value></data>
+  <data name="Filter_InvalidSizeRange" xml:space="preserve"><value>请输入有效的非负数字（MB）。</value></data>
+  <data name="Filter_Mode_Range" xml:space="preserve"><value>范围</value></data>
+  <data name="Filter_Mode_TargetIos" xml:space="preserve"><value>兼容指定 iOS</value></data>
+  <data name="Filter_Col_CacheState" xml:space="preserve"><value>在库状态</value></data>
+  <data name="Filter_Col_MissingState" xml:space="preserve"><value>缺失状态</value></data>
+  <data name="Filter_Col_GroupState" xml:space="preserve"><value>分组状态</value></data>
+  <data name="Filter_Cache_Cached" xml:space="preserve"><value>已在资料库</value></data>
+  <data name="Filter_Cache_NotCached" xml:space="preserve"><value>未下载</value></data>
+  <data name="Filter_Missing_Normal" xml:space="preserve"><value>正常</value></data>
+  <data name="Filter_Missing_Missing" xml:space="preserve"><value>文件缺失</value></data>
+  <data name="Filter_Group_Grouped" xml:space="preserve"><value>已归组</value></data>
+  <data name="Filter_Group_Single" xml:space="preserve"><value>单包</value></data>
+  <data name="Filter_Quick_Aggregate" xml:space="preserve"><value>版本显示</value></data>
+  <data name="Filter_Quick_Section" xml:space="preserve"><value>分类</value></data>
+  <data name="Filter_Quick_BundleMode" xml:space="preserve"><value>同包显示</value></data>
+  <data name="Filter_Quick_MissingFilter" xml:space="preserve"><value>缺失文件</value></data>
+  <data name="Filter_Quick_Missing_All" xml:space="preserve"><value>显示全部</value></data>
+  <data name="Filter_Quick_Missing_Hide" xml:space="preserve"><value>隐藏缺失</value></data>
+  <data name="Filter_Quick_Missing_Only" xml:space="preserve"><value>仅看缺失</value></data>
+  <data name="Filter_Quick_MasterSwitchOff" xml:space="preserve"><value>高级筛选总开关已关闭，条件已保留</value></data>
+  <data name="Filter_Quick_InOtherGroup" xml:space="preserve"><value>位于其他条件组</value></data>
+  <data name="Filter_Quick_Clear" xml:space="preserve"><value>清空快捷筛选</value></data>
+  <data name="Filter_Quick_AdvancedDialog" xml:space="preserve"><value>高级筛选…</value></data>
+  <data name="Filter_Quick_Apply" xml:space="preserve"><value>应用</value></data>
+  <data name="Filter_Quick_MinMbHint" xml:space="preserve"><value>最小 MB</value></data>
+  <data name="Filter_Quick_MaxMbHint" xml:space="preserve"><value>最大 MB</value></data>
+  <data name="Filter_Quick_SizeAny" xml:space="preserve"><value>不限大小</value></data>
+  <data name="Filter_Quick_SizeUnderHalf" xml:space="preserve"><value>&lt; 0.5 MB</value></data>
+  <data name="Filter_Quick_SizeHalfToTwo" xml:space="preserve"><value>0.5 – 2 MB</value></data>
+  <data name="Filter_Quick_SizeTwoToTen" xml:space="preserve"><value>2 – 10 MB</value></data>
+  <data name="Filter_Quick_SizeOverTen" xml:space="preserve"><value>≥ 10 MB</value></data>
+  <data name="Filter_Quick_CompatClear" xml:space="preserve"><value>清除版本筛选</value></data>
+  <data name="Filter_Quick_CompatMinHint" xml:space="preserve"><value>最低 iOS 版本</value></data>
+  <data name="Filter_Quick_CompatMaxHint" xml:space="preserve"><value>最高 iOS 版本</value></data>
+  <data name="DeviceTab_Restart" xml:space="preserve"><value>重启设备</value></data>
+  <data name="DeviceTab_Shutdown" xml:space="preserve"><value>关机</value></data>
+  <data name="DeviceTab_Sleep" xml:space="preserve"><value>休眠</value></data>
+  <data name="DeviceTab_Rename" xml:space="preserve"><value>重命名…</value></data>
+  <data name="DeviceTab_CopyUdid" xml:space="preserve"><value>复制 UDID</value></data>
+  <data name="DeviceTab_Refresh" xml:space="preserve"><value>刷新设备</value></data>
+  <data name="DeviceTab_ConfirmRestart" xml:space="preserve"><value>确定要重启设备「{0}」吗？</value></data>
+  <data name="DeviceTab_ConfirmShutdown" xml:space="preserve"><value>确定要关机设备「{0}」吗？</value></data>
+  <data name="DeviceTab_RenameTitle" xml:space="preserve"><value>重命名设备</value></data>
+  <data name="DeviceTab_RenamePrompt" xml:space="preserve"><value>输入新的设备名称，并直接修改真机系统名称：</value></data>
+  <data name="DeviceTab_ActionSucceeded" xml:space="preserve"><value>已发送{0}指令：{1}</value></data>
+  <data name="DeviceTab_ActionFailed" xml:space="preserve"><value>{0}失败：{1}</value></data>
+  <data name="DeviceTab_OpenSshTerminal" xml:space="preserve"><value>打开 SSH 终端</value></data>
+  <data name="DeviceTab_OpenSshTerminalSucceededFormat" xml:space="preserve"><value>已为「{0}」打开 SSH 终端</value></data>
+  <data name="DeviceTab_OpenSshTerminalFailedFormat" xml:space="preserve"><value>打开 SSH 终端失败：{0}</value></data>
+  <data name="Library_Action_PackAutoInstallTar" xml:space="preserve"><value>打包为 sshdeb.tar</value></data>
+  <data name="Library_PackTarDoneFormat" xml:space="preserve"><value>已打包 {0} 个 deb → {1}</value></data>
+  <data name="Library_PackTarFailedFormat" xml:space="preserve"><value>打包 sshdeb.tar 失败：{0}</value></data>
+  <data name="Library_PackTarEmpty" xml:space="preserve"><value>选中项未找到可用的本地 .deb 文件。</value></data>
+  <data name="Closure_Button_DownloadAndPackTar" xml:space="preserve"><value>下载并打包 sshdeb.tar</value></data>
+  <data name="Queue_PackTarFailedSuffixFormat" xml:space="preserve"><value>sshdeb.tar 打包失败：{0}</value></data>
+  <data name="Queue_PackTarDoneSuffixFormat" xml:space="preserve"><value>已打包 {0} 个 → {1}</value></data>
 </root>

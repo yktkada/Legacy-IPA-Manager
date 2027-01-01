@@ -126,7 +126,7 @@ internal sealed class KestrelServerHost : IAsyncDisposable
                 var remoteIp = context.Connection.RemoteIpAddress;
                 if (!LanNetworkDetector.IsAllowedClientIp(remoteIp))
                 {
-                    _log($"[Security] Blocked non-LAN client: {remoteIp}");
+                    _log($"[安全] 已拦截非局域网客户端：{remoteIp}");
                     context.Response.StatusCode = StatusCodes.Status403Forbidden;
                     await context.Response.WriteAsync("Forbidden: LAN access only.").ConfigureAwait(false);
                     return;
@@ -135,7 +135,7 @@ internal sealed class KestrelServerHost : IAsyncDisposable
                 var host = context.Request.Host.Value;
                 if (!LanSecurityService.IsAllowedHostHeader(host, allowedHosts))
                 {
-                    _log($"[Security] Blocked invalid Host header: {host} from {remoteIp}");
+                    _log($"[安全] 已拦截非法 Host 头：{host}（来源 {remoteIp}）");
                     context.Response.StatusCode = StatusCodes.Status400BadRequest;
                     await context.Response.WriteAsync("Bad Request: Invalid Host.").ConfigureAwait(false);
                     return;
@@ -154,7 +154,8 @@ internal sealed class KestrelServerHost : IAsyncDisposable
                     if (!_security.TryValidateSessionToken(sidCookie, out _))
                     {
                         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                        await context.Response.WriteAsync("Unauthorized: PIN required.").ConfigureAwait(false);
+                        context.Response.ContentType = "text/plain; charset=utf-8";
+                        await context.Response.WriteAsync(Strings.Web_Auth_PinRequired).ConfigureAwait(false);
                         return;
                     }
                 }
@@ -165,7 +166,7 @@ internal sealed class KestrelServerHost : IAsyncDisposable
                 if (!path.StartsWith("/library/icon/", StringComparison.Ordinal))
                 {
                     var scheme = context.Request.IsHttps ? "HTTPS" : "HTTP";
-                    _log($"[{scheme}] {context.Request.Method} {path} -> {context.Response.StatusCode} ({remoteIp})");
+                    _log($"[{scheme}] {context.Request.Method} {RedactAccessLogPath(path)} -> {context.Response.StatusCode} ({remoteIp})");
                 }
             });
 
@@ -183,7 +184,7 @@ internal sealed class KestrelServerHost : IAsyncDisposable
             ActiveHttpPort = resolved.HttpPort;
             ActiveHttpsPort = settings.EnableOta ? resolved.HttpsPort : settings.HttpsPort;
 
-            _log($"[Web] Started HTTP :{ActiveHttpPort}" + (settings.EnableOta ? $", HTTPS :{ActiveHttpsPort}" : string.Empty) + $" (LAN {lanIpText})");
+            _log($"[Web] 服务已启动：HTTP :{ActiveHttpPort}" + (settings.EnableOta ? $"，HTTPS :{ActiveHttpsPort}" : string.Empty) + $"（局域网 {lanIpText}）");
 
             return new ServerStartResult(
                 true,
@@ -196,7 +197,7 @@ internal sealed class KestrelServerHost : IAsyncDisposable
         catch (Exception ex)
         {
             await StopCoreAsync().ConfigureAwait(false);
-            _log($"[Web] Failed to start: {ex.Message}");
+            _log($"[Web] 启动失败：{ex.Message}");
             return new ServerStartResult(false, settings.HttpPort, settings.HttpsPort, false, false, ex.Message);
         }
         finally
@@ -242,7 +243,7 @@ internal sealed class KestrelServerHost : IAsyncDisposable
             {
                 // Best-effort dispose.
             }
-            _log("[Web] Server stopped.");
+            _log("[Web] 服务已停止。");
         }
     }
 
@@ -263,7 +264,7 @@ internal sealed class KestrelServerHost : IAsyncDisposable
             var baseUrl = $"{scheme}://{hostHeader}";
             var sidCookie = ctx.Request.Cookies[LanSecurityService.SessionCookieName];
             var authenticated = _security.TryValidateSessionToken(sidCookie, out _);
-            var loginCsrf = _security.CreateLoginCsrfToken();
+            var loginCsrf = authenticated ? null : IssueLoginCsrfToken(ctx, _security);
             var html = BuildNavigationHtml(
                 baseUrl,
                 settings,
@@ -296,17 +297,18 @@ internal sealed class KestrelServerHost : IAsyncDisposable
         {
             if (!IsSameOriginBrowserPost(ctx))
             {
-                _log($"[Security] Blocked cross-origin /login POST from {ctx.Connection.RemoteIpAddress}");
+                _log($"[安全] 已拦截跨站 /login POST（来源 {ctx.Connection.RemoteIpAddress}）");
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
                 await ctx.Response.WriteAsync("Forbidden: Cross-site login blocked.").ConfigureAwait(false);
                 return;
             }
 
             var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted).ConfigureAwait(false);
-            if (!form.TryGetValue("csrf", out var loginCsrf) ||
-                !_security.ValidateLoginCsrfToken(loginCsrf.ToString()))
+            var loginBindingId = ctx.Request.Cookies[LanSecurityService.LoginCsrfCookieName];
+            var loginCsrfToken = form.TryGetValue("csrf", out var loginCsrf) ? loginCsrf.ToString() : null;
+            if (!_security.ValidateLoginCsrfToken(loginCsrfToken, loginBindingId, consume: false))
             {
-                _log($"[Security] Missing or invalid login CSRF token from {ctx.Connection.RemoteIpAddress}");
+                _log($"[安全] 登录 CSRF 令牌缺失或无效（来源 {ctx.Connection.RemoteIpAddress}）");
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
                 await ctx.Response.WriteAsync("Forbidden: Invalid login token.").ConfigureAwait(false);
                 return;
@@ -314,11 +316,13 @@ internal sealed class KestrelServerHost : IAsyncDisposable
 
             var pin = form["pin"].ToString();
             var clientIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            var returnUrl = form["returnUrl"].ToString().Trim();
+            var safeRedirect = IsSafeLocalPath(returnUrl) ? returnUrl : "/";
             var result = _security.VerifyPin(pin, clientIp);
 
             if (result.LockedOut)
             {
-                _log($"[Security] PIN locked out for {clientIp} ({result.RetryAfterSeconds}s)");
+                _log($"[安全] 客户端 {clientIp} PIN 错误过多已锁定（{result.RetryAfterSeconds} 秒）");
                 ctx.Response.StatusCode = StatusCodes.Status429TooManyRequests;
                 ctx.Response.Headers["Retry-After"] = result.RetryAfterSeconds.ToString();
                 await ctx.Response.WriteAsync($"Locked out. Retry after {result.RetryAfterSeconds}s.").ConfigureAwait(false);
@@ -327,9 +331,18 @@ internal sealed class KestrelServerHost : IAsyncDisposable
 
             if (!result.Ok)
             {
-                _log($"[Security] Invalid PIN attempt from {clientIp}");
+                _log($"[安全] 客户端 {clientIp} 提交了无效 PIN");
                 ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                await ctx.Response.WriteAsync("Invalid PIN.").ConfigureAwait(false);
+                ctx.Response.ContentType = "text/html; charset=utf-8";
+                await ctx.Response.WriteAsync(BuildInvalidPinHtml(safeRedirect, loginCsrfToken!)).ConfigureAwait(false);
+                return;
+            }
+
+            if (!_security.ValidateLoginCsrfToken(loginCsrfToken, loginBindingId, consume: true))
+            {
+                _log($"[安全] 已拦截重放的登录 CSRF 令牌（来源 {ctx.Connection.RemoteIpAddress}）");
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsync("Forbidden: Invalid login token.").ConfigureAwait(false);
                 return;
             }
 
@@ -341,8 +354,6 @@ internal sealed class KestrelServerHost : IAsyncDisposable
                 SameSite = SameSiteMode.Lax,
                 Path = "/"
             });
-            var returnUrl = form["returnUrl"].ToString().Trim();
-            var safeRedirect = IsSafeLocalPath(returnUrl) ? returnUrl : "/";
             ctx.Response.Redirect(safeRedirect);
         });
     }
@@ -397,6 +408,50 @@ internal sealed class KestrelServerHost : IAsyncDisposable
            || string.Equals(path, "/repo", StringComparison.Ordinal)
            || path.StartsWith("/repo/", StringComparison.Ordinal);
 
+    internal static string IssueLoginCsrfToken(HttpContext ctx, LanSecurityService security)
+    {
+        var bindingId = ctx.Request.Cookies[LanSecurityService.LoginCsrfCookieName];
+        if (!LanSecurityService.IsValidLoginCsrfBindingId(bindingId))
+        {
+            bindingId = security.CreateLoginCsrfBindingId();
+            ctx.Response.Cookies.Append(LanSecurityService.LoginCsrfCookieName, bindingId, new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = ctx.Request.IsHttps,
+                SameSite = SameSiteMode.Lax,
+                Path = "/",
+                MaxAge = TimeSpan.FromHours(1)
+            });
+        }
+        return security.CreateLoginCsrfToken(bindingId!, clientIp: ctx.Connection.RemoteIpAddress?.ToString());
+    }
+
+    private static string BuildInvalidPinHtml(string safeReturnUrl, string loginCsrfToken)
+    {
+        var enc = HtmlEncoder.Default;
+        var sb = new StringBuilder(640);
+        sb.Append("<!DOCTYPE html><html><head><meta charset=\"utf-8\">");
+        sb.Append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
+        sb.Append($"<title>{enc.Encode(Strings.App_Title)}</title>");
+        sb.Append("<style>");
+        sb.Append("body{font-family:Helvetica,Arial,sans-serif;margin:14px;background:#fff;color:#111;line-height:1.45}");
+        sb.Append("fieldset{border:1px solid #ccc;padding:10px 12px;margin:10px 0}");
+        sb.Append("legend{font-weight:bold;padding:0 4px}");
+        sb.Append("button.btn{display:inline-block;padding:6px 12px;background:#0969da;color:#fff;border:0;font-size:14px}");
+        sb.Append(".err{color:#cf222e;font-weight:bold}");
+        sb.Append("</style></head><body>");
+        sb.Append($"<fieldset><legend>{enc.Encode(Strings.Web_Nav_PinSectionTitle)}</legend>");
+        sb.Append($"<p class=\"err\">{enc.Encode(Strings.Web_Login_InvalidPin)}</p>");
+        sb.Append("<form method=\"post\" action=\"/login\">");
+        sb.Append($"<input type=\"hidden\" name=\"returnUrl\" value=\"{enc.Encode(safeReturnUrl)}\">");
+        sb.Append($"<input type=\"hidden\" name=\"csrf\" value=\"{enc.Encode(loginCsrfToken)}\">");
+        sb.Append("<input type=\"password\" name=\"pin\" inputmode=\"numeric\" maxlength=\"6\" style=\"padding:6px;max-width:140px\" required> ");
+        sb.Append($"<button class=\"btn\" type=\"submit\">{enc.Encode(Strings.Web_Remote_UnlockBtn)}</button></form>");
+        sb.Append($"<p><a href=\"{enc.Encode(safeReturnUrl)}\">{enc.Encode(Strings.Web_Nav_Title)}</a></p>");
+        sb.Append("</fieldset></body></html>");
+        return sb.ToString();
+    }
+
     internal static bool IsSameOriginBrowserPost(HttpContext ctx)
     {
         var fetchSite = ctx.Request.Headers["Sec-Fetch-Site"].ToString().Trim();
@@ -428,7 +483,23 @@ internal sealed class KestrelServerHost : IAsyncDisposable
                    || string.Equals(refUri.Authority, expectedHost, StringComparison.OrdinalIgnoreCase);
         }
 
+        // iOS 4–10 老 Safari 不发 Sec-Fetch-Site，部分表单提交场景也会省略 Origin/Referer；
+        // 三个写端点（/login、/ota/request、/remote/download）在紧随其后均强制校验绑定 CSRF Token。
         return true;
+    }
+
+    internal static string RedactAccessLogPath(string path)
+    {
+        const string prefix = "/ota/";
+        if (string.IsNullOrEmpty(path) || !path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return path;
+
+        var ticketStart = prefix.Length;
+        var nextSlash = path.IndexOf('/', ticketStart);
+        if (nextSlash < 0)
+            return "/ota/***";
+
+        return string.Concat("/ota/***", path.AsSpan(nextSlash));
     }
 
     internal static string BuildNavigationHtml(

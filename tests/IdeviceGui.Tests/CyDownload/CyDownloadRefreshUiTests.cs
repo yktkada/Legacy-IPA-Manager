@@ -16,6 +16,7 @@ using CyDownloadRefresh.ViewModels;
 using CyDownloadRefresh.Views;
 using Xunit;
 using CyStrings = CyDownloadRefresh.Resources.Strings;
+using IdeviceShared;
 
 namespace IdeviceGui.Tests.CyDownloadTests;
 
@@ -67,7 +68,7 @@ public sealed class CyDownloadRefreshNonUiTests
         var initial = new AppSettings
         {
             Language = "en",
-            ThemeStyle = ThemeConfig.StyleLegacy,
+            ThemeStyle = ThemeConfig.StyleFluent,
             ColorMode = ThemeConfig.ColorDark,
             MaxParallelDownloads = 6,
             MaxPerRepoConcurrency = 3,
@@ -76,14 +77,17 @@ public sealed class CyDownloadRefreshNonUiTests
         var loaded = SettingsStore.Load(path, out var warning);
         Assert.Null(warning);
         Assert.Equal("en", loaded.Language);
-        Assert.Equal(ThemeConfig.StyleLegacy, loaded.ThemeStyle);
+        Assert.Equal(ThemeConfig.StyleFluent, loaded.ThemeStyle);
+        Assert.Equal(ThemeConfig.ColorDark, loaded.ColorMode);
         Assert.Equal(6, loaded.MaxParallelDownloads);
+        var rawJson = File.ReadAllText(path);
+        Assert.Contains("\"themeStyle\"", rawJson, StringComparison.Ordinal);
 
         File.WriteAllText(path, "{ broken json");
         var fallback = SettingsStore.Load(path, out var warn2);
         Assert.NotNull(warn2);
         Assert.Equal("system", fallback.Language);
-        Assert.NotEmpty(Directory.GetFiles(ws.Root, "settings.bad-*.json"));
+        Assert.NotEmpty(Directory.GetFiles(ws.Root, "settings.json.corrupt.*"));
     }
 
     [Fact]
@@ -261,9 +265,10 @@ public sealed class CyDownloadRefreshNonUiTests
         main.SyncTargetPresetSelection();
         Assert.False(main.SelectedTargetPreset?.IsCustom ?? true);
 
-        // Saving custom target with arm64 selects Custom... and reflects arches in summary
+        // Saving custom target with arm64 (and manual mode) selects Custom... and reflects arches in summary
         main.UpdateSettings(main.Settings with
         {
+            AutoTargetEnabled = false,
             Target = new TargetSettings
             {
                 ProductType = "iPhone8,1",
@@ -347,7 +352,7 @@ public sealed class CyDownloadRefreshNonUiTests
         vm.BundleMode = LibraryBundleMode.Adjacent;
         Assert.Equal(4, vm.Rows.Count);
         Assert.False(vm.Rows[0].IsCollapsibleGroup);
-        Assert.Equal(new Thickness(0), vm.Rows[1].RowHeaderBarMargin); // 无断层连接组头与首个成员
+        Assert.Equal("BarMiddle", vm.Rows[1].RowIndicator); // 无断层连接组头与首个成员
 
         // Search match modes
         vm.SearchOptions.Mode = SearchMatchMode.Prefix;
@@ -472,9 +477,26 @@ public sealed class CyDownloadRefreshNonUiTests
     }
 
     [Fact]
-    public void RangeObservableCollection_InsertRange_NotifiesOnceAndPreservesOrder()
+    public void SettingsStore_DefaultsAndNormalizes_DevicePushAndDoubleClick()
     {
-        var collection = new RangeObservableCollection<int> { 10, 20 };
+        var defaults = new AppSettings();
+        Assert.True(defaults.LogHidden);
+        Assert.True(defaults.QueueCollapsed);
+        Assert.True(defaults.DevicePushRunUiCache);
+        Assert.True(defaults.DevicePushAutoRestart);
+        Assert.Equal("download_deps", defaults.BrowseDoubleClickAction);
+
+        var invalid = (new AppSettings { BrowseDoubleClickAction = "unknown_action" }).Normalize();
+        Assert.Equal("download_deps", invalid.BrowseDoubleClickAction);
+
+        Assert.Equal("preview_closure", (new AppSettings { BrowseDoubleClickAction = "PREVIEW_CLOSURE" }).Normalize().BrowseDoubleClickAction);
+        Assert.Equal("show_detail", (new AppSettings { BrowseDoubleClickAction = "show_detail" }).Normalize().BrowseDoubleClickAction);
+    }
+
+    [Fact]
+    public void BulkObservableCollection_InsertRange_NotifiesOnceAndPreservesOrder()
+    {
+        var collection = new BulkObservableCollection<int> { 10, 20 };
         var events = new List<NotifyCollectionChangedAction>();
         collection.CollectionChanged += (_, args) => events.Add(args.Action);
 
@@ -519,13 +541,13 @@ public sealed class CyDownloadRefreshNonUiTests
         Assert.True(cyHead.IsCollapsibleGroup);
         Assert.Equal(3, cyHead.GroupCount);
         Assert.Equal(Visibility.Visible, cyHead.ShowGroupCollapsedChevron);
-        Assert.Equal(Visibility.Visible, cyHead.RowHeaderDotVisibility);
+        Assert.Equal("Dot", cyHead.RowIndicator);
 
         // Expand Cycript reveals 2 older versions sorted newest-first (0.9.505 then 0.9.502)
         browse.ToggleGroup(cyHead);
         Assert.Equal(4, browse.VisiblePackages.Count);
         Assert.Equal(Visibility.Visible, browse.VisiblePackages[1].ShowGroupExpandedChevron);
-        Assert.Equal(Visibility.Visible, browse.VisiblePackages[1].RowHeaderBarVisibility);
+        Assert.Equal("BarTop", browse.VisiblePackages[1].RowIndicator);
         Assert.True(browse.VisiblePackages[2].IsGroupMember);
         Assert.Equal("0.9.505", browse.VisiblePackages[2].Version);
         Assert.Equal("0.9.502", browse.VisiblePackages[3].Version);
@@ -759,7 +781,6 @@ public sealed class CyDownloadRefreshUiSmokeTests
     {
         yield return [ThemeConfig.StyleFluent, ThemeConfig.ColorLight, "zh-CN"];
         yield return [ThemeConfig.StyleFluent, ThemeConfig.ColorDark, "en"];
-        yield return [ThemeConfig.StyleLegacy, ThemeConfig.ColorLight, "zh-CN"];
     }
 
     [Theory]
@@ -844,9 +865,7 @@ public sealed class CyDownloadRefreshUiSmokeTests
 
                         var grpMgrWin = new CyDownloadRefresh.Views.GroupManagerWindow(
                             vm.Library.UserGroups,
-                            activeGroupName: null,
-                            displayNames: new Dictionary<string, string>(),
-                            selectedPackageIds: ["com.example.demo"])
+                            activeGroupName: null)
                         {
                             Owner = win,
                             Left = -32000,
@@ -882,6 +901,23 @@ public sealed class CyDownloadRefreshUiSmokeTests
                         settingsWin.Show();
                         PumpDispatcher(TimeSpan.FromMilliseconds(60));
                         settingsWin.Close();
+
+                        var afc2Win = new CyDownloadRefresh.Views.Afc2BootstrapWindow(
+                            vm.Log,
+                            deviceTools: new NullDeviceToolRunnerForSmoke(),
+                            sshFactory: null,
+                            targetPackages: null,
+                            isAfc2Preset: true)
+                        {
+                            Owner = win,
+                            Left = -32000,
+                            Top = -32000,
+                            ShowInTaskbar = false,
+                            ShowActivated = false,
+                        };
+                        afc2Win.Show();
+                        PumpDispatcher(TimeSpan.FromMilliseconds(60));
+                        afc2Win.Close();
 
                         // Verify large app icon has transparent corners (no opaque white border)
                         var iconSource = Assert.IsAssignableFrom<System.Windows.Media.Imaging.BitmapSource>(
@@ -976,21 +1012,18 @@ public sealed class CyDownloadRefreshUiSmokeTests
                             Assert.True(detailBox.Focusable);
                             Assert.Equal(VerticalAlignment.Top, detailBox.VerticalContentAlignment);
                             Assert.Same(System.Windows.Media.Brushes.Transparent, detailBox.CaretBrush);
-                            if (style == ThemeConfig.StyleFluent)
-                            {
-                                detailBox.Focus();
-                                detailBox.Select(0, 6);
-                                PumpDispatcher(TimeSpan.FromMilliseconds(20));
-                                Assert.Equal(6, detailBox.SelectedText.Length);
-                                Assert.StartsWith(detailBox.SelectedText, detailBox.Text);
-                                var contentHost = Assert.IsType<System.Windows.Controls.ScrollViewer>(
-                                    detailBox.Template.FindName("PART_ContentHost", detailBox));
-                                Assert.Equal(System.Windows.Controls.ScrollBarVisibility.Auto, contentHost.VerticalScrollBarVisibility);
-                                Assert.Equal(Visibility.Visible, contentHost.ComputedVerticalScrollBarVisibility);
-                                var focusBar = Assert.IsType<System.Windows.Controls.Border>(
-                                    detailBox.Template.FindName("FocusBar", detailBox));
-                                Assert.Equal(Visibility.Collapsed, focusBar.Visibility);
-                            }
+                            detailBox.Focus();
+                            detailBox.Select(0, 6);
+                            PumpDispatcher(TimeSpan.FromMilliseconds(20));
+                            Assert.Equal(6, detailBox.SelectedText.Length);
+                            Assert.StartsWith(detailBox.SelectedText, detailBox.Text);
+                            var contentHost = Assert.IsType<System.Windows.Controls.ScrollViewer>(
+                                detailBox.Template.FindName("PART_ContentHost", detailBox));
+                            Assert.Equal(System.Windows.Controls.ScrollBarVisibility.Auto, contentHost.VerticalScrollBarVisibility);
+                            Assert.Equal(Visibility.Visible, contentHost.ComputedVerticalScrollBarVisibility);
+                            var focusBar = Assert.IsType<System.Windows.Controls.Border>(
+                                detailBox.Template.FindName("FocusBar", detailBox));
+                            Assert.Equal(Visibility.Collapsed, focusBar.Visibility);
                         }
                         finally
                         {
@@ -1016,6 +1049,8 @@ public sealed class CyDownloadRefreshUiSmokeTests
                                 CyStrings.License_Dialog_OpenFileFailedFormat,
                                 CyStrings.License_Dialog_CopyAll,
                                 CyStrings.License_Dialog_Copied,
+                                null,
+                                null,
                             ],
                             culture: null)!;
                         var licenseWin = (Window)Activator.CreateInstance(
@@ -1202,6 +1237,143 @@ public sealed class CyDownloadRefreshUiSmokeTests
             throw new Xunit.Sdk.XunitException($"STA UI smoke failed: {captured}");
     }
 
+    [Fact]
+    public void S5_WorkspaceTabs_LibraryGroupCombo_SimplifiedGroupManager_AndDeviceDebGrid_Contract()
+    {
+        using var ws = new CyTestWorkspace("cy-s5-ui-contract");
+        var prevData = Environment.GetEnvironmentVariable(AppPaths.DataDirectoryEnvVar);
+        Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, ws.Full("cydownload"));
+        Exception? captured = null;
+        Dispatcher? threadDispatcher = null;
+
+        var thread = new Thread(() =>
+        {
+            threadDispatcher = Dispatcher.CurrentDispatcher;
+            try
+            {
+                using var db = ArchiveDatabase.Open(Path.Combine(ws.Root, "cydownload", "archive.db"));
+                var repo = new PackageRepository(db);
+                using var log = new FileLog(Path.Combine(ws.Root, "logs", "cydownload.log"));
+                using var vm = new CyDownloadMainViewModel(db, repo, new AppSettings(), log);
+                var win = new CyDownloadRefresh.Views.MainWindow(vm)
+                {
+                    Left = -32000,
+                    Top = -32000,
+                    ShowInTaskbar = false,
+                    ShowActivated = false,
+                };
+                win.Show();
+                PumpDispatcher(TimeSpan.FromMilliseconds(80));
+                try
+                {
+                    // 1. 顶部三段 Tab 切换 & DevicePanel 显示
+                    Assert.NotNull(win.FindName("BrowseTabButton"));
+                    Assert.NotNull(win.FindName("LibraryTabButton"));
+                    var deviceTabBtn = Assert.IsType<System.Windows.Controls.Button>(win.FindName("DeviceTabButton"));
+                    var devicePanel = Assert.IsType<System.Windows.Controls.Grid>(win.FindName("DevicePanel"));
+                    Assert.NotEqual(Visibility.Visible, devicePanel.Visibility);
+                    deviceTabBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    PumpDispatcher(TimeSpan.FromMilliseconds(40));
+                    Assert.Equal(CyWorkspaceTab.Device, vm.ActiveTab);
+                    Assert.Equal(Visibility.Visible, devicePanel.Visibility);
+
+                    // 2. 资料库顶部筛选下拉存在、旧左侧分组列表已移除
+                    Assert.NotNull(win.FindName("GroupFilterCombo"));
+                    Assert.Null(win.FindName("UserGroupList"));
+
+                    // 3. DeviceDebGrid 行高=28、列顺序、HideSystemBase 默认 true
+                    var deviceGrid = Assert.IsType<System.Windows.Controls.DataGrid>(win.FindName("DeviceDebGrid"));
+                    Assert.Equal(28.0, deviceGrid.RowHeight);
+                    Assert.True(vm.Device.HideSystemBase);
+                    var sortPaths = deviceGrid.Columns.Select(c => c.SortMemberPath).ToArray();
+                    Assert.Equal(["LibraryStatus", "Name", "PackageId", "Version", "Size", "Section", "State"], sortPaths);
+
+                    // 4. 精简版 GroupManagerWindow 无成员编辑器，重命名保留原 Members
+                    var initial = new CyDownloadRefresh.Core.Orchestration.UserGroupsFile
+                    {
+                        Version = 2,
+                        Groups =
+                        [
+                            new CyDownloadRefresh.Core.Orchestration.UserGroup
+                            {
+                                Name = "OldGroup",
+                                Members = ["com.example.a", "com.example.b"],
+                            },
+                        ],
+                    };
+                    var grpWin = new CyDownloadRefresh.Views.GroupManagerWindow(initial, "OldGroup")
+                    {
+                        Owner = win,
+                        Left = -32000,
+                        Top = -32000,
+                        ShowInTaskbar = false,
+                        ShowActivated = false,
+                    };
+                    grpWin.Show();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(30));
+                    try
+                    {
+                        Assert.Null(grpWin.FindName("MembersList"));
+                        Assert.Null(grpWin.FindName("AddSelectedBtn"));
+                        Assert.Null(grpWin.FindName("RemoveMemberBtn"));
+                        Assert.Null(grpWin.ResultFile);
+                    }
+                    finally
+                    {
+                        grpWin.Close();
+                    }
+
+                    // 验证 WorkingGroupController 语义：通过反射调用 RenameGroup 后 Snapshot 保留 Version 与 Members
+                    var grpWin2 = new CyDownloadRefresh.Views.GroupManagerWindow(initial, "OldGroup")
+                    {
+                        Owner = win,
+                        Left = -32000,
+                        Top = -32000,
+                        ShowInTaskbar = false,
+                        ShowActivated = false,
+                    };
+                    var ctrlField = typeof(CyDownloadRefresh.Views.GroupManagerWindow)
+                        .GetField("_controller", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    var ctrl = (IdeviceShared.IGroupManagerController)ctrlField.GetValue(grpWin2)!;
+                    Assert.Null(ctrl.RenameGroup("OldGroup", "NewGroup"));
+                    grpWin2.Show();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(20));
+                    grpWin2.Close();
+                    Assert.NotNull(grpWin2.ResultFile);
+                    Assert.Equal(2, grpWin2.ResultFile!.Version);
+                    var renamed = Assert.Single(grpWin2.ResultFile.Groups);
+                    Assert.Equal("NewGroup", renamed.Name);
+                    Assert.Equal(["com.example.a", "com.example.b"], renamed.Members);
+                }
+                finally
+                {
+                    win.Close();
+                    PumpDispatcher(TimeSpan.FromMilliseconds(40));
+                }
+            }
+            catch (Exception ex)
+            {
+                captured = ex;
+            }
+            finally
+            {
+                Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        if (!thread.Join(TimeSpan.FromSeconds(30)))
+        {
+            threadDispatcher?.BeginInvokeShutdown(DispatcherPriority.Send);
+            Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
+            Assert.Fail("S5 UI contract test timed out.");
+        }
+
+        Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
+        if (captured is not null)
+            throw new Xunit.Sdk.XunitException($"S5 UI contract test failed: {captured}");
+    }
+
     private static void PumpDispatcher(TimeSpan duration)
     {
         var frame = new DispatcherFrame();
@@ -1225,5 +1397,17 @@ public sealed class CyDownloadRefreshUiSmokeTests
             current = System.Windows.Media.VisualTreeHelper.GetParent(current);
         }
         return null;
+    }
+
+    private sealed class NullDeviceToolRunnerForSmoke : CyDownloadRefresh.Core.Ssh.IDeviceToolRunner
+    {
+        public Task<IReadOnlyList<CyDownloadRefresh.Core.Ssh.ConnectedIosDevice>> ListDevicesAsync(CancellationToken cancellationToken)
+            => Task.FromResult<IReadOnlyList<CyDownloadRefresh.Core.Ssh.ConnectedIosDevice>>([]);
+
+        public Task<CyDownloadRefresh.Core.Ssh.Afc2ProbeResult> ProbeAfc2Async(string udid, CancellationToken cancellationToken)
+            => Task.FromResult(new CyDownloadRefresh.Core.Ssh.Afc2ProbeResult(false, "none", true, "afc2=0"));
+
+        public Task<bool> RestartDeviceAsync(string udid, CancellationToken cancellationToken)
+            => Task.FromResult(false);
     }
 }

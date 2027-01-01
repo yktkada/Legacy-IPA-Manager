@@ -105,13 +105,13 @@ internal static class PipeMode
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            await WriteErrorAsync(writer, "CANCELED", "Canceled")
+            await SafeWriteErrorAsync(writer, "CANCELED", "Canceled")
                 .ConfigureAwait(false);
             return ExitUnexpectedError;
         }
         catch (Exception ex)
         {
-            await WriteErrorAsync(writer, "UNEXPECTED_ERROR", ex.Message)
+            await SafeWriteErrorAsync(writer, "UNEXPECTED_ERROR", ex.Message)
                 .ConfigureAwait(false);
             return ExitUnexpectedError;
         }
@@ -119,7 +119,7 @@ internal static class PipeMode
         {
             if (output is null)
             {
-                await writer.FlushAsync().ConfigureAwait(false);
+                await SafeFlushAsync(writer).ConfigureAwait(false);
             }
         }
     }

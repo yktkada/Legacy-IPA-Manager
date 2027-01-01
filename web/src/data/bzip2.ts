@@ -126,7 +126,7 @@ function crcUpdate(crc: number, byte: number): number {
   return (((crc << 8) >>> 0) ^ CRC_TABLE[((crc >>> 24) ^ byte) & 0xff]) >>> 0;
 }
 
-export function decompressBzip2(input: Uint8Array): Uint8Array {
+export function decompressBzip2(input: Uint8Array, maxBytes = 64 * 1024 * 1024): Uint8Array {
   if (input.length < 10 || input[0] !== 0x42 || input[1] !== 0x5a || input[2] !== 0x68) {
     throw new Error('Not a valid bzip2 stream (bad header)');
   }
@@ -304,6 +304,9 @@ export function decompressBzip2(input: Uint8Array): Uint8Array {
       tPos = tt[tPos];
       i++;
       if (stateOutLen === 4) {
+        if (totalOut + out.length + b > maxBytes) {
+          throw new Error(`Decompressed bzip2 exceeds limit (${maxBytes} bytes)`);
+        }
         for (let r = 0; r < b; r++) {
           out.push(prev);
           crc = crcUpdate(crc, prev);
@@ -311,6 +314,9 @@ export function decompressBzip2(input: Uint8Array): Uint8Array {
         stateOutLen = 0;
         prev = -1;
       } else {
+        if (totalOut + out.length + 1 > maxBytes) {
+          throw new Error(`Decompressed bzip2 exceeds limit (${maxBytes} bytes)`);
+        }
         out.push(b);
         crc = crcUpdate(crc, b);
         if (b === prev) {

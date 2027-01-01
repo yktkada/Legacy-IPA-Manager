@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -19,8 +20,10 @@ namespace IdeviceIndex;
 public partial class MainWindow : Window, IWebDownloadPipeHandler
 {
     private IndexDatabase? _db;
-    private BulkObservableCollection<IndexRow> _rows = new();
-    private readonly Dictionary<string, List<IndexRow>> _rowsById = new(StringComparer.Ordinal);
+    private readonly VirtualRowList<IndexRow> _rows = new();
+    private List<IndexRow> _rowList = new();
+    private Dictionary<string, RowBucket> _rowsById = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _lastQueueVisualIds = new(StringComparer.Ordinal);
     private bool _rowsByIdDirty = true;
     private Dictionary<IndexRow, int> _rowIndexByRow = new(ReferenceEqualityComparer.Instance);
     private bool _rowIndexDirty = true;
@@ -36,9 +39,18 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private readonly HashSet<IndexRow> _iconPending = new(ReferenceEqualityComparer.Instance);
     private readonly List<IndexRow> _pendingViewportIcons = new();
     private readonly DispatcherTimer _iconDebounceTimer;
+    private readonly DispatcherTimer _resultsPreviewTimer;
+    private readonly DeferredScrollPreviewController _resultsScrollPreview = new();
+    private readonly ScrollBarPreviewPopup _resultsScrollPopup = new();
     private ScrollViewer? _resultsScrollViewer;
-    private bool _isDraggingResultsScroll;
+    private ScrollBar? _resultsVerticalScrollBar;
+    private Thumb? _resultsVerticalThumb;
+    private readonly HorizontalThumbDeferredScrollGuard _resultsHorizontalScrollGuard = new();
+    private readonly ScrollIconThrottleState _scrollIconThrottle = new();
     private bool _loadIconsWhileDragging = true;
+    private bool _highPerformanceScrolling = true;
+    private int _scrollPreviewThresholdRows = DeferredScrollPreviewController.DefaultSpeedThresholdRowsPer100Ms;
+    private int _scrollPreviewIntervalMs = DeferredScrollPreviewController.DefaultPreviewIntervalMs;
     private string? _cachedIconDbPath;
     private string? _cachedIconDbDir;
     private string? _cachedIconRootPrefix;
@@ -46,9 +58,13 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private readonly LinkedList<string> _iconLruOrder = new();
     private readonly Dictionary<string, LinkedListNode<string>> _iconLruNodes = new(StringComparer.OrdinalIgnoreCase);
     private const int IconCacheLimit = 512;
+    private readonly HashSet<string> _missingIconPaths = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _missingIconOrder = new();
+    internal const int MissingIconCacheLimit = 4096;
     private readonly HashSet<string> _expandingGroups = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource _windowCts = new();
     private readonly HashSet<string> _selectedIds = new(StringComparer.Ordinal);
+    private readonly HashSet<IndexRow> _selectedRows = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<DataGridColumn, string> _columnKeys = new();
     private readonly GridSplitter _rightSectionSplitter;
 
@@ -57,19 +73,36 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private bool _allowOutsideWrite;
     private bool _rememberLastDir = true;
     private string _activeDownloadDir = DownloadSettings.DefaultDir();
-    private bool _suppressDownloadDirChanged;
     private bool _suppressFilterEvents;
     private IndexLayoutState _layout = IndexLayoutState.Default;
     private double _rowHeight = IndexGridColumns.RowHeightMedium;
     private int _displayLimit = IndexerSettings.DefaultDisplayLimit;
     private IndexBundleDisplayMode _bundleDisplayMode = IndexBundleDisplayMode.Adjacent;
+    private int _deviceMask;
+    private MinOsOperator _minOsOp = MinOsOperator.LessOrEqual;
+    private string _minOsText = "";
+    private IReadOnlyList<string> _distinctCategories = [];
+    private static readonly IReadOnlySet<IndexFilterColumn> QuickFilterColumns =
+        new HashSet<IndexFilterColumn> { IndexFilterColumn.SizeMb, IndexFilterColumn.Category };
     private IndexSort _currentSort = IndexSort.Title;
     private IndexSearchScope _searchScope = new();
     private IndexSearchMatchMode _searchMatchMode = IndexSearchMatchMode.Contains;
     private IndexAdvancedFilterState _advancedFilter = new();
+    public static readonly DependencyProperty ExternalDownloaderToolTipProperty =
+        DependencyProperty.Register(
+            nameof(ExternalDownloaderToolTip),
+            typeof(string),
+            typeof(MainWindow),
+            new PropertyMetadata(""));
+
+    public string ExternalDownloaderToolTip
+    {
+        get => (string)GetValue(ExternalDownloaderToolTipProperty);
+        private set => SetValue(ExternalDownloaderToolTipProperty, value);
+    }
+
     private string _openLinkProgram = "";
-    private ContextMenu? _minOsMenu;
-    private bool _rightOverlayOpen;
+    private string _externalDownloaderPath = "";
     private bool _isMultiSelectMode;
     private bool _ready;
     private bool _aria2Ready;
@@ -79,12 +112,15 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private bool _descending;
     private int _reloadVersion;
     private int _detailVersion;
+    private int _downloadDirWarningVersion;
     private int _iconFailures;
     private int _loadedSqlOffset;
     private long _activeTotal;
     private bool _hasMoreRows;
     private bool _loadingMore;
     private CancellationTokenSource? _reloadCts;
+    private CancellationTokenSource? _loadMoreCts;
+    private CancellationTokenSource? _detailCts;
     private string? _startupDbProbePath;
 
     private IndexRow? _armedRow;
@@ -93,6 +129,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private DispatcherTimer? _armedTimer;
 
     private IndexRow? _dragCandidateRow;
+    private IndexRow? _multiSelectAnchor;
     private IndexRow? _dragLastRow;
     private Point _dragStartPoint;
     private bool _dragMoved;
@@ -170,9 +207,10 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         _rightSectionSplitter.MouseDoubleClick += OnRightSplitterDoubleClick;
         UpdateSearchBoxVisualState();
 
+        var startup = IndexerSettings.LoadStartupSnapshot();
         ResultsGrid.ItemsSource = _rows;
         QueueList.ItemsSource = _queue.Jobs;
-        _queue.ApplyColumns(IndexerSettings.LoadQueueColumns());
+        _queue.ApplyColumns(startup.QueueColumns);
         var progress = new Progress<DownloadProgressSnapshot>(OnDownloadProgress);
         _downloadEngine = new DownloadEngine(
             id =>
@@ -196,33 +234,36 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                     ct);
             },
         };
+        _downloadEngine.UpdateCachedSettings(startup.Download);
         _queue.OnEnqueued = job => _downloadEngine.EnqueueJob(job);
         _queue.OnCancelled = job => _ = CancelEngineJobSafeAsync(job.Id);
         _queue.OnSuspendChanged = suspended => _ = SetEngineSuspendedSafeAsync(suspended);
+        _queue.HasActiveGid = id => _downloadEngine.HasActiveGid(id);
         RefreshQueueSummary();
 
         _webDownloadPipeServer = new WebDownloadPipeServer(this, pipeName: webDownloadPipeName);
         _webDownloadPipeServer.Start();
 
-        _layout = IndexerSettings.LoadLayout();
-        _rowHeight = IndexerSettings.LoadGridRowHeight();
-        _displayLimit = IndexerSettings.LoadDisplayLimit();
-        _loadIconsWhileDragging = IndexerSettings.LoadIconsLoadWhileDragging();
-        _bundleDisplayMode = IndexerSettings.LoadBundleDisplayMode();
-        _searchScope = IndexerSettings.LoadSearchScope();
-        _searchMatchMode = IndexerSettings.LoadSearchMatchMode();
-        _advancedFilter = IndexerSettings.LoadAdvancedFilter();
-        _openLinkProgram = IndexerSettings.LoadOpenLinkProgram();
+        _layout = startup.Layout;
+        _rowHeight = startup.RowHeight;
+        if (Application.Current is { } appInitFont)
+            AppTheme.ApplyFontSizeResources(appInitFont.Resources, AppTheme.ActiveConfig.FontSize, _rowHeight);
+        _displayLimit = startup.DisplayLimit;
+        _loadIconsWhileDragging = startup.LoadIconsWhileDragging;
+        _highPerformanceScrolling = startup.HighPerformanceScrolling;
+        _scrollPreviewThresholdRows = startup.ScrollPreviewThresholdRows;
+        _scrollPreviewIntervalMs = startup.ScrollPreviewIntervalMs;
+        _bundleDisplayMode = startup.BundleDisplayMode;
+        _searchScope = startup.SearchScope;
+        _searchMatchMode = startup.SearchMatchMode;
+        _advancedFilter = startup.AdvancedFilter;
+        _openLinkProgram = startup.OpenLinkProgram;
+        _externalDownloaderPath = startup.ExternalDownloaderPath;
+        UpdateExternalDownloaderUiState();
 
         _suppressFilterEvents = true;
         try
         {
-            BundleModeCombo.SelectedIndex = _bundleDisplayMode switch
-            {
-                IndexBundleDisplayMode.Adjacent => 1,
-                IndexBundleDisplayMode.Off => 2,
-                _ => 0,
-            };
             AdvancedFilterToggle.IsChecked = _advancedFilter.Enabled;
         }
         finally
@@ -235,16 +276,15 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         UpdateAdvancedFilterButton();
 
         ResultsGrid.RowHeight = _rowHeight;
-        ApplyIndexColumns(IndexerSettings.LoadGridColumns());
+        ApplyIndexColumns(startup.GridColumns);
         ApplyRightSections();
         ApplyLayout();
 
-        var initialDownloadSettings = IndexerSettings.LoadDownloadSettings();
-        _allowOutsideWrite = IndexerSettings.LoadAllowOutsideProgramDirWrite();
+        var initialDownloadSettings = startup.Download;
+        _allowOutsideWrite = startup.AllowOutsideProgramDirWrite;
         _rememberLastDir = initialDownloadSettings.RememberLastDir;
         _activeDownloadDir = initialDownloadSettings.Dir;
         _downloadEngine.SetSessionDownloadDir(_activeDownloadDir);
-        RefreshDownloadDirSelector();
         UpdateDownloadDirWarning();
 
         _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(SearchDebounceMs) };
@@ -276,16 +316,26 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
         _iconDebounceTimer = new DispatcherTimer(DispatcherPriority.Loaded, Dispatcher)
         {
-            Interval = TimeSpan.FromMilliseconds(60),
+            Interval = TimeSpan.FromMilliseconds(ScrollIconThrottleState.NormalDebounceMs),
         };
         _iconDebounceTimer.Tick += (_, _) =>
         {
             _iconDebounceTimer.Stop();
+            _scrollIconThrottle.OnTimerTick();
             DrainPendingViewportIcons();
         };
+        _resultsPreviewTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(DeferredScrollPreviewController.NormalizeIntervalMs(_scrollPreviewIntervalMs)),
+        };
+        _resultsPreviewTimer.Tick += OnResultsPreviewTimerTick;
+        ApplyHighPerformanceScrollingPolicy();
 
         ResultsGrid.Loaded += (_, _) => AttachResultsScrollHook();
+        ResultsGrid.IsEnabledChanged += OnResultsGridIsEnabledChanged;
+        Deactivated += OnWindowDeactivatedCancelResultsPreview;
         ResultsGrid.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnResultsThumbDragStarted), handledEventsToo: true);
+        ResultsGrid.AddHandler(Thumb.DragDeltaEvent, new DragDeltaEventHandler(OnResultsThumbDragDelta), handledEventsToo: true);
         ResultsGrid.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnResultsThumbDragCompleted), handledEventsToo: true);
         AppTheme.ThemeChanged += OnAppThemeChanged;
 
@@ -296,11 +346,19 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             AppTheme.ThemeChanged -= OnAppThemeChanged;
             _debounce.Stop();
             _iconDebounceTimer.Stop();
-            _pendingViewportIcons.Clear();
+            Deactivated -= OnWindowDeactivatedCancelResultsPreview;
+            ResultsGrid.IsEnabledChanged -= OnResultsGridIsEnabledChanged;
+            CancelResultsDeferredScrollPreview();
+            _resultsPreviewTimer.Tick -= OnResultsPreviewTimerTick;
+            _resultsScrollPopup.Dispose();
+            ClearPendingIcons();
             ClearArmedRow();
             try { _reloadCts?.Cancel(); } catch (ObjectDisposedException) { /* best-effort: reload/window CTS or icon gate already disposed */ }
             _reloadCts?.Dispose();
             _reloadCts = null;
+            try { _loadMoreCts?.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed */ }
+            _loadMoreCts = null;
+            CancelDetailLoad();
             try { _windowCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: reload/window CTS or icon gate already disposed */ }
             _windowCts.Dispose();
             _iconGate.Dispose();
@@ -313,45 +371,83 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     private async void OnWindowLoaded(object sender, RoutedEventArgs e)
     {
+        if (_windowCts.IsCancellationRequested)
+            return;
         _ready = true;
-        if (_db is null && !string.IsNullOrWhiteSpace(_startupDbProbePath))
+        try
         {
-            var candidate = _startupDbProbePath;
-            _startupDbProbePath = null;
-            var exists = await Task.Run(() => File.Exists(candidate), _windowCts.Token);
+            if (_db is null && !string.IsNullOrWhiteSpace(_startupDbProbePath))
+            {
+                var candidate = _startupDbProbePath;
+                _startupDbProbePath = null;
+                var exists = await Task.Run(() => File.Exists(candidate), _windowCts.Token);
+                if (_isShuttingDown || _shutdownCompleted || _windowCts.IsCancellationRequested) return;
+                if (exists)
+                {
+                    string? fullPath = null;
+                    try
+                    {
+                        fullPath = Path.GetFullPath(candidate);
+                    }
+                    catch (Exception ex)
+                    {
+                        App.LogIndexDiagnostic("OnWindowLoaded", $"Invalid startup db path: {ex.Message}");
+                    }
+
+                    if (fullPath is not null)
+                        Volatile.Write(ref _db, new IndexDatabase(fullPath));
+                }
+            }
+            await RefreshDatabaseMetadataAsync(Volatile.Read(ref _db));
             if (_isShuttingDown || _shutdownCompleted) return;
-            if (exists)
-                Volatile.Write(ref _db, new IndexDatabase(Path.GetFullPath(candidate)));
+            await ReloadAsync();
+            if (_isShuttingDown || _shutdownCompleted) return;
+
+            var verify = await Task.Run(() => _downloadEngine.VerifyToolchain());
+            if (_isShuttingDown || _shutdownCompleted) return;
+
+            _aria2Ready = verify.Ok;
+            if (!_aria2Ready)
+            {
+                _aria2Notice = Strings.Format(nameof(Strings.Aria2_Disabled_BannerFormat), verify.Message ?? "");
+                Aria2NoticeText.Text = _aria2Notice;
+                Aria2NoticeBanner.Visibility = Visibility.Visible;
+                StatusText.Text = _aria2Notice;
+            }
+            else
+            {
+                _aria2Notice = null;
+                Aria2NoticeBanner.Visibility = Visibility.Collapsed;
+                StatusText.Text = Strings.Format(nameof(Strings.Status_Aria2ReadyFormat), verify.Version ?? "1.37.0");
+            }
+            UpdateMultiSelectButtons();
+
+            // Run pipe handshake & stale .part cleanup in background without delaying _aria2Ready / double-click enqueue (P2-20).
+            _ = RunStartupHelloAsync();
+            if (_aria2Ready)
+                _ = RunStartupPartCleanupAsync();
+            _ = RunStartupUpdateCheckAsync();
         }
-        await RefreshDatabaseMetadataAsync(Volatile.Read(ref _db));
-        if (_isShuttingDown || _shutdownCompleted) return;
-        await ReloadAsync();
-        if (_isShuttingDown || _shutdownCompleted) return;
-
-        var verify = await Task.Run(() => _downloadEngine.VerifyToolchain());
-        if (_isShuttingDown || _shutdownCompleted) return;
-
-        _aria2Ready = verify.Ok;
-        if (!_aria2Ready)
+        catch (OperationCanceledException)
         {
-            _aria2Notice = Strings.Format(nameof(Strings.Aria2_Disabled_BannerFormat), verify.Message ?? "");
-            Aria2NoticeText.Text = _aria2Notice;
-            Aria2NoticeBanner.Visibility = Visibility.Visible;
-            StatusText.Text = _aria2Notice;
+            // 窗口关闭/启动取消属于预期路径，静默返回。
         }
-        else
+        catch (Exception ex)
         {
-            _aria2Notice = null;
-            Aria2NoticeBanner.Visibility = Visibility.Collapsed;
-            StatusText.Text = Strings.Format(nameof(Strings.Status_Aria2ReadyFormat), verify.Version ?? "1.37.0");
+            // A3-04: async void 启动路径不得让异常逃逸到 Dispatcher 崩溃；记录日志并友好降级到状态栏。
+            _ = Task.Run(() => App.LogIndexDiagnostic("OnWindowLoaded", ex.ToString()));
+            if (_isShuttingDown || _shutdownCompleted || _windowCts.IsCancellationRequested)
+                return;
+            try
+            {
+                StatusText.Text = Strings.Format(nameof(Strings.Main_Status_StartupFailedFormat), ex.Message);
+                UpdateMultiSelectButtons();
+            }
+            catch
+            {
+                // 友好降级展示本身不得再抛出。
+            }
         }
-        UpdateMultiSelectButtons();
-
-        // Run pipe handshake & stale .part cleanup in background without delaying _aria2Ready / double-click enqueue (P2-20).
-        _ = RunStartupHelloAsync();
-        if (_aria2Ready)
-            _ = RunStartupPartCleanupAsync();
-        _ = RunStartupUpdateCheckAsync();
     }
 
     private UpdaterStateSnapshot? _latestUpdateState;
@@ -392,14 +488,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                             ? resp.State.Config.Url
                             : result.ReleaseUrl;
                         var openProg = _openLinkProgram;
-                        _ = Task.Run(() =>
-                        {
-                            var launch = ExternalLinkOpener.TryBuildStartInfo(targetUrl, openProg);
-                            if (launch.Ok && launch.StartInfo is not null)
-                            {
-                                try { Process.Start(launch.StartInfo); } catch { /* best-effort */ }
-                            }
-                        });
+                        _ = UpdaterClient.TryOpenReleasePageAsync(targetUrl, openProgram: openProg);
                     }
                 });
             }
@@ -421,7 +510,6 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                 _mainAppConnected = true;
                 if (hello.Roots.Count > 0)
                     Volatile.Write(ref _knownScanRoots, hello.Roots);
-                RefreshDownloadDirSelector();
                 UpdateDownloadDirWarning();
             }
         }
@@ -481,6 +569,11 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
         e.Cancel = true;
         _isShuttingDown = true;
+        _debounce.Stop();
+        _iconDebounceTimer.Stop();
+        ClearArmedRow();
+        try { _reloadCts?.Cancel(); } catch (ObjectDisposedException) { /* best-effort: already disposed */ }
+        try { _windowCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: already disposed */ }
         var baseTitle = Title;
         void SetClosingStep(string step) =>
             Title = Strings.Format(nameof(Strings.Window_Closing_TitleFormat), baseTitle, step);
@@ -518,24 +611,37 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
-        if (WindowState != WindowState.Maximized && _rightOverlayOpen)
-        {
-            _rightOverlayOpen = false;
-            ApplyLayout();
-        }
     }
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
-        if (key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
+        var mods = Keyboard.Modifiers;
+        if (MultiSelectInputHelper.TryHandleSelectionShortcut(
+            key,
+            mods,
+            Keyboard.FocusedElement,
+            _isMultiSelectMode,
+            selectAll: _rows.Count > 0 ? SelectAllVisibleRows : null,
+            exitMultiSelect: () =>
+            {
+                if (_isMultiSelectMode)
+                    OnToggleMultiSelectClick(this, new RoutedEventArgs());
+            }))
         {
-            ToggleRightPane();
             e.Handled = true;
             return;
         }
-
-        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Alt) && HandleGlobalShortcut(key))
+        if (FilterShortcutHelper.TryHandle(
+            e,
+            focusSearch: () => { SearchBox.Focus(); SearchBox.SelectAll(); },
+            openAdvancedFilter: () => OnAdvancedFilterClick(this, new RoutedEventArgs()),
+            toggleAdvancedFilter: () => AdvancedFilterToggle.IsChecked = !(AdvancedFilterToggle.IsChecked == true),
+            clearFilters: ClearAllFilters))
+        {
+            return;
+        }
+        if (mods == (ModifierKeys.Control | ModifierKeys.Alt) && HandleGlobalShortcut(key))
         {
             e.Handled = true;
         }
@@ -546,11 +652,11 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         var selected = ResultsGrid.SelectedItem as IndexRow;
         switch (key)
         {
-            case Key.G:
+            case Key.T:
                 if (selected is null || !selected.IsGroup || !selected.IsGroupCollapsible) return false;
                 _ = ToggleGroupExpandAsync(selected);
                 return true;
-            case Key.Q:
+            case Key.D:
                 if (selected is null || selected.IsGroup || !_aria2Ready) return false;
                 EnqueueSingleRow(selected);
                 return true;
@@ -578,12 +684,12 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                 if (selected is null) return false;
                 CopyFieldValue(selected.MinOsText);
                 return true;
+            case Key.R:
+                if (selected is null) return false;
+                CopyFieldValue(FormatIndexRowForCopy(selected));
+                return true;
             case Key.H:
                 OpenQuickMenu(BuildRowHeightMenuOnly());
-                return true;
-            case Key.Z:
-                if (_selectedIds.Count == 0) return false;
-                ClearMultiSelection();
                 return true;
             case Key.L:
                 OnToggleMultiSelectClick(this, new RoutedEventArgs());
@@ -601,9 +707,14 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         menu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyBundleId, row.BundleId, "B"));
         menu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyVersion, row.VersionText, "V"));
         menu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyMinOs, row.MinOsText, "O"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyRow, FormatIndexRowForCopy(row), "R"));
         MenuShortcutIcons.ApplyFromTags(menu);
         return menu;
     }
+
+    private static string FormatIndexRowForCopy(IndexRow row)
+        => string.Join("\t", new[] { row.BaseTitle, row.BundleId, row.VersionText, row.MinOsText, row.DeviceFamilyText, row.SizeText, row.Category });
 
     private ContextMenu BuildRowHeightMenuOnly()
     {
@@ -625,98 +736,18 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     {
         var text = value ?? "";
         if (string.IsNullOrWhiteSpace(text)) return;
-        try
-        {
-            Clipboard.SetText(text);
+        if (SafeClipboard.TrySetText(text))
             StatusText.Text = Strings.Format(nameof(Strings.Status_CopiedFormat), text);
-        }
-        catch
-        {
-            // Ignore clipboard lock
-        }
     }
 
     private void OnContextMenuPreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (Keyboard.Modifiers != ModifierKeys.None) return;
-        var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
-        var tag = key is >= Key.A and <= Key.Z ? key.ToString() : null;
-        if (tag is null || sender is not ContextMenu rootMenu) return;
-
-        var container = FindDeepestOpenMenuItemsControl(rootMenu);
-        foreach (var obj in container.Items)
-        {
-            if (obj is not MenuItem item || item.Visibility != Visibility.Visible || !item.IsEnabled) continue;
-            if (item.Tag is not string itemTag || !string.Equals(itemTag, tag, StringComparison.OrdinalIgnoreCase)) continue;
-
-            if (item.HasItems)
-            {
-                item.IsSubmenuOpen = true;
-                item.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-                {
-                    foreach (var child in item.Items)
-                    {
-                        if (child is MenuItem c && c.Visibility == Visibility.Visible && c.IsEnabled)
-                        {
-                            c.Focus();
-                            break;
-                        }
-                    }
-                });
-            }
-            else
-            {
-                rootMenu.IsOpen = false;
-                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
-            }
-            e.Handled = true;
-            return;
-        }
-    }
-
-    private static ItemsControl FindDeepestOpenMenuItemsControl(ContextMenu rootMenu)
-    {
-        ItemsControl current = rootMenu;
-        while (true)
-        {
-            MenuItem? openSub = null;
-            foreach (var obj in current.Items)
-            {
-                if (obj is MenuItem mi && mi.IsSubmenuOpen && mi.HasItems)
-                {
-                    openSub = mi;
-                    break;
-                }
-            }
-            if (openSub is null) return current;
-            current = openSub;
-        }
-    }
+        => ContextMenuShortcutHelper.OnContextMenuPreviewKeyDown(sender, e);
 
     private static T? FindAncestor<T>(DependencyObject? start) where T : DependencyObject
-    {
-        var current = start;
-        while (current is not null)
-        {
-            if (current is T match) return match;
-            current = VisualTreeHelper.GetParent(current);
-        }
-        return null;
-    }
+        => WpfTreeHelper.FindVisualParent<T>(start);
 
     private static T? FindDescendant<T>(DependencyObject? root) where T : DependencyObject
-    {
-        if (root is null) return null;
-        var count = VisualTreeHelper.GetChildrenCount(root);
-        for (var i = 0; i < count; i++)
-        {
-            var child = VisualTreeHelper.GetChild(root, i);
-            if (child is T typed) return typed;
-            var hit = FindDescendant<T>(child);
-            if (hit is not null) return hit;
-        }
-        return null;
-    }
+        => WpfTreeHelper.FindVisualChild<T>(root);
 
     private void OnJumpBarBucketClicked(int bucketIndex)
     {
@@ -742,16 +773,21 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         if (rowIndex < 0 || rowIndex >= _rows.Count) return;
 
         var target = _rows[rowIndex];
-        if (!_isMultiSelectMode) ResultsGrid.SelectedItem = target;
         var sv = _resultsScrollViewer ??= FindDescendant<ScrollViewer>(ResultsGrid);
+        var scrolledByItemOffset = false;
         if (sv is { CanContentScroll: true })
         {
-            var offset = VirtualizingPanel.GetScrollUnit(ResultsGrid) == ScrollUnit.Item
+            var isItemScroll = VirtualizingPanel.GetScrollUnit(ResultsGrid) == ScrollUnit.Item;
+            var offset = isItemScroll
                 ? rowIndex
                 : rowIndex * Math.Max(16.0, _rowHeight);
             sv.ScrollToVerticalOffset(Math.Clamp(offset, 0d, sv.ScrollableHeight));
+            scrolledByItemOffset = isItemScroll;
         }
-        ResultsGrid.ScrollIntoView(target);
+        if (!scrolledByItemOffset)
+            ResultsGrid.ScrollIntoView(target);
+        if (!_isMultiSelectMode)
+            ResultsGrid.SelectedItem = target;
     }
 
     private void RefreshJumpCountsFromRows()
@@ -765,9 +801,47 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         JumpBar.UpdateAvailability(_jumpCounts);
     }
 
+    private static void AccumulateJumpBuckets(IReadOnlyList<IndexRow> rows, int[] counts, int[] firstOffsets)
+    {
+        Array.Fill(firstOffsets, -1);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (row.IsGroupMember) continue;
+            var bucket = AlphabetBuckets.ClassifyIndex(row.BaseTitle);
+            counts[bucket]++;
+            if (firstOffsets[bucket] < 0)
+                firstOffsets[bucket] = i;
+        }
+    }
+
+    private void AdjustJumpFirstIndicesAfter(int rowIndex, int delta)
+    {
+        if (delta == 0) return;
+        for (var i = 0; i < _jumpFirstIndices.Length; i++)
+        {
+            if (_jumpFirstIndices[i] > rowIndex)
+                _jumpFirstIndices[i] += delta;
+        }
+    }
+
     // ── 查询与列表加载 ────────────────────────────────────────────────────────
 
     internal IReadOnlyList<IndexRow> RowsForTests => _rows;
+    internal bool RowsByIdDirtyForTests => _rowsByIdDirty;
+    internal bool RowIndexDirtyForTests => _rowIndexDirty;
+    internal IReadOnlyDictionary<string, RowBucket> RowsByIdForTests => _rowsById;
+    internal IReadOnlyDictionary<IndexRow, int> RowIndexByRowForTests => _rowIndexByRow;
+    internal int[] JumpCountsForTests => _jumpCounts;
+    internal int[] JumpFirstIndicesForTests => _jumpFirstIndices;
+
+    /// <summary>测试入口：强制走一次防御性 <see cref="RebuildRowsById"/> 兜底重建。</summary>
+    internal void ForceRebuildRowsByIdForTests()
+    {
+        _rowsByIdDirty = true;
+        EnsureRowsById();
+    }
+
     internal HashSet<string> SelectedIdsForTests => _selectedIds;
     internal int LoadedSqlOffsetForTests => _loadedSqlOffset;
     internal bool HasMoreRowsForTests => _hasMoreRows;
@@ -780,6 +854,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     {
         if (!_ready) return;
         var version = Interlocked.Increment(ref _reloadVersion);
+        CancelPendingLoadMore();
         _loadedSqlOffset = 0;
         _activeTotal = 0;
         _hasMoreRows = false;
@@ -788,8 +863,11 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         if (db is null)
         {
             ClearArmedRow();
+            ClearPendingIcons();
             _expandingGroups.Clear();
+            _rowList = [];
             _rows.Clear();
+            _selectedRows.Clear();
             _rowsById.Clear();
             _rowsByIdDirty = false;
             _rowIndexByRow.Clear();
@@ -847,22 +925,41 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             long totalEntries;
             long totalGroups;
             int sqlGroupCount;
-            BulkObservableCollection<IndexRow> nextRows;
+            List<IndexRow> nextRows;
+            Dictionary<string, RowBucket> nextRowsById;
+            Dictionary<IndexRow, int> nextRowIndexByRow;
             double dbQueryMs = 0, dbCountMs = 0, pinyinSortMs = 0, groupExpandMs = 0, bucketBuildMs = 0;
             var counts = new int[AlphabetBuckets.BucketCount];
             var firstIndices = new int[AlphabetBuckets.BucketCount];
+            List<IndexRow>? matchedSelectedRows = null;
 
-            (totalEntries, totalGroups, sqlGroupCount, nextRows, dbQueryMs, dbCountMs, pinyinSortMs, groupExpandMs, bucketBuildMs) = await Task.Run(() =>
+            (totalEntries, totalGroups, sqlGroupCount, nextRows, nextRowsById, nextRowIndexByRow, matchedSelectedRows, dbQueryMs, dbCountMs, pinyinSortMs, groupExpandMs, bucketBuildMs) = await Task.Run(() =>
             {
                 long entriesCount;
                 long groupsCount;
                 int loadedGroupCount;
                 List<IndexRow> loaded;
+                List<IndexRow>? selectedFound = selectedIdsSnapshot is not null ? new List<IndexRow>(selectedIdsSnapshot.Count) : null;
                 double qMs;
                 double cMs = 0d;
                 double pMs = 0d;
                 double eMs = 0d;
                 double bMs = 0d;
+
+                static (Dictionary<string, RowBucket> RowsById, Dictionary<IndexRow, int> RowIndexByRow) BuildIncrementalIndexLookups(
+                    List<IndexRow> rows, CancellationToken ct)
+                {
+                    var rowsById = new Dictionary<string, RowBucket>(rows.Count, StringComparer.Ordinal);
+                    var rowIndexByRow = new Dictionary<IndexRow, int>(rows.Count, ReferenceEqualityComparer.Instance);
+                    for (var i = 0; i < rows.Count; i++)
+                    {
+                        if ((i & 0x3FF) == 0) ct.ThrowIfCancellationRequested();
+                        var row = rows[i];
+                        rowIndexByRow[row] = i;
+                        AddRowToBucketMap(rowsById, row);
+                    }
+                    return (rowsById, rowIndexByRow);
+                }
 
                 if (fullLoad)
                 {
@@ -884,20 +981,23 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                             reloadToken.ThrowIfCancellationRequested();
                             if (r.IsGroup) continue;
                             if (selectedIdsSnapshot is not null && selectedIdsSnapshot.Contains(r.Id))
+                            {
                                 r.IsMultiSelected = true;
+                                selectedFound!.Add(r);
+                            }
                             if (visualsSnapshot is not null && visualsSnapshot.TryGetValue(r.Id, out var vis))
                                 r.Visual = vis;
                         }
                     }
 
-                    var builtCollection = new BulkObservableCollection<IndexRow>(loaded);
-                    return (entriesCount, groupsCount, loadedGroupCount, builtCollection, qMs, cMs, pMs, eMs, bMs);
+                    var (fullRowsById, fullRowIndexByRow) = BuildIncrementalIndexLookups(loaded, reloadToken);
+                    return (entriesCount, groupsCount, loadedGroupCount, loaded, fullRowsById, fullRowIndexByRow, selectedFound, qMs, cMs, pMs, eMs, bMs);
                 }
 
                 var t0 = Stopwatch.GetTimestamp();
                 if (merge)
                 {
-                    loaded = db.SearchGroupedWithCancellation(
+                    (loaded, entriesCount, groupsCount) = db.SearchGroupedWithCountsCancellation(
                         query,
                         limit,
                         offset: 0,
@@ -907,9 +1007,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                     var tQueryDone = Stopwatch.GetTimestamp();
                     qMs = Stopwatch.GetElapsedTime(t0, tQueryDone).TotalMilliseconds;
                     loadedGroupCount = loaded.Count;
-                    var tCountStart = Stopwatch.GetTimestamp();
-                    (entriesCount, groupsCount) = db.CountGroupedWithCancellation(query, reloadToken);
-                    cMs = Stopwatch.GetElapsedTime(tCountStart).TotalMilliseconds;
+                    cMs = 0;
 
                     var tExpandStart = Stopwatch.GetTimestamp();
                     if (bundleMode == IndexBundleDisplayMode.Adjacent && loaded.Count > 0)
@@ -918,7 +1016,8 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                 }
                 else
                 {
-                    loaded = db.SearchWithCancellation(
+                    long count;
+                    (loaded, count) = db.SearchWithCountCancellation(
                         query,
                         limit,
                         offset: 0,
@@ -928,11 +1027,9 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                     var tQueryDone = Stopwatch.GetTimestamp();
                     qMs = Stopwatch.GetElapsedTime(t0, tQueryDone).TotalMilliseconds;
                     loadedGroupCount = loaded.Count;
-                    var tCountStart = Stopwatch.GetTimestamp();
-                    var count = db.CountWithCancellation(query, reloadToken);
                     entriesCount = count;
                     groupsCount = count;
-                    cMs = Stopwatch.GetElapsedTime(tCountStart).TotalMilliseconds;
+                    cMs = 0;
                 }
 
                 if (selectedIdsSnapshot is not null || visualsSnapshot is not null)
@@ -942,31 +1039,48 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                         reloadToken.ThrowIfCancellationRequested();
                         if (r.IsGroup) continue;
                         if (selectedIdsSnapshot is not null && selectedIdsSnapshot.Contains(r.Id))
+                        {
                             r.IsMultiSelected = true;
+                            selectedFound!.Add(r);
+                        }
                         if (visualsSnapshot is not null && visualsSnapshot.TryGetValue(r.Id, out var vis))
                             r.Visual = vis;
                     }
                 }
 
                 var tBucketStart = Stopwatch.GetTimestamp();
-                AlphabetBuckets.BuildIndex(loaded, static r => r.BaseTitle, null, counts, firstIndices);
+                AlphabetBuckets.BuildIndex(loaded, static r => r.BaseTitle, static r => !r.IsGroupMember, counts, firstIndices);
                 bMs = Stopwatch.GetElapsedTime(tBucketStart).TotalMilliseconds;
 
-                var pagedCollection = new BulkObservableCollection<IndexRow>(loaded);
-                return (entriesCount, groupsCount, loadedGroupCount, pagedCollection, qMs, cMs, pMs, eMs, bMs);
+                var (pagedRowsById, pagedRowIndexByRow) = BuildIncrementalIndexLookups(loaded, reloadToken);
+                return (entriesCount, groupsCount, loadedGroupCount, loaded, pagedRowsById, pagedRowIndexByRow, selectedFound, qMs, cMs, pMs, eMs, bMs);
             }, reloadToken);
 
             if (reloadToken.IsCancellationRequested || version != Volatile.Read(ref _reloadVersion)) return;
 
             var tUiStart = Stopwatch.GetTimestamp();
             ClearArmedRow();
+            ClearPendingIcons();
             _expandingGroups.Clear();
-            _rows = nextRows;
-            _rowsById.Clear();
-            _rowsByIdDirty = true;
-            _rowIndexByRow.Clear();
-            _rowIndexDirty = true;
-            ResultsGrid.ItemsSource = nextRows;
+            _rowList = nextRows;
+            _rowsById = nextRowsById;
+            _rowsByIdDirty = false;
+            _selectedRows.Clear();
+            if (matchedSelectedRows is not null)
+            {
+                for (var i = 0; i < matchedSelectedRows.Count; i++)
+                    _selectedRows.Add(matchedSelectedRows[i]);
+            }
+            _rowIndexByRow = nextRowIndexByRow;
+            _rowIndexDirty = false;
+            _rows.ReplaceAll(nextRows, nextRowIndexByRow);
+
+            _lastQueueVisualIds.Clear();
+            if (visualsSnapshot is not null)
+            {
+                foreach (var id in visualsSnapshot.Keys)
+                    _lastQueueVisualIds.Add(id);
+            }
 
             Array.Copy(counts, _jumpCounts, _jumpCounts.Length);
             Array.Copy(firstIndices, _jumpFirstIndices, _jumpFirstIndices.Length);
@@ -1087,35 +1201,249 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     private void OnResultsThumbDragStarted(object sender, DragStartedEventArgs e)
     {
-        if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is null) return;
-        _isDraggingResultsScroll = true;
-        if (!_loadIconsWhileDragging)
-            _iconDebounceTimer.Stop();
+        var sb = FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject);
+        if (sb is null) return;
+        if (_resultsHorizontalScrollGuard.TryBeginDrag(ResultsGrid, sb, e.OriginalSource))
+            return;
+        var iconAction = _scrollIconThrottle.OnThumbDragStarted();
+        ApplyIconTimerAction(iconAction);
+        if (_highPerformanceScrolling && sb.Orientation == Orientation.Vertical && e.OriginalSource is Thumb thumb)
+        {
+            _resultsVerticalScrollBar = sb;
+            _resultsVerticalThumb = thumb;
+            var sv = _resultsScrollViewer ??= FindDescendant<ScrollViewer>(ResultsGrid);
+            var isItem = VirtualizingPanel.GetScrollUnit(ResultsGrid) == ScrollUnit.Item && (sv?.CanContentScroll ?? false);
+            var currentOffset = sv?.VerticalOffset ?? 0.0;
+            var currentRow = DeferredScrollPreviewController.EstimateDisplayRowIndex(currentOffset, _rows.Count, isItem, _rowHeight);
+            _resultsScrollPreview.SpeedThresholdRowsPer100Ms = _scrollPreviewThresholdRows;
+            _resultsScrollPreview.BeginDrag(currentOffset, currentRow, Environment.TickCount64);
+            _resultsScrollPopup.LockWidthForTotalCount(sb, _rows.Count);
+            UpdateResultsScrollPreviewPopup(sb, thumb, currentRow);
+        }
+    }
+
+    private void OnResultsThumbDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (_isShuttingDown || _shutdownCompleted) return;
+        if (_resultsHorizontalScrollGuard.IsDragging(e.OriginalSource))
+            return;
+        if (!_resultsScrollPreview.IsDragging) return;
+        if (_resultsVerticalScrollBar is not { } sb || _resultsVerticalThumb is not { } thumb) return;
+        if (!ReferenceEquals(e.OriginalSource, thumb)) return;
+
+        var sv = _resultsScrollViewer ??= FindDescendant<ScrollViewer>(ResultsGrid);
+        var isItem = VirtualizingPanel.GetScrollUnit(ResultsGrid) == ScrollUnit.Item && (sv?.CanContentScroll ?? false);
+        var exactOffset = sv is not null ? Math.Clamp(sb.Value, 0.0, sv.ScrollableHeight) : Math.Max(0.0, sb.Value);
+        var displayRow = DeferredScrollPreviewController.EstimateDisplayRowIndex(exactOffset, _rows.Count, isItem, _rowHeight);
+        UpdateResultsScrollPreviewPopup(sb, thumb, displayRow);
+
+        var shouldStartTimer = _resultsScrollPreview.UpdateTarget(exactOffset, displayRow, Environment.TickCount64, out var applyImmediately);
+        if (applyImmediately)
+        {
+            ApplyResultsPreviewOffset(exactOffset);
+        }
+        else if (shouldStartTimer && !_resultsPreviewTimer.IsEnabled)
+        {
+            _resultsPreviewTimer.Start();
+        }
+    }
+
+    private void OnResultsPreviewTimerTick(object? sender, EventArgs e)
+    {
+        if (_isShuttingDown || _shutdownCompleted || !_resultsScrollPreview.IsDragging)
+        {
+            _resultsPreviewTimer.Stop();
+            return;
+        }
+
+        if (_resultsVerticalScrollBar is { } sb && _resultsVerticalThumb is { } thumb)
+        {
+            var sv = _resultsScrollViewer ??= FindDescendant<ScrollViewer>(ResultsGrid);
+            var isItem = VirtualizingPanel.GetScrollUnit(ResultsGrid) == ScrollUnit.Item && (sv?.CanContentScroll ?? false);
+            var latestOffset = sv is not null ? Math.Clamp(sb.Value, 0.0, sv.ScrollableHeight) : Math.Max(0.0, sb.Value);
+            var displayRow = DeferredScrollPreviewController.EstimateDisplayRowIndex(latestOffset, _rows.Count, isItem, _rowHeight);
+            _resultsScrollPreview.SetFinalOffset(latestOffset);
+            UpdateResultsScrollPreviewPopup(sb, thumb, displayRow);
+        }
+
+        if (_resultsScrollPreview.TryTakePreviewOffset(out var targetOffset))
+        {
+            ApplyResultsPreviewOffset(targetOffset);
+        }
+        else
+        {
+            _resultsPreviewTimer.Stop();
+        }
     }
 
     private void OnResultsThumbDragCompleted(object sender, DragCompletedEventArgs e)
     {
         if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is null) return;
-        _isDraggingResultsScroll = false;
-        _iconDebounceTimer.Stop();
-        DrainPendingViewportIcons();
+        if (_resultsHorizontalScrollGuard.IsDragging(e.OriginalSource))
+        {
+            _resultsHorizontalScrollGuard.Restore(ResultsGrid, _highPerformanceScrolling);
+            return;
+        }
+        _resultsPreviewTimer.Stop();
+        _resultsScrollPopup.Hide();
+        if (_resultsVerticalScrollBar is { } sb && _resultsScrollPreview.IsDragging)
+        {
+            var sv = _resultsScrollViewer ??= FindDescendant<ScrollViewer>(ResultsGrid);
+            var latestOffset = sv is not null ? Math.Clamp(sb.Value, 0.0, sv.ScrollableHeight) : Math.Max(0.0, sb.Value);
+            _resultsScrollPreview.SetFinalOffset(latestOffset);
+        }
+        var needsFinalScroll = _resultsScrollPreview.EndDrag(out var finalOffset);
+        _resultsVerticalScrollBar = null;
+        _resultsVerticalThumb = null;
+        if (needsFinalScroll && _highPerformanceScrolling)
+            ApplyResultsPreviewOffset(finalOffset);
+        else
+            TryLoadMoreIfNearBottom(_resultsScrollViewer ??= FindDescendant<ScrollViewer>(ResultsGrid));
+
+        ApplyIconTimerAction(_scrollIconThrottle.OnThumbDragCompleted());
+    }
+
+    private void ApplyResultsPreviewOffset(double exactOffset)
+    {
+        var sv = _resultsScrollViewer ??= FindDescendant<ScrollViewer>(ResultsGrid);
+        if (sv is null) return;
+        sv.ScrollToVerticalOffset(Math.Clamp(exactOffset, 0.0, sv.ScrollableHeight));
+    }
+
+    private void UpdateResultsScrollPreviewPopup(ScrollBar scrollBar, Thumb thumb, int targetRow)
+    {
+        var count = _rows.Count;
+        if (count <= 0)
+        {
+            _resultsScrollPopup.Hide();
+            return;
+        }
+
+        var idx = Math.Clamp(targetRow, 0, count - 1);
+        var title = _rows[idx].BaseTitle;
+        var bucketIdx = AlphabetBuckets.ClassifyIndex(title);
+        var bucket = (uint)bucketIdx < (uint)AlphabetBuckets.Labels.Length ? AlphabetBuckets.Labels[bucketIdx] : "#";
+        _resultsScrollPopup.ShowOrUpdate(scrollBar, thumb, $"{bucket} · {idx + 1:N0} / {count:N0}", title);
+    }
+
+    private void OnWindowDeactivatedCancelResultsPreview(object? sender, EventArgs e)
+    {
+        if (_resultsScrollPreview.IsDragging || _resultsHorizontalScrollGuard.HasActiveDrag)
+            CancelResultsDeferredScrollPreview();
+    }
+
+    private void OnResultsGridIsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (!ResultsGrid.IsEnabled &&
+            (_resultsScrollPreview.IsDragging || _resultsHorizontalScrollGuard.HasActiveDrag))
+            CancelResultsDeferredScrollPreview();
+    }
+
+    private void CancelResultsDeferredScrollPreview()
+    {
+        var wasDragging = _resultsScrollPreview.IsDragging || _scrollIconThrottle.IsThumbDragging;
+        _resultsPreviewTimer.Stop();
+        _resultsScrollPreview.Cancel();
+        _resultsScrollPopup.Hide();
+        _resultsVerticalScrollBar = null;
+        _resultsVerticalThumb = null;
+        _resultsHorizontalScrollGuard.Restore(ResultsGrid, _highPerformanceScrolling);
+        if (wasDragging)
+            ApplyIconTimerAction(_scrollIconThrottle.OnThumbDragCompleted());
     }
 
     internal static double GetBottomLoadThreshold(ScrollUnit unit)
         => unit == ScrollUnit.Item ? 2.0 : 48.0;
 
+    private void ApplyHighPerformanceScrollingPolicy()
+    {
+        // Deferred thumb dragging + 100 ms preview refresh + position bubble keeps the thumb silky smooth
+        // without blocking per-frame on DataGrid row recycling.
+        ScrollViewer.SetIsDeferredScrollingEnabled(ResultsGrid, _highPerformanceScrolling);
+        VirtualizingPanel.SetCacheLength(
+            ResultsGrid,
+            _highPerformanceScrolling ? new VirtualizationCacheLength(2, 4) : new VirtualizationCacheLength(20, 40));
+        _resultsScrollPreview.SpeedThresholdRowsPer100Ms = _scrollPreviewThresholdRows;
+        var previewIntervalMs = DeferredScrollPreviewController.NormalizeIntervalMs(_scrollPreviewIntervalMs);
+        _resultsScrollPreview.PreviewIntervalMs = previewIntervalMs;
+        if (_resultsPreviewTimer is not null)
+            _resultsPreviewTimer.Interval = TimeSpan.FromMilliseconds(previewIntervalMs);
+        _scrollIconThrottle.ResetPolicies(_loadIconsWhileDragging, _highPerformanceScrolling);
+        if (!_highPerformanceScrolling)
+            CancelResultsDeferredScrollPreview();
+    }
+
+    private void ApplyIconTimerAction(ScrollIconTimerAction action)
+    {
+        switch (action)
+        {
+            case ScrollIconTimerAction.Stop:
+                _iconDebounceTimer.Stop();
+                break;
+            case ScrollIconTimerAction.EnsureNormal:
+                if (_iconDebounceTimer.Interval.TotalMilliseconds != ScrollIconThrottleState.NormalDebounceMs)
+                    _iconDebounceTimer.Interval = TimeSpan.FromMilliseconds(ScrollIconThrottleState.NormalDebounceMs);
+                if (!_iconDebounceTimer.IsEnabled)
+                    _iconDebounceTimer.Start();
+                break;
+            case ScrollIconTimerAction.SwitchToBurst:
+                _iconDebounceTimer.Stop();
+                _iconDebounceTimer.Interval = TimeSpan.FromMilliseconds(ScrollIconThrottleState.BurstDebounceMs);
+                _iconDebounceTimer.Start();
+                break;
+            case ScrollIconTimerAction.EnsureBurst:
+                if (_iconDebounceTimer.Interval.TotalMilliseconds != ScrollIconThrottleState.BurstDebounceMs)
+                    _iconDebounceTimer.Interval = TimeSpan.FromMilliseconds(ScrollIconThrottleState.BurstDebounceMs);
+                if (!_iconDebounceTimer.IsEnabled)
+                    _iconDebounceTimer.Start();
+                break;
+            case ScrollIconTimerAction.DrainNow:
+                _iconDebounceTimer.Stop();
+                DrainPendingViewportIcons();
+                break;
+        }
+    }
+
     private void OnResultsScrollChanged(object sender, ScrollChangedEventArgs e)
     {
         if (Math.Abs(e.VerticalChange) > 0.01 || Math.Abs(e.ViewportHeightChange) > 0.01)
-            ScheduleViewportIconFlush();
+            ApplyIconTimerAction(_scrollIconThrottle.OnScrollChanged(Environment.TickCount64));
 
+        if (_resultsScrollPreview.IsDragging) return;
+        if (e.VerticalChange <= 0) return;
+        TryLoadMoreIfNearBottom(e.ExtentHeight, e.VerticalOffset, e.ViewportHeight);
+    }
+
+    private void TryLoadMoreIfNearBottom(ScrollViewer? sv)
+    {
+        if (sv is null) return;
+        TryLoadMoreIfNearBottom(sv.ExtentHeight, sv.VerticalOffset, sv.ViewportHeight);
+    }
+
+    private void TryLoadMoreIfNearBottom(double extentHeight, double verticalOffset, double viewportHeight)
+    {
         if (!_ready || _displayLimit <= 0 || !_hasMoreRows || _loadingMore || _isShuttingDown || _shutdownCompleted)
             return;
         var threshold = GetBottomLoadThreshold(VirtualizingPanel.GetScrollUnit(ResultsGrid));
-        if (e.VerticalChange <= 0 || e.ExtentHeight <= 0 || e.VerticalOffset + e.ViewportHeight < e.ExtentHeight - threshold)
+        if (extentHeight <= 0 || verticalOffset + viewportHeight < extentHeight - threshold)
             return;
 
         _ = LoadMoreRowsAsync();
+    }
+
+    private void CancelPendingLoadMore()
+    {
+        var prev = _loadMoreCts;
+        if (prev is null) return;
+        try { prev.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed */ }
+    }
+
+    private void CancelDetailLoad()
+    {
+        var prev = _detailCts;
+        _detailCts = null;
+        if (prev is null) return;
+        try { prev.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed */ }
     }
 
     internal async Task LoadMoreRowsAsync()
@@ -1126,6 +1454,17 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         var db = Volatile.Read(ref _db);
         if (db is null) return;
 
+        CancellationTokenSource loadMoreCts;
+        try
+        {
+            loadMoreCts = CancellationTokenSource.CreateLinkedTokenSource(_windowCts.Token);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        _loadMoreCts = loadMoreCts;
+        var loadToken = loadMoreCts.Token;
         _loadingMore = true;
         var version = Volatile.Read(ref _reloadVersion);
         var offset = _loadedSqlOffset;
@@ -1136,33 +1475,58 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
         try
         {
-            var (pageCount, batch) = await Task.Run(() =>
+            var (pageCount, batch, batchCounts, batchFirstOffsets) = await Task.Run(() =>
             {
-                var fetched = merge ? db.SearchGrouped(query, limit, offset) : db.Search(query, limit, offset);
+                var fetched = merge
+                    ? db.SearchGroupedWithCancellation(query, limit, offset, includeSourceCount: true, skipSqlOrder: false, ct: loadToken)
+                    : db.SearchWithCancellation(query, limit, offset, includeSourceCount: true, skipSqlOrder: false, ct: loadToken);
                 var count = fetched.Count;
                 if (bundleMode == IndexBundleDisplayMode.Adjacent && fetched.Count > 0)
-                    fetched = db.ExpandGroupsBatchWithCancellation(query, fetched, isCollapsible: false, _windowCts.Token);
-                return (count, fetched);
-            }, _windowCts.Token);
-            if (_isShuttingDown || _shutdownCompleted || version != Volatile.Read(ref _reloadVersion))
+                    fetched = db.ExpandGroupsBatchWithCancellation(query, fetched, isCollapsible: false, loadToken);
+
+                var counts = new int[AlphabetBuckets.BucketCount];
+                var firstOffsets = new int[AlphabetBuckets.BucketCount];
+                AccumulateJumpBuckets(fetched, counts, firstOffsets);
+                return (count, fetched, counts, firstOffsets);
+            }, loadToken);
+            if (loadToken.IsCancellationRequested || _isShuttingDown || _shutdownCompleted || version != Volatile.Read(ref _reloadVersion))
                 return;
 
-            foreach (var row in batch)
+            var startIdx = _rows.Count;
+            for (var i = 0; i < batch.Count; i++)
             {
+                var row = batch[i];
                 row.IsMultiSelected = _isMultiSelectMode && !row.IsGroup && _selectedIds.Contains(row.Id);
+                if (row.IsMultiSelected) _selectedRows.Add(row);
                 row.Visual = row.IsGroup ? DownloadRowVisual.None : _queue.GetVisual(row.Id);
                 if (!_rowsByIdDirty) AddRowToIndex(row);
+                if (!_rowIndexDirty) _rowIndexByRow[row] = startIdx + i;
             }
-            _rowIndexDirty = true;
-            _rows.AddRange(batch);
+            if (batch.Count > 0)
+            {
+                var nextList = new List<IndexRow>(_rowList.Count + batch.Count);
+                nextList.AddRange(_rowList);
+                nextList.AddRange(batch);
+                _rowList = nextList;
+                _rows.ReplaceAll(_rowList, _rowIndexDirty ? null : _rowIndexByRow);
+            }
+
+            for (var b = 0; b < AlphabetBuckets.BucketCount; b++)
+            {
+                var added = batchCounts[b];
+                if (added == 0) continue;
+                _jumpCounts[b] += added;
+                if (_jumpFirstIndices[b] < 0)
+                    _jumpFirstIndices[b] = startIdx + batchFirstOffsets[b];
+            }
+            JumpBar.UpdateAvailability(_jumpCounts);
 
             _loadedSqlOffset += pageCount;
             _hasMoreRows = pageCount >= limit && _loadedSqlOffset < _activeTotal;
-            RefreshJumpCountsFromRows();
         }
         catch (OperationCanceledException)
         {
-            // Window closing
+            // Superseded by newer reload or window closing
         }
         catch (Exception ex)
         {
@@ -1171,6 +1535,9 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         }
         finally
         {
+            if (ReferenceEquals(_loadMoreCts, loadMoreCts))
+                _loadMoreCts = null;
+            loadMoreCts.Dispose();
             if (version == Volatile.Read(ref _reloadVersion))
                 _loadingMore = false;
         }
@@ -1178,30 +1545,21 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     private IndexQuery BuildQuery()
     {
-        var minOsText = MinOsBox.Text?.Trim() ?? "";
+        var minOsText = _minOsText.Trim();
         var minOsNum = 0;
         if (minOsText.Length > 0 && IosVersionCatalog.TryParseVersionNum(minOsText, out var parsedOs))
             minOsNum = parsedOs;
 
-        var opTag = (MinOsOpCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-        var minOsOp = IosVersionCatalog.ParseOperator(opTag);
-
         return new IndexQuery(
             SearchBox.Text ?? "",
-            TagInt(DeviceFilter),
+            _deviceMask,
             minOsNum,
             _currentSort,
             _descending,
-            minOsOp,
+            _minOsOp,
             _searchScope.Clone(),
             _searchMatchMode,
             _advancedFilter.Clone());
-    }
-
-    private static int TagInt(ComboBox combo)
-    {
-        var text = (combo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-        return int.TryParse(text, out var value) ? value : 0;
     }
 
     private void OnSearchTextChanged(object sender, TextChangedEventArgs e)
@@ -1238,15 +1596,48 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         SearchClearButton.Visibility = hasText
             ? Visibility.Visible
             : Visibility.Collapsed;
-        MinOsPlaceholder.Visibility = string.IsNullOrEmpty(MinOsBox.Text)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
     }
 
     private void OnSearchOptionsClick(object sender, RoutedEventArgs e)
     {
         SearchOptionsMenu.PlacementTarget = SearchOptionsButton;
+        SearchOptionsMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
         SearchOptionsMenu.IsOpen = true;
+    }
+
+    private void OnSearchOptionsMenuOpened(object sender, RoutedEventArgs e)
+    {
+        // 搜索选项菜单不显示字母助记键徽标（与去 Tag 同步）。
+    }
+
+    private void ClearAllFilters()
+    {
+        _debounce.Stop();
+        _isSearchImeComposing = false;
+        _suppressFilterEvents = true;
+        try
+        {
+            SearchBox.Text = "";
+            _deviceMask = 0;
+            _minOsOp = MinOsOperator.LessOrEqual;
+            _minOsText = "";
+            _advancedFilter = new IndexAdvancedFilterState { Enabled = false };
+            AdvancedFilterToggle.IsChecked = false;
+        }
+        finally
+        {
+            _suppressFilterEvents = false;
+        }
+
+        UpdateSearchBoxVisualState();
+        UpdateAdvancedFilterButton();
+        var snapshot = _advancedFilter.Clone();
+        _ = Task.Run(() =>
+        {
+            try { IndexerSettings.SaveAdvancedFilter(snapshot); } catch { /* best-effort: background UI preference save */ }
+        });
+        StatusText.Text = Strings.Status_FiltersCleared;
+        if (_ready) _ = ReloadAsync();
     }
 
     private void OnSearchScopePropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -1268,21 +1659,25 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     private void SetSearchMatchMode(IndexSearchMatchMode mode)
     {
-        _searchMatchMode = mode;
-        SyncSearchModeMenuChecks();
-        _ = Task.Run(() =>
-        {
-            try { IndexerSettings.SaveSearchMatchMode(mode); } catch { /* best-effort: background UI preference save or link launch */ }
-        });
-        if (_ready) _ = ReloadAsync();
+        SearchOptionsMenuHelper.ApplyMatchModeSelection(
+            ModeContains,
+            ModePrefix,
+            ModeExact,
+            (TextSearchMatchMode)_searchMatchMode,
+            (TextSearchMatchMode)mode,
+            next =>
+            {
+                _searchMatchMode = (IndexSearchMatchMode)next;
+                _ = Task.Run(() =>
+                {
+                    try { IndexerSettings.SaveSearchMatchMode(_searchMatchMode); } catch { /* best-effort: background UI preference save or link launch */ }
+                });
+                if (_ready) _ = ReloadAsync();
+            });
     }
 
     private void SyncSearchModeMenuChecks()
-    {
-        ModeContains.IsChecked = _searchMatchMode == IndexSearchMatchMode.Contains;
-        ModePrefix.IsChecked = _searchMatchMode == IndexSearchMatchMode.Prefix;
-        ModeExact.IsChecked = _searchMatchMode == IndexSearchMatchMode.Exact;
-    }
+        => SearchOptionsMenuHelper.SyncMatchModeItems(ModeContains, ModePrefix, ModeExact, (TextSearchMatchMode)_searchMatchMode);
 
     private void OnAdvancedFilterToggleChanged(object sender, RoutedEventArgs e)
     {
@@ -1299,163 +1694,326 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     private void OnAdvancedFilterClick(object sender, RoutedEventArgs e)
     {
+        var menu = BuildQuickFilterMenu();
+        QuickFilterMenuHost.OpenAt(AdvancedFilterButton, menu, UpdateAdvancedFilterButton);
+    }
+
+    internal ContextMenu BuildQuickFilterMenu()
+    {
+        var menu = new ContextMenu();
+        var shared = ToSharedFilter(_advancedFilter);
+
+        QuickFilterMenuHost.AddSingleChoiceSubmenu(
+            menu,
+            Strings.Filter_Quick_DeviceSection,
+            toolTip: null,
+            tag: "D",
+            options:
+            [
+                new(0, Strings.Filter_Device_MergedAll),
+                new(2, "iPhone"),
+                new(4, "iPad"),
+            ],
+            currentValue: _deviceMask,
+            onSelected: mask =>
+            {
+                if (_deviceMask == mask) return;
+                _deviceMask = mask;
+                UpdateAdvancedFilterButton();
+                if (_ready) _ = ReloadAsync();
+            },
+            isActive: _deviceMask != 0);
+
+        var minOsOpCombo = new ComboBox
+        {
+            Width = 44,
+            Height = 22,
+            FontSize = 11,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            ToolTip = Strings.MinOs_OperatorToolTip,
+        };
+        MinOsOperator[] minOsOps =
+        [
+            MinOsOperator.LessOrEqual,
+            MinOsOperator.Less,
+            MinOsOperator.Equal,
+            MinOsOperator.GreaterOrEqual,
+            MinOsOperator.Greater,
+        ];
+        foreach (var op in minOsOps)
+        {
+            var item = new ComboBoxItem { Content = IosVersionCatalog.Symbol(op), Tag = op };
+            minOsOpCombo.Items.Add(item);
+            if (op == _minOsOp) minOsOpCombo.SelectedItem = item;
+        }
+        minOsOpCombo.SelectionChanged += (_, _) =>
+        {
+            if (minOsOpCombo.SelectedItem is ComboBoxItem { Tag: MinOsOperator selectedOp } && _minOsOp != selectedOp)
+            {
+                _minOsOp = selectedOp;
+                if (!string.IsNullOrWhiteSpace(_minOsText) && _ready)
+                    _ = ReloadAsync();
+            }
+        };
+
+        var minOsSub = QuickFilterMenuHost.AddTextInputSubmenu(
+            menu,
+            Strings.Toolbar_MinIos,
+            tag: "O",
+            currentValue: _minOsText,
+            placeholderToolTip: $"{Strings.Toolbar_VersionPlaceholder} — {Strings.MinOs_InputToolTip}",
+            applyText: Strings.Filter_Quick_SizeApply,
+            clearText: Strings.MinOs_Any,
+            quickPresets:
+            [
+                ("4.0", "4.0"),
+                ("5.0", "5.0"),
+                ("6.0", "6.0"),
+                ("7.0", "7.0"),
+                ("8.0", "8.0"),
+                ("9.0", "9.0"),
+                ("10.0", "10.0"),
+            ],
+            onApply: raw =>
+            {
+                var trimmed = raw.Trim();
+                if (trimmed.Length > 0 && !IosVersionCatalog.TryParseVersionNum(trimmed, out _))
+                {
+                    StatusText.Text = Strings.MinOs_InvalidTooltip;
+                    return;
+                }
+                _minOsText = trimmed;
+                UpdateAdvancedFilterButton();
+                if (_ready) _ = ReloadAsync();
+            },
+            leadingControl: minOsOpCombo);
+        minOsSub.ToolTip = Strings.MinOs_DropdownToolTip;
+
+        QuickFilterMenuHost.AddSingleChoiceSubmenu(
+            menu,
+            Strings.Filter_Quick_BundleModeSection,
+            toolTip: Strings.Toolbar_BundleModeToolTip,
+            tag: "B",
+            options:
+            [
+                new(IndexBundleDisplayMode.Collapsed, Strings.Toolbar_BundleModeCollapsed),
+                new(IndexBundleDisplayMode.Adjacent, Strings.Toolbar_BundleModeAdjacent),
+                new(IndexBundleDisplayMode.Off, Strings.Toolbar_BundleModeOff),
+            ],
+            currentValue: _bundleDisplayMode,
+            onSelected: SetBundleDisplayMode);
+
+        menu.Items.Add(new Separator());
+
+        if (!shared.Enabled && shared.HasAnyActiveCondition())
+            QuickFilterMenuHost.AddMasterSwitchOffNotice(menu, Strings.Filter_Quick_MasterSwitchOff);
+
+        var (sizeMin, sizeMax, sizeMaxExclusive) = shared.GetQuickSizeRange(IndexFilterColumn.SizeMb);
+        QuickFilterMenuHost.AddSizeRangeSubmenu(
+            menu,
+            Strings.Column_Size,
+            tag: "Z",
+            presets:
+            [
+                new(Strings.Filter_Quick_SizeAny, "", "", false),
+                new(Strings.Filter_Quick_SizeUnder50, "", "50", true),
+                new(Strings.Filter_Quick_Size50To200, "50", "200", true),
+                new(Strings.Filter_Quick_Size200To1024, "200", "1024", true),
+                new(Strings.Filter_Quick_SizeOver1024, "1024", "", false),
+            ],
+            currentMin: sizeMin,
+            currentMax: sizeMax,
+            currentMaxExclusive: sizeMaxExclusive,
+            lockedInOtherGroup: shared.IsQuickColumnInOtherGroup(IndexFilterColumn.SizeMb),
+            lockedSuffix: Strings.Filter_Quick_ConfiguredInOtherGroup,
+            minHint: Strings.Filter_Quick_SizeMinHint,
+            maxHint: Strings.Filter_Quick_SizeMaxHint,
+            applyText: Strings.Filter_Quick_SizeApply,
+            onApply: (minRaw, maxRaw, maxExclusive) =>
+            {
+                if (!shared.TrySetQuickSizeRange(IndexFilterColumn.SizeMb, minRaw, maxRaw, maxExclusive))
+                {
+                    StatusText.Text = Strings.Filter_Quick_InvalidSizeRange;
+                    return false;
+                }
+                ApplyQuickFilterEdit(shared);
+                return true;
+            });
+
+        if (_distinctCategories.Count > 0)
+        {
+            var catOptions = _distinctCategories.Select(c => (c, c)).ToArray();
+            QuickFilterMenuHost.AddMultiChoiceSubmenu(
+                menu,
+                Strings.Column_Category,
+                tag: "G",
+                options: catOptions,
+                selected: shared.GetQuickSelected(IndexFilterColumn.Category),
+                lockedInOtherGroup: shared.IsQuickColumnInOtherGroup(IndexFilterColumn.Category),
+                lockedSuffix: Strings.Filter_Quick_ConfiguredInOtherGroup,
+                onToggle: (value, isChecked) =>
+                {
+                    if (!shared.ToggleQuickSelected(IndexFilterColumn.Category, value, isChecked))
+                        return null;
+                    ApplyQuickFilterEdit(shared);
+                    return shared.GetQuickSelected(IndexFilterColumn.Category).Count;
+                });
+        }
+
+        menu.Items.Add(new Separator());
+
+        var canClearQuick = _deviceMask != 0
+            || !string.IsNullOrWhiteSpace(_minOsText)
+            || shared.HasActiveQuickFilters(QuickFilterColumns);
+        QuickFilterMenuHost.AddClearAndAdvancedFooter(
+            menu,
+            Strings.Filter_Quick_Clear,
+            canClearQuick,
+            ClearQuickFilters,
+            Strings.Filter_Quick_AdvancedDialog,
+            OpenAdvancedFilterDialog);
+
+        QuickFilterMenuHost.FinalizeMenu(menu, MenuShortcutIcons.ApplyFromTags);
+        return menu;
+    }
+
+    private void ClearQuickFilters()
+    {
+        var shared = ToSharedFilter(_advancedFilter);
+        shared.ClearQuickFilters(QuickFilterColumns);
+        _deviceMask = 0;
+        _minOsOp = MinOsOperator.LessOrEqual;
+        _minOsText = "";
+        ApplyAdvancedFilterState(FromSharedFilter(shared));
+    }
+
+    private void OpenAdvancedFilterDialog()
+    {
         var dialog = new IndexAdvancedFilterWindow(_advancedFilter, applied =>
         {
-            _advancedFilter = applied;
-            if (_advancedFilter.Groups.Count > 0 && !_advancedFilter.Enabled)
-                _advancedFilter.Enabled = true;
-            _suppressFilterEvents = true;
-            try
-            {
-                AdvancedFilterToggle.IsChecked = _advancedFilter.Enabled;
-            }
-            finally
-            {
-                _suppressFilterEvents = false;
-            }
-            UpdateAdvancedFilterButton();
-            var snapshot = _advancedFilter.Clone();
-            _ = Task.Run(() =>
-            {
-                try { IndexerSettings.SaveAdvancedFilter(snapshot); } catch { /* best-effort: background UI preference save or link launch */ }
-            });
-            if (_ready) _ = ReloadAsync();
+            if (applied.Groups.Count > 0 && !applied.Enabled)
+                applied.Enabled = true;
+            ApplyAdvancedFilterState(applied);
         }, this);
         dialog.ShowDialog();
     }
 
+    /// <summary>
+    /// 快捷筛选菜单回调专用：SharedAdvancedFilterState 的编辑方法会把 Enabled 重置为 HasAnyActiveCondition()，
+    /// 这里显式保留当前总开关状态，确保总开关关闭时编辑条件不会把 Enabled 强行改回 true。
+    /// </summary>
+    private void ApplyQuickFilterEdit(SharedAdvancedFilterState<IndexFilterColumn> shared)
+    {
+        var next = FromSharedFilter(shared);
+        next.Enabled = _advancedFilter.Enabled;
+        ApplyAdvancedFilterState(next);
+    }
+
+    private void ApplyAdvancedFilterState(IndexAdvancedFilterState next)
+    {
+        _advancedFilter = next;
+        _suppressFilterEvents = true;
+        try
+        {
+            AdvancedFilterToggle.IsChecked = _advancedFilter.Enabled;
+        }
+        finally
+        {
+            _suppressFilterEvents = false;
+        }
+        UpdateAdvancedFilterButton();
+        var snapshot = _advancedFilter.Clone();
+        _ = Task.Run(() =>
+        {
+            try { IndexerSettings.SaveAdvancedFilter(snapshot); } catch { /* best-effort: background UI preference save or link launch */ }
+        });
+        if (_ready) _ = ReloadAsync();
+    }
+
+    private static SharedAdvancedFilterState<IndexFilterColumn> ToSharedFilter(IndexAdvancedFilterState source)
+    {
+        var target = new SharedAdvancedFilterState<IndexFilterColumn>
+        {
+            Enabled = source.Enabled,
+            GroupJoin = SharedFilterJoin.And,
+        };
+        foreach (var group in source.Groups)
+        {
+            var sg = new SharedFilterGroup<IndexFilterColumn>
+            {
+                Join = group.Join == IndexFilterJoin.Or ? SharedFilterJoin.Or : SharedFilterJoin.And,
+            };
+            foreach (var c in group.Conditions)
+            {
+                sg.Conditions.Add(new SharedFilterCondition<IndexFilterColumn>
+                {
+                    Column = c.Column,
+                    Enabled = c.Enabled,
+                    TextMode = c.TextMode == IndexTextFilterMode.Exact ? SharedTextFilterMode.Exact : SharedTextFilterMode.Contains,
+                    Text = c.Text,
+                    Min = c.Min,
+                    Max = c.Max,
+                    MaxExclusive = c.MaxExclusive,
+                    Selected = [.. c.Selected],
+                });
+            }
+            target.Groups.Add(sg);
+        }
+        return target;
+    }
+
+    private static IndexAdvancedFilterState FromSharedFilter(SharedAdvancedFilterState<IndexFilterColumn> source)
+    {
+        var target = new IndexAdvancedFilterState { Enabled = source.Enabled };
+        foreach (var sg in source.Groups)
+        {
+            var group = new IndexAdvancedFilterGroup
+            {
+                Join = sg.Join == SharedFilterJoin.Or ? IndexFilterJoin.Or : IndexFilterJoin.And,
+            };
+            foreach (var sc in sg.Conditions)
+            {
+                group.Conditions.Add(new IndexAdvancedFilterCondition
+                {
+                    Column = sc.Column,
+                    Enabled = sc.Enabled,
+                    TextMode = sc.TextMode == SharedTextFilterMode.Exact ? IndexTextFilterMode.Exact : IndexTextFilterMode.Contains,
+                    Text = sc.Text,
+                    Min = sc.Min,
+                    Max = sc.Max,
+                    MaxExclusive = sc.MaxExclusive,
+                    Selected = [.. sc.Selected],
+                });
+            }
+            if (group.Conditions.Count > 0)
+                target.Groups.Add(group);
+        }
+        return target;
+    }
+
     private void UpdateAdvancedFilterButton()
     {
-        var count = _advancedFilter.ActiveConditionCount;
-        AdvancedFilterButton.Content = Strings.Filter_Button;
+        // 用户要求：存在自定义筛选条件时圆点常亮（不随总开关勾选状态隐藏）
+        var hasActive = _deviceMask != 0
+            || !string.IsNullOrWhiteSpace(_minOsText)
+            || _advancedFilter.HasAnyActiveCondition;
+        QuickFilterMenuHost.UpdateFilterButtonIndicator(AdvancedFilterButton, Strings.Filter_Button, hasActive, activeTag: null);
+        var count = _advancedFilter.DefinedConditionCount;
         AdvancedFilterButton.ToolTip = count > 0
             ? $"{Strings.Filter_ButtonToolTip} ({count})"
             : Strings.Filter_ButtonToolTip;
     }
 
-    private void OnMinOsOpChanged(object sender, SelectionChangedEventArgs e)
+    internal void SetBundleDisplayMode(IndexBundleDisplayMode mode)
     {
-        if (!_ready || _suppressFilterEvents) return;
-        _ = ReloadAsync();
-    }
-
-    private void OnMinOsTextChanged(object sender, TextChangedEventArgs e)
-    {
-        UpdateSearchBoxVisualState();
-        UpdateMinOsValidationVisual();
-        if (!_ready || _suppressFilterEvents) return;
-        _debounceTrigger = "other";
-        _debounce.Interval = TimeSpan.FromMilliseconds(MinOsDebounceMs);
-        _debounce.Stop();
-        _debounce.Start();
-    }
-
-    private void UpdateMinOsValidationVisual()
-    {
-        var raw = MinOsBox.Text?.Trim() ?? "";
-        var valid = raw.Length == 0 || IosVersionCatalog.TryParseVersionNum(raw, out _);
-        MinOsBorder.SetResourceReference(
-            System.Windows.Controls.Control.BorderBrushProperty,
-            valid ? AppTheme.BorderBrushKey : AppTheme.ErrorTextBrushKey);
-        MinOsBorder.ToolTip = valid ? Strings.MinOs_InputToolTip : Strings.MinOs_InvalidTooltip;
-    }
-
-    private void OnMinOsDropdownClick(object sender, RoutedEventArgs e)
-    {
-        _minOsMenu ??= BuildMinOsMenu();
-        _minOsMenu.PlacementTarget = MinOsBorder;
-        _minOsMenu.IsOpen = true;
-    }
-
-    internal ContextMenu BuildMinOsMenu()
-    {
-        var menu = new ContextMenu();
-        var anyItem = new MenuItem { Header = Strings.MinOs_Any };
-        anyItem.Click += (_, _) =>
-        {
-            MinOsBox.Text = "";
-            menu.IsOpen = false;
-        };
-        menu.Items.Add(anyItem);
-        menu.Items.Add(new Separator());
-
-        foreach (var group in IosVersionCatalog.Groups)
-        {
-            var majorMinor = group.MajorMinor;
-            var parent = new MenuItem { Header = majorMinor };
-            if (group.Revisions.Count > 0)
-            {
-                foreach (var rev in group.Revisions)
-                {
-                    var revCopy = rev;
-                    var child = new MenuItem { Header = revCopy };
-                    child.Click += (_, _) =>
-                    {
-                        MinOsBox.Text = revCopy;
-                        menu.IsOpen = false;
-                    };
-                    parent.Items.Add(child);
-                }
-
-                parent.MouseEnter += (_, _) =>
-                {
-                    if (!parent.IsSubmenuOpen) parent.IsSubmenuOpen = true;
-                };
-                parent.PreviewMouseLeftButtonUp += (_, args) =>
-                {
-                    if (ReferenceEquals(FindFirstMenuItem(args.OriginalSource), parent))
-                    {
-                        MinOsBox.Text = majorMinor;
-                        menu.IsOpen = false;
-                        args.Handled = true;
-                    }
-                };
-            }
-            else
-            {
-                parent.Click += (_, _) =>
-                {
-                    MinOsBox.Text = majorMinor;
-                    menu.IsOpen = false;
-                };
-            }
-            menu.Items.Add(parent);
-        }
-
-        return menu;
-    }
-
-    private static MenuItem? FindFirstMenuItem(object? source)
-    {
-        var current = source as DependencyObject;
-        while (current is not null)
-        {
-            if (current is MenuItem mi) return mi;
-            if (current is Visual || current is System.Windows.Media.Media3D.Visual3D)
-                current = VisualTreeHelper.GetParent(current);
-            else
-                current = LogicalTreeHelper.GetParent(current);
-        }
-        return null;
-    }
-
-    private void OnBundleModeChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_ready || _suppressFilterEvents) return;
-        var tag = (BundleModeCombo.SelectedItem as ComboBoxItem)?.Tag?.ToString();
-        _bundleDisplayMode = IndexerSettings.ParseBundleDisplayMode(tag);
+        if (_bundleDisplayMode == mode) return;
+        _bundleDisplayMode = mode;
         var modeSnapshot = _bundleDisplayMode;
         _ = Task.Run(() =>
         {
             try { IndexerSettings.SaveBundleDisplayMode(modeSnapshot); } catch { /* best-effort: background UI preference save or link launch */ }
         });
-        _ = ReloadAsync();
-    }
-
-    private async void OnFilterChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_ready) return;
-        await ReloadAsync();
+        if (_ready) _ = ReloadAsync();
     }
 
     private async void OnResultsGridSorting(object sender, DataGridSortingEventArgs e)
@@ -1585,9 +2143,6 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     {
         var baseStyle = (Style)FindResource("IndexTextStyle");
         var style = new Style(typeof(TextBlock), baseStyle);
-        style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, ""));
-        style.Setters.Add(new Setter(LazyToolTipExtractorProperty, CreateToolTipExtractor(key)));
-        style.Setters.Add(new EventSetter(FrameworkElement.ToolTipOpeningEvent, new ToolTipEventHandler(OnResultsCellToolTipOpening)));
         if (key == IndexGridColumns.Title)
         {
             style.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Binding(nameof(IndexRow.TitleMargin)) { Mode = BindingMode.OneWay }));
@@ -1599,7 +2154,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             style.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(0, 0, 6, 0)));
         }
 
-        return new DataGridTextColumn
+        var column = new DataGridTextColumn
         {
             Header = header,
             Binding = new Binding(path) { Mode = BindingMode.OneWay },
@@ -1607,6 +2162,8 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             CanUserSort = canSort,
             ElementStyle = style,
         };
+        column.SetValue(LazyToolTipExtractorProperty, CreateToolTipExtractor(key));
+        return column;
     }
 
     private static Func<IndexRow, string?> CreateToolTipExtractor(string key) => key switch
@@ -1621,15 +2178,17 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         _ => static r => r.DisplayTitle,
     };
 
-    private static void OnResultsCellToolTipOpening(object sender, ToolTipEventArgs e)
+    private void OnResultsGridToolTipOpening(object sender, ToolTipEventArgs e)
     {
-        if (sender is not FrameworkElement fe || fe.DataContext is not IndexRow row)
+        var hit = Mouse.DirectlyOver as DependencyObject;
+        var cell = FindAncestor<DataGridCell>(hit);
+        if (cell is null || cell.DataContext is not IndexRow row)
         {
             e.Handled = true;
             return;
         }
 
-        var extractor = (Func<IndexRow, string?>?)fe.GetValue(LazyToolTipExtractorProperty);
+        var extractor = (Func<IndexRow, string?>?)cell.Column?.GetValue(LazyToolTipExtractorProperty);
         var tip = extractor?.Invoke(row);
         if (string.IsNullOrEmpty(tip))
         {
@@ -1637,7 +2196,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             return;
         }
 
-        fe.ToolTip = tip;
+        ResultsGrid.ToolTip = tip;
     }
 
     private void ApplyIconColumnWidth()
@@ -1655,6 +2214,8 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     {
         _rowHeight = IndexGridColumns.ClampRowHeight(value);
         ResultsGrid.RowHeight = _rowHeight;
+        if (Application.Current is { } appFont)
+            AppTheme.ApplyFontSizeResources(appFont.Resources, AppTheme.ActiveConfig.FontSize, _rowHeight);
         ApplyIconColumnWidth();
     }
 
@@ -1691,6 +2252,13 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                 e.Handled = true;
                 return;
             }
+            if (MultiSelectInputHelper.IsShiftClick(Keyboard.Modifiers))
+            {
+                SelectIndexRange(_multiSelectAnchor ?? row, row);
+                _multiSelectAnchor = row;
+                e.Handled = true;
+                return;
+            }
             _dragCandidateRow = row;
             _dragLastRow = null;
             _dragStartPoint = e.GetPosition(ResultsGrid);
@@ -1700,6 +2268,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             _baseDragSelection = BuildDragBaseSelection();
             EnsureRowIndexLookup();
             _dragAnchorIndex = _rowIndexByRow.TryGetValue(row, out var idx) ? idx : -1;
+            _multiSelectAnchor = row;
             ResultsGrid.CaptureMouse();
             e.Handled = true;
             return;
@@ -1716,6 +2285,28 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             }
             return;
         }
+
+        if (MultiSelectInputHelper.IsCtrlClick(Keyboard.Modifiers))
+        {
+            ClearArmedRow();
+            var previous = ResultsGrid.SelectedItem as IndexRow;
+            EnterIndexMultiSelectWithPair(previous, row);
+            _multiSelectAnchor = row;
+            e.Handled = true;
+            return;
+        }
+
+        if (MultiSelectInputHelper.IsShiftClick(Keyboard.Modifiers))
+        {
+            ClearArmedRow();
+            var previous = ResultsGrid.SelectedItem as IndexRow ?? _multiSelectAnchor;
+            EnterIndexMultiSelectRange(previous, row);
+            _multiSelectAnchor = row;
+            e.Handled = true;
+            return;
+        }
+
+        _multiSelectAnchor = row;
 
         var column = FindColumnFromSource(e.OriginalSource);
         var now = Environment.TickCount64;
@@ -1759,8 +2350,16 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                     static r => r.IsGroup,
                     (r, isSelected) =>
                     {
-                        if (isSelected) _selectedIds.Add(r.Id);
-                        else _selectedIds.Remove(r.Id);
+                        if (isSelected)
+                        {
+                            _selectedIds.Add(r.Id);
+                            _selectedRows.Add(r);
+                        }
+                        else
+                        {
+                            _selectedIds.Remove(r.Id);
+                            _selectedRows.Remove(r);
+                        }
                     });
                 UpdateMultiSelectButtons();
             }
@@ -1825,10 +2424,29 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         ResultsGrid.ContextMenu = BuildRowContextMenu(row);
     }
 
+    private void OnResultsContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (e.CursorLeft < 0 || e.CursorTop < 0)
+        {
+            if (ResultsGrid.SelectedItem is IndexRow row)
+            {
+                ResultsGrid.ContextMenu = BuildRowContextMenu(row);
+            }
+            else
+            {
+                ResultsGrid.ContextMenu = null;
+                e.Handled = true;
+            }
+        }
+        else if (ResultsGrid.ContextMenu is null)
+        {
+            e.Handled = true;
+        }
+    }
+
     private ContextMenu BuildRowContextMenu(IndexRow row)
     {
         var menu = new ContextMenu();
-        menu.PreviewKeyDown += OnContextMenuPreviewKeyDown;
 
         if (row.IsGroup)
         {
@@ -1837,7 +2455,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                 var toggleGroupItem = new MenuItem
                 {
                     Header = row.IsExpanded ? Strings.ContextMenu_CollapseGroup : Strings.ContextMenu_ExpandGroup,
-                    Tag = "G",
+                    Tag = ContextMenuTags.ToggleExpand,
                 };
                 toggleGroupItem.Click += (_, _) => _ = ToggleGroupExpandAsync(row);
                 menu.Items.Add(toggleGroupItem);
@@ -1848,7 +2466,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             var enqueueItem = new MenuItem
             {
                 Header = Strings.ContextMenu_Enqueue,
-                Tag = "Q",
+                Tag = "D",
                 IsEnabled = _aria2Ready,
             };
             enqueueItem.Click += (_, _) => EnqueueSingleRow(row);
@@ -1868,25 +2486,27 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         }
 
         menu.Items.Add(new Separator());
-        var copyMenu = new MenuItem
-        {
-            Header = Strings.ContextMenu_Copy,
-            Tag = "C",
-        };
-        copyMenu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyName, row.BaseTitle, "N"));
-        copyMenu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyBundleId, row.BundleId, "B"));
-        copyMenu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyVersion, row.VersionText, "V"));
-        copyMenu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyMinOs, row.MinOsText, "O"));
-        menu.Items.Add(copyMenu);
+        QuickFilterMenuHost.AddCopySubmenu(
+            menu,
+            Strings.ContextMenu_Copy,
+            [
+                (Strings.ContextMenu_CopyName, ContextMenuTags.CopyName, row.BaseTitle),
+                (Strings.ContextMenu_CopyBundleId, ContextMenuTags.CopyBundleId, row.BundleId),
+                (Strings.ContextMenu_CopyVersion, ContextMenuTags.CopyVersion, row.VersionText),
+                (Strings.ContextMenu_CopyMinOs, "O", row.MinOsText),
+                ("-", "", null),
+                (Strings.ContextMenu_CopyRow, ContextMenuTags.CopyRow, FormatIndexRowForCopy(row)),
+            ],
+            copied => StatusText.Text = Strings.Format(nameof(Strings.Status_CopiedFormat), copied));
 
         menu.Items.Add(new Separator());
-        var rowHeightMenu = new MenuItem
-        {
-            Header = Strings.ContextMenu_RowHeight,
-            Tag = "H",
-        };
-        AddRowHeightItems(rowHeightMenu);
-        menu.Items.Add(rowHeightMenu);
+        QuickFilterMenuHost.AddRowHeightSubmenu(
+            menu,
+            Strings.ContextMenu_RowHeight,
+            "H",
+            _rowHeight,
+            GetRowHeightPresets(),
+            SetRowHeight);
 
         if (_selectedIds.Count > 0)
         {
@@ -1904,48 +2524,80 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         var multiSelectItem = new MenuItem
         {
             Header = _isMultiSelectMode ? Strings.ContextMenu_ExitMultiSelect : Strings.ContextMenu_EnterMultiSelect,
-            Tag = "L",
+            Tag = ContextMenuTags.MultiSelect,
         };
         multiSelectItem.Click += OnToggleMultiSelectClick;
         menu.Items.Add(multiSelectItem);
 
-        MenuShortcutIcons.ApplyFromTags(menu);
+        QuickFilterMenuHost.FinalizeMenu(menu, MenuShortcutIcons.ApplyFromTags);
         return menu;
     }
 
+    private static (string Label, string Tag, double Height)[] GetRowHeightPresets() =>
+    [
+        (Strings.RowHeight_Small, "S", IndexGridColumns.RowHeightSmall),
+        (Strings.RowHeight_Medium, "M", IndexGridColumns.RowHeightMedium),
+        (Strings.RowHeight_Large, "L", IndexGridColumns.RowHeightLarge),
+    ];
+
     private void AddRowHeightItems(ItemsControl parent)
     {
-        var small = new MenuItem { Header = Strings.RowHeight_Small, Tag = "S", IsChecked = Math.Abs(_rowHeight - IndexGridColumns.RowHeightSmall) < 0.5 };
-        small.Click += (_, _) => SetRowHeight(IndexGridColumns.RowHeightSmall);
-        var medium = new MenuItem { Header = Strings.RowHeight_Medium, Tag = "M", IsChecked = Math.Abs(_rowHeight - IndexGridColumns.RowHeightMedium) < 0.5 };
-        medium.Click += (_, _) => SetRowHeight(IndexGridColumns.RowHeightMedium);
-        var large = new MenuItem { Header = Strings.RowHeight_Large, Tag = "L", IsChecked = Math.Abs(_rowHeight - IndexGridColumns.RowHeightLarge) < 0.5 };
-        large.Click += (_, _) => SetRowHeight(IndexGridColumns.RowHeightLarge);
-        parent.Items.Add(small);
-        parent.Items.Add(medium);
-        parent.Items.Add(large);
+        foreach (var (label, tag, height) in GetRowHeightPresets())
+        {
+            var captured = height;
+            var item = new MenuItem
+            {
+                Header = label,
+                Tag = tag,
+                IsCheckable = true,
+                IsChecked = Math.Abs(_rowHeight - captured) < 0.5,
+            };
+            item.Click += (_, _) => SetRowHeight(captured);
+            parent.Items.Add(item);
+        }
     }
 
     internal async Task ToggleGroupExpandAsync(IndexRow groupRow)
     {
         if (!groupRow.IsGroup || !groupRow.IsGroupCollapsible || string.IsNullOrWhiteSpace(groupRow.GroupKey)) return;
 
-        var groupIdx = _rows.IndexOf(groupRow);
+        var groupIdx = FindRowPosition(groupRow);
         if (groupIdx < 0) return;
 
         if (groupRow.IsExpanded)
         {
-            while (groupIdx + 1 < _rows.Count &&
-                   _rows[groupIdx + 1].IsGroupMember &&
-                   string.Equals(_rows[groupIdx + 1].GroupKey, groupRow.GroupKey, StringComparison.OrdinalIgnoreCase))
+            var removeCount = 0;
+            while (groupIdx + 1 + removeCount < _rows.Count &&
+                   _rows[groupIdx + 1 + removeCount].IsGroupMember &&
+                   string.Equals(_rows[groupIdx + 1 + removeCount].GroupKey, groupRow.GroupKey, StringComparison.OrdinalIgnoreCase))
             {
-                _rows.RemoveAt(groupIdx + 1);
+                _selectedRows.Remove(_rows[groupIdx + 1 + removeCount]);
+                removeCount++;
+            }
+            if (removeCount > 0)
+            {
+                if (!_rowsByIdDirty)
+                {
+                    for (var i = 0; i < removeCount; i++)
+                        RemoveRowFromIndex(_rows[groupIdx + 1 + i]);
+                }
+                var nextList = new List<IndexRow>(_rowList.Count - removeCount);
+                nextList.AddRange(_rowList.GetRange(0, groupIdx + 1));
+                var tailStart = groupIdx + 1 + removeCount;
+                nextList.AddRange(_rowList.GetRange(tailStart, _rowList.Count - tailStart));
+                _rowList = nextList;
+                if (!_rowIndexDirty)
+                {
+                    for (var i = 0; i < removeCount; i++)
+                        _rowIndexByRow.Remove(_rows[groupIdx + 1 + i]);
+                    for (var i = groupIdx + 1; i < _rowList.Count; i++)
+                        _rowIndexByRow[_rowList[i]] = i;
+                }
+                _rows.ReplaceAll(_rowList, _rowIndexDirty ? null : _rowIndexByRow);
+                AdjustJumpFirstIndicesAfter(groupIdx, -removeCount);
             }
             groupRow.IsExpanded = false;
             groupRow.IsGroupEnd = true;
-            _rowsByIdDirty = true;
-            _rowIndexDirty = true;
-            RefreshJumpCountsFromRows();
             IdeviceShared.ThemeEffects.SyncHoverAfterLayout(ResultsGrid);
             return;
         }
@@ -1967,22 +2619,39 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             if (_isShuttingDown || _shutdownCompleted || version != Volatile.Read(ref _reloadVersion))
                 return;
 
-            var insertBase = _rows.IndexOf(groupRow);
+            var insertBase = FindRowPosition(groupRow);
             if (insertBase < 0 || groupRow.IsExpanded) return;
 
             for (var i = 0; i < members.Count; i++)
             {
                 var m = members[i];
                 m.IsMultiSelected = _isMultiSelectMode && _selectedIds.Contains(m.Id);
+                if (m.IsMultiSelected) _selectedRows.Add(m);
                 m.Visual = _queue.GetVisual(m.Id);
                 m.IsGroupEnd = i == members.Count - 1;
-                _rows.Insert(insertBase + 1 + i, m);
+            }
+            if (members.Count > 0)
+            {
+                var nextList = new List<IndexRow>(_rowList.Count + members.Count);
+                nextList.AddRange(_rowList.GetRange(0, insertBase + 1));
+                nextList.AddRange(members);
+                nextList.AddRange(_rowList.GetRange(insertBase + 1, _rowList.Count - (insertBase + 1)));
+                _rowList = nextList;
+                AdjustJumpFirstIndicesAfter(insertBase, members.Count);
+                if (!_rowsByIdDirty)
+                {
+                    for (var i = 0; i < members.Count; i++)
+                        AddRowToIndex(members[i]);
+                }
+                if (!_rowIndexDirty)
+                {
+                    for (var i = insertBase + 1; i < _rowList.Count; i++)
+                        _rowIndexByRow[_rowList[i]] = i;
+                }
+                _rows.ReplaceAll(_rowList, _rowIndexDirty ? null : _rowIndexByRow);
             }
             groupRow.IsExpanded = true;
             groupRow.IsGroupEnd = members.Count == 0;
-            _rowsByIdDirty = true;
-            _rowIndexDirty = true;
-            RefreshJumpCountsFromRows();
             IdeviceShared.ThemeEffects.SyncHoverAfterLayout(ResultsGrid);
         }
         catch (OperationCanceledException)
@@ -1998,6 +2667,17 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         {
             _expandingGroups.Remove(groupRow.GroupKey);
         }
+    }
+
+    private int FindRowPosition(IndexRow row)
+    {
+        EnsureRowIndexLookup();
+        if (_rowIndexByRow.TryGetValue(row, out var index) &&
+            index >= 0 && index < _rows.Count && ReferenceEquals(_rows[index], row))
+        {
+            return index;
+        }
+        return _rows.IndexOf(row);
     }
 
     private MenuItem MakeCopyMenuItem(string header, string? value, string? keyTag = null)
@@ -2036,17 +2716,27 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     {
         if (row.IsGroup) return;
         row.IsMultiSelected = !row.IsMultiSelected;
-        if (row.IsMultiSelected) _selectedIds.Add(row.Id);
-        else _selectedIds.Remove(row.Id);
+        if (row.IsMultiSelected)
+        {
+            _selectedIds.Add(row.Id);
+            _selectedRows.Add(row);
+        }
+        else
+        {
+            _selectedIds.Remove(row.Id);
+            _selectedRows.Remove(row);
+        }
         UpdateMultiSelectButtons();
     }
 
     private void RebuildRowsById()
     {
-        _rowsById.Clear();
-        foreach (var row in _rows) AddRowToIndex(row);
+        var map = new Dictionary<string, RowBucket>(StringComparer.Ordinal);
+        for (var i = 0; i < _rows.Count; i++)
+            AddRowToBucketMap(map, _rows[i]);
+        _rowsById = map;
         _rowsByIdDirty = false;
-        _rowIndexDirty = true;
+        // 不触碰 _rowIndexDirty：_rowsById 与 _rowIndexByRow 各自独立维护（P1-05/P1-06）。
     }
 
     private void EnsureRowsById()
@@ -2055,16 +2745,27 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         RebuildRowsById();
     }
 
-    private void AddRowToIndex(IndexRow row)
+    private void AddRowToIndex(IndexRow row) => AddRowToBucketMap(_rowsById, row);
+
+    private static void AddRowToBucketMap(Dictionary<string, RowBucket> map, IndexRow row)
     {
-        _rowIndexDirty = true;
         if (row.IsGroup || string.IsNullOrEmpty(row.Id)) return;
-        if (!_rowsById.TryGetValue(row.Id, out var list))
-        {
-            list = new List<IndexRow>(1);
-            _rowsById[row.Id] = list;
-        }
-        list.Add(row);
+        ref var bucket = ref CollectionsMarshal.GetValueRefOrAddDefault(map, row.Id, out var exists);
+        if (!exists)
+            bucket.Single = row;
+        else
+            bucket.Add(row);
+    }
+
+    private void RemoveRowFromIndex(IndexRow row)
+    {
+        if (row.IsGroup || string.IsNullOrEmpty(row.Id)) return;
+        if (!_rowsById.TryGetValue(row.Id, out var bucket)) return;
+        if (!bucket.Remove(row)) return;
+        if (bucket.IsEmpty)
+            _rowsById.Remove(row.Id);
+        else
+            _rowsById[row.Id] = bucket;
     }
 
     private void EnsureRowIndexLookup()
@@ -2083,8 +2784,8 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         EnsureRowsById();
         foreach (var id in _selectedIds)
         {
-            if (!_rowsById.TryGetValue(id, out var list)) continue;
-            foreach (var row in list)
+            if (!_rowsById.TryGetValue(id, out var bucket)) continue;
+            foreach (var row in bucket)
             {
                 if (row.IsMultiSelected) result.Add(row);
             }
@@ -2094,27 +2795,98 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     private void SyncSingleEntryVisual(string entryId)
     {
-        EnsureRowsById();
-        if (!_rowsById.TryGetValue(entryId, out var list)) return;
         var visual = _queue.GetVisual(entryId);
-        foreach (var row in list)
+        if (visual == DownloadRowVisual.None)
+            _lastQueueVisualIds.Remove(entryId);
+        else
+            _lastQueueVisualIds.Add(entryId);
+
+        EnsureRowsById();
+        if (!_rowsById.TryGetValue(entryId, out var bucket)) return;
+        foreach (var row in bucket)
             row.Visual = visual;
     }
 
     private void SyncSelectedIdsFromVisibleRows()
     {
+        _selectedRows.Clear();
         foreach (var row in _rows)
         {
             if (row.IsGroup) continue;
-            if (row.IsMultiSelected) _selectedIds.Add(row.Id);
-            else _selectedIds.Remove(row.Id);
+            if (row.IsMultiSelected)
+            {
+                _selectedIds.Add(row.Id);
+                _selectedRows.Add(row);
+            }
+            else
+            {
+                _selectedIds.Remove(row.Id);
+            }
         }
+    }
+
+    private void EnterIndexMultiSelectWithPair(IndexRow? previous, IndexRow current)
+    {
+        if (current.IsGroup) return;
+        if (!_isMultiSelectMode)
+            _isMultiSelectMode = true;
+        ResultsGrid.SelectedItem = null;
+        if (previous is not null && !previous.IsGroup && !ReferenceEquals(previous, current))
+            SelectIndexRow(previous);
+        SelectIndexRow(current);
+        UpdateMultiSelectButtons();
+    }
+
+    private void EnterIndexMultiSelectRange(IndexRow? anchor, IndexRow current)
+    {
+        if (current.IsGroup) return;
+        if (!_isMultiSelectMode)
+            _isMultiSelectMode = true;
+        ResultsGrid.SelectedItem = null;
+        SelectIndexRange(anchor ?? current, current);
+    }
+
+    private void SelectIndexRange(IndexRow? anchor, IndexRow current)
+    {
+        MultiSelectInputHelper.SelectRange(
+            _rows,
+            anchor ?? current,
+            current,
+            static r => r.IsGroup,
+            (r, selected) =>
+            {
+                if (selected)
+                {
+                    _selectedIds.Add(r.Id);
+                    _selectedRows.Add(r);
+                }
+            });
+        UpdateMultiSelectButtons();
+    }
+
+    private void SelectIndexRow(IndexRow row)
+    {
+        if (row.IsGroup || row.IsMultiSelected) return;
+        row.IsMultiSelected = true;
+        _selectedIds.Add(row.Id);
+        _selectedRows.Add(row);
+    }
+
+    private void SelectAllVisibleRows()
+    {
+        if (!_isMultiSelectMode)
+            _isMultiSelectMode = true;
+        ResultsGrid.SelectedItem = null;
+        foreach (var row in _rows)
+            SelectIndexRow(row);
+        UpdateMultiSelectButtons();
     }
 
     private void ClearMultiSelection()
     {
         _selectedIds.Clear();
-        foreach (var row in _rows) row.IsMultiSelected = false;
+        foreach (var row in _selectedRows) row.IsMultiSelected = false;
+        _selectedRows.Clear();
         UpdateMultiSelectButtons();
     }
 
@@ -2235,21 +3007,27 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         IndexDatabase db,
         IReadOnlyList<string> idsSnapshot)
     {
-        var byVisibleId = new Dictionary<string, IndexRow>(StringComparer.Ordinal);
-        foreach (var r in _rows)
-        {
-            if (!r.IsGroup)
-                byVisibleId.TryAdd(r.Id, r);
-        }
+        // IX-2：复用类内已维护的懒索引 _rowsById，避免每次入队全量遍历 _rows 重建字典
+        EnsureRowsById();
 
         var selectedRows = new List<IndexRow>(idsSnapshot.Count);
         var missingIds = new List<string>();
         foreach (var id in idsSnapshot)
         {
-            if (byVisibleId.TryGetValue(id, out var visible))
-                selectedRows.Add(visible);
-            else
-                missingIds.Add(id);
+            if (_rowsById.TryGetValue(id, out var bucket) && bucket.Count > 0)
+            {
+                IndexRow? hit = null;
+                foreach (var row in bucket)
+                {
+                    if (!row.IsGroup) { hit = row; break; }
+                }
+                if (hit is not null)
+                {
+                    selectedRows.Add(hit);
+                    continue;
+                }
+            }
+            missingIds.Add(id);
         }
 
         if (missingIds.Count > 0)
@@ -2273,7 +3051,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             if (_isShuttingDown || _shutdownCompleted) return;
 
             var (enqueued, skipped) = _queue.EnqueueMany(selectedRows);
-            _queue.SyncRowVisuals(_rows);
+            SyncQueueVisualsDiff();
             RefreshQueueSummary();
             StatusText.Text = Strings.Format(nameof(Strings.Status_BatchEnqueuedFormat), enqueued, skipped);
         }
@@ -2345,7 +3123,14 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     {
         try
         {
-            await _downloadEngine.SetSuspendedAsync(suspended);
+            var result = await _downloadEngine.SetSuspendedAsync(suspended);
+            if (!result.Succeeded)
+            {
+                // A3-18：Pause/Unpause 失败已记录日志，这里把失败明细回传状态栏，避免界面误示“已挂起”。
+                StatusText.Text = Strings.Format(
+                    nameof(Strings.Download_Error_FailedFormat),
+                    result.ErrorMessage ?? "");
+            }
         }
         catch (Exception ex)
         {
@@ -2411,7 +3196,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private void OnQueueSuspendClick(object sender, RoutedEventArgs e)
     {
         var suspended = _queue.ToggleSuspend();
-        _queue.SyncRowVisuals(_rows);
+        SyncQueueVisualsDiff();
         RefreshQueueSummary();
         StatusText.Text = suspended ? Strings.Status_QueueSuspended : Strings.Status_QueueResumed;
     }
@@ -2424,9 +3209,36 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private void OnQueueClearClick(object sender, RoutedEventArgs e)
     {
         var removed = _queue.ClearFinished();
-        _queue.SyncRowVisuals(_rows);
+        SyncQueueVisualsDiff();
         RefreshQueueSummary();
         StatusText.Text = Strings.Format(nameof(Strings.Status_QueueClearedFormat), removed);
+    }
+
+    /// <summary>
+    /// IX-1：仅刷新「上一轮被染色 ID ∪ 当前队列有状态 ID」，避免全量 30 万行模式每次队列操作全表查字典。
+    /// </summary>
+    private void SyncQueueVisualsDiff()
+    {
+        var snapshot = _queue.SnapshotVisuals();
+        if (_lastQueueVisualIds.Count == 0 && (snapshot is null || snapshot.Count == 0))
+            return;
+
+        EnsureRowsById();
+        foreach (var prevId in _lastQueueVisualIds)
+        {
+            if (snapshot is not null && snapshot.ContainsKey(prevId)) continue;
+            if (!_rowsById.TryGetValue(prevId, out var oldBucket)) continue;
+            foreach (var row in oldBucket) row.Visual = DownloadRowVisual.None;
+        }
+
+        _lastQueueVisualIds.Clear();
+        if (snapshot is null) return;
+        foreach (var (id, visual) in snapshot)
+        {
+            _lastQueueVisualIds.Add(id);
+            if (!_rowsById.TryGetValue(id, out var bucket)) continue;
+            foreach (var row in bucket) row.Visual = visual;
+        }
     }
 
     private void OnQueueSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -2454,6 +3266,95 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         _queueArmedAtMs = now;
     }
 
+    private void OnQueuePreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var current = e.OriginalSource as DependencyObject;
+        while (current is not null and not ListBoxItem)
+            current = VisualTreeHelper.GetParent(current);
+        if (current is not ListBoxItem item || item.DataContext is not DownloadJobRow job)
+        {
+            if (QueueList.ContextMenu is { } menu) menu.IsOpen = false;
+            QueueList.ContextMenu = null;
+            e.Handled = true;
+            return;
+        }
+
+        item.IsSelected = true;
+        QueueList.ContextMenu = BuildQueueContextMenu(job);
+    }
+
+    private void OnQueueContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (e.CursorLeft < 0 || e.CursorTop < 0)
+        {
+            if (QueueList.SelectedItem is DownloadJobRow job)
+            {
+                QueueList.ContextMenu = BuildQueueContextMenu(job);
+            }
+            else
+            {
+                QueueList.ContextMenu = null;
+                e.Handled = true;
+            }
+        }
+        else if (QueueList.ContextMenu is null)
+        {
+            e.Handled = true;
+        }
+    }
+
+    private ContextMenu BuildQueueContextMenu(DownloadJobRow job)
+    {
+        var menu = new ContextMenu();
+        menu.PreviewKeyDown += OnContextMenuPreviewKeyDown;
+
+        var openFolderItem = new MenuItem
+        {
+            Header = Strings.ContextMenu_OpenFolder,
+            Tag = "O",
+            IsEnabled = !string.IsNullOrWhiteSpace(job.TargetPath),
+        };
+        openFolderItem.Click += (_, _) => OpenFolderAction(job.TargetPath);
+        menu.Items.Add(openFolderItem);
+
+        var cancelItem = new MenuItem
+        {
+            Header = Strings.ContextMenu_CancelDownload,
+            Tag = "Q",
+            IsEnabled = job.CanCancel,
+        };
+        cancelItem.Click += (_, _) => CancelQueueJob(job);
+        menu.Items.Add(cancelItem);
+
+        menu.Items.Add(new Separator());
+        var copyMenu = new MenuItem
+        {
+            Header = Strings.ContextMenu_Copy,
+            Tag = "C",
+        };
+        copyMenu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyName, job.DisplayNameText, "N"));
+        copyMenu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyBundleId, job.BundleId, "B"));
+        copyMenu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyVersion, job.VersionText, "V"));
+        copyMenu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyPath, job.TargetPath, "P"));
+        copyMenu.Items.Add(new Separator());
+        copyMenu.Items.Add(MakeCopyMenuItem(Strings.ContextMenu_CopyRow, job.Display, "R"));
+        menu.Items.Add(copyMenu);
+
+        var hasFinished = _queue.Jobs.Any(j => j.Status is DownloadJobStatus.Succeeded or DownloadJobStatus.Failed or DownloadJobStatus.Cancelled);
+        menu.Items.Add(new Separator());
+        var clearItem = new MenuItem
+        {
+            Header = Strings.ContextMenu_ClearFinished,
+            Tag = "X",
+            IsEnabled = hasFinished,
+        };
+        clearItem.Click += OnQueueClearClick;
+        menu.Items.Add(clearItem);
+
+        MenuShortcutIcons.ApplyFromTags(menu);
+        return menu;
+    }
+
     private void RefreshQueueSummary()
     {
         QueueSuspendButton.Content = _queue.IsSuspended ? Strings.Queue_Resume : Strings.Queue_Suspend;
@@ -2463,6 +3364,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     private void ApplyRightSections()
     {
+        RightSectionsApplyCountForTests++;
         RightSectionsGrid.Children.Clear();
         RightSectionsGrid.RowDefinitions.Clear();
 
@@ -2516,7 +3418,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     {
         var visibleCount = IndexLayoutStore.OrderedVisibleSections(_layout.RightSections).Count;
         var hasSections = visibleCount > 0;
-        var effectiveHidden = _layout.RightHidden || !hasSections;
+        var effectiveHidden = !hasSections;
 
         var columns = IndexLayoutStore.NormalizePair(_layout.Columns, IndexLayoutState.Default.Columns);
         LeftColumn.Width = new GridLength(columns[0], GridUnitType.Star);
@@ -2525,57 +3427,16 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
         MainSplitter.Visibility = effectiveHidden ? Visibility.Collapsed : Visibility.Visible;
 
-        if (_rightOverlayOpen && hasSections)
+        if (!ReferenceEquals(RightColumnHost.Content, RightSectionsGrid))
         {
-            if (!ReferenceEquals(RightOverlayContentHost.Content, RightSectionsGrid))
-            {
-                RightColumnHost.Content = null;
-                RightOverlayContentHost.Content = RightSectionsGrid;
-            }
-            RightOverlayBorder.Width = Math.Clamp(_layout.RightOverlayWidth, IndexLayoutStore.MinOverlayWidth, IndexLayoutStore.MaxOverlayWidth);
-            RightOverlayBorder.Visibility = Visibility.Visible;
-            RightColumnHost.Visibility = Visibility.Collapsed;
+            RightColumnHost.Content = RightSectionsGrid;
         }
-        else
-        {
-            if (!ReferenceEquals(RightColumnHost.Content, RightSectionsGrid))
-            {
-                RightOverlayContentHost.Content = null;
-                RightColumnHost.Content = RightSectionsGrid;
-            }
-            RightOverlayBorder.Visibility = Visibility.Collapsed;
-            RightColumnHost.Visibility = effectiveHidden ? Visibility.Collapsed : Visibility.Visible;
-        }
-
-        RightToggleButton.IsEnabled = hasSections;
-        RightToggleButton.Content = _rightOverlayOpen || !effectiveHidden
-            ? Strings.Toolbar_HideRight
-            : Strings.Toolbar_ShowRight;
+        RightColumnHost.Visibility = effectiveHidden ? Visibility.Collapsed : Visibility.Visible;
 
         var minWidth = effectiveHidden
             ? IndexLayoutStore.MinLeftWidth + 36
             : IndexLayoutStore.MinLeftWidth + IndexLayoutStore.MinRightWidth + IndexLayoutStore.SplitterSize + 36;
         MinWidth = minWidth;
-    }
-
-    private void OnToggleRightPaneClick(object sender, RoutedEventArgs e) => ToggleRightPane();
-
-    private void ToggleRightPane()
-    {
-        if (IndexLayoutStore.OrderedVisibleSections(_layout.RightSections).Count == 0) return;
-
-        var current = CaptureCurrentLayout();
-        if (WindowState == WindowState.Maximized && current.RightHidden)
-        {
-            _layout = current;
-            _rightOverlayOpen = !_rightOverlayOpen;
-            ApplyLayout();
-            return;
-        }
-
-        _rightOverlayOpen = false;
-        _layout = current with { RightHidden = !current.RightHidden };
-        ApplyLayout();
     }
 
     private void OnMainSplitterDoubleClick(object sender, MouseButtonEventArgs e)
@@ -2592,19 +3453,9 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         e.Handled = true;
     }
 
-    private void OnOverlayResizeDragDelta(object sender, DragDeltaEventArgs e)
-    {
-        var next = Math.Clamp(
-            _layout.RightOverlayWidth - e.HorizontalChange,
-            IndexLayoutStore.MinOverlayWidth,
-            IndexLayoutStore.MaxOverlayWidth);
-        _layout = _layout with { RightOverlayWidth = next };
-        RightOverlayBorder.Width = next;
-    }
-
     private IndexLayoutState CaptureCurrentLayout()
     {
-        var cols = _layout.RightHidden || IndexLayoutStore.OrderedVisibleSections(_layout.RightSections).Count == 0
+        var cols = IndexLayoutStore.OrderedVisibleSections(_layout.RightSections).Count == 0
             ? _layout.Columns
             : new[] { StarValue(LeftColumn), StarValue(RightColumn) };
 
@@ -2618,6 +3469,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
         return _layout with
         {
+            RightHidden = false,
             Columns = IndexLayoutStore.NormalizePair(cols, IndexLayoutState.Default.Columns),
             RightSplit = IndexLayoutStore.NormalizePair(split, IndexLayoutState.Default.RightSplit),
         };
@@ -2648,13 +3500,29 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             return;
         }
         var db = Volatile.Read(ref _db);
-        if (db is null) return;
+        if (db is null)
+        {
+            CancelDetailLoad();
+            return;
+        }
         var version = Interlocked.Increment(ref _detailVersion);
+        CancelDetailLoad();
+        CancellationTokenSource detailCts;
         try
         {
-            var (descriptions, sources) = await Task.Run(() =>
-                (db.GetDescriptions(row.Id), db.GetSources(row.Id)));
-            if (version != Volatile.Read(ref _detailVersion) || !ReferenceEquals(ResultsGrid.SelectedItem, row))
+            detailCts = CancellationTokenSource.CreateLinkedTokenSource(_windowCts.Token);
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+        _detailCts = detailCts;
+        var detailToken = detailCts.Token;
+        try
+        {
+            var (descriptions, sources) = await Task.Run(
+                () => db.GetEntryDetails(row.Id, detailToken), detailToken);
+            if (detailToken.IsCancellationRequested || version != Volatile.Read(ref _detailVersion) || !ReferenceEquals(ResultsGrid.SelectedItem, row))
                 return;
 
             var sourceCount = row.SourceCount > 0 ? row.SourceCount : sources.Count;
@@ -2693,6 +3561,14 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             DetailHint.Visibility = string.IsNullOrWhiteSpace(DetailHint.Text) ? Visibility.Collapsed : Visibility.Visible;
             DetailContentPanel.Visibility = Visibility.Visible;
         }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer selection or window closing
+        }
+        catch (ObjectDisposedException)
+        {
+            // Window closing
+        }
         catch (Exception ex)
         {
             if (version == Volatile.Read(ref _detailVersion))
@@ -2709,6 +3585,12 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                 DetailHint.Visibility = Visibility.Collapsed;
                 DetailContentPanel.Visibility = Visibility.Visible;
             }
+        }
+        finally
+        {
+            if (ReferenceEquals(_detailCts, detailCts))
+                _detailCts = null;
+            detailCts.Dispose();
         }
     }
 
@@ -2730,6 +3612,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private void ClearDetails()
     {
         Interlocked.Increment(ref _detailVersion);
+        CancelDetailLoad();
         DetailContentPanel.Visibility = Visibility.Collapsed;
         DetailTitle.Text = "";
         DetailMeta.Text = "";
@@ -2744,35 +3627,79 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private void OnLoadingRow(object sender, DataGridRowEventArgs e)
     {
         if (e.Row.Item is not IndexRow row) return;
+        // L-3: 必须在任何快速滚动提前退出之前同步主题代数，避免回收行沿用旧主题色。
         row.SyncThemeGenerationIfNeeded();
         if (row.Icon is not null || string.IsNullOrWhiteSpace(row.IconPath)) return;
 
-        var path = ResolveIconCandidatePath(row.IconPath);
-        if (path is not null && TryGetCachedIcon(path, out var cached))
+        if (IsKnownMissingIcon(row.IconPath)) return;
+        // TryGetCachedIcon 为纯内存 O(1) 命中（零磁盘 IO/解码），拖动期间始终保留已缓存图标。
+        if (TryGetCachedIcon(row.IconPath, out var cached))
         {
             row.Icon = cached;
             return;
         }
-        if (path is null) return;
 
-        if (!_iconPending.Add(row)) return;
-        _pendingViewportIcons.Add(row);
+        if (_scrollIconThrottle.ShouldDefer)
+        {
+            EnqueuePendingViewportIcon(row);
+            return;
+        }
+
+        EnqueuePendingViewportIcon(row);
         ScheduleViewportIconFlush();
+    }
+
+    private void EnqueuePendingViewportIcon(IndexRow row)
+    {
+        if (_iconPending.Add(row))
+            _pendingViewportIcons.Add(row);
+    }
+
+    private void ClearPendingIcons()
+    {
+        _pendingViewportIcons.Clear();
+        _iconPending.Clear();
+    }
+
+    internal bool IsKnownMissingIcon(string iconKey) => _missingIconPaths.Contains(iconKey);
+
+    internal void MarkIconMissing(string iconKey)
+    {
+        if (string.IsNullOrWhiteSpace(iconKey) || _missingIconPaths.Contains(iconKey)) return;
+        while (_missingIconPaths.Count >= MissingIconCacheLimit && _missingIconOrder.TryDequeue(out var oldest))
+            _missingIconPaths.Remove(oldest);
+        if (_missingIconPaths.Add(iconKey))
+            _missingIconOrder.Enqueue(iconKey);
+    }
+
+    internal void ClearMissingIconCache()
+    {
+        _missingIconPaths.Clear();
+        _missingIconOrder.Clear();
+    }
+
+    private void ClearIconCaches()
+    {
+        _iconCache.Clear();
+        _iconLruOrder.Clear();
+        _iconLruNodes.Clear();
+        ClearMissingIconCache();
     }
 
     private void ScheduleViewportIconFlush()
     {
         if (_isShuttingDown || _shutdownCompleted) return;
-        if (_isDraggingResultsScroll && !_loadIconsWhileDragging) return;
+        if (_scrollIconThrottle.ShouldDefer) return;
         if (!_iconDebounceTimer.IsEnabled) _iconDebounceTimer.Start();
     }
 
     private void DrainPendingViewportIcons()
     {
         if (_isShuttingDown || _shutdownCompleted || _pendingViewportIcons.Count == 0) return;
-        if (_isDraggingResultsScroll && !_loadIconsWhileDragging) return;
+        if (_scrollIconThrottle.ShouldDefer) return;
 
         var (minVisible, maxVisible) = GetVisibleRowWindow();
+        EnsureRowIndexLookup();
         var batch = _pendingViewportIcons.ToArray();
         _pendingViewportIcons.Clear();
 
@@ -2784,9 +3711,21 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                 continue;
             }
 
-            EnsureRowIndexLookup();
-            if (_rowIndexByRow.TryGetValue(row, out var idx) && (idx < minVisible - 16 || idx > maxVisible + 16))
+            if (!_rowIndexByRow.TryGetValue(row, out var idx) || idx < minVisible - 16 || idx > maxVisible + 16)
             {
+                _iconPending.Remove(row);
+                continue;
+            }
+
+            if (IsKnownMissingIcon(row.IconPath))
+            {
+                _iconPending.Remove(row);
+                continue;
+            }
+
+            if (TryGetCachedIcon(row.IconPath, out var cached))
+            {
+                row.Icon = cached;
                 _iconPending.Remove(row);
                 continue;
             }
@@ -2849,12 +3788,20 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     private async Task LoadIconAsync(IndexRow row)
     {
-        var path = ResolveIconCandidatePath(row.IconPath);
-        if (path is null) return;
+        var iconKey = row.IconPath;
+        if (string.IsNullOrWhiteSpace(iconKey) || IsKnownMissingIcon(iconKey)) return;
 
-        if (TryGetCachedIcon(path, out var cached))
+        if (TryGetCachedIcon(iconKey, out var cached))
         {
             row.Icon = cached;
+            return;
+        }
+
+        var dbSnapshot = Volatile.Read(ref _db);
+        var path = ResolveIconCandidatePath(iconKey);
+        if (path is null)
+        {
+            MarkIconMissing(iconKey);
             return;
         }
 
@@ -2871,9 +3818,12 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         await _iconGate.WaitAsync(ct);
         try
         {
+            if (!ReferenceEquals(Volatile.Read(ref _db), dbSnapshot))
+                return;
+
             var (minVisible, maxVisible) = GetVisibleRowWindow();
             EnsureRowIndexLookup();
-            if (_rowIndexByRow.TryGetValue(row, out var idx) && (idx < minVisible - 24 || idx > maxVisible + 24))
+            if (!_rowIndexByRow.TryGetValue(row, out var idx) || idx < minVisible - 24 || idx > maxVisible + 24)
                 return;
 
             var image = await Task.Run(() =>
@@ -2891,8 +3841,14 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
                 bmp.Freeze();
                 return bmp;
             }, ct);
-            if (image is null) return;
-            PutCachedIcon(path, image);
+            if (!ReferenceEquals(Volatile.Read(ref _db), dbSnapshot))
+                return;
+            if (image is null)
+            {
+                MarkIconMissing(iconKey);
+                return;
+            }
+            PutCachedIcon(iconKey, image);
             row.Icon = image;
         }
         finally
@@ -2949,7 +3905,8 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             Volatile.Read(ref _db)?.Path,
             path => _ = SwitchDatabaseAsync(path),
             initialUpdateState: _latestUpdateState,
-            onUpdateStateChanged: state => _latestUpdateState = state)
+            onUpdateStateChanged: state => _latestUpdateState = state,
+            knownScanRoots: Volatile.Read(ref _knownScanRoots))
         {
             Owner = this,
         };
@@ -2976,25 +3933,44 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     {
         if (_isShuttingDown || _shutdownCompleted || string.IsNullOrWhiteSpace(newDbPath)) return;
 
-        var fullPath = Path.GetFullPath(newDbPath);
-        Interlocked.Increment(ref _reloadVersion);
-        Interlocked.Increment(ref _detailVersion);
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try
+        {
+            var fullPath = Path.GetFullPath(newDbPath);
+            Interlocked.Increment(ref _reloadVersion);
+            Interlocked.Increment(ref _detailVersion);
+            CancelDetailLoad();
+            ClearPendingIcons();
+            ClearIconCaches();
+            _cachedIconDbPath = null;
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
-        var nextDb = new IndexDatabase(fullPath);
-        Volatile.Write(ref _db, nextDb);
+            var nextDb = new IndexDatabase(fullPath);
+            Volatile.Write(ref _db, nextDb);
 
-        await RefreshDatabaseMetadataAsync(nextDb);
-        if (_isShuttingDown || _shutdownCompleted) return;
-        await ReloadAsync();
-        if (!_isShuttingDown && !_shutdownCompleted)
-            StatusText.Text = Strings.Format(nameof(Strings.Status_IndexImportedFormat), fullPath);
+            await RefreshDatabaseMetadataAsync(nextDb);
+            if (_isShuttingDown || _shutdownCompleted) return;
+            ClearMultiSelection();
+            _lastQueueVisualIds.Clear();
+            await ReloadAsync();
+            if (!_isShuttingDown && !_shutdownCompleted)
+                StatusText.Text = Strings.Format(nameof(Strings.Status_IndexImportedFormat), fullPath);
+        }
+        catch (OperationCanceledException)
+        {
+            // Window closing or superseded by a newer reload
+        }
+        catch (Exception ex)
+        {
+            if (!_isShuttingDown && !_shutdownCompleted)
+                StatusText.Text = Strings.Format(nameof(Strings.Status_QueryFailedFormat), ex.Message);
+        }
     }
 
     private async Task RefreshDatabaseMetadataAsync(IndexDatabase? db)
     {
         if (db is null)
         {
+            _distinctCategories = [];
             MissingDbBanner.Visibility = Visibility.Visible;
             PathText.Text = Strings.Status_NoIndexLoaded;
             MetaText.Text = "";
@@ -3005,21 +3981,46 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         PathText.Text = db.Path;
         try
         {
-            var schema = await Task.Run(() => db.GetMeta("schema_version") ?? "?");
+            var (schema, categories) = await Task.Run(() =>
+            {
+                var ver = db.GetMeta("schema_version") ?? "?";
+                IReadOnlyList<string> cats;
+                try { cats = db.GetDistinctCategories(); }
+                catch { cats = []; }
+                return (ver, cats);
+            });
             if (!_isShuttingDown && !_shutdownCompleted && ReferenceEquals(Volatile.Read(ref _db), db))
+            {
+                _distinctCategories = categories;
                 MetaText.Text = Strings.Format(nameof(Strings.Status_MetaFormat), schema);
+            }
         }
         catch (Exception ex)
         {
             if (!_isShuttingDown && !_shutdownCompleted && ReferenceEquals(Volatile.Read(ref _db), db))
             {
+                _distinctCategories = [];
                 MetaText.Text = Strings.Status_MetaFailed;
                 StatusText.Text = Strings.Format(nameof(Strings.Status_MetaFailedFormat), ex.Message);
             }
         }
     }
 
-    private void OnSettingsApplied(IndexSettingsDraft applied)
+    internal int RightSectionsApplyCountForTests { get; private set; }
+
+    private static bool SameVisibleRightSections(IReadOnlyList<RightSectionSetting> left, IReadOnlyList<RightSectionSetting> right)
+    {
+        var leftVisible = IndexLayoutStore.OrderedVisibleSections(left);
+        var rightVisible = IndexLayoutStore.OrderedVisibleSections(right);
+        if (leftVisible.Count != rightVisible.Count) return false;
+        for (var i = 0; i < leftVisible.Count; i++)
+        {
+            if (leftVisible[i] != rightVisible[i]) return false;
+        }
+        return true;
+    }
+
+    internal void OnSettingsApplied(IndexSettingsDraft applied)
     {
         if (_isShuttingDown || _shutdownCompleted) return;
 
@@ -3027,16 +4028,27 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         var resolvedLang = UiLanguage.Apply(null, applied.UiLanguageSetting);
 
         var normalizedTheme = applied.Theme.Normalize();
-        if (Application.Current is { } app && AppTheme.ActiveConfig != normalizedTheme)
+        if (Application.Current is { } app)
+        {
             AppTheme.ApplyLive(app, normalizedTheme);
+            AppTheme.ApplyFontSizeResources(app.Resources, normalizedTheme.FontSize, _rowHeight);
+        }
 
         var limitChanged = _displayLimit != applied.DisplayLimit;
         _displayLimit = applied.DisplayLimit;
         _loadIconsWhileDragging = applied.LoadIconsWhileDragging;
+        _highPerformanceScrolling = applied.HighPerformanceScrolling;
+        _scrollPreviewThresholdRows = applied.ScrollPreviewThresholdRows;
+        _scrollPreviewIntervalMs = applied.ScrollPreviewIntervalMs;
+        ApplyHighPerformanceScrollingPolicy();
         _openLinkProgram = applied.OpenLinkProgram;
+        _externalDownloaderPath = applied.ExternalDownloaderPath;
+        UpdateExternalDownloaderUiState();
 
+        var rightSectionsChanged = !SameVisibleRightSections(_layout.RightSections, applied.RightSections);
         _layout = _layout with { RightSections = applied.RightSections };
-        ApplyRightSections();
+        if (rightSectionsChanged)
+            ApplyRightSections();
         ApplyLayout();
 
         _queue.ApplyColumns(applied.QueueColumns);
@@ -3045,8 +4057,8 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         _allowOutsideWrite = applied.AllowOutsideProgramDirWrite;
         _rememberLastDir = applied.Download.RememberLastDir;
         _activeDownloadDir = applied.Download.Dir;
+        _downloadEngine.UpdateCachedSettings(applied.Download);
         _downloadEngine.SetSessionDownloadDir(_activeDownloadDir);
-        RefreshDownloadDirSelector();
         UpdateDownloadDirWarning();
 
         _ = ApplyLiveEngineSettingsSafeAsync(applied.Download);
@@ -3054,6 +4066,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         if (!string.Equals(prevLang, resolvedLang, StringComparison.OrdinalIgnoreCase))
         {
             UpdateMultiSelectButtons();
+            UpdateExternalDownloaderUiState();
             StatusText.Text = Strings.Status_LanguageChangedHint;
         }
         if (limitChanged && _ready)
@@ -3075,61 +4088,6 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     }
 
     internal sealed record DownloadDirOption(string FullPath, string DisplayText);
-
-    private void OnDownloadDirSelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressDownloadDirChanged) return;
-        if (DownloadDirCombo.SelectedItem is not DownloadDirOption chosen || string.IsNullOrWhiteSpace(chosen.FullPath))
-            return;
-        SelectActiveDownloadDir(chosen.FullPath);
-    }
-
-    private void OnBrowseDownloadDirClick(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFolderDialog
-        {
-            InitialDirectory = IndexerSettings.GetWritableRoot(),
-        };
-        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FolderName))
-            SelectActiveDownloadDir(dialog.FolderName);
-    }
-
-    private void SelectActiveDownloadDir(string rawDir)
-    {
-        var normalized = DownloadSettings.NormalizeDir(rawDir, DownloadSettings.DefaultDir());
-        _activeDownloadDir = normalized;
-        _downloadEngine.SetSessionDownloadDir(normalized);
-        RefreshDownloadDirSelector();
-        UpdateDownloadDirWarning();
-
-        if (_rememberLastDir)
-        {
-            _ = Task.Run(() =>
-            {
-                try { IndexerSettings.RecordLastDownloadDir(normalized); } catch { /* best-effort: background UI preference save or link launch */ }
-            });
-        }
-    }
-
-    private void RefreshDownloadDirSelector()
-    {
-        var writableRoot = IndexerSettings.GetWritableRoot();
-        var choices = BuildDownloadDirChoices(_activeDownloadDir, Volatile.Read(ref _knownScanRoots), writableRoot);
-        var options = choices
-            .Select(c => new DownloadDirOption(c, FormatDownloadDirDisplay(c, writableRoot)))
-            .ToList();
-        _suppressDownloadDirChanged = true;
-        try
-        {
-            DownloadDirCombo.ItemsSource = options;
-            var match = options.FirstOrDefault(c => string.Equals(c.FullPath, _activeDownloadDir, StringComparison.OrdinalIgnoreCase));
-            DownloadDirCombo.SelectedItem = match ?? options.FirstOrDefault();
-        }
-        finally
-        {
-            _suppressDownloadDirChanged = false;
-        }
-    }
 
     internal static string FormatDownloadDirDisplay(string fullPath, string? programDir = null)
     {
@@ -3164,23 +4122,53 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
     private void UpdateDownloadDirWarning()
     {
-        var warning = EvaluateDownloadDirWarning(
-            _activeDownloadDir,
-            Volatile.Read(ref _knownScanRoots),
-            _mainAppConnected,
-            _allowOutsideWrite,
-            IndexerSettings.GetWritableRoot());
+        var version = Interlocked.Increment(ref _downloadDirWarningVersion);
+        var targetDir = _activeDownloadDir;
+        var roots = Volatile.Read(ref _knownScanRoots);
+        var mainAppConnected = _mainAppConnected;
+        var allowOutsideWrite = _allowOutsideWrite;
+        var dispatcher = Dispatcher;
 
-        if (string.IsNullOrWhiteSpace(warning))
+        _ = Task.Run(() =>
         {
-            DownloadDirWarningBanner.Visibility = Visibility.Collapsed;
-            DownloadDirWarningText.Text = "";
-        }
-        else
-        {
-            DownloadDirWarningText.Text = warning;
-            DownloadDirWarningBanner.Visibility = Visibility.Visible;
-        }
+            try
+            {
+                return EvaluateDownloadDirWarning(
+                    targetDir,
+                    roots,
+                    mainAppConnected,
+                    allowOutsideWrite,
+                    IndexerSettings.GetWritableRoot());
+            }
+            catch
+            {
+                return Strings.DownloadDir_Warning_OutsideBlocked;
+            }
+        }).ContinueWith(
+            t =>
+            {
+                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) return;
+                _ = dispatcher.BeginInvoke(() =>
+                {
+                    if (_isShuttingDown || _shutdownCompleted || version != Volatile.Read(ref _downloadDirWarningVersion))
+                        return;
+
+                    var warning = t.IsCompletedSuccessfully ? t.Result : Strings.DownloadDir_Warning_OutsideBlocked;
+                    if (string.IsNullOrWhiteSpace(warning))
+                    {
+                        DownloadDirWarningBanner.Visibility = Visibility.Collapsed;
+                        DownloadDirWarningText.Text = "";
+                    }
+                    else
+                    {
+                        DownloadDirWarningText.Text = warning;
+                        DownloadDirWarningBanner.Visibility = Visibility.Visible;
+                    }
+                });
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.NotOnCanceled,
+            TaskScheduler.Default);
     }
 
     internal static IReadOnlyList<string> BuildDownloadDirChoices(
@@ -3286,6 +4274,12 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             item.IsSelected = true;
     }
 
+    private void OnSourcesContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (SourcesList.SelectedItem is not SourceRow)
+            e.Handled = true;
+    }
+
     private void OnSourcesContextMenuOpened(object sender, RoutedEventArgs e)
     {
         var source = SourcesList.SelectedItem as SourceRow;
@@ -3293,7 +4287,10 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         SourceCopyLinkMenuItem.IsEnabled = source is not null && !string.IsNullOrWhiteSpace(source.Url);
         SourceOpenLinkMenuItem.IsEnabled = hasSafeUrl;
         SourceOpenWithMenuItem.IsEnabled = hasSafeUrl;
+        SourceOpenWithMenuItem.ToolTip = ExternalDownloaderToolTip;
         SourceOpenPageMenuItem.IsEnabled = TryCreateSafeHttpUri(source?.Page, out _);
+        if (sender is ContextMenu menu)
+            MenuShortcutIcons.ApplyFromTags(menu);
     }
 
     private void OnSourceCopyMenuClick(object sender, RoutedEventArgs e)
@@ -3305,19 +4302,19 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private void OnSourceOpenMenuClick(object sender, RoutedEventArgs e)
     {
         if (SourcesList.SelectedItem is SourceRow source)
-            _ = OpenSourceUrlAsync(source.Url, _openLinkProgram, promptSaveIfCustom: false);
+            _ = OpenSourceUrlAsync(source.Url, _openLinkProgram);
     }
 
     private void OnSourceOpenWithMenuClick(object sender, RoutedEventArgs e)
     {
         if (SourcesList.SelectedItem is SourceRow source)
-            OpenSourceWithChooser(source.Url);
+            _ = OpenSourceWithExternalDownloaderAsync(source.Url);
     }
 
     private void OnSourceOpenPageMenuClick(object sender, RoutedEventArgs e)
     {
         if (SourcesList.SelectedItem is SourceRow source)
-            _ = OpenSourceUrlAsync(source.Page, _openLinkProgram, promptSaveIfCustom: false);
+            _ = OpenSourceUrlAsync(source.Page, _openLinkProgram);
     }
 
     private void OnSourceCopyClick(object sender, RoutedEventArgs e)
@@ -3329,30 +4326,45 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private void OnSourceOpenClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is SourceRow source)
-            _ = OpenSourceUrlAsync(source.Url, _openLinkProgram, promptSaveIfCustom: false);
+            _ = OpenSourceUrlAsync(source.Url, _openLinkProgram);
     }
 
     private void OnSourceOpenWithClick(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is SourceRow source)
-            OpenSourceWithChooser(source.Url);
+            _ = OpenSourceWithExternalDownloaderAsync(source.Url);
+    }
+
+    private void UpdateExternalDownloaderUiState()
+    {
+        var configured = (_externalDownloaderPath ?? "").Trim();
+        if (configured.Length == 0)
+        {
+            ExternalDownloaderToolTip = Strings.Sources_ExternalDownloaderUnconfiguredToolTip;
+            return;
+        }
+
+        string displayName;
+        try
+        {
+            displayName = Path.GetFileName(configured);
+            if (string.IsNullOrWhiteSpace(displayName)) displayName = configured;
+        }
+        catch
+        {
+            displayName = configured;
+        }
+        ExternalDownloaderToolTip = Strings.Format(nameof(Strings.Sources_ExternalDownloaderConfiguredToolTipFormat), displayName);
     }
 
     private void CopySourceUrl(SourceRow source)
     {
         if (string.IsNullOrWhiteSpace(source.Url)) return;
-        try
-        {
-            Clipboard.SetText(source.Url);
+        if (SafeClipboard.TrySetText(source.Url))
             StatusText.Text = Strings.Format(nameof(Strings.Status_CopiedFormat), source.Url);
-        }
-        catch
-        {
-            // Ignore clipboard contention
-        }
     }
 
-    private void OpenSourceWithChooser(string? rawUrl)
+    private async Task OpenSourceWithExternalDownloaderAsync(string? rawUrl)
     {
         if (!TryCreateSafeHttpUri(rawUrl, out _))
         {
@@ -3360,12 +4372,64 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             return;
         }
 
+        var configured = (_externalDownloaderPath ?? "").Trim();
+        if (configured.Length == 0)
+        {
+            await PromptAndPickExternalDownloaderAsync(rawUrl, Strings.Links_ExternalDownloaderNotConfiguredPrompt);
+            return;
+        }
+
+        var result = await Task.Run(() =>
+        {
+            var built = ExternalLinkOpener.TryBuildStartInfo(rawUrl, configured);
+            if (!built.Ok || built.StartInfo is null) return (built, (string?)null);
+            try
+            {
+                using var _ = Process.Start(built.StartInfo);
+                return (built, (string?)null);
+            }
+            catch (Exception ex)
+            {
+                return (built, ex.Message);
+            }
+        });
+
+        if (_isShuttingDown || _shutdownCompleted) return;
+        var (launch, startErr) = result;
+        if (!launch.Ok)
+        {
+            await PromptAndPickExternalDownloaderAsync(
+                rawUrl,
+                Strings.Format(nameof(Strings.Links_ExternalDownloaderInvalidPromptFormat), configured));
+            return;
+        }
+        if (!string.IsNullOrEmpty(startErr))
+        {
+            StatusText.Text = Strings.Format(nameof(Strings.Download_Error_FailedFormat), startErr);
+            return;
+        }
+
+        StatusText.Text = Strings.Format(nameof(Strings.Status_SourceLinkOpenedFormat), launch.SafeUrl ?? "");
+    }
+
+    private async Task PromptAndPickExternalDownloaderAsync(string? rawUrl, string promptMessage)
+    {
+        var answer = AppDialog.Show(
+            this,
+            promptMessage,
+            Strings.Links_ExternalDownloaderPromptTitle,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Information);
+        if (answer != MessageBoxResult.Yes || _isShuttingDown || _shutdownCompleted)
+            return;
+
         var initialDir = IndexerSettings.GetWritableRoot();
-        if (!string.IsNullOrWhiteSpace(_openLinkProgram))
+        var current = (_externalDownloaderPath ?? "").Trim();
+        if (current.Length > 0)
         {
             try
             {
-                var dir = Path.GetDirectoryName(Path.GetFullPath(_openLinkProgram));
+                var dir = Path.GetDirectoryName(Path.GetFullPath(current));
                 if (!string.IsNullOrWhiteSpace(dir)) initialDir = dir;
             }
             catch
@@ -3376,7 +4440,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
 
         var dialog = new OpenFileDialog
         {
-            Title = Strings.Links_ChooseProgramDialogTitle,
+            Title = Strings.Links_ChooseExternalDownloaderDialogTitle,
             Filter = Strings.Links_ExecutableFilter,
             CheckFileExists = true,
             InitialDirectory = initialDir,
@@ -3384,10 +4448,21 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         if (dialog.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dialog.FileName))
             return;
 
-        _ = OpenSourceUrlAsync(rawUrl, dialog.FileName, promptSaveIfCustom: true);
+        string normalizedChosen;
+        try { normalizedChosen = Path.GetFullPath(dialog.FileName.Trim()); }
+        catch { normalizedChosen = dialog.FileName.Trim(); }
+
+        _externalDownloaderPath = normalizedChosen;
+        UpdateExternalDownloaderUiState();
+        _ = Task.Run(() =>
+        {
+            try { IndexerSettings.SaveExternalDownloaderPath(normalizedChosen); } catch { /* best-effort: background UI preference save */ }
+        });
+
+        await OpenSourceUrlAsync(rawUrl, normalizedChosen);
     }
 
-    private async Task OpenSourceUrlAsync(string? rawUrl, string? programPath, bool promptSaveIfCustom)
+    private async Task OpenSourceUrlAsync(string? rawUrl, string? programPath)
     {
         if (!TryCreateSafeHttpUri(rawUrl, out _))
         {
@@ -3402,7 +4477,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             if (!built.Ok || built.StartInfo is null) return (built, (string?)null);
             try
             {
-                Process.Start(built.StartInfo);
+                using var _ = Process.Start(built.StartInfo);
                 return (built, (string?)null);
             }
             catch (Exception ex)
@@ -3425,37 +4500,6 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
         }
 
         StatusText.Text = Strings.Format(nameof(Strings.Status_SourceLinkOpenedFormat), launch.SafeUrl ?? "");
-
-        var normalizedChosen = "";
-        if (trimmedProg.Length > 0)
-        {
-            try { normalizedChosen = Path.GetFullPath(trimmedProg); } catch { normalizedChosen = trimmedProg; }
-        }
-        var normalizedCurrent = "";
-        if (!string.IsNullOrWhiteSpace(_openLinkProgram))
-        {
-            try { normalizedCurrent = Path.GetFullPath(_openLinkProgram.Trim()); } catch { normalizedCurrent = _openLinkProgram.Trim(); }
-        }
-
-        if (promptSaveIfCustom &&
-            normalizedChosen.Length > 0 &&
-            !string.Equals(normalizedChosen, normalizedCurrent, StringComparison.OrdinalIgnoreCase))
-        {
-            var answer = AppDialog.Show(
-                this,
-                Strings.Format(nameof(Strings.Links_SaveDefaultPromptFormat), normalizedChosen),
-                Strings.Links_SaveDefaultTitle,
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-            if (answer == MessageBoxResult.Yes && !_isShuttingDown && !_shutdownCompleted)
-            {
-                _openLinkProgram = normalizedChosen;
-                _ = Task.Run(() =>
-                {
-                    try { IndexerSettings.SaveOpenLinkProgram(normalizedChosen); } catch { /* best-effort: background UI preference save or link launch */ }
-                });
-            }
-        }
     }
 
     internal static bool TryCreateSafeHttpUri(string? raw, out Uri? uri)
@@ -3472,6 +4516,7 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
             if (!string.Equals(_cachedIconDbPath, dbPath, StringComparison.OrdinalIgnoreCase) ||
                 _cachedIconDbDir is null || _cachedIconRootPrefix is null)
             {
+                ClearIconCaches();
                 var dbDir = Path.GetDirectoryName(Path.GetFullPath(dbPath));
                 if (string.IsNullOrWhiteSpace(dbDir)) dbDir = AppContext.BaseDirectory;
                 var iconRoot = Path.GetFullPath(Path.Combine(dbDir, "icons"));
@@ -3499,16 +4544,150 @@ public partial class MainWindow : Window, IWebDownloadPipeHandler
     private static void OpenFolderInExplorer(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath)) return;
-        _ = IdeviceShared.ShellFolderOpener.RevealAsync(filePath, "--open-folder").ContinueWith(
+        var app = Application.Current;
+        var dispatcher = app?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished) return;
+
+        WeakReference<MainWindow>? windowRef = null;
+        if (dispatcher.CheckAccess() && app?.MainWindow is MainWindow currentMain)
+            windowRef = new WeakReference<MainWindow>(currentMain);
+
+        _ = IdeviceShared.ShellFolderOpener.RevealAsync(filePath).ContinueWith(
             t =>
             {
-                var msg = t.Exception?.GetBaseException().Message;
-                if (string.IsNullOrWhiteSpace(msg)) return;
-                if (Application.Current?.MainWindow is MainWindow mw && !mw._isShuttingDown && !mw._shutdownCompleted)
-                    mw.Dispatcher.BeginInvoke(() => mw.StatusText.Text = Strings.Format(nameof(Strings.Download_Error_FailedFormat), msg));
+                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                    return;
+
+                string? message = null;
+                if (t.IsFaulted)
+                {
+                    var msg = t.Exception?.GetBaseException().Message;
+                    if (!string.IsNullOrWhiteSpace(msg))
+                        message = Strings.Format(nameof(Strings.Download_Error_FailedFormat), msg);
+                }
+                else if (t.IsCompletedSuccessfully && !t.Result.Ok && !t.Result.SkippedBusy)
+                {
+                    message = t.Result.LowIntegrityBlocked
+                        ? Strings.Format(nameof(Strings.Main_Status_OpenFilePathLowIntegrityFormat), filePath)
+                        : Strings.Format(nameof(Strings.Main_Status_OpenFilePathFailedFormat), filePath);
+                }
+
+                if (!string.IsNullOrWhiteSpace(message))
+                {
+                    _ = dispatcher.BeginInvoke(() =>
+                    {
+                        if (windowRef is not null)
+                        {
+                            if (windowRef.TryGetTarget(out var mw) && !mw._isShuttingDown && !mw._shutdownCompleted)
+                                mw.StatusText.Text = message;
+                        }
+                        else if (Application.Current?.MainWindow is MainWindow mw && !mw._isShuttingDown && !mw._shutdownCompleted)
+                        {
+                            mw.StatusText.Text = message;
+                        }
+                    });
+                }
             },
             CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted,
+            TaskContinuationOptions.NotOnCanceled,
             TaskScheduler.Default);
+    }
+}
+
+/// <summary>
+/// P1-05：紧凑索引桶——单行 ID 零 <see cref="List{IndexRow}"/> 堆分配，
+/// 仅当同一 ID 出现第 2 条非组行时才升级为列表；删回 1 条时降级回单行、删空返回 <see cref="IsEmpty"/>。
+/// </summary>
+internal struct RowBucket
+{
+    public IndexRow? Single;
+    public List<IndexRow>? Multiple;
+
+    public bool IsEmpty => Count == 0;
+
+    public int Count => Multiple is not null ? Multiple.Count : (Single is not null ? 1 : 0);
+
+    public void Add(IndexRow row)
+    {
+        if (Multiple is not null)
+        {
+            Multiple.Add(row);
+            return;
+        }
+        if (Single is null)
+        {
+            Single = row;
+            return;
+        }
+        Multiple = new List<IndexRow>(2) { Single, row };
+        Single = null;
+    }
+
+    /// <summary>按引用移除一行；返回是否移除成功。删到 1 条自动降级回 <see cref="Single"/>。</summary>
+    public bool Remove(IndexRow row)
+    {
+        if (Multiple is not null)
+        {
+            var index = Multiple.IndexOf(row);
+            if (index < 0) return false;
+            Multiple.RemoveAt(index);
+            if (Multiple.Count == 1)
+            {
+                Single = Multiple[0];
+                Multiple = null;
+            }
+            return true;
+        }
+        if (ReferenceEquals(Single, row))
+        {
+            Single = null;
+            return true;
+        }
+        return false;
+    }
+
+    public void Clear()
+    {
+        Single = null;
+        Multiple = null;
+    }
+
+    public Enumerator GetEnumerator() => new(this);
+
+    public struct Enumerator
+    {
+        private readonly RowBucket _bucket;
+        private int _index;
+        private bool _singleYielded;
+
+        public Enumerator(RowBucket bucket)
+        {
+            _bucket = bucket;
+            _index = 0;
+            _singleYielded = false;
+        }
+
+        public IndexRow Current { get; private set; } = null!;
+
+        public bool MoveNext()
+        {
+            if (_bucket.Multiple is not null)
+            {
+                if (_index < _bucket.Multiple.Count)
+                {
+                    Current = _bucket.Multiple[_index++];
+                    return true;
+                }
+                return false;
+            }
+
+            if (!_singleYielded && _bucket.Single is not null)
+            {
+                _singleYielded = true;
+                Current = _bucket.Single;
+                return true;
+            }
+            return false;
+        }
     }
 }

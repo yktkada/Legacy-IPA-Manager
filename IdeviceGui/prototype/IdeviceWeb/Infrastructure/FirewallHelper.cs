@@ -48,21 +48,25 @@ internal static class FirewallHelper
         }
     }
 
-    public static async Task<FirewallCheckResult> CheckInboundRuleAsync(
+    public static Task<FirewallCheckResult> CheckInboundRuleAsync(
         string? exePath,
         int httpPort,
         int? httpsPort,
         CancellationToken ct = default)
-    {
-        return await Task.Run(() => CheckInboundRuleCore(exePath, httpPort, httpsPort), ct).ConfigureAwait(false);
-    }
+        => CheckInboundRuleCoreAsync(exePath, httpPort, httpsPort, ct);
 
-    private static FirewallCheckResult CheckInboundRuleCore(string? exePath, int httpPort, int? httpsPort)
+    private static async Task<FirewallCheckResult> CheckInboundRuleCoreAsync(
+        string? exePath,
+        int httpPort,
+        int? httpsPort,
+        CancellationToken ct)
     {
         try
         {
             var normalizedExe = string.IsNullOrWhiteSpace(exePath) ? null : Path.GetFullPath(exePath);
-            var output = RunNetshReadOnly("advfirewall firewall show rule name=all verbose");
+            var output = await RunNetshReadOnlyAsync(
+                ["advfirewall", "firewall", "show", "rule", "name=all", "verbose"],
+                ct).ConfigureAwait(false);
             if (output is null)
                 return new FirewallCheckResult(false, false, "netsh failed");
 
@@ -70,6 +74,10 @@ internal static class FirewallHelper
                 return new FirewallCheckResult(true, true, null);
 
             return new FirewallCheckResult(true, false, "No matching inbound Allow rule found");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new FirewallCheckResult(false, false, "cancelled");
         }
         catch (Exception ex)
         {
@@ -228,14 +236,12 @@ internal static class FirewallHelper
         return false;
     }
 
-    public static async Task<FirewallAllowResult> TryAddInboundRuleAsync(
+    public static Task<FirewallAllowResult> TryAddInboundRuleAsync(
         string? exePath,
         int httpPort,
         int? httpsPort,
         CancellationToken ct = default)
-    {
-        return await Task.Run(() => TryAddInboundRuleCore(exePath, httpPort, httpsPort), ct).ConfigureAwait(false);
-    }
+        => TryAddInboundRuleCoreAsync(exePath, httpPort, httpsPort, ct);
 
     private static bool IsCompatibleProfiles(string? profiles)
     {
@@ -292,30 +298,39 @@ internal static class FirewallHelper
         return false;
     }
 
-    private static FirewallAllowResult TryAddInboundRuleCore(string? exePath, int httpPort, int? httpsPort)
+    private static async Task<FirewallAllowResult> TryAddInboundRuleCoreAsync(
+        string? exePath,
+        int httpPort,
+        int? httpsPort,
+        CancellationToken ct)
     {
         try
         {
             var elevated = IsProcessElevated();
-            var targetRuleName = GetRuleName(exePath);
-            var existingByName = RunNetshReadOnly($"advfirewall firewall show rule name=\"{targetRuleName.Replace("\"", string.Empty, StringComparison.Ordinal)}\"");
+            var targetRuleName = GetRuleName(exePath).Replace("\"", string.Empty, StringComparison.Ordinal);
+            var existingByName = await RunNetshReadOnlyAsync(
+                ["advfirewall", "firewall", "show", "rule", $"name={targetRuleName}"],
+                ct).ConfigureAwait(false);
             var hasExistingRule = existingByName is not null && HasNamedRuleOutput(existingByName);
 
             if (hasExistingRule)
             {
                 // Best-effort cleanup of older duplicate/moved-path rules for this install instance only (SEC-10).
                 var delArgs = BuildDeleteRuleArgs(exePath);
-                if (!RunNetshCommand(delArgs, elevated, out var delCancelled, out _))
-                {
-                    if (delCancelled)
-                        return new FirewallAllowResult(false, true, null);
-                }
+                var delRes = await RunNetshCommandAsync(delArgs, elevated, ct).ConfigureAwait(false);
+                if (!delRes.Ok && delRes.CancelledByUser)
+                    return new FirewallAllowResult(false, true, null);
             }
 
             var addArgs = BuildAddRuleArgs(exePath, httpPort, httpsPort);
-            return RunNetshCommand(addArgs, elevated, out var cancelledByUser, out var err)
+            var addRes = await RunNetshCommandAsync(addArgs, elevated, ct).ConfigureAwait(false);
+            return addRes.Ok
                 ? new FirewallAllowResult(true, false, null)
-                : new FirewallAllowResult(false, cancelledByUser, err);
+                : new FirewallAllowResult(false, addRes.CancelledByUser, addRes.ErrorMessage);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new FirewallAllowResult(false, false, "Timed out or cancelled.");
         }
         catch (Exception ex)
         {
@@ -327,14 +342,11 @@ internal static class FirewallHelper
         => netshOutput.Contains("Rule Name:", StringComparison.OrdinalIgnoreCase)
            || netshOutput.Contains("规则名称:", StringComparison.Ordinal);
 
-    private static bool RunNetshCommand(
+    private static async Task<(bool Ok, bool CancelledByUser, string? ErrorMessage)> RunNetshCommandAsync(
         IReadOnlyList<string> args,
         bool elevated,
-        out bool cancelledByUser,
-        out string? errorMessage)
+        CancellationToken ct)
     {
-        cancelledByUser = false;
-        errorMessage = null;
         try
         {
             var psi = new ProcessStartInfo
@@ -350,27 +362,29 @@ internal static class FirewallHelper
 
             using var proc = Process.Start(psi);
             if (proc is null)
+                return (false, false, "Failed to start netsh process.");
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
+            try
             {
-                errorMessage = "Failed to start netsh process.";
-                return false;
+                await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                try { proc.Kill(entireProcessTree: true); } catch { /* best-effort: kill timed-out netsh child process tree */ }
+                return (false, false, ct.IsCancellationRequested
+                    ? "Cancelled waiting for firewall rule update."
+                    : "Timed out waiting for firewall rule update.");
             }
 
-            if (!proc.WaitForExit(30_000))
-            {
-                errorMessage = "Timed out waiting for firewall rule update.";
-                return false;
-            }
-
-            if (proc.ExitCode == 0)
-                return true;
-
-            errorMessage = $"netsh exited with code {proc.ExitCode}";
-            return false;
+            return proc.ExitCode == 0
+                ? (true, false, null)
+                : (false, false, $"netsh exited with code {proc.ExitCode}");
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
-            cancelledByUser = true;
-            return false;
+            return (false, true, null);
         }
     }
 
@@ -433,32 +447,69 @@ internal static class FirewallHelper
         return false;
     }
 
-    private static string? RunNetshReadOnly(string arguments)
+    private static async Task<string?> RunNetshReadOnlyAsync(IReadOnlyList<string> args, CancellationToken ct)
     {
         var psi = new ProcessStartInfo
         {
-            FileName = "netsh",
-            Arguments = arguments,
+            FileName = "netsh.exe",
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true
         };
+        foreach (var arg in args)
+            psi.ArgumentList.Add(arg);
 
         using var proc = Process.Start(psi);
         if (proc is null) return null;
 
-        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
-        var stderrTask = proc.StandardError.ReadToEndAsync();
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
 
-        if (!proc.WaitForExit(10_000))
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+        var stderrTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+
+        try
         {
-            try { proc.Kill(entireProcessTree: true); } catch { /* best-effort: kill timed-out netsh child process */ }
+            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            var stdout = await stdoutTask.ConfigureAwait(false);
+            _ = await stderrTask.ConfigureAwait(false);
+            return proc.ExitCode == 0 ? stdout : null;
+        }
+        catch (OperationCanceledException)
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { /* best-effort: kill timed-out/cancelled netsh child process tree */ }
             return null;
         }
+        finally
+        {
+            await ObserveTaskQuietlyAsync(stdoutTask).ConfigureAwait(false);
+            await ObserveTaskQuietlyAsync(stderrTask).ConfigureAwait(false);
+        }
+    }
 
-        var stdout = stdoutTask.GetAwaiter().GetResult();
-        _ = stderrTask.GetAwaiter().GetResult();
-        return proc.ExitCode == 0 ? stdout : null;
+    internal static async Task ObserveTaskQuietlyAsync(Task task, TimeSpan? waitLimit = null)
+    {
+        if (task.IsCompleted)
+        {
+            _ = task.Exception;
+            return;
+        }
+
+        // 确保即便后续等待超时，后台读取任务故障也不会触发 TaskScheduler.UnobservedTaskException
+        _ = task.ContinueWith(
+            static t => _ = t.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        try
+        {
+            await task.WaitAsync(waitLimit ?? TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 异常已通过 ContinueWith 观察；超时仅作杀树后的排空上限
+        }
     }
 }

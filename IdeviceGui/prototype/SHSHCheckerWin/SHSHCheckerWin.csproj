@@ -13,8 +13,8 @@
     <ApplicationVisualStyles>true</ApplicationVisualStyles>
     <ApplicationUseCompatibleTextRendering>false</ApplicationUseCompatibleTextRendering>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Product>SHSHChecker - Legacy IPA Manager</Product>
-    <AssemblyTitle>SHSHChecker - Legacy IPA Manager</AssemblyTitle>
+    <Product>Legacy IPA Manager</Product>
+    <AssemblyTitle>SHSH Checker</AssemblyTitle>
     <Company>Legacy IPA Manager</Company>
     <Copyright>Copyright (C) 2026 yktkada (PolyForm Noncommercial 1.0.0)</Copyright>
     <InvariantGlobalization>false</InvariantGlobalization>
@@ -28,7 +28,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\IdeviceShared.Core\IdeviceShared.Core.csproj" />
+    <ProjectReference Include="..\SHSHChecker.Core\SHSHChecker.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="..\Shared\UpdaterClient.cs" Link="UpdaterClient.cs" />
+    <Compile Include="..\Shared\ProcessIntegrity.cs" Link="ProcessIntegrity.cs" />
   </ItemGroup>
 
   <ItemGroup>

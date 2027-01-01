@@ -9,6 +9,7 @@ using CyDownloadRefresh.Core.Repos;
 using CyDownloadRefresh.Core.Resolve;
 using CyDownloadRefresh.Infrastructure;
 using CyDownloadRefresh.Resources;
+using IdeviceShared;
 
 namespace CyDownloadRefresh.ViewModels;
 
@@ -59,20 +60,46 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
     private SourceTabViewModel? _selectedSource;
     private PackageItemViewModel? _selectedPackage;
     private string _selectedSection = "";
+    private string _selectedSectionKey = ""; // CY-审1："" 表示全部节，与本地化显示文案解耦
     private string _searchText = "";
     private bool _isSyncing;
     private bool _isLoadingPackages;
     private bool _isDisabledSourcesCollapsed;
     private bool _isRebuildingVisibleSources;
     private int _loadGeneration;
+    private int _filterGeneration;
     private IDisposable? _searchDebounce;
     private CancellationTokenSource? _syncCts;
 
+    private sealed record CachedSourceEntry(
+        long DataVersion,
+        List<PackageItemViewModel> Items,
+        List<List<PackageItemViewModel>> GroupedCache,
+        List<string> Sections);
+
+    private sealed class PackageVersionKeyComparer : IEqualityComparer<(string PackageId, string Version)>
+    {
+        public static readonly PackageVersionKeyComparer Instance = new();
+        public bool Equals((string PackageId, string Version) x, (string PackageId, string Version) y)
+            => string.Equals(x.PackageId, y.PackageId, StringComparison.Ordinal) &&
+               string.Equals(x.Version, y.Version, StringComparison.Ordinal);
+        public int GetHashCode((string PackageId, string Version) obj)
+            => HashCode.Combine(
+                StringComparer.Ordinal.GetHashCode(obj.PackageId ?? ""),
+                StringComparer.Ordinal.GetHashCode(obj.Version ?? ""));
+    }
+
+    private long _repositoryDataVersion;
+    private readonly Dictionary<string, CachedSourceEntry> _sourceCache = new(StringComparer.OrdinalIgnoreCase);
     private List<PackageItemViewModel> _allLoadedPackages = [];
+    // CY-1：加载完成后预建一次 (PackageId -> 版本降序列表) 分组缓存，避免每次按键重做 GroupBy + 组内 Sort
+    private List<List<PackageItemViewModel>> _groupedPackagesCache = [];
     private List<PackageItemViewModel> _filteredPackages = [];
+    private readonly List<PackageItemViewModel> _lastMultiSelectedVisible = [];
     private readonly HashSet<string> _expandedPackageIds = new(StringComparer.OrdinalIgnoreCase);
     private readonly int[] _bucketCounts = new int[AlphabetBuckets.BucketCount];
     private BrowseSort _sort;
+    private CyAdvancedFilterState _advancedFilter = new();
     private bool _isMultiSelectMode;
     private int _multiSelectedCount;
     private readonly HashSet<PackageItemViewModel> _dragBaseSelection = [];
@@ -125,9 +152,10 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<SourceTabViewModel> Sources { get; } = [];
     public ObservableCollection<SourceTabViewModel> VisibleSources { get; } = [];
-    private readonly RangeObservableCollection<PackageItemViewModel> _visiblePackages = [];
-    public ObservableCollection<PackageItemViewModel> VisiblePackages => _visiblePackages;
-    public ObservableCollection<PackageItemViewModel> SelectedPackages { get; } = [];
+    private readonly VirtualRowList<PackageItemViewModel> _visiblePackages = new();
+    public VirtualRowList<PackageItemViewModel> VisiblePackages => _visiblePackages;
+    private readonly BulkObservableCollection<PackageItemViewModel> _selectedPackages = [];
+    public BulkObservableCollection<PackageItemViewModel> SelectedPackages => _selectedPackages;
     public ObservableCollection<string> Sections { get; } = [];
     public ObservableCollection<BrowseAggregateOption> AggregateOptions { get; } = [];
 
@@ -151,6 +179,12 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         set
         {
             if (!SetProperty(ref _isMultiSelectMode, value)) return;
+            _selectedPackages.Clear();
+            _selectedPackage = null;
+            OnPropertyChanged(nameof(SelectedPackages));
+            OnPropertyChanged(nameof(SelectedPackage));
+            OnPropertyChanged(nameof(HasSelectedPackage));
+            OnPropertyChanged(nameof(DetailDependsText));
             if (!value) ClearMultiSelection(notifyCount: false);
             OnPropertyChanged(nameof(MultiSelectedCount));
             OnPropertyChanged(nameof(MultiSelectedCountText));
@@ -206,11 +240,14 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         ApplyFilter();
     }
 
+    private PackageItemViewModel? _dragAnchorRow;
+
     public bool BeginDragSelection(PackageItemViewModel anchor)
     {
         if (!_isMultiSelectMode) return false;
         _dragAnchorIndex = VisiblePackages.IndexOf(anchor);
         if (_dragAnchorIndex < 0) return false;
+        _dragAnchorRow = anchor;
         _dragBaseSelection.Clear();
         foreach (var r in VisiblePackages)
         {
@@ -223,23 +260,51 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
 
     public void SelectDragRange(PackageItemViewModel current)
     {
-        if (!_isMultiSelectMode || _dragAnchorIndex < 0) return;
-        var currentIndex = VisiblePackages.IndexOf(current);
-        if (currentIndex < 0) return;
-        MultiSelectRange.ApplyIncremental(
-            VisiblePackages,
-            _dragAnchorIndex,
-            currentIndex,
-            ref _dragPrevFirst,
-            ref _dragPrevLast,
-            _dragBaseSelection,
-            skip: static _ => false);
-        RecalculateMultiSelectedCount();
+        if (!_isMultiSelectMode || _dragAnchorRow is null) return;
+        // Note: PackageItemViewModel has no synthetic IsGroup row; IsGroupHeader is the latest-version
+        // real PackageRow (older versions are members[1..]), so drag selection includes it.
+        if (_dragAnchorIndex >= 0 &&
+            _dragAnchorIndex < VisiblePackages.Count &&
+            ReferenceEquals(VisiblePackages[_dragAnchorIndex], _dragAnchorRow))
+        {
+            var currentIndex = VisiblePackages.IndexOf(current);
+            if (currentIndex < 0) return;
+            var beforeCount = _multiSelectedCount;
+            MultiSelectRange.ApplyIncremental(
+                VisiblePackages,
+                _dragAnchorIndex,
+                currentIndex,
+                ref _dragPrevFirst,
+                ref _dragPrevLast,
+                _dragBaseSelection,
+                skip: static _ => false,
+                onChanged: (_, isSelected) => _multiSelectedCount += isSelected ? 1 : -1);
+            if (_multiSelectedCount != beforeCount)
+            {
+                OnPropertyChanged(nameof(MultiSelectedCount));
+                OnPropertyChanged(nameof(MultiSelectedCountText));
+            }
+            return;
+        }
+
+        _dragAnchorIndex = -1;
+        _dragPrevFirst = -1;
+        _dragPrevLast = -1;
+        if (MultiSelectRange.Apply(
+                VisiblePackages,
+                _dragAnchorRow,
+                current,
+                _dragBaseSelection,
+                skip: static _ => false))
+        {
+            RecalculateMultiSelectedCount();
+        }
     }
 
     public void EndDragSelection()
     {
         _dragBaseSelection.Clear();
+        _dragAnchorRow = null;
         _dragAnchorIndex = -1;
         _dragPrevFirst = -1;
         _dragPrevLast = -1;
@@ -269,6 +334,28 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         RecalculateMultiSelectedCount();
     }
 
+    public void EnterMultiSelectWithPair(PackageItemViewModel? previous, PackageItemViewModel current)
+    {
+        if (!_isMultiSelectMode) IsMultiSelectMode = true;
+        if (previous is not null && !ReferenceEquals(previous, current))
+            previous.IsMultiSelected = true;
+        current.IsMultiSelected = true;
+        _multiAnchorRow = current;
+        RecalculateMultiSelectedCount();
+    }
+
+    public void EnterMultiSelectRange(PackageItemViewModel? anchor, PackageItemViewModel current)
+    {
+        if (!_isMultiSelectMode) IsMultiSelectMode = true;
+        MultiSelectInputHelper.SelectRange(
+            VisiblePackages,
+            anchor ?? _multiAnchorRow ?? current,
+            current,
+            static _ => false);
+        _multiAnchorRow = current;
+        RecalculateMultiSelectedCount();
+    }
+
     public void SelectAllVisibleRows()
     {
         if (!_isMultiSelectMode) IsMultiSelectMode = true;
@@ -293,10 +380,7 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
     public IReadOnlyList<PackageItemViewModel> GetActiveTargetPackages()
     {
         if (_isMultiSelectMode)
-        {
-            var marked = VisiblePackages.Where(r => r.IsMultiSelected).ToList();
-            if (marked.Count > 0) return marked;
-        }
+            return VisiblePackages.Where(r => r.IsMultiSelected).ToList();
         if (SelectedPackages.Count > 0)
             return SelectedPackages.ToList();
         return _selectedPackage is not null ? [_selectedPackage] : [];
@@ -344,7 +428,7 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
             if (!SetProperty(ref _selectedSource, value)) return;
             OnPropertyChanged(nameof(SourceSummaryText));
             OnPropertyChanged(nameof(CanEditSelectedSource));
-            AsyncRelayCommand.RaiseCanExecuteChanged();
+            AsyncRelayCommand.InvalidateRequery();
             SafeFireAndForget.Run(LoadPackagesForSelectedSourceAsync, "LoadBrowsePackages", _log, _setStatus);
         }
     }
@@ -374,17 +458,76 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         }
     }
 
+    public bool HasActiveSectionFilter => _selectedSectionKey.Length > 0;
+
     public string SelectedSection
     {
         get => _selectedSection;
         set
         {
-            if (!SetProperty(ref _selectedSection, value ?? "")) return;
+            var nextDisplay = value ?? "";
+            var nextKey = (Sections.Count > 0 && ReferenceEquals(nextDisplay, Sections[0])) ||
+                          string.IsNullOrEmpty(nextDisplay) ||
+                          (Sections.Count > 0 && string.Equals(nextDisplay, Sections[0], StringComparison.Ordinal))
+                ? ""
+                : nextDisplay;
+            var changed = SetProperty(ref _selectedSection, nextDisplay);
+            if (!changed && string.Equals(_selectedSectionKey, nextKey, StringComparison.Ordinal)) return;
+            _selectedSectionKey = nextKey;
             ApplyFilter();
         }
     }
 
     public bool HasSearchText => !string.IsNullOrEmpty(_searchText);
+
+    public CyAdvancedFilterState AdvancedFilter => _advancedFilter;
+
+    public bool AdvancedFilterEnabled
+    {
+        get => _advancedFilter.Enabled;
+        set
+        {
+            if (_advancedFilter.Enabled == value) return;
+            _advancedFilter.Enabled = value;
+            OnPropertyChanged();
+            ApplyFilter();
+        }
+    }
+
+    public void ApplyAdvancedFilter(CyAdvancedFilterState state)
+    {
+        _advancedFilter = state.Clone();
+        OnPropertyChanged(nameof(AdvancedFilter));
+        OnPropertyChanged(nameof(AdvancedFilterEnabled));
+        ApplyFilter();
+    }
+
+    public void ClearAllFilters()
+    {
+        var changed = false;
+        _searchDebounce?.Dispose();
+        _searchDebounce = null;
+        if (SetProperty(ref _searchText, "", nameof(SearchText)))
+        {
+            OnPropertyChanged(nameof(HasSearchText));
+            changed = true;
+        }
+        if (_advancedFilter.Enabled || _advancedFilter.Groups.Count > 0)
+        {
+            _advancedFilter = new CyAdvancedFilterState();
+            OnPropertyChanged(nameof(AdvancedFilter));
+            OnPropertyChanged(nameof(AdvancedFilterEnabled));
+            changed = true;
+        }
+        if (_selectedSectionKey.Length > 0)
+        {
+            _selectedSectionKey = "";
+            _selectedSection = Strings.Browse_AllSections;
+            OnPropertyChanged(nameof(SelectedSection));
+            changed = true;
+        }
+        if (changed) ApplyFilter();
+    }
 
     public string SearchText
     {
@@ -413,7 +556,7 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         private set
         {
             if (!SetProperty(ref _isSyncing, value)) return;
-            AsyncRelayCommand.RaiseCanExecuteChanged();
+            AsyncRelayCommand.InvalidateRequery();
         }
     }
 
@@ -439,9 +582,8 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
 
     public void UpdateSelection(IReadOnlyList<PackageItemViewModel> selected)
     {
-        SelectedPackages.Clear();
-        foreach (var item in selected)
-            SelectedPackages.Add(item);
+        // CY-7：批量替换替代 Clear + 逐条 Add 通知风暴
+        _selectedPackages.ReplaceAll(selected, skipIfSame: true);
         OnPropertyChanged(nameof(SelectedPackages));
     }
 
@@ -484,7 +626,7 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(SelectedSource));
             OnPropertyChanged(nameof(SourceSummaryText));
             OnPropertyChanged(nameof(CanEditSelectedSource));
-            AsyncRelayCommand.RaiseCanExecuteChanged();
+            AsyncRelayCommand.InvalidateRequery();
         }
         await LoadPackagesForSelectedSourceAsync();
     }
@@ -529,11 +671,55 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
 
         try
         {
+            if (source is null)
+            {
+                _allLoadedPackages = [];
+                _groupedPackagesCache = [];
+                _lastMultiSelectedVisible.Clear();
+                _expandedPackageIds.Clear();
+                Sections.Clear();
+                Sections.Add(Strings.Browse_AllSections);
+                _selectedSectionKey = "";
+                _selectedSection = Strings.Browse_AllSections;
+                OnPropertyChanged(nameof(SelectedSection));
+                ApplyFilter();
+                return;
+            }
+
+            // CY-4：按源缓存已构建的 VM 列表与分组索引（同数据版本切回旧页签零重读零重建）
+            var cacheKey = source.IsMerged ? "__all__" : source.Name;
+            var currentVersion = Volatile.Read(ref _repositoryDataVersion);
+            if (_sourceCache.TryGetValue(cacheKey, out var cached) && cached.DataVersion == currentVersion)
+            {
+                var cachedKeySet = await Task.Run(() =>
+                {
+                    var pool = _libraryStore.LoadPool();
+                    var keys = new HashSet<(string PackageId, string Version)>(PackageVersionKeyComparer.Instance);
+                    foreach (var p in pool) keys.Add((p.PackageId, p.Version));
+                    return keys;
+                });
+                if (generation != _loadGeneration) return;
+
+                foreach (var item in cached.Items)
+                    item.IsCached = cachedKeySet.Contains((item.PackageId, item.Version));
+
+                ApplyLoadedSourceSnapshot(cached.Items, cached.GroupedCache, cached.Sections, precomputedFilter: null);
+                // 缓存命中时直接后台算完并 await 回填，保证返回时 VisiblePackages 已就绪
+                var cacheGen = ++_filterGeneration;
+                var cacheQuery = _searchText.Trim();
+                var cacheSec = _selectedSectionKey;
+                var cacheSnap = SearchOptions.CaptureSnapshot();
+                var cacheAgg = AggregateVersions;
+                var cacheSort = _sort;
+                var cacheAdv = _advancedFilter.IsEffectivelyActive ? _advancedFilter.Clone() : null;
+                var cacheWork = await Task.Run(() => ComputeFilterWork(cached.Items, cached.GroupedCache, cacheSec, cacheQuery, cacheSnap, cacheAgg, cacheSort, cacheAdv));
+                if (generation == _loadGeneration && cacheGen == _filterGeneration)
+                    CommitFilterWork(cacheWork);
+                return;
+            }
+
             var (rows, cachedKeys, repoPriorityMap) = await Task.Run(() =>
             {
-                if (source is null)
-                    return ((IReadOnlyList<PackageRow>)Array.Empty<PackageRow>(), new HashSet<string>(StringComparer.Ordinal), new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
-
                 var repos = _repository.LoadRepos();
                 var priorities = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                 foreach (var r in repos)
@@ -541,38 +727,48 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
 
                 var pkgs = source.IsMerged ? _repository.LoadAll() : _repository.LoadAll(source.Name);
                 var pool = _libraryStore.LoadPool();
-                var keys = new HashSet<string>(pool.Select(p => $"{p.PackageId}\u0000{p.Version}"), StringComparer.Ordinal);
+                var keys = new HashSet<(string PackageId, string Version)>(PackageVersionKeyComparer.Instance);
+                foreach (var p in pool) keys.Add((p.PackageId, p.Version));
                 return (pkgs, keys, priorities);
             });
 
             if (generation != _loadGeneration) return;
 
-            var items = await Task.Run(() =>
-                rows.Select(r => new PackageItemViewModel(
+            var initQuery = _searchText.Trim();
+            var initSnap = SearchOptions.CaptureSnapshot();
+            var initAgg = AggregateVersions;
+            var initSort = _sort;
+            var prevSecKeyForLoad = _selectedSectionKey;
+
+            var (items, groupedCache, sectionNames, initEffectiveSec, initWork) = await Task.Run(() =>
+            {
+                var list = rows.Select(r => new PackageItemViewModel(
                         r,
-                        cachedKeys.Contains($"{r.PackageId}\u0000{r.Version}"),
+                        cachedKeys.Contains((r.PackageId, r.Version)),
                         repoPriorityMap.GetValueOrDefault(r.Repo, 100)))
-                    .ToList());
+                    .ToList();
+                var grouped = BuildGroupedCache(list);
+                var sections = list
+                    .Select(i => i.Section)
+                    .Where(s => !string.IsNullOrWhiteSpace(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var effectiveSec = prevSecKeyForLoad.Length > 0 && sections.Contains(prevSecKeyForLoad, StringComparer.OrdinalIgnoreCase)
+                    ? sections.First(s => string.Equals(s, prevSecKeyForLoad, StringComparison.OrdinalIgnoreCase))
+                    : "";
+                var initAdv = _advancedFilter.IsEffectivelyActive ? _advancedFilter.Clone() : null;
+                var work = ComputeFilterWork(list, grouped, effectiveSec, initQuery, initSnap, initAgg, initSort, initAdv);
+                return (list, grouped, sections, effectiveSec, work);
+            });
 
             if (generation != _loadGeneration) return;
 
-            _allLoadedPackages = items;
-            _expandedPackageIds.Clear();
-            var sectionNames = items
-                .Select(i => i.Section)
-                .Where(s => !string.IsNullOrWhiteSpace(s))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            if (currentVersion == Volatile.Read(ref _repositoryDataVersion))
+                _sourceCache[cacheKey] = new CachedSourceEntry(currentVersion, items, groupedCache, sectionNames);
 
-            var prevSection = _selectedSection;
-            Sections.Clear();
-            Sections.Add(Strings.Browse_AllSections);
-            foreach (var sec in sectionNames) Sections.Add(sec);
-            _selectedSection = Sections.Contains(prevSection) ? prevSection : Strings.Browse_AllSections;
-            OnPropertyChanged(nameof(SelectedSection));
-
-            ApplyFilter();
+            var initCriteria = new FilterCriteria(initEffectiveSec, initQuery, initSnap, initAgg, initSort);
+            ApplyLoadedSourceSnapshot(items, groupedCache, sectionNames, initWork, initCriteria);
         }
         finally
         {
@@ -581,11 +777,74 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         }
     }
 
+    private sealed record FilterCriteria(
+        string SectionKey,
+        string Query,
+        BrowseSearchOptions.SearchSnapshot SearchSnap,
+        bool Aggregate,
+        BrowseSort Sort);
+
+    private void ApplyLoadedSourceSnapshot(
+        List<PackageItemViewModel> items,
+        List<List<PackageItemViewModel>> groupedCache,
+        List<string> sectionNames,
+        FilterWorkResult? precomputedFilter,
+        FilterCriteria? precomputedCriteria = null)
+    {
+        _allLoadedPackages = items;
+        _groupedPackagesCache = groupedCache;
+        _lastMultiSelectedVisible.Clear();
+        _expandedPackageIds.Clear();
+
+        var prevKey = _selectedSectionKey;
+        Sections.Clear();
+        Sections.Add(Strings.Browse_AllSections);
+        foreach (var sec in sectionNames) Sections.Add(sec);
+        if (prevKey.Length > 0 && sectionNames.Contains(prevKey, StringComparer.OrdinalIgnoreCase))
+        {
+            var matched = sectionNames.First(s => string.Equals(s, prevKey, StringComparison.OrdinalIgnoreCase));
+            _selectedSectionKey = matched;
+            _selectedSection = matched;
+        }
+        else
+        {
+            _selectedSectionKey = "";
+            _selectedSection = Strings.Browse_AllSections;
+        }
+        OnPropertyChanged(nameof(SelectedSection));
+
+        if (precomputedFilter is not null)
+        {
+            // 增补-6：加载期间若用户改动了搜索词/分类/排序/聚合/搜索选项，放弃过期预计算结果并按最新条件重算
+            var stillFresh = precomputedCriteria is not null &&
+                             string.Equals(_selectedSectionKey, precomputedCriteria.SectionKey, StringComparison.OrdinalIgnoreCase) &&
+                             string.Equals(_searchText.Trim(), precomputedCriteria.Query, StringComparison.Ordinal) &&
+                             SearchOptions.CaptureSnapshot() == precomputedCriteria.SearchSnap &&
+                             AggregateVersions == precomputedCriteria.Aggregate &&
+                             _sort == precomputedCriteria.Sort;
+            if (stillFresh)
+            {
+                _filterGeneration++;
+                CommitFilterWork(precomputedFilter);
+            }
+            else
+            {
+                ApplyFilter();
+            }
+        }
+    }
+
+    private void InvalidateSourceCache()
+    {
+        Interlocked.Increment(ref _repositoryDataVersion);
+        _sourceCache.Clear();
+    }
+
     public void RefreshCachedMarkers(IReadOnlyCollection<(string PackageId, string Version)> cachedPairs)
     {
-        var set = new HashSet<string>(cachedPairs.Select(p => $"{p.PackageId}\u0000{p.Version}"), StringComparer.Ordinal);
+        var set = new HashSet<(string PackageId, string Version)>(cachedPairs, PackageVersionKeyComparer.Instance);
         foreach (var item in _allLoadedPackages)
-            item.IsCached = set.Contains($"{item.PackageId}\u0000{item.Version}");
+            item.IsCached = set.Contains((item.PackageId, item.Version));
     }
 
     public void RefreshThemeAppearance()
@@ -602,7 +861,7 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         BuildAggregateOptions();
         if (Sections.Count > 0)
         {
-            var wasAll = string.Equals(_selectedSection, Sections[0], StringComparison.Ordinal) || string.IsNullOrEmpty(_selectedSection);
+            var wasAll = _selectedSectionKey.Length == 0;
             Sections[0] = Strings.Browse_AllSections;
             if (wasAll)
             {
@@ -624,45 +883,165 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         return -1;
     }
 
+    private const int AsyncFilterThreshold = 500;
+
+    private sealed record FilterWorkResult(
+        List<PackageItemViewModel> Filtered,
+        List<(PackageItemViewModel Head, int GroupCount, List<PackageItemViewModel>? Members)> Entries,
+        bool Aggregate);
+
+    private static List<List<PackageItemViewModel>> BuildGroupedCache(List<PackageItemViewModel> items)
+    {
+        if (items.Count == 0) return [];
+        var map = new Dictionary<string, List<PackageItemViewModel>>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            if (!map.TryGetValue(item.PackageId, out var list))
+            {
+                list = new List<PackageItemViewModel>(1);
+                map[item.PackageId] = list;
+            }
+            list.Add(item);
+        }
+
+        var result = new List<List<PackageItemViewModel>>(map.Count);
+        foreach (var list in map.Values)
+        {
+            if (list.Count > 1)
+                list.Sort(PackageItemViewModel.CompareVersionDescending);
+            result.Add(list);
+        }
+        return result;
+    }
+
+    private static FilterWorkResult ComputeFilterWork(
+        List<PackageItemViewModel> allPackages,
+        List<List<PackageItemViewModel>> groupedCache,
+        string sectionKey,
+        string query,
+        BrowseSearchOptions.SearchSnapshot searchSnap,
+        bool aggregate,
+        BrowseSort sort,
+        CyAdvancedFilterState? advancedFilter = null)
+    {
+        var hasSec = sectionKey.Length > 0;
+        var hasQuery = query.Length > 0;
+        var hasAdv = advancedFilter is { IsEffectivelyActive: true };
+        var filtered = new List<PackageItemViewModel>(hasSec || hasQuery || hasAdv ? Math.Min(allPackages.Count, 256) : allPackages.Count);
+
+        if (aggregate)
+        {
+            var groups = new List<(PackageItemViewModel Head, int GroupCount, List<PackageItemViewModel>? Members)>(groupedCache.Count);
+            for (var i = 0; i < groupedCache.Count; i++)
+            {
+                var group = groupedCache[i];
+                if (!hasSec && !hasQuery && !hasAdv)
+                {
+                    filtered.AddRange(group);
+                    groups.Add((group[0], group.Count, group.Count > 1 ? group : null));
+                    continue;
+                }
+
+                List<PackageItemViewModel>? matched = null;
+                for (var j = 0; j < group.Count; j++)
+                {
+                    var p = group[j];
+                    if (hasSec && !string.Equals(p.Section, sectionKey, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (hasQuery && !searchSnap.Matches(p, query)) continue;
+                    if (hasAdv && !advancedFilter!.MatchesBrowse(p)) continue;
+                    filtered.Add(p);
+                    if (group.Count == 1)
+                    {
+                        matched = group;
+                    }
+                    else
+                    {
+                        matched ??= new List<PackageItemViewModel>(group.Count);
+                        matched.Add(p);
+                    }
+                }
+                if (matched is not null)
+                    groups.Add((matched[0], matched.Count, matched.Count > 1 ? matched : null));
+            }
+
+            groups.Sort((a, b) => ComparePackageHeads(a.Head, a.GroupCount, b.Head, b.GroupCount, sort));
+            return new FilterWorkResult(filtered, groups, Aggregate: true);
+        }
+
+        for (var i = 0; i < allPackages.Count; i++)
+        {
+            var p = allPackages[i];
+            if (hasSec && !string.Equals(p.Section, sectionKey, StringComparison.OrdinalIgnoreCase)) continue;
+            if (hasQuery && !searchSnap.Matches(p, query)) continue;
+            if (hasAdv && !advancedFilter!.MatchesBrowse(p)) continue;
+            filtered.Add(p);
+        }
+
+        filtered.Sort((a, b) => ComparePackageHeads(a, 1, b, 1, sort));
+        var flatEntries = new List<(PackageItemViewModel Head, int GroupCount, List<PackageItemViewModel>? Members)>(filtered.Count);
+        for (var i = 0; i < filtered.Count; i++)
+            flatEntries.Add((filtered[i], 1, null));
+        return new FilterWorkResult(filtered, flatEntries, Aggregate: false);
+    }
+
     private void ApplyFilter()
+    {
+        var generation = ++_filterGeneration;
+        var allPackages = _allLoadedPackages;
+        var groupedCache = _groupedPackagesCache;
+        var sectionKey = _selectedSectionKey;
+        var query = _searchText.Trim();
+        var searchSnap = SearchOptions.CaptureSnapshot();
+        var aggregate = AggregateVersions;
+        var sort = _sort;
+        var advSnap = _advancedFilter.IsEffectivelyActive ? _advancedFilter.Clone() : null;
+
+        if (allPackages.Count < AsyncFilterThreshold)
+        {
+            var work = ComputeFilterWork(allPackages, groupedCache, sectionKey, query, searchSnap, aggregate, sort, advSnap);
+            CommitFilterWork(work);
+            return;
+        }
+
+        // CY-1：大库筛选/排序移至后台线程，回 UI 线程前校验 generation 防乱序覆盖。
+        var uiContext = SynchronizationContext.Current;
+        _ = Task.Run(() =>
+        {
+            var work = ComputeFilterWork(allPackages, groupedCache, sectionKey, query, searchSnap, aggregate, sort, advSnap);
+            if (uiContext is not null)
+            {
+                uiContext.Post(_ =>
+                {
+                    if (generation != _filterGeneration) return;
+                    CommitFilterWork(work);
+                }, null);
+            }
+            else
+            {
+                if (generation != _filterGeneration) return;
+                CommitFilterWork(work);
+            }
+        });
+    }
+
+    private void CommitFilterWork(FilterWorkResult work)
     {
         var multiKeys = _isMultiSelectMode
             ? VisiblePackages.Where(r => r.IsMultiSelected).Select(PackageIdentityKey).ToHashSet(StringComparer.Ordinal)
             : null;
 
-        var query = _searchText.Trim();
-        var hasQuery = query.Length > 0;
-        var allSec = Sections.Count > 0 ? Sections[0] : Strings.Browse_AllSections;
-        var hasSec = !string.IsNullOrWhiteSpace(_selectedSection) && !string.Equals(_selectedSection, allSec, StringComparison.Ordinal);
+        _filteredPackages = work.Filtered;
+        var displayList = new List<PackageItemViewModel>(work.Entries.Count);
 
-        IEnumerable<PackageItemViewModel> seq = _allLoadedPackages;
-        if (hasSec)
-            seq = seq.Where(p => string.Equals(p.Section, _selectedSection, StringComparison.OrdinalIgnoreCase));
-        if (hasQuery)
-            seq = seq.Where(p => SearchOptions.Matches(p, query));
-
-        _filteredPackages = seq.ToList();
-
-        List<PackageItemViewModel> displayList;
-        if (AggregateVersions)
+        if (work.Aggregate)
         {
-            var groups = _filteredPackages
-                .GroupBy(p => p.PackageId, StringComparer.OrdinalIgnoreCase)
-                .Select(g =>
-                {
-                    var list = g.ToList();
-                    list.Sort(PackageItemViewModel.CompareVersionDescending);
-                    return list;
-                })
-                .ToList();
-
-            groups.Sort((a, b) => ComparePackageHeads(a[0], a.Count, b[0], b.Count, _sort));
-
-            displayList = new List<PackageItemViewModel>(groups.Count);
-            foreach (var group in groups)
+            for (var e = 0; e < work.Entries.Count; e++)
             {
-                var head = group[0];
-                if (group.Count == 1)
+                var entry = work.Entries[e];
+                var head = entry.Head;
+                var members = entry.Members;
+                if (members is null || members.Count <= 1)
                 {
                     head.ResetFlatVisual();
                     displayList.Add(head);
@@ -670,50 +1049,66 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
                 }
 
                 var expanded = _expandedPackageIds.Contains(head.PackageId);
-                head.SetGroupHeaderVisual(group.Count, isCollapsed: !expanded);
+                head.SetGroupHeaderVisual(members.Count, isCollapsed: !expanded);
                 displayList.Add(head);
                 if (!expanded) continue;
 
-                for (var i = 1; i < group.Count; i++)
+                for (var i = 1; i < members.Count; i++)
                 {
-                    var child = group[i];
-                    child.SetGroupMemberVisual(isStart: i == 1, isEnd: i == group.Count - 1);
+                    var child = members[i];
+                    child.SetGroupMemberVisual(isStart: i == 1, isEnd: i == members.Count - 1);
                     displayList.Add(child);
                 }
             }
         }
         else
         {
-            displayList = new List<PackageItemViewModel>(_filteredPackages.Count);
-            foreach (var item in _filteredPackages)
+            for (var e = 0; e < work.Entries.Count; e++)
             {
+                var item = work.Entries[e].Head;
                 item.ResetFlatVisual();
                 displayList.Add(item);
             }
-            displayList.Sort((a, b) => ComparePackageHeads(a, 1, b, 1, _sort));
         }
 
         if (_isMultiSelectMode)
         {
-            foreach (var item in _allLoadedPackages)
-                item.IsMultiSelected = false;
+            // CY-1 / CY-7：只清理上轮可见项（避免全表遍历 _allLoadedPackages，同时覆盖外部直接勾选的可见项）
+            for (var i = 0; i < _lastMultiSelectedVisible.Count; i++)
+                _lastMultiSelectedVisible[i].IsMultiSelected = false;
+            _lastMultiSelectedVisible.Clear();
+            for (var i = 0; i < VisiblePackages.Count; i++)
+                VisiblePackages[i].IsMultiSelected = false;
+
             if (multiKeys is { Count: > 0 })
             {
-                foreach (var item in displayList)
+                for (var i = 0; i < displayList.Count; i++)
                 {
+                    var item = displayList[i];
                     if (multiKeys.Contains(PackageIdentityKey(item)))
+                    {
                         item.IsMultiSelected = true;
+                        _lastMultiSelectedVisible.Add(item);
+                    }
                 }
             }
         }
+        else if (_lastMultiSelectedVisible.Count > 0)
+        {
+            _lastMultiSelectedVisible.Clear();
+        }
 
-        _visiblePackages.ReplaceAll(displayList);
+        var indexMap = new Dictionary<PackageItemViewModel, int>(displayList.Count);
+        for (var i = 0; i < displayList.Count; i++)
+            indexMap[displayList[i]] = i;
+        _visiblePackages.ReplaceAll(displayList, indexMap);
 
         Array.Clear(_bucketCounts);
-        foreach (var item in displayList)
+        for (var i = 0; i < displayList.Count; i++)
         {
-            if ((uint)item.BucketIndex < (uint)_bucketCounts.Length)
-                _bucketCounts[item.BucketIndex]++;
+            var b = displayList[i].BucketIndex;
+            if ((uint)b < (uint)_bucketCounts.Length)
+                _bucketCounts[b]++;
         }
         BucketsChanged?.Invoke();
 
@@ -849,53 +1244,90 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
 
         try
         {
-            foreach (var repo in descriptors)
+            // CY-5：多源同步下载+解析阶段并发（上限 3），Import 阶段仍靠 PackageRepository 内部 ImportGate 串行写库
+            const int maxSyncConcurrency = 3;
+            using var gate = new SemaphoreSlim(maxSyncConcurrency, maxSyncConcurrency);
+            var uiContext = SynchronizationContext.Current;
+            void PostUi(Action action)
             {
-                token.ThrowIfCancellationRequested();
-                var tab = Sources.FirstOrDefault(s => string.Equals(s.Name, repo.Name, StringComparison.Ordinal));
-                if (tab is not null) tab.IsSyncing = true;
-                _setStatus(string.Format(CultureInfo.InvariantCulture, Strings.Browse_Status_SyncingFormat, repo.Name));
-                _log.Info($"开始同步源：{repo.Name} ({repo.BaseUrl})");
+                if (uiContext is not null) uiContext.Post(_ => action(), null);
+                else action();
+            }
 
-                var progress = new Progress<DownloadProgress>(p =>
-                {
-                    var text = p.TotalBytes is > 0
-                        ? string.Format(CultureInfo.InvariantCulture, Strings.Browse_Status_SyncProgressFormat, repo.Name, PackageItemViewModel.FormatBytes(p.BytesReceived), PackageItemViewModel.FormatBytes(p.TotalBytes))
-                        : string.Format(CultureInfo.InvariantCulture, Strings.Browse_Status_SyncProgressUnknownFormat, repo.Name, PackageItemViewModel.FormatBytes(p.BytesReceived));
-                    _setStatus(text);
-                });
+            // 增补-7：在调用（UI）线程一次性快照 Sources 映射，避免并发任务在线程池读取绑定集合
+            var tabByName = new Dictionary<string, SourceTabViewModel>(Sources.Count, StringComparer.Ordinal);
+            foreach (var source in Sources)
+                tabByName.TryAdd(source.Name, source);
 
+            var tasks = descriptors.Select(async repo =>
+            {
+                await gate.WaitAsync(token).ConfigureAwait(false);
+                tabByName.TryGetValue(repo.Name, out var tab);
                 try
                 {
-                    var outcome = await fetcher.FetchAsync(repo, options, progress, token);
+                    token.ThrowIfCancellationRequested();
+                    PostUi(() =>
+                    {
+                        if (tab is not null) tab.IsSyncing = true;
+                        _setStatus(string.Format(CultureInfo.InvariantCulture, Strings.Browse_Status_SyncingFormat, repo.Name));
+                    });
+                    _log.Info($"开始同步源：{repo.Name} ({repo.BaseUrl})");
+
+                    var progress = new Progress<DownloadProgress>(p =>
+                    {
+                        var text = p.TotalBytes is > 0
+                            ? string.Format(CultureInfo.InvariantCulture, Strings.Browse_Status_SyncProgressFormat, repo.Name, PackageItemViewModel.FormatBytes(p.BytesReceived), PackageItemViewModel.FormatBytes(p.TotalBytes))
+                            : string.Format(CultureInfo.InvariantCulture, Strings.Browse_Status_SyncProgressUnknownFormat, repo.Name, PackageItemViewModel.FormatBytes(p.BytesReceived));
+                        PostUi(() => _setStatus(text));
+                    });
+
+                    var outcome = await fetcher.FetchAsync(repo, options, progress, token).ConfigureAwait(false);
                     if (outcome.Success)
                     {
                         var arch = string.IsNullOrWhiteSpace(repo.Architecture) ? "iphoneos-arm" : repo.Architecture;
-                        var import = await Task.Run(() => _repository.Import(repo, outcome.Stanzas, arch, DateTimeOffset.UtcNow), token);
-                        okCount++;
+                        var import = await Task.Run(() => _repository.Import(repo, outcome.Stanzas, arch, DateTimeOffset.UtcNow), token).ConfigureAwait(false);
+                        Interlocked.Increment(ref okCount);
                         _log.Success($"源同步成功：{repo.Name} — 导入 {import.Inserted} 新增 / {import.Updated} 更新 / {import.Removed} 下架");
-                        if (tab is not null)
-                            tab.LastResult = $"{import.Inserted + import.Updated}";
+                        PostUi(() =>
+                        {
+                            if (tab is not null)
+                                tab.LastResult = $"{import.Inserted + import.Updated}";
+                        });
                     }
                     else
                     {
-                        failCount++;
+                        Interlocked.Increment(ref failCount);
                         _log.Error($"源同步失败：{repo.Name} — {outcome.Error}");
-                        if (tab is not null)
-                            tab.LastResult = outcome.Error ?? "Error";
+                        PostUi(() =>
+                        {
+                            if (tab is not null)
+                                tab.LastResult = outcome.Error ?? "Error";
+                        });
                     }
                 }
                 finally
                 {
-                    if (tab is not null) tab.IsSyncing = false;
+                    PostUi(() =>
+                    {
+                        if (tab is not null) tab.IsSyncing = false;
+                    });
+                    gate.Release();
                 }
-            }
+            }).ToArray();
 
+            await Task.WhenAll(tasks);
+
+            InvalidateSourceCache();
             await LoadSourcesAsync(_selectedSource?.Name);
             _setStatus(string.Format(CultureInfo.InvariantCulture, Strings.Browse_Status_SyncDoneFormat, okCount, failCount));
         }
         catch (OperationCanceledException)
         {
+            if (Volatile.Read(ref okCount) > 0)
+            {
+                InvalidateSourceCache();
+                await LoadSourcesAsync(_selectedSource?.Name);
+            }
             _log.Info("源同步已取消");
             _setStatus(Strings.Browse_Status_SyncCanceled);
         }
@@ -907,20 +1339,39 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         }
     }
 
-    public async Task<ResolutionResult> ResolveClosureAsync(IReadOnlyList<PackageItemViewModel> targets, CancellationToken cancellationToken = default)
+    public TargetProfile ResolveTargetProfileForPackages(IReadOnlyList<PackageItemViewModel> targets)
     {
-        if (targets.Count == 0)
-            return ResolutionResult.Failed(Strings.Browse_NoPackageSelected);
-
         var settings = _getSettings();
-        var targetProfile = settings.TargetProfile;
+        if (!settings.AutoTargetEnabled || targets.Count == 0)
+            return settings.TargetProfile;
+
+        var resolved = AutoTargetResolver.ResolveForPackages(targets.Select(t => t.Row), settings.TargetProfile, out var range);
+        var rangeText = range.Format();
+        _log.Info(string.IsNullOrEmpty(rangeText)
+            ? $"自动目标环境（未声明固件约束，使用兜底）：{resolved.Describe()}"
+            : $"自动目标环境（兼容区间 {rangeText}）：{resolved.Describe()}");
+        return resolved;
+    }
+
+    public async Task<ResolutionResult> ResolveClosureAsync(IReadOnlyList<PackageItemViewModel> targets, CancellationToken cancellationToken = default)
+        => (await ResolveClosureWithTargetAsync(targets, cancellationToken)).Resolution;
+
+    public async Task<(ResolutionResult Resolution, TargetProfile EffectiveTarget)> ResolveClosureWithTargetAsync(
+        IReadOnlyList<PackageItemViewModel> targets,
+        CancellationToken cancellationToken = default)
+    {
+        var settings = _getSettings();
+        if (targets.Count == 0)
+            return (ResolutionResult.Failed(Strings.Browse_NoPackageSelected), settings.TargetProfile);
+
+        var targetProfile = ResolveTargetProfileForPackages(targets);
         var pinned = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var t in targets)
             pinned[t.PackageId] = t.Version;
 
         var targetIds = targets.Select(t => t.PackageId).Distinct(StringComparer.Ordinal).ToList();
 
-        return await Task.Run(() =>
+        var resolution = await Task.Run(() =>
         {
             var source = new DatabasePackageSource(_repository, targetProfile.Arches, _log);
             var baseProvider = new BasePackageProvider(targetProfile, installed: null, usePreset: settings.UsePresetBase);
@@ -933,6 +1384,8 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
             };
             return resolver.Resolve(targetIds, options);
         }, cancellationToken);
+
+        return (resolution, targetProfile);
     }
 
     public IReadOnlyList<string> GetExistingSourceNames()
@@ -1031,6 +1484,7 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         }
 
         _log.Info($"已保存源：{repo.Name} ({repo.BaseUrl})");
+        InvalidateSourceCache();
         await LoadSourcesAsync(repo.Name);
     }
 
@@ -1040,6 +1494,7 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         var updated = desc with { Enabled = !desc.Enabled };
         await Task.Run(() => _repository.SaveRepo(updated, source.Name));
         _log.Info($"{(updated.Enabled ? "启用" : "停用")}源：{updated.Name}");
+        InvalidateSourceCache();
         await LoadSourcesAsync(source.Name);
     }
 
@@ -1048,6 +1503,7 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
         if (source.IsMerged) return;
         await Task.Run(() => _repository.DeleteRepo(source.Name));
         _log.Info($"已删除源：{source.Name}");
+        InvalidateSourceCache();
         await LoadSourcesAsync("__all__");
     }
 
@@ -1059,6 +1515,7 @@ internal sealed class BrowseViewModel : ObservableObject, IDisposable
                 _repository.SaveRepo(src);
         });
         _log.Success("已补全/重置内置默认源");
+        InvalidateSourceCache();
         await LoadSourcesAsync("__all__");
     }
 

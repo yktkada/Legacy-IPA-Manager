@@ -18,7 +18,7 @@ namespace IdeviceGui.Views;
 
 /// <summary>
 /// Unified theme-aware replacement for Win32 <see cref="MessageBox"/> across IdeviceGui and IdeviceIndex.
-/// Follows the active Fluent / Legacy theme, light / dark palette, and Mica setting automatically.
+/// Follows the active Fluent theme, light / dark palette, and Mica setting automatically.
 /// </summary>
 internal static class AppDialog
 {
@@ -47,10 +47,38 @@ internal static class AppDialog
         string title,
         MessageBoxButton buttons = MessageBoxButton.OK,
         MessageBoxImage icon = MessageBoxImage.None)
+        => ShowCore(owner, message, title, buttons, icon, checkboxLabel: null, defaultChecked: false, out _);
+
+    public static MessageBoxResult ShowWithCheckbox(
+        Window? owner,
+        string message,
+        string title,
+        string checkboxLabel,
+        bool defaultChecked,
+        out bool isChecked,
+        MessageBoxButton buttons = MessageBoxButton.OK,
+        MessageBoxImage icon = MessageBoxImage.None)
+        => ShowCore(owner, message, title, buttons, icon, checkboxLabel, defaultChecked, out isChecked);
+
+    internal static MessageBoxResult GetDefaultCloseResult(MessageBoxButton buttons) => buttons switch
     {
-        var result = buttons is MessageBoxButton.YesNo or MessageBoxButton.YesNoCancel
-            ? MessageBoxResult.No
-            : (buttons == MessageBoxButton.OKCancel ? MessageBoxResult.Cancel : MessageBoxResult.OK);
+        MessageBoxButton.OKCancel or MessageBoxButton.YesNoCancel => MessageBoxResult.Cancel,
+        MessageBoxButton.YesNo => MessageBoxResult.No,
+        _ => MessageBoxResult.OK,
+    };
+
+    private static MessageBoxResult ShowCore(
+        Window? owner,
+        string message,
+        string title,
+        MessageBoxButton buttons,
+        MessageBoxImage icon,
+        string? checkboxLabel,
+        bool defaultChecked,
+        out bool isChecked)
+    {
+        isChecked = defaultChecked;
+        var result = GetDefaultCloseResult(buttons);
 
         var bodyGrid = new Grid { Margin = new Thickness(0, 2, 0, 14) };
         bodyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -82,9 +110,27 @@ internal static class AppDialog
             HorizontalAlignment = HorizontalAlignment.Right,
         };
 
+        CheckBox? optOutCheck = null;
+        if (!string.IsNullOrWhiteSpace(checkboxLabel))
+        {
+            optOutCheck = new CheckBox
+            {
+                Content = checkboxLabel,
+                IsChecked = defaultChecked,
+                Margin = new Thickness(0, 0, 0, 12),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+        }
+
         var root = new DockPanel { Margin = new Thickness(16, 14, 16, 14), MinWidth = 340 };
         DockPanel.SetDock(buttonPanel, Dock.Bottom);
         root.Children.Add(buttonPanel);
+        if (optOutCheck is not null)
+        {
+            DockPanel.SetDock(optOutCheck, Dock.Bottom);
+            root.Children.Add(optOutCheck);
+        }
         root.Children.Add(bodyGrid);
 
         var validOwner = owner is { IsLoaded: true };
@@ -146,7 +192,9 @@ internal static class AppDialog
         }
 
         dialog.Loaded += (_, _) => focusTarget.Focus();
-        dialog.ShowDialog();
+        var dialogResult = dialog.ShowDialog();
+        if (optOutCheck is not null)
+            isChecked = dialogResult == true && optOutCheck.IsChecked == true;
         return result;
     }
 

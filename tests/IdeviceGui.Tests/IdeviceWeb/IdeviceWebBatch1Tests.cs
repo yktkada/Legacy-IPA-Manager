@@ -152,35 +152,43 @@ public sealed class IdeviceWebBatch1Tests
     [Fact]
     public void BuildNavigationHtml_RespectsFeatureSwitchesAndImplementedFlags()
     {
-        Strings.Culture = CultureInfo.GetCultureInfo("en");
-        var disabledHtml = KestrelServerHost.BuildNavigationHtml(
-            "http://127.0.0.1:8090",
-            new WebSettings(EnableLibrary: false, EnableRepo: true, EnableRemote: false, EnableOta: false),
-            libraryImplemented: true,
-            repoImplemented: false,
-            remoteImplemented: true);
-        Assert.Contains("(Disabled)", disabledHtml);
-        Assert.Contains("(Coming Soon)", disabledHtml);
-        Assert.DoesNotContain("/library\"", disabledHtml);
-        Assert.DoesNotContain("/remote\"", disabledHtml);
+        var previousCulture = Strings.Culture;
+        try
+        {
+            Strings.Culture = CultureInfo.GetCultureInfo("en");
+            var disabledHtml = KestrelServerHost.BuildNavigationHtml(
+                "http://127.0.0.1:8090",
+                new WebSettings(EnableLibrary: false, EnableRepo: true, EnableRemote: false, EnableOta: false),
+                libraryImplemented: true,
+                repoImplemented: false,
+                remoteImplemented: true);
+            Assert.Contains("(Disabled)", disabledHtml);
+            Assert.Contains("(Coming Soon)", disabledHtml);
+            Assert.DoesNotContain("/library\"", disabledHtml);
+            Assert.DoesNotContain("/remote\"", disabledHtml);
 
-        var enabledHtml = KestrelServerHost.BuildNavigationHtml(
-            "http://127.0.0.1:8090",
-            new WebSettings(EnableLibrary: true, EnableRepo: true, EnableRemote: true, EnableOta: false),
-            libraryImplemented: true,
-            repoImplemented: true,
-            remoteImplemented: true);
-        Assert.Contains("http://127.0.0.1:8090/library", enabledHtml);
-        Assert.Contains("http://127.0.0.1:8090/repo", enabledHtml);
-        Assert.Contains("http://127.0.0.1:8090/remote", enabledHtml);
-        Assert.DoesNotContain("<script", enabledHtml, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("onclick=", enabledHtml, StringComparison.OrdinalIgnoreCase);
+            var enabledHtml = KestrelServerHost.BuildNavigationHtml(
+                "http://127.0.0.1:8090",
+                new WebSettings(EnableLibrary: true, EnableRepo: true, EnableRemote: true, EnableOta: false),
+                libraryImplemented: true,
+                repoImplemented: true,
+                remoteImplemented: true);
+            Assert.Contains("http://127.0.0.1:8090/library", enabledHtml);
+            Assert.Contains("http://127.0.0.1:8090/repo", enabledHtml);
+            Assert.Contains("http://127.0.0.1:8090/remote", enabledHtml);
+            Assert.DoesNotContain("<script", enabledHtml, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("onclick=", enabledHtml, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Strings.Culture = previousCulture;
+        }
     }
 
     [Fact]
     public async Task KestrelServerHost_ServesNavigationLanding_ResolvesPortConflict_AndEnforcesSecurity()
     {
-        Strings.Culture = CultureInfo.GetCultureInfo("en");
+        var previousCulture = Strings.Culture;
         var tempDir = Path.Combine(AppContext.BaseDirectory, "_test_web_tmp", $"host-{Guid.NewGuid():N}");
         using var certManager = new CertManager(tempDir);
         var security = new LanSecurityService();
@@ -192,16 +200,36 @@ public sealed class IdeviceWebBatch1Tests
 
         try
         {
+            Strings.Culture = CultureInfo.GetCultureInfo("en");
             var ct = TestContext.Current.CancellationToken;
             var settings = new WebSettings(HttpPort: busyPort, HttpsPort: busyPort + 20, EnableOta: false);
             var start = await host.StartAsync(settings, "127.0.0.1", ct);
             Assert.True(start.Ok, start.ErrorMessage);
 
-            using var handler = new HttpClientHandler { AllowAutoRedirect = false };
+            var cookies = new CookieContainer();
+            using var handler = new HttpClientHandler { AllowAutoRedirect = false, CookieContainer = cookies };
             using var client = new HttpClient(handler)
             {
                 BaseAddress = new Uri($"http://127.0.0.1:{start.HttpPort}")
             };
+            var origin = $"http://127.0.0.1:{start.HttpPort}";
+
+            HttpRequestMessage BuildLoginPost(Dictionary<string, string> fields)
+            {
+                var req = new HttpRequestMessage(HttpMethod.Post, "/login")
+                {
+                    Content = new FormUrlEncodedContent(fields)
+                };
+                req.Headers.TryAddWithoutValidation("Origin", origin);
+                return req;
+            }
+
+            string IssueBoundLoginCsrf()
+            {
+                var bindingId = security.CreateLoginCsrfBindingId();
+                cookies.Add(client.BaseAddress, new Cookie(LanSecurityService.LoginCsrfCookieName, bindingId, "/"));
+                return security.CreateLoginCsrfToken(bindingId);
+            }
 
             var navResp = await client.GetAsync("/", ct);
             Assert.Equal(HttpStatusCode.OK, navResp.StatusCode);
@@ -223,56 +251,60 @@ public sealed class IdeviceWebBatch1Tests
             Assert.Equal(HttpStatusCode.BadRequest, rebindResp.StatusCode);
 
             // Login POST without csrf or with invalid csrf is rejected with 403 Forbidden.
-            var missingCsrfResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var missingCsrfReq = BuildLoginPost(new Dictionary<string, string>
             {
                 ["pin"] = security.CurrentPin
-            }), ct);
+            });
+            var missingCsrfResp = await client.SendAsync(missingCsrfReq, ct);
             Assert.Equal(HttpStatusCode.Forbidden, missingCsrfResp.StatusCode);
 
-            var invalidCsrfResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var invalidCsrfReq = BuildLoginPost(new Dictionary<string, string>
             {
                 ["pin"] = security.CurrentPin,
                 ["csrf"] = "forged-token"
-            }), ct);
+            });
+            var invalidCsrfResp = await client.SendAsync(invalidCsrfReq, ct);
             Assert.Equal(HttpStatusCode.Forbidden, invalidCsrfResp.StatusCode);
 
-            var loginCsrf = security.CreateLoginCsrfToken();
-
-            // Login with valid PIN and CSRF sets HttpOnly session cookie.
-            var loginResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            // Login with valid PIN and bound CSRF sets HttpOnly session cookie.
+            using var loginReq = BuildLoginPost(new Dictionary<string, string>
             {
                 ["pin"] = security.CurrentPin,
-                ["csrf"] = loginCsrf
-            }), ct);
+                ["csrf"] = IssueBoundLoginCsrf()
+            });
+            var loginResp = await client.SendAsync(loginReq, ct);
             Assert.Equal(HttpStatusCode.Redirect, loginResp.StatusCode);
-            Assert.True(loginResp.Headers.TryGetValues("Set-Cookie", out var cookies));
-            Assert.Contains(cookies, c => c.Contains(LanSecurityService.SessionCookieName, StringComparison.Ordinal) && c.Contains("httponly", StringComparison.OrdinalIgnoreCase));
+            Assert.True(loginResp.Headers.TryGetValues("Set-Cookie", out var setCookies));
+            Assert.Contains(setCookies, c => c.Contains(LanSecurityService.SessionCookieName, StringComparison.Ordinal) && c.Contains("httponly", StringComparison.OrdinalIgnoreCase));
 
             // Unsafe returnUrl values (control chars, protocol-relative, encoded //) redirect to /.
             foreach (var badReturn in new[] { "/\t/evil.com", "/\r\n/evil.com", "//evil.com", "/\\evil.com", "/%2F%2Fevil.com" })
             {
-                var badResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+                using var badReq = BuildLoginPost(new Dictionary<string, string>
                 {
                     ["pin"] = security.CurrentPin,
-                    ["csrf"] = loginCsrf,
+                    ["csrf"] = IssueBoundLoginCsrf(),
                     ["returnUrl"] = badReturn
-                }), ct);
+                });
+                var badResp = await client.SendAsync(badReq, ct);
                 Assert.Equal(HttpStatusCode.Redirect, badResp.StatusCode);
                 Assert.Equal("/", badResp.Headers.Location?.ToString());
             }
 
             // Safe local returnUrl is preserved.
-            var okResp = await client.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+            using var okReq = BuildLoginPost(new Dictionary<string, string>
             {
                 ["pin"] = security.CurrentPin,
-                ["csrf"] = loginCsrf,
+                ["csrf"] = IssueBoundLoginCsrf(),
                 ["returnUrl"] = "/library"
-            }), ct);
+            });
+            var okResp = await client.SendAsync(okReq, ct);
             Assert.Equal(HttpStatusCode.Redirect, okResp.StatusCode);
             Assert.Equal("/library", okResp.Headers.Location?.ToString());
         }
         finally
         {
+            Strings.Culture = previousCulture;
             blocker.Stop();
             await host.StopAsync();
             if (Directory.Exists(tempDir))
@@ -456,3 +488,10 @@ public sealed class IdeviceWebBatch1Tests
         }
     }
 }
+
+/// <summary>
+/// 改写进程级静态属性 <c>IdeviceWeb.Resources.Strings.Culture</c> 的测试必须独占运行，
+/// 防止与并行读取本地化文案或渲染 HTTP 页面的测试发生竞态。
+/// </summary>
+[CollectionDefinition("IdeviceWebL10n", DisableParallelization = true)]
+public sealed class IdeviceWebL10nCollectionDefinition;

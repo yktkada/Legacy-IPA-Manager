@@ -10,7 +10,7 @@ namespace IdeviceGui.Services.Imaging;
 /// </summary>
 internal sealed class IconMemoryCache
 {
-    public const int DefaultMaxMb = 2048;
+    public const int DefaultMaxMb = IconCacheOptions.DefaultMemoryCacheMaxMb;
     public const int MinMaxMb = 256;
     public const int MaxMaxMb = 8192;
     private const long MinFallbackBytes = 128L * 1024 * 1024;

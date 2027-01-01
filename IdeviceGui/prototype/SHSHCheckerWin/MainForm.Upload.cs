@@ -60,6 +60,7 @@ public sealed partial class MainForm
 
         _upButton.Text = Strings.Get("K081");
         _upButton.AutoSize = true;
+        _upButton.Enabled = false;
         _upButton.Margin = new Padding(8, 0, 0, 0);
         grid.Controls.Add(_upButton, 2, 0);
 
@@ -188,6 +189,7 @@ public sealed partial class MainForm
             _uploadFiles.Clear();
             _uploadInfos.Clear();
             _uploadStamps.Clear();
+            ResetUploadWatchBackoff();
             SetUploadStatus(string.Empty, Color.DimGray);
             _toolTip.SetToolTip(_upStatusLabel, string.Empty);
             UpdateUploadButton();
@@ -214,7 +216,7 @@ public sealed partial class MainForm
         }
         catch (Exception ex)
         {
-            if (!_closing && token == _uploadResolveToken)
+            if (!_closing && !IsDisposed && token == _uploadResolveToken)
             {
                 SetUploadStatus(Strings.Get("K088"), Color.Firebrick);
                 _toolTip.SetToolTip(_upStatusLabel, ex.Message);
@@ -223,7 +225,7 @@ public sealed partial class MainForm
             return;
         }
 
-        if (_closing || token != _uploadResolveToken)
+        if (_closing || IsDisposed || token != _uploadResolveToken)
         {
             return;
         }
@@ -273,12 +275,54 @@ public sealed partial class MainForm
             _suppressUploadEvents = false;
         }
 
+        ResetUploadWatchBackoff();
         _ = RefreshUploadSelectionAsync();
     }
 
-    /// <summary>文件指纹：修改时间 + 大小，用来判断缓存是否过期（N-1）。</summary>
-    private static long FileStamp(string path)
+    private bool HasUncUploadPath()
+        => _uploadFiles.Any(p => p.StartsWith(@"\\", StringComparison.Ordinal));
+
+    private int BaseUploadWatchIntervalMs()
+        => HasUncUploadPath() ? UploadWatchUncMinIntervalMs : UploadWatchBaseIntervalMs;
+
+    private void ResetUploadWatchBackoff()
     {
+        _uploadWatchFailureCount = 0;
+        if (_closing || IsDisposed)
+        {
+            return;
+        }
+
+        var interval = BaseUploadWatchIntervalMs();
+        if (_uploadWatchTimer.Interval != interval)
+        {
+            _uploadWatchTimer.Interval = interval;
+        }
+    }
+
+    private void ApplyUploadWatchBackoff()
+    {
+        if (_uploadWatchFailureCount < UploadWatchBackoffMs.Length)
+        {
+            _uploadWatchFailureCount++;
+        }
+
+        if (_closing || IsDisposed)
+        {
+            return;
+        }
+
+        var nextInterval = Math.Max(BaseUploadWatchIntervalMs(), UploadWatchBackoffMs[_uploadWatchFailureCount - 1]);
+        if (_uploadWatchTimer.Interval != nextInterval)
+        {
+            _uploadWatchTimer.Interval = nextInterval;
+        }
+    }
+
+    /// <summary>文件指纹：修改时间 + 大小，用来判断缓存是否过期（N-1），同时返回是否发生 IO 错误。</summary>
+    private static long TryGetFileStamp(string path, out bool ioFailed)
+    {
+        ioFailed = false;
         try
         {
             var info = new FileInfo(path);
@@ -286,13 +330,18 @@ public sealed partial class MainForm
         }
         catch (IOException)
         {
+            ioFailed = true;
             return 0;
         }
         catch (UnauthorizedAccessException)
         {
+            ioFailed = true;
             return 0;
         }
     }
+
+    /// <summary>文件指纹：修改时间 + 大小，用来判断缓存是否过期（N-1）。</summary>
+    private static long FileStamp(string path) => TryGetFileStamp(path, out _);
 
     /// <summary>界面上方选择框里的机型（用于文件名识别不出机型时兜底）。</summary>
     private string? SelectedProductTypeModel()
@@ -338,7 +387,7 @@ public sealed partial class MainForm
             return;
         }
 
-        if (_closing || inspectToken != _uploadInspectToken || !snapshot.SequenceEqual(_uploadFiles, StringComparer.OrdinalIgnoreCase))
+        if (_closing || IsDisposed || inspectToken != _uploadInspectToken || !snapshot.SequenceEqual(_uploadFiles, StringComparer.OrdinalIgnoreCase))
         {
             return;
         }
@@ -374,27 +423,36 @@ public sealed partial class MainForm
         return results;
     }
 
-    private static bool HaveStampsChanged(IReadOnlyList<string> paths, IReadOnlyList<long> cachedStamps)
+    private static (bool Changed, bool Degraded) CheckStampsWithHealth(IReadOnlyList<string> paths, IReadOnlyList<long> cachedStamps)
     {
         if (paths.Count != cachedStamps.Count)
         {
-            return true;
+            return (true, false);
         }
 
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var changed = false;
+        var hadIoFailure = false;
         for (var i = 0; i < paths.Count; i++)
         {
-            if (FileStamp(paths[i]) != cachedStamps[i])
+            var stamp = TryGetFileStamp(paths[i], out var ioFailed);
+            if (ioFailed)
             {
-                return true;
+                hadIoFailure = true;
+            }
+            if (stamp != cachedStamps[i])
+            {
+                changed = true;
             }
         }
+        sw.Stop();
 
-        return false;
+        return (changed, hadIoFailure || sw.ElapsedMilliseconds >= UploadWatchSlowThresholdMs);
     }
 
     private async Task CheckUploadStampsAndRefreshAsync()
     {
-        if (_busy || _closing || _uploadStampChecking || _uploadFiles.Count == 0)
+        if (_busy || _closing || IsDisposed || _uploadStampChecking || _uploadFiles.Count == 0)
         {
             UpdateUploadButton();
             return;
@@ -407,10 +465,19 @@ public sealed partial class MainForm
             var stamps = _uploadStamps.ToList();
             var inspectToken = _uploadInspectToken;
 
-            var changed = await Task.Run(() => HaveStampsChanged(files, stamps));
-            if (_closing || inspectToken != _uploadInspectToken || !files.SequenceEqual(_uploadFiles, StringComparer.OrdinalIgnoreCase))
+            var (changed, degraded) = await Task.Run(() => CheckStampsWithHealth(files, stamps));
+            if (_closing || IsDisposed || inspectToken != _uploadInspectToken || !files.SequenceEqual(_uploadFiles, StringComparer.OrdinalIgnoreCase))
             {
                 return;
+            }
+
+            if (degraded)
+            {
+                ApplyUploadWatchBackoff();
+            }
+            else
+            {
+                ResetUploadWatchBackoff();
             }
 
             if (changed)
@@ -424,7 +491,7 @@ public sealed partial class MainForm
         }
         catch
         {
-            // 后台指纹校验失败不抛未处理异常
+            ApplyUploadWatchBackoff();
         }
         finally
         {
@@ -462,7 +529,9 @@ public sealed partial class MainForm
         }
 
         if (targetGroup is null || targetVariant is null
-            || ReferenceEquals(_modelCombo.SelectedItem, targetGroup))
+            || (ReferenceEquals(_modelCombo.SelectedItem, targetGroup)
+                && _productTypeCombo.SelectedItem is ProductTypeChoice { Variant: { } currentVariant }
+                && string.Equals(currentVariant.ProductType, targetVariant.ProductType, StringComparison.OrdinalIgnoreCase)))
         {
             return;
         }
@@ -598,7 +667,49 @@ public sealed partial class MainForm
         _uploadInputTimer.Start();
     }
 
-    /// <summary>上传流程：解析文件（可多个）→ 二次确认（U-5）→ 逐个上传。</summary>
+    private static byte[] ReadUploadFileBounded(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (fs.Length > ShshFileInfo.MaxFileSizeBytes)
+        {
+            throw new InvalidDataException($"File exceeds size limit ({ShshFileInfo.MaxFileSizeBytes} bytes).");
+        }
+
+        var capacity = fs.Length is > 0 and <= ShshFileInfo.MaxFileSizeBytes ? (int)fs.Length : 4096;
+        using var ms = new MemoryStream(capacity);
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(16 * 1024);
+        try
+        {
+            long total = 0;
+            while (true)
+            {
+                var read = fs.Read(buffer, 0, buffer.Length);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                total += read;
+                if (total > ShshFileInfo.MaxFileSizeBytes)
+                {
+                    throw new InvalidDataException($"File exceeds size limit ({ShshFileInfo.MaxFileSizeBytes} bytes).");
+                }
+
+                ms.Write(buffer, 0, read);
+            }
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        return ms.ToArray();
+    }
+
+    private Func<string, Task<byte[]>> _uploadFileReader = static path => Task.Run(() => ReadUploadFileBounded(path));
+    private Func<string, string, DialogResult>? _uploadConfirmPrompt;
+
+    /// <summary>上传流程：解析文件元数据（可多个）→ 二次确认（U-5）→ 逐个读取并上传（单文件上传完即释放内存）。</summary>
     private async Task UploadFromPanelAsync()
     {
         if (_busy)
@@ -606,88 +717,178 @@ public sealed partial class MainForm
             return;
         }
 
-        var jobs = new List<(string Path, ShshFileInfo Info, byte[] Content)>();
-        var skipped = 0;
-
-        for (var i = 0; i < _uploadFiles.Count; i++)
-        {
-            var path = _uploadFiles[i];
-            var info = i < _uploadInfos.Count ? _uploadInfos[i] : null;
-            if (!ShshUploadPlanner.TryResolve(info, SelectedProductTypeModel(), out var resolved, out _))
-            {
-                skipped++;
-                continue;
-            }
-
-            try
-            {
-                jobs.Add((path, resolved, await Task.Run(() => File.ReadAllBytes(path))));
-            }
-            catch
-            {
-                skipped++;
-            }
-        }
-
-        if (jobs.Count == 0)
-        {
-            SetUploadStatus(Strings.Get("K099"), Color.Firebrick);
-            return;
-        }
-
-        // U-5: 上传前确认（单个显示元数据；多选显示数量）
-        string body;
-        if (jobs.Count == 1)
-        {
-            var only = jobs[0].Info;
-            var source = only.IsShsh2 ? Strings.Get("K100") : Strings.Get("K101");
-            body = Strings.Format("K102", Environment.NewLine, Environment.NewLine)
-                   + string.Format(Strings.Get("K178"), only.Ecid, Environment.NewLine)
-                   + Strings.Format("K103", only.ProductType, Environment.NewLine)
-                   + Strings.Format("K104", only.IosLabel, Environment.NewLine, Environment.NewLine)
-                   + Strings.Format("K105", source);
-        }
-        else
-        {
-            body = Strings.Format("K106", jobs.Count)
-                   + (skipped > 0 ? Strings.Format("K107", Environment.NewLine, skipped) : string.Empty)
-                   + Strings.Format("K108", Environment.NewLine, Environment.NewLine);
-        }
-
-        if (MessageBox.Show(this, body, Strings.Get("K109"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
-        {
-            SetUploadStatus(Strings.Get("K110"), Color.DimGray);
-            return;
-        }
-
-        // R-1: 上传期间统一置忙
+        // P1-18: 先置忙再异步读盘，防止慢磁盘读取期间重复点击/重入
         SetBusy(true);
-        _uploadCts?.Cancel();
-        var uploadCts = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Min(30, Math.Max(2, jobs.Count * 2))));
-        _uploadCts = uploadCts;
-
+        CancellationTokenSource? uploadCts = null;
         var succeeded = 0;
         var failures = new List<string>();
         try
         {
+            var jobs = new List<(string Path, ShshFileInfo Info)>();
+            var skipped = 0;
+
+            for (var i = 0; i < _uploadFiles.Count; i++)
+            {
+                if (_closing || IsDisposed)
+                {
+                    return;
+                }
+
+                var path = _uploadFiles[i];
+                var info = i < _uploadInfos.Count ? _uploadInfos[i] : null;
+                if (!ShshUploadPlanner.TryResolve(info, SelectedProductTypeModel(), out var resolved, out _))
+                {
+                    skipped++;
+                    continue;
+                }
+
+                jobs.Add((path, resolved));
+            }
+
+            if (_closing || IsDisposed)
+            {
+                return;
+            }
+
+            byte[]? preloadedSingleContent = null;
+            if (jobs.Count == 1)
+            {
+                try
+                {
+                    var content = await _uploadFileReader(jobs[0].Path);
+                    if (_closing || IsDisposed)
+                    {
+                        return;
+                    }
+
+                    if (content.Length > ShshFileInfo.MaxFileSizeBytes)
+                    {
+                        skipped++;
+                        jobs.Clear();
+                    }
+                    else
+                    {
+                        preloadedSingleContent = content;
+                    }
+                }
+                catch
+                {
+                    if (_closing || IsDisposed)
+                    {
+                        return;
+                    }
+
+                    skipped++;
+                    jobs.Clear();
+                }
+            }
+
+            if (jobs.Count == 0)
+            {
+                SetUploadStatus(Strings.Get("K099"), Color.Firebrick);
+                return;
+            }
+
+            // U-5: 上传前确认（单个显示元数据；多选显示数量）
+            string body;
+            if (jobs.Count == 1)
+            {
+                var only = jobs[0].Info;
+                var source = only.IsShsh2 ? Strings.Get("K100") : Strings.Get("K101");
+                body = Strings.Format("K102", Environment.NewLine, Environment.NewLine)
+                       + string.Format(Strings.Get("K178"), only.Ecid, Environment.NewLine)
+                       + Strings.Format("K103", only.ProductType, Environment.NewLine)
+                       + Strings.Format("K104", only.IosLabel, Environment.NewLine, Environment.NewLine)
+                       + Strings.Format("K105", source);
+            }
+            else
+            {
+                body = Strings.Format("K106", jobs.Count)
+                       + (skipped > 0 ? Strings.Format("K107", Environment.NewLine, skipped) : string.Empty)
+                       + Strings.Format("K108", Environment.NewLine, Environment.NewLine);
+            }
+
+            var confirm = _uploadConfirmPrompt is not null
+                ? _uploadConfirmPrompt(body, Strings.Get("K109"))
+                : MessageBox.Show(this, body, Strings.Get("K109"), MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+            if (_closing || IsDisposed)
+            {
+                return;
+            }
+
+            if (confirm != DialogResult.OK)
+            {
+                SetUploadStatus(Strings.Get("K110"), Color.DimGray);
+                return;
+            }
+
+            _uploadCts?.Cancel();
+            uploadCts = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Min(30, Math.Max(2, jobs.Count * 2))));
+            _uploadCts = uploadCts;
+
             for (var i = 0; i < jobs.Count; i++)
             {
                 uploadCts.Token.ThrowIfCancellationRequested();
+                var job = jobs[i];
                 SetUploadStatus(
                     jobs.Count == 1
                         ? Strings.Get("K111")
-                        : Strings.Format("K112", i + 1, jobs.Count, Path.GetFileName(jobs[i].Path)),
+                        : Strings.Format("K112", i + 1, jobs.Count, Path.GetFileName(job.Path)),
                     Color.FromArgb(0x33, 0x33, 0x33));
 
-                var result = await _client.UploadShshFileAsync(jobs[i].Info, jobs[i].Content, uploadCts.Token);
+                byte[] content;
+                if (i == 0 && preloadedSingleContent is not null)
+                {
+                    content = preloadedSingleContent;
+                    preloadedSingleContent = null;
+                }
+                else
+                {
+                    try
+                    {
+                        content = await _uploadFileReader(job.Path);
+                        if (_closing || IsDisposed)
+                        {
+                            return;
+                        }
+
+                        if (content.Length > ShshFileInfo.MaxFileSizeBytes)
+                        {
+                            failures.Add(string.Format(Strings.Get("K179"), Path.GetFileName(job.Path), $"File exceeds size limit ({ShshFileInfo.MaxFileSizeBytes} bytes)."));
+                            continue;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        if (_closing || IsDisposed)
+                        {
+                            return;
+                        }
+
+                        failures.Add(string.Format(Strings.Get("K179"), Path.GetFileName(job.Path), ex.Message));
+                        continue;
+                    }
+                }
+
+                var result = await _client.UploadShshFileAsync(job.Info, content, uploadCts.Token);
+                if (_closing || IsDisposed)
+                {
+                    return;
+                }
+
                 if (result.Success)
                 {
                     succeeded++;
                 }
                 else
                 {
-                    failures.Add(string.Format(Strings.Get("K179"), Path.GetFileName(jobs[i].Path), result.Message));
+                    failures.Add(string.Format(Strings.Get("K179"), Path.GetFileName(job.Path), result.Message));
                 }
+            }
+
+            if (_closing || IsDisposed)
+            {
+                return;
             }
 
             if (failures.Count == 0)
@@ -704,7 +905,7 @@ public sealed partial class MainForm
                 _rawBox.Text = string.Join(Environment.NewLine, failures);
             }
         }
-        catch (OperationCanceledException) when (!_closing)
+        catch (OperationCanceledException) when (!_closing && !IsDisposed)
         {
             SetUploadStatus(Strings.Get("K118"), Color.Firebrick);
         }
@@ -714,7 +915,7 @@ public sealed partial class MainForm
         }
         catch (Exception ex)
         {
-            if (!_closing)
+            if (!_closing && !IsDisposed)
             {
                 SetUploadStatus(Strings.Get("K119"), Color.Firebrick);
                 _toolTip.SetToolTip(_upStatusLabel, ex.Message);
@@ -722,12 +923,16 @@ public sealed partial class MainForm
         }
         finally
         {
-            if (ReferenceEquals(_uploadCts, uploadCts))
+            if (uploadCts is not null)
             {
-                _uploadCts = null;
+                if (ReferenceEquals(_uploadCts, uploadCts))
+                {
+                    _uploadCts = null;
+                }
+
+                uploadCts.Dispose();
             }
 
-            uploadCts.Dispose();
             SetBusy(false);
         }
     }

@@ -1,0 +1,64 @@
+name: Bug Report / 问题反馈
+description: Report a bug or crash / 反馈软件异常或崩溃
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认**不要**上传 `appleid.vault`、`library.db`、真实 Apple ID、DSID、UDID、ECID、序列号或 SSH 密码。
+        Please **do not** attach `appleid.vault`, `library.db`, real Apple IDs, DSIDs, UDIDs, ECIDs, serial numbers, or SSH passwords.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component / 所属组件
+      options:
+        - Legacy IPA Manager (IdeviceGui)
+        - IPA Browser (IdeviceIndex)
+        - CyDownload (CyDownloadRefresh)
+        - SHSH Checker (SHSHChecker)
+        - LAN Service (IdeviceWeb)
+        - Update Checker (IdeviceUpdater)
+        - CLI (lim.exe)
+        - Other / 其他
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App Version & Package Type / 版本号与打包类型
+      placeholder: "e.g. 1.4.0 (framework-dependent / self-contained)"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment / 运行环境
+      placeholder: "e.g. Windows 11 24H2, .NET 10.0.x, iTunes 12.x, iPhone 4 / iOS 6.1.3"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce / 复现步骤
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual vs Expected / 实际结果与预期结果
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized Log Excerpt / 脱敏后的日志片段（可选）
+      render: text

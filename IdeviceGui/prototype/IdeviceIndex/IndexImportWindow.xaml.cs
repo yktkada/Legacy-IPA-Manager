@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using IdeviceIndex.Resources;
 using Microsoft.Win32;
 
@@ -31,6 +32,7 @@ internal partial class IndexImportWindow : Window
         Window? owner = null)
     {
         AppTheme.EnsureForWindow(this);
+        AppTheme.EnsureDeferredThemeMerged(this);
         InitializeComponent();
         Owner = owner;
         _programDir = string.IsNullOrWhiteSpace(programDir) ? AppContext.BaseDirectory : programDir;
@@ -63,26 +65,35 @@ internal partial class IndexImportWindow : Window
 
     private async void OnWindowLoaded(object sender, RoutedEventArgs e)
     {
-        var savedUrlTask = Task.Run(() => IndexerSettings.LoadUpdateUrl(_settingsPath));
-        var dbExistsTask = !string.IsNullOrWhiteSpace(_currentDbPath)
-            ? Task.Run(() =>
-            {
-                try { return File.Exists(_currentDbPath); } catch { return false; }
-            })
-            : Task.FromResult(false);
-
-        await Task.WhenAll(savedUrlTask, dbExistsTask);
-        if (_closed) return;
-
-        if (string.IsNullOrWhiteSpace(UpdateUrlBox.Text) && !string.IsNullOrWhiteSpace(savedUrlTask.Result))
-            UpdateUrlBox.Text = savedUrlTask.Result;
-        UpdateInsecureUrlWarning();
-
-        if (!_userTouchedJsonMode && !_running)
+        try
         {
-            var hasBaseDb = dbExistsTask.Result;
-            JsonIncrementalRadio.IsChecked = hasBaseDb;
-            JsonFullReplaceRadio.IsChecked = !hasBaseDb;
+            var savedUrlTask = Task.Run(() => IndexerSettings.LoadUpdateUrl(_settingsPath));
+            var dbExistsTask = !string.IsNullOrWhiteSpace(_currentDbPath)
+                ? Task.Run(() =>
+                {
+                    try { return File.Exists(_currentDbPath); } catch { return false; }
+                })
+                : Task.FromResult(false);
+
+            await Task.WhenAll(savedUrlTask, dbExistsTask);
+            var savedUrl = await savedUrlTask;
+            var hasBaseDb = await dbExistsTask;
+            if (_closed) return;
+
+            if (string.IsNullOrWhiteSpace(UpdateUrlBox.Text) && !string.IsNullOrWhiteSpace(savedUrl))
+                UpdateUrlBox.Text = savedUrl;
+            UpdateInsecureUrlWarning();
+
+            if (!_userTouchedJsonMode && !_running)
+            {
+                JsonIncrementalRadio.IsChecked = hasBaseDb;
+                JsonFullReplaceRadio.IsChecked = !hasBaseDb;
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_closed)
+                ImportStatusText.Text = ex.Message;
         }
     }
 
@@ -97,8 +108,25 @@ internal partial class IndexImportWindow : Window
 
     private void OnUpdateUrlChanged(object sender, TextChangedEventArgs e)
     {
+        UpdateModePanels();
         UpdateRemoteButtonState();
         UpdateInsecureUrlWarning();
+    }
+
+    private void OnFilePathKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        if (!_running && !_closed && !string.IsNullOrWhiteSpace(FilePathBox.Text))
+            OnImportClick(sender, e);
+    }
+
+    private void OnUpdateUrlKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        if (!_running && !_closed && !string.IsNullOrWhiteSpace(UpdateUrlBox.Text))
+            OnDownloadUpdateClick(sender, e);
     }
 
     private void OnAllowInsecureUpdateChanged(object sender, RoutedEventArgs e) => UpdateInsecureUrlWarning();
@@ -118,9 +146,10 @@ internal partial class IndexImportWindow : Window
     private void UpdateModePanels()
     {
         var path = (FilePathBox.Text ?? "").Trim();
+        var hasUrl = !string.IsNullOrWhiteSpace(UpdateUrlBox.Text);
         var isDb = path.EndsWith(".db", StringComparison.OrdinalIgnoreCase);
         DbModePanel.Visibility = isDb ? Visibility.Visible : Visibility.Collapsed;
-        JsonModePanel.Visibility = isDb ? Visibility.Collapsed : Visibility.Visible;
+        JsonModePanel.Visibility = (!isDb || hasUrl) ? Visibility.Visible : Visibility.Collapsed;
         ImportButton.IsEnabled = !_running && path.Length > 0;
     }
 
@@ -133,19 +162,27 @@ internal partial class IndexImportWindow : Window
     private async void OnBrowseClick(object sender, RoutedEventArgs e)
     {
         if (_running) return;
-        var currentText = FilePathBox.Text;
-        var initialDir = await Task.Run(() => ResolveInitialBrowseDirectory(currentText, _programDir));
-        if (_closed || _running) return;
-
-        var dialog = new OpenFileDialog
+        try
         {
-            Title = Strings.Import_DialogTitle,
-            Filter = Strings.Import_FileFilter,
-            CheckFileExists = true,
-            InitialDirectory = initialDir,
-        };
-        if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FileName))
-            FilePathBox.Text = dialog.FileName;
+            var currentText = FilePathBox.Text;
+            var initialDir = await Task.Run(() => ResolveInitialBrowseDirectory(currentText, _programDir));
+            if (_closed || _running) return;
+
+            var dialog = new OpenFileDialog
+            {
+                Title = Strings.Import_DialogTitle,
+                Filter = Strings.Import_FileFilter,
+                CheckFileExists = true,
+                InitialDirectory = initialDir,
+            };
+            if (dialog.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dialog.FileName))
+                FilePathBox.Text = dialog.FileName;
+        }
+        catch (Exception ex)
+        {
+            if (!_closed)
+                ImportStatusText.Text = ex.Message;
+        }
     }
 
     private static string ResolveInitialBrowseDirectory(string? currentText, string programDir)
@@ -221,7 +258,12 @@ internal partial class IndexImportWindow : Window
                 progress,
                 ct);
 
-            await Task.Run(() => IndexerSettings.SaveCustomDbPath("", _settingsPath));
+            // A3-08: 数据库已成功写入后，清理自定义路径只是 best-effort，失败不得把成功导入误报为失败。
+            await Task.Run(() =>
+            {
+                try { IndexerSettings.SaveCustomDbPath("", _settingsPath); }
+                catch (Exception ex) { App.LogIndexDiagnostic("IndexImportWindow", $"SaveCustomDbPath failed: {ex.Message}"); }
+            });
             return (
                 result.TargetDbPath,
                 Strings.Format(
@@ -253,18 +295,19 @@ internal partial class IndexImportWindow : Window
         var mergeSources = MergeSourcesCheck.IsChecked == true;
         var verifyBaseRevision = VerifyBaseRevisionCheck.IsChecked == true;
 
-        // SEC-11: Do not persist plain http:// update URLs unless the user explicitly opted in.
-        if (!isPlainHttp || allowInsecure)
-        {
-            await Task.Run(() =>
-            {
-                try { IndexerSettings.SaveUpdateUrl(url, _settingsPath); }
-                catch { /* best-effort: persisting convenience update URL must not block update execution */ }
-            });
-        }
-
+        // A3-03: 第一个 await 之前不得再有任何异步工作；Sync 入口内由 RunImportTaskAsync 同步置 _running 守卫并禁用按钮。
+        // SEC-11: 不持久化明文 http:// 更新地址（除非用户显式勾选允许）；持久化移入任务体内，作为 best-effort。
         await RunImportTaskAsync(async (progress, ct) =>
         {
+            if (!isPlainHttp || allowInsecure)
+            {
+                await Task.Run(() =>
+                {
+                    try { IndexerSettings.SaveUpdateUrl(url, _settingsPath); }
+                    catch (Exception ex) { App.LogIndexDiagnostic("IndexImportWindow", $"SaveUpdateUrl failed: {ex.Message}"); }
+                });
+            }
+
             var result = await IndexImporter.DownloadAndApplyUpdateAsync(
                 url,
                 _programDir,
@@ -291,9 +334,12 @@ internal partial class IndexImportWindow : Window
     private async Task RunImportTaskAsync(
         Func<IProgress<IndexImportProgress>, CancellationToken, Task<(string DbPath, string Summary)>> work)
     {
+        // A3-03: 重入守卫；正在运行的任务绝不复用/Dispose 其 CTS。
+        if (_running || _closed) return;
+
         _running = true;
-        _cts?.Dispose();
-        _cts = new CancellationTokenSource();
+        var cts = new CancellationTokenSource();
+        _cts = cts;
         SetBusyUi(true);
         ImportProgressBar.IsIndeterminate = true;
         ImportProgressBar.Value = 0;
@@ -320,7 +366,7 @@ internal partial class IndexImportWindow : Window
 
         try
         {
-            var (resultingDbPath, summary) = await work(progress, _cts.Token);
+            var (resultingDbPath, summary) = await work(progress, cts.Token);
             if (_closed) return;
 
             ImportProgressBar.IsIndeterminate = false;
@@ -351,6 +397,10 @@ internal partial class IndexImportWindow : Window
         finally
         {
             _running = false;
+            if (ReferenceEquals(_cts, cts))
+                _cts = null;
+            // 仅在本任务结束后释放自己的 CTS，避免误释放仍在运行的旧 CTS。
+            cts.Dispose();
             if (!_closed)
                 SetBusyUi(false);
         }
@@ -372,6 +422,7 @@ internal partial class IndexImportWindow : Window
         FilePathBox.IsEnabled = !busy;
         BrowseButton.IsEnabled = !busy;
         UpdateUrlBox.IsEnabled = !busy;
+        AllowInsecureUpdateCheck.IsEnabled = !busy;
         DbModePanel.IsEnabled = !busy;
         JsonModePanel.IsEnabled = !busy;
         ImportButton.IsEnabled = !busy && !string.IsNullOrWhiteSpace(FilePathBox.Text);

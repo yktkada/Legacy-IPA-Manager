@@ -21,6 +21,19 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        try
+        {
+            return RunCore(args);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"IdeviceIconHelper 未处理异常: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int RunCore(string[] args)
+    {
         if (!TryParseArgs(args, out var udid, out var bundles, out var outDir, out var jsonPath, out var error))
         {
             Console.Error.WriteLine(error);
@@ -34,8 +47,31 @@ internal static class Program
             return 2;
         }
 
-        Directory.CreateDirectory(outDir);
-        var fullOutDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(outDir));
+        if (!TryValidateSafePath(outDir, "输出目录", out var fullOutDir, out var outErr))
+        {
+            Console.Error.WriteLine(outErr);
+            return 2;
+        }
+
+        fullOutDir = Path.TrimEndingDirectorySeparator(fullOutDir);
+        string? fullJsonPath = null;
+        if (jsonPath is not null)
+        {
+            if (!TryValidateSafePath(jsonPath, "JSON 输出路径", out var safeJsonPath, out var jsonErr))
+            {
+                Console.Error.WriteLine(jsonErr);
+                return 2;
+            }
+            fullJsonPath = safeJsonPath;
+        }
+
+        Directory.CreateDirectory(fullOutDir);
+        if (IdeviceShared.PathBoundary.TryFindReparsePoint(fullOutDir, out var reparseOut))
+        {
+            Console.Error.WriteLine($"输出目录包含符号链接或重解析点: {reparseOut}");
+            return 2;
+        }
+
         var results = new List<IconResult>(bundles.Count);
 
         var rc = IdeviceNative.idevice_new(out var device, udid);
@@ -65,9 +101,9 @@ internal static class Program
             WriteIndented = true,
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         });
-        if (jsonPath is not null)
+        if (fullJsonPath is not null)
         {
-            WriteTextAtomic(jsonPath, json);
+            WriteTextAtomic(fullJsonPath, json);
         }
         else
         {
@@ -77,6 +113,49 @@ internal static class Program
         var ok = results.Count(x => x.Rc == Success);
         Console.Error.WriteLine($"完成: {ok}/{results.Count} 成功");
         return 0;
+    }
+
+    internal static bool TryValidateSafePath(string rawPath, string label, out string fullPath, out string error)
+    {
+        fullPath = string.Empty;
+        error = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawPath) || rawPath.IndexOf('\0') >= 0)
+        {
+            error = $"{label}不能为空或包含空字符";
+            return false;
+        }
+
+        if (IdeviceShared.PathBoundary.IsUncOrDeviceNamespacePath(rawPath)
+            || IdeviceShared.PathBoundary.IsDeviceNamespaceOrAdminShare(rawPath))
+        {
+            error = $"{label}拒绝 UNC、设备命名空间或管理共享路径: {rawPath}";
+            return false;
+        }
+
+        try
+        {
+            var resolved = Path.GetFullPath(rawPath);
+            if (IdeviceShared.PathBoundary.IsUncOrDeviceNamespacePath(resolved)
+                || IdeviceShared.PathBoundary.IsDeviceNamespaceOrAdminShare(resolved))
+            {
+                error = $"{label}拒绝 UNC、设备命名空间或管理共享路径: {resolved}";
+                return false;
+            }
+
+            if (IdeviceShared.PathBoundary.TryFindReparsePoint(resolved, out var offending))
+            {
+                error = $"{label}拒绝符号链接或重解析点: {offending}";
+                return false;
+            }
+
+            fullPath = resolved;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            error = $"{label}非法: {ex.Message}";
+            return false;
+        }
     }
 
     private static IconResult FetchOneSafe(IntPtr device, ref IntPtr client, ref int used, string bundleId, string fullOutDir)
@@ -139,7 +218,7 @@ internal static class Program
                 var path = Path.GetFullPath(Path.Combine(fullOutDir, SafeName(bundleId) + ".png"));
                 if (!path.StartsWith(fullOutDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException($"图标输出路径越界：{path}");
-                File.WriteAllBytes(path, bytes);
+                WriteBytesAtomic(path, bytes);
                 used++;
                 if (used >= BatchSize)
                 {
@@ -150,11 +229,19 @@ internal static class Program
                 return new IconResult(bundleId, rc, bytes.Length, width, height, (long)call.Elapsed.TotalMilliseconds, (long)total.Elapsed.TotalMilliseconds, attempts, path);
             }
 
-            if (rc == Success && pngData != IntPtr.Zero && pngSize > MaxIconSizeBytes)
+            var invalidResult = ValidateIconBufferFailure(bundleId, rc, pngData, pngSize, (long)call.Elapsed.TotalMilliseconds, (long)total.Elapsed.TotalMilliseconds, attempts);
+            if (invalidResult is not null)
             {
-                IdeviceNative.free(pngData);
+                if (pngData != IntPtr.Zero)
+                    IdeviceNative.free(pngData);
+                used++;
+                if (used >= BatchSize)
+                {
+                    IdeviceNative.sbservices_client_free(client);
+                    client = IntPtr.Zero;
+                }
                 total.Stop();
-                return new IconResult(bundleId, -1, 0, null, null, (long)call.Elapsed.TotalMilliseconds, (long)total.Elapsed.TotalMilliseconds, attempts, null, $"icon too large ({pngSize} bytes)");
+                return invalidResult;
             }
 
             if (pngData != IntPtr.Zero)
@@ -183,22 +270,52 @@ internal static class Program
         return new IconResult(bundleId, lastRc, 0, null, null, 0, (long)total.Elapsed.TotalMilliseconds, attempts, null);
     }
 
-    internal static void WriteTextAtomic(string path, string content)
+    internal static IconResult? ValidateIconBufferFailure(
+        string bundleId,
+        int rc,
+        IntPtr pngData,
+        ulong pngSize,
+        long callMs,
+        long totalMs,
+        int attempts)
     {
-        var dir = Path.GetDirectoryName(path);
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
-        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        if (rc != Success)
+            return null;
+        if (pngData == IntPtr.Zero || pngSize == 0)
+            return new IconResult(bundleId, -1, 0, null, null, callMs, totalMs, attempts, null, "empty icon data");
+        if (pngSize > MaxIconSizeBytes)
+            return new IconResult(bundleId, -1, 0, null, null, callMs, totalMs, attempts, null, $"icon too large ({pngSize} bytes)");
+        return null;
+    }
+
+    internal static void WriteBytesAtomic(string path, byte[] bytes)
+    {
+        if (IdeviceShared.PathBoundary.IsReparsePoint(path))
+            throw new InvalidOperationException($"拒绝写入重解析点：{path}");
+
+        var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            File.WriteAllText(temp, content);
-            File.Move(temp, path, overwrite: true);
+            File.WriteAllBytes(tempPath, bytes);
+            File.Move(tempPath, path, overwrite: true);
         }
-        catch
+        finally
         {
-            try { if (File.Exists(temp)) File.Delete(temp); } catch { /* best-effort: temp json cleanup before rethrow */ }
-            throw;
+            try
+            {
+                if (File.Exists(tempPath))
+                    File.Delete(tempPath);
+            }
+            catch
+            {
+                // best-effort 清理临时文件
+            }
         }
+    }
+
+    internal static void WriteTextAtomic(string path, string content)
+    {
+        IdeviceShared.AtomicFileWriter.WriteAllTextUtf8(path, content, ensureParentDirectory: true);
     }
 
     /// <summary>白名单清洗图标文件名，并附带 8 位 SHA-256 后缀防止不同 BundleId 清洗碰撞（M7-2 / 6.9 P2-1）。</summary>

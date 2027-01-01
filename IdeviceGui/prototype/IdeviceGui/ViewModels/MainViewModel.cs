@@ -13,11 +13,16 @@ using IdeviceGui.Services.Imaging;
 using IdeviceGui.Services.Ipc;
 using IdeviceGui.Services.Parsing;
 using IdeviceGui.Services.Scanning;
+using IdeviceGui.Services.Security;
+using IdeviceGui.ViewModels.Backups;
+using IdeviceGui.ViewModels.DeviceFiles;
 using IdeviceGui.ViewModels.Library;
+using IdeviceShared;
+using GridColumnState = IdeviceGui.ViewModels.Library.GridColumnState;
 
 namespace IdeviceGui.ViewModels;
 
-internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
+internal sealed partial class MainViewModel : ObservableObject, IImportPipeHandler
 {
     private static string DefaultIpaFolder => AppPaths.DefaultLibraryDirectory;
     internal const int MaxLogLines = 2000;
@@ -44,8 +49,13 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private readonly string _ipaFolder;
 
     private readonly ICliRunner _cli;
+    private readonly IAfcHelper _afc;
+    private AppBackupViewModel? _backups;
+    private DeviceFilesViewModel? _deviceFiles;
     private readonly ReadbackService _readback;
     private readonly QueueService _queue;
+    // P2-A3：队列与备份服务共用同一每 UDID 操作闸，保证安装/卸载与备份/恢复/提取双向互斥
+    private readonly DeviceOperationGate _deviceOperationGate = new();
     private IReadOnlyList<QueueColumnSetting> _queueColumnSettings = QueueColumns.Default;
     private readonly IProgress<LogLine> _log;
 
@@ -66,6 +76,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
     // B7 / M2：数据库、扫描器、文件日志（初始化失败不拖垮程序，只记 _dbError 并跳过扫描）
     private AppDatabase? _db;
+    /// <summary>设备档案库后台打开任务（由 StartupDatabasePrewarm 并行启动，使用前按需等待，不阻塞首屏）。</summary>
+    private Task<DeviceProfileDatabase?>? _deviceProfilesTask;
+    /// <summary>zh-CN 拼音排序 ICU 预热任务（首排前 await，已完成为零开销同步返回）。</summary>
+    private Task _alphabetWarmupTask = Task.CompletedTask;
     private IpaScanner? _scanner;
 
     /// <summary>扫描 / 图标参数（设置窗口应用后可原地替换，见 <c>CreateScanner</c>）。</summary>
@@ -85,43 +99,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// <summary>根 Id → (路径, 显示名) 缓存：路径列显示 `RootN\子路径` 用。</summary>
     private readonly Dictionary<long, (string Path, string Label)> _rootDisplay = new();
 
-    /// <summary>设置快照（2026-11-02 设置窗口）：设备轮询秒数 / 断连自动继续 / 图标 / 扫描批大小。</summary>
-    private int _devicePollSeconds = 2;
-    private bool _autoResume = true;
-    private int _autoRetryAttempts = 2;
-    private int _reconnectStableSeconds = 3;
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> _reconnectTimers = new(StringComparer.Ordinal);
-    private int _scanBatchSize = ScanOptions.DefaultBatchSize;
-    private int _scanParseConcurrency = ScanOptions.DefaultParseConcurrency;
-    private bool _skipStartupScan;
-    private int _iconCacheMaxMb = IconCacheOptions.DefaultCacheMaxMb;
-    private int _iconMemoryCacheMaxMb = IconMemoryCache.DefaultMaxMb;
-    private bool _iconMatchDisplayScale = true;
-    private bool _iconDownscaleCache = true;
-    private bool _iconLoadWhileDragging = true;
-
-    internal bool IconLoadWhileDragging => _iconLoadWhileDragging;
-
-    /// <summary>「设置」窗口是否已打开（防重复开窗）。</summary>
-    private bool _settingsWindowOpen;
-
     /// <summary>点设备页签停留 800 ms 后隐藏终态进度填充（docs/07 §3.10）。</summary>
     private DispatcherTimer? _progressHideTimer;
     private FileLog? _fileLog;
     private string? _dbError;
+    private string? _dbErrorLog;
     internal string? DatabaseError => _dbError;
-
-    /// <summary>文件日志是否开启（设置键 Log.ToFile；2026-11-02 起可在设置窗口改）。</summary>
-    private bool _logToFile = true;
-
-    /// <summary>界面语言偏好（设置键 Ui.Language；重启生效）。</summary>
-    private string _uiLanguage = UiLanguage.SystemSetting;
-
-    /// <summary>外观主题配置（设置键 Ui.ThemeStyle / Ui.ColorMode / Ui.MicaBackdrop / Ui.ClickSpring；重启生效）。</summary>
-    private IdeviceGui.Views.ThemeConfig _themeConfig = IdeviceGui.Views.ThemeConfig.Default;
-
-    /// <summary>允许程序在程序目录外写入（设置键 Security.AllowOutsideProgramDirWrite；默认关）。</summary>
-    private bool _allowOutsideProgramDirWrite;
 
     /// <summary>主程序底栏中英文均显示（2026-11-25 升级：重要提示均已双语化，常规流水不再占底栏）。</summary>
     public bool ShowBottomStatusBar => true;
@@ -169,6 +152,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// <summary>I3：IPC 后台线程零阻塞切回 UI 上下文（不用 Dispatcher.Invoke）。</summary>
     private readonly IProgress<Action> _uiMarshaller;
     private readonly string? _pipeNameOverride;
+    private readonly object _pipeGate = new();
+    private bool _pipeShutdown;
     private ImportPipeServer? _importPipeServer;
     private int _lastScanAdded;
     private string _lastScanSummary = "";
@@ -184,6 +169,25 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private bool _rootDisplayDirty = true;
     private string? _lastMarkerSignature;
     private bool _lastMarkerUpdateInstalled;
+    private string? _lastInstalledMarkerUdid;
+    private long _lastInstalledMarkerDataVersion = -1;
+    private IReadOnlyList<InstalledApp>? _lastInstalledMarkerRef;
+    private int _lastInstalledMarkerCount = -2;
+    private string _lastInstalledMarkerContentSig = "";
+    // 已装查找表缓存：版本/内容未变时不再每次 150 ms 进度刷新都重建 ToLookup（键与上次全量标记一致才复用）。
+    private Dictionary<string, InstalledApp>? _cachedInstalledLookup;
+    private bool _cachedInstalledLookupValid;
+    private string? _cachedInstalledLookupUdid;
+    private long _cachedInstalledLookupDataVersion = -1;
+    private IReadOnlyList<InstalledApp>? _cachedInstalledLookupRef;
+    private int _cachedInstalledLookupCount = -2;
+    private string _cachedInstalledLookupContentSig = "";
+    private int _lastGroupMarkerListGen = -1;
+    private long _rowsByBundleDataVersion = -1;
+    private Dictionary<string, List<LibraryRow>>? _rowsByBundleCache;
+    private readonly HashSet<LibraryRow> _lastMarkedRows = new();
+    private readonly HashSet<LibraryRow> _lastInstalledMarkedRows = new();
+    private readonly HashSet<string> _lastMarkedGroupBundles = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>图标解码并发闸门（4 个；与扫描的解析并发分开，互不抢）。</summary>
     private readonly SemaphoreSlim _iconGate = new(4, 4);
@@ -208,6 +212,21 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private volatile int _activeIconWindowEnd = -1;
     internal event Action? ViewportIconsNeeded;
 
+    private AppleIdFilterSnapshot _uiVaultSnapshot = AppleIdFilterSnapshot.Empty;
+
+    private AppleIdFilterSnapshot GetUiVaultSnapshot()
+    {
+        var ver = _appleIdVault.Version;
+        var cur = Volatile.Read(ref _uiVaultSnapshot);
+        if (cur.Version == ver)
+            return cur;
+        var next = _appleIdVault.BuildFilterSnapshot();
+        var latest = Volatile.Read(ref _uiVaultSnapshot);
+        if (next.Version >= latest.Version)
+            Volatile.Write(ref _uiVaultSnapshot, next);
+        return next;
+    }
+
     private LibraryRow? _selectedRow;
     private readonly Stopwatch _libraryUiClock = Stopwatch.StartNew();
     private long _lastLibraryUiRefreshMs;
@@ -217,6 +236,13 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     // 多选模式（2026-11-07）：仅本次运行；选中状态在 LibraryRow.IsMultiSelected 上。
     private bool _isMultiSelectMode;
     private int _multiSelectedCount;
+    // 当前 LibraryRows 末尾是否含“隐藏但已选”追加行（含分隔线）：进入/退出多选与拖拽起手据此决定是否重建或回退全量索引。
+    private bool _hasAppendedSelectedRows;
+    // _visibleFilteredRows/_visibleRowIndexByRow 是否仍与当前 LibraryRows（忽略组行）一致；组折叠快路径改行序列时置脏。
+    private bool _visibleScopeValid;
+    // 可见缓存失效（如组折叠快路径/含追加选中行）时，首次拖拽起手构建的完整 scope 索引缓存；SetLibraryRows 换行序列即失效。
+    private IReadOnlyList<LibraryRow>? _dragFallbackScopeRows;
+    private Dictionary<LibraryRow, int>? _dragFallbackScopeIndexByRow;
     private IReadOnlyList<LibraryRow> _visibleFilteredRows = Array.Empty<LibraryRow>();
     private Dictionary<LibraryRow, int> _visibleRowIndexByRow = new();
     private IReadOnlyList<LibraryRow> _dragScopeRows = Array.Empty<LibraryRow>();
@@ -225,14 +251,6 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private int _dragAnchorIndex = -1;
     private int _dragPrevFirst = -1;
     private int _dragPrevLast = -1;
-
-    // 用户分组（N1，2026-11-08）：groups.json 外挂；分组选择仅本次运行。
-    private GroupFile _groupFile = new();
-    private Dictionary<string, HashSet<long>> _groupRowIds = new(StringComparer.OrdinalIgnoreCase);
-    private string _activeGroupName = Strings.Main_Group_All;
-    private bool _rebuildingGroupOptions;
-    private readonly object _groupSaveLock = new();
-    private Task _groupSaveTask = Task.CompletedTask;
 
     // 默认排序 / 默认搜索范围（只在设置窗口保存；点列头/改搜索范围只改当前视图，不写这两个默认值）
     private LibrarySort _defaultSort = new(LibrarySortField.AppSize, true);
@@ -254,21 +272,19 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// <summary>刷新被互斥丢弃时置 1：本轮结束后补跑一次（审查 A5：丢弃不能没反馈/不补）。</summary>
     private int _deviceRefreshPending;
     private int _pendingFullDeviceRefresh;
+    private readonly object _deviceRefreshWaitGate = new();
+    private List<TaskCompletionSource>? _pendingFullRefreshWaiters;
 
     /// <summary>连续"设备在列表里但探测失败"的次数：用于把轮询间隔退避，避免每 2 s 全量刷新 + 刷屏（审查 A5）。</summary>
     private int _deviceProbeFailStreak;
 
-    // 设置写入队列（审查 N7）：SaveSetting 只入队，落库走一次事务；设置窗口「应用」会 await FlushSettingsAsync
-    private readonly object _settingsWriteGate = new();
-    private readonly List<KeyValuePair<string, string>> _pendingSettingsWrites = new();
-    private Task _settingsWriteTask = Task.CompletedTask;
-    private bool _settingsWriteIncomplete;
-
     /// <summary>资料库行高（2026-11-01 用户定：设置键 Grid.RowHeight，默认 32，夹紧 16–48）。</summary>
     private double _libraryRowHeight = 32;
     private string _libraryCountText = "";
-    // 「添加 IPA」临时行的 Id：从 -1_000_000_000 递减。
-    // 组行 Id 从 -1 递减（LibraryView._groupRowSeq），两段**不重叠**，按 Id 找回选中时才不会串（审核 P3-2）
+    private long _librarySortRequestSeq;
+    private long _lastAppliedLibrarySortSeq;
+    internal long LibrarySortRequestSeq => Volatile.Read(ref _librarySortRequestSeq);
+    internal long LastAppliedLibrarySortSeq => Volatile.Read(ref _lastAppliedLibrarySortSeq);
 
 
     /// <summary>「全量重扫」的下一次扫描口径：UI 线程置位、扫描启动时读走并复位（不跨调用残留）。</summary>
@@ -278,8 +294,20 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private int _parsedBatchCount;
     private int _parsedBatchRows;
 
-    // 手动快速刷新互斥（1 = 正在扫）：连点只跑一轮
+    // 扫描互斥（P1-10/P1-12）：统一保护 _manualScanRunning 与 _activeScanTask 状态转移
+    private readonly object _scanGate = new();
+    // 手动快速刷新互斥（1 = 正在扫/删缺失/改扫描根）：连点只跑一轮
     private int _manualScanRunning;
+    private Task? _activeDeleteMissingTask;
+
+    // 后台 DB 任务跟踪与坏库恢复栅栏（P1-09/P1-11）
+    private int _dbBgTaskCount;
+    private readonly object _dbBgTasksLock = new();
+    private readonly HashSet<Task> _dbBgTasks = new();
+    private bool _dbBgShutdownIncomplete;
+    private bool _backupShutdownIncomplete;
+    private volatile bool _dbRecoveryBarrier;
+    private volatile bool _dbRecoveryAborted;
 
     // 扫描期间资料库视图禁用 + 占位（2026-11-08 用户定）：扫描批次只落库，不再逐批 Build。
     private bool _isScanningLibrary;
@@ -313,15 +341,19 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
     private string? _statusMessage;
     private bool _statusIsError;
+    private bool _statusIsRoutine;
     private DateTime _errorStickyUntilUtc;
     private readonly ConcurrentDictionary<string, DateTime> _timedOutRoots = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Task> _inFlightRootProbes = new(StringComparer.OrdinalIgnoreCase);
     internal Func<string, bool>? FileExistsProbeForTest { get; set; }
     internal TimeSpan? SingleFileProbeTimeoutForTest { get; set; }
+    internal TimeSpan? BatchFileProbeTimeoutForTest { get; set; }
     internal int ActiveInFlightProbeCountForTest => _inFlightRootProbes.Count;
 
     /// <summary>底部重要提示历史（最新一条在最下方，仅保留最近 50 条）。</summary>
     public ObservableCollection<StatusNotice> StatusHistory { get; } = new();
+
+    public bool HasStatusHistory => StatusHistory.Count > 0;
 
     public string StatusHistoryButtonText => Strings.Format(nameof(Strings.Main_Status_HistoryButtonFormat), StatusHistory.Count);
 
@@ -415,41 +447,42 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         private set => SetProperty(ref _statusIsError, value);
     }
 
+    public bool StatusIsRoutine
+    {
+        get => _statusIsRoutine;
+        private set => SetProperty(ref _statusIsRoutine, value);
+    }
+
     /// <summary>当前正在跑的扫描任务（启动扫描 / 手动刷新都登记，关窗要等它）。</summary>
     private Task? _activeScanTask;
 
     /// <summary>关窗时扫描没在宽限内收尾：此时不要 Dispose 库，交给进程退出（审核 P1-4）。</summary>
     private bool _scanShutdownIncomplete;
 
-    /// <summary>关窗时 IPC 导入请求没在宽限内收尾：跳过库与文件日志释放。</summary>
-    private bool _ipcShutdownIncomplete;
-
     private DeviceQueueViewModel? _selectedDevice;
-    private bool _isDeviceAppsMode;
-    private bool _isDeviceAppsMultiSelectMode;
-    private HashSet<DeviceAppRow> _deviceAppsDragBaseSelection = new();
-    private readonly ConcurrentDictionary<string, byte> _deviceAppsPrefetching = new();
-    private CancellationTokenSource? _deviceAppsCts;
-    private string _deviceAppsSignature = "";
-    private readonly ObservableCollection<DeviceAppRow> _deviceApps = new();
     private bool _initialized;
     private volatile bool _shuttingDown;
+    private readonly AppleIdVault _appleIdVault;
+    private int _appleIdVaultLoaded;
+    internal bool AppleIdVaultDecryptFailed => _appleIdVault.DecryptFailed;
     private Task<StartupDatabasePrewarmResult>? _dbPrewarmTask;
+    private PrewarmStage1Snapshot? _prewarmedStage1;
     private LayoutState? _prewarmedLayout;
     private IReadOnlyList<GridColumnState>? _prewarmedColumns;
     private bool _quickCheckDeferred;
 
     /// <summary>两阶段首屏加载阈值（用户拍板 2026-12-13：总记录数 &gt; 500 启用两阶段上屏）。</summary>
-    internal const int TwoStagePreloadThreshold = 500;
+    internal const int TwoStagePreloadThreshold = Services.LibraryStage1Loader.TwoStagePreloadThreshold;
 
     /// <summary>两阶段首屏加载阶段 1 预览行数（填满可视区并顺带预热 LibraryGrid 虚拟化模板）。</summary>
-    internal const int TwoStageInitialLimit = 200;
+    internal const int TwoStageInitialLimit = Services.LibraryStage1Loader.TwoStageInitialLimit;
 
     public MainViewModel(ICliRunner cli, IAfcHelper afc,
         string? scanRootOverride = null, IUiTimer? uiTimer = null, string? pipeNameOverride = null,
         Task<StartupDatabasePrewarmResult>? dbPrewarmTask = null)
     {
         _cli = cli;
+        _afc = afc;
         _uiTimer = uiTimer;   // null = 立即上屏（单测默认；生产由 MainWindow 注入 DispatcherUiTimer）
         _ipaFolder = string.IsNullOrWhiteSpace(scanRootOverride) ? DefaultIpaFolder : scanRootOverride;
         _pipeNameOverride = pipeNameOverride;
@@ -464,7 +497,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         // B3：回读（ideviceinstaller list --xml）作为成功判定第三条，并提供已安装集合
         _readback = new ReadbackService(cli);
-        _queue = new QueueService(cli, afc, _readback, _queueEvents, _log);
+        _queue = new QueueService(cli, afc, _readback, _queueEvents, _log, _deviceOperationGate);
 
         CompatFilterOptions = new[]
         {
@@ -501,21 +534,134 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
 
         RescanCommand = new AsyncRelayCommand(ManualScanAsync,
-            () => !_shuttingDown && _activeScanTask is not { IsCompleted: false } && Volatile.Read(ref _manualScanRunning) == 0);   // 手动快速刷新（扫描/调根中禁用，P2-6 / M4-2）
+            () => !IsDbAccessBlocked && !IsScanBusy());   // 手动快速刷新（扫描/调根中禁用，P2-6 / M4-2）
         RescanCommand.Failed += ReportError;
 
         // 全量重扫（2026-10-31 用户要）：连已成功的行也重新解析，补旧版本入库后为空的深字段
         RescanAllCommand = new AsyncRelayCommand(ManualRescanAllAsync,
-            () => !_shuttingDown && _activeScanTask is not { IsCompleted: false } && Volatile.Read(ref _manualScanRunning) == 0);
+            () => !IsDbAccessBlocked && !IsScanBusy());
         RescanAllCommand.Failed += ReportError;
 
         // 全局未处理异常（App 级）也进状态栏 + 日志。事件可能来自任意线程（AppDomain / 线程池），
         // 所以 ReportError 内部会先切回 UI 线程；用方法引用是为了关窗时能退订（审核 P1-2）。
         App.UnhandledErrorReported += OnUnhandledError;
+        _appleIdVault = new AppleIdVault(AppPaths.DataDirectory, msg => _log.Report(LogLine.Detail(msg)));
+        _libraryView.VaultSnapshotProvider = GetUiVaultSnapshot;
+        LibraryRow.PackageMetaLookup = packageId =>
+        {
+            var entry = _appleIdVault.GetPackageMeta(packageId);
+            return entry is null ? null : (entry.AppleId, entry.PurchaseDate);
+        };
+        LibraryRow.HasMyAppleIdsLookup = () => _appleIdVault.HasMyAppleIds;
+        LibraryRow.IsMyAppleIdLookup = id => _appleIdVault.IsMyAppleId(id);
+        LibraryRow.IsMyPackageAccountLookup = packageId => packageId > 0 && GetUiVaultSnapshot().IsMyPackage(packageId);
+
         Views.AppTheme.ThemeChanged += OnAppThemeChanged;
     }
 
     public ObservableCollection<DeviceQueueViewModel> Devices { get; } = new();
+
+    /// <summary>设备页签自定义顺序（设置键 Device.TabOrder，UDID 列表；2026-12-30 支持拖动排序）。</summary>
+    private List<string> _deviceTabOrder = [];
+    private readonly HashSet<string> _devicePowerInFlight = new(StringComparer.Ordinal);
+    /// <summary>当前仍连接但已判定为不支持的早期协议设备（UDID → 显示名；不入页签、不计入探测失败退避）。</summary>
+    private readonly Dictionary<string, string> _unsupportedDevices = new(StringComparer.Ordinal);
+
+    /// <summary>设备页签栏空态文案：存在被忽略的早期设备时显式提示数量与名称。</summary>
+    public string DeviceStripEmptyText => _unsupportedDevices.Count == 0
+        ? Strings.Main_Device_NoOnlineDevices
+        : Strings.Format(
+            nameof(Strings.Main_Device_NoSupportedDevicesIgnoredFormat),
+            _unsupportedDevices.Count,
+            string.Join(", ", _unsupportedDevices.Values));
+
+    private bool PruneUnsupportedDevices(IReadOnlySet<string> seen)
+    {
+        if (_unsupportedDevices.Count == 0)
+            return false;
+
+        List<string>? toRemove = null;
+        foreach (var udid in _unsupportedDevices.Keys)
+        {
+            if (!seen.Contains(udid))
+                (toRemove ??= []).Add(udid);
+        }
+        if (toRemove is null)
+            return false;
+
+        foreach (var udid in toRemove)
+            _unsupportedDevices.Remove(udid);
+        return true;
+    }
+
+    public AppBackupViewModel Backups => _backups ??= AppBackupViewModel.CreateForMain(
+        _cli,
+        _afc,
+        _queue.IsRunning,
+        (p, ct) =>
+        {
+            if (IsDbAccessBlocked || _scanner is null)
+                return Task.FromResult(new ImportFileResult(false, "busy"));
+            return TrackBackgroundDbTask(() => _scanner.ImportFileAsync(p, ct));
+        },
+        (msg, isErr) =>
+        {
+            if (isErr) ReportError(msg, device: SelectedDevice?.Device);
+            else ShowStatus(msg, recordHistory: msg.Contains("完成") || msg.Contains("已备份") || msg.Contains("已恢复") || msg.Contains("已提取") || msg.Contains("已删除") || msg.Contains("Backed up") || msg.Contains("Restored") || msg.Contains("Extracted") || msg.Contains("Deleted"));
+        },
+        msg => AppendLog(msg, LogKind.Detail, SelectedDevice?.Device),
+        () => SelectedDevice?.Device,
+        _deviceOperationGate,
+        () => _backupFlushToDisk,
+        () => string.Equals(_ipaExtractMode, SshTarIpaExtractor.ModeSshTar, StringComparison.OrdinalIgnoreCase),
+        SshTarIpaExtractor.ExtractAsync,
+        (device, label, bundleId, cancelAction) =>
+        {
+            var queue = Devices.FirstOrDefault(d => string.Equals(d.Device.Udid, device.Udid, StringComparison.OrdinalIgnoreCase)) ?? SelectedDevice;
+            return queue?.AddExternalJob(label, bundleId, cancelAction);
+        },
+        CaptureLibraryCheckmarkKeys);
+
+    public DeviceFilesViewModel DeviceFiles => _deviceFiles ??= new DeviceFilesViewModel(
+        _afc,
+        (msg, isErr) =>
+        {
+            if (isErr) ReportError(msg, device: SelectedDevice?.Device);
+            else ShowStatus(msg);
+        },
+        (msg, isErr) => AppendLog(msg, isErr ? LogKind.Error : LogKind.Detail, SelectedDevice?.Device));
+
+    public bool IsDeviceFilesSubMode => _deviceFiles?.IsCurrentDeviceFilesSubMode == true;
+
+    internal void SetDeviceFilesSubMode(bool isFilesMode)
+    {
+        var filesVm = DeviceFiles;
+        filesVm.NotifySelectedDeviceChanged(_selectedDevice);
+        filesVm.SetCurrentDeviceSubMode(isFilesMode);
+        if (isFilesMode)
+        {
+            ClearDeviceAppsSelection();
+            ExitDeviceAppsMultiSelect();
+        }
+        filesVm.SetViewActive(_isDeviceAppsMode && _backups?.IsActive != true && isFilesMode);
+        OnPropertyChanged(nameof(IsDeviceFilesSubMode));
+        OnPropertyChanged(nameof(IsDeviceAppsEmptyHintVisible));
+    }
+
+    private IReadOnlySet<InstalledCheckmarkMatchKey> CaptureLibraryCheckmarkKeys()
+    {
+        var set = new HashSet<InstalledCheckmarkMatchKey>();
+        foreach (var row in _libraryView.AllFiles)
+        {
+            if (row.IsGroup || !row.ExistsFlag) continue;
+            var key = InstalledCheckmarkMatchKey.TryCreate(
+                row.Name,
+                row.BundleId,
+                row.PackageVersionForQueue);
+            if (key is { } k) set.Add(k);
+        }
+        return set;
+    }
 
     /// <summary>
     /// 资料库网格的稳定虚拟数据源（A1 / P2-14）：始终暴露同一个 <see cref="VirtualLibraryList"/> 实例，
@@ -523,12 +669,61 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// </summary>
     public IReadOnlyList<LibraryRow> LibraryRows => _libraryRows;
 
-    private void SetLibraryRows(IReadOnlyList<LibraryRow> rows, Dictionary<LibraryRow, int>? indexMap = null)
+    private bool _jumpIndexDirty;
+    private Dictionary<LibraryRow, int>? _fullRowIndexByRow;
+
+    private void SetLibraryRows(
+        IReadOnlyList<LibraryRow> rows,
+        Dictionary<LibraryRow, int>? indexMap = null,
+        bool notifyJumpBuckets = true)
     {
+        if (!ReferenceEquals(indexMap, _fullRowIndexByRow))
+            _fullRowIndexByRow = null;
+        // 行序列变化后旧的拖拽 scope 缓存不再对应当前 LibraryRows，置空并在下次起手按需重建。
+        _dragFallbackScopeRows = null;
+        _dragFallbackScopeIndexByRow = null;
         if (_libraryRows.ReplaceAll(rows, indexMap))
         {
+            // 行序列已变化：可见筛选缓存不再保证与当前 LibraryRows 一致；完整构建方在 SetLibraryRows 后显式置回有效。
+            _visibleScopeValid = false;
             OnPropertyChanged(nameof(IsLibraryEmptyHintVisible));
-            JumpBucketsChanged?.Invoke();
+            if (notifyJumpBuckets)
+            {
+                _jumpIndexDirty = false;
+                JumpBucketsChanged?.Invoke();
+            }
+            else
+            {
+                _jumpIndexDirty = true;
+                // 布局已脱离预计算 JumpIndex 对应的行序列（组折叠快路径）：立即失效，避免后续字母桶使用陈旧桶索引
+                _precomputedJumpCounts = null;
+                _precomputedJumpFirstIndices = null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// P2-MV-P2-02：渐进接管期间保持 _precomputedJump* 直到 Phase 2 Add 任务真正完成（或取消/被接管），
+    /// 避免接管窗口内点字母桶落回 UI 线程全表扫描；仅当字段仍指向本次数组时清空，防止误清后续重建的新数组。
+    /// </summary>
+    private async Task ClearPrecomputedJumpAfterProgressiveAsync(
+        Task<bool> progressiveTask,
+        int[] counts,
+        int[] firstIndices)
+    {
+        try
+        {
+            await progressiveTask.ConfigureAwait(true);
+        }
+        catch
+        {
+            // 异常由 ObserveTaskQuietly 统一观察；这里只负责收尾清空
+        }
+        if (ReferenceEquals(_precomputedJumpCounts, counts) &&
+            ReferenceEquals(_precomputedJumpFirstIndices, firstIndices))
+        {
+            _precomputedJumpCounts = null;
+            _precomputedJumpFirstIndices = null;
         }
     }
 
@@ -570,12 +765,19 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private int[]? _precomputedJumpCounts;
     private int[]? _precomputedJumpFirstIndices;
 
+    internal void EnsureJumpIndexFreshIfNeeded(int[] counts, int[] firstIndices)
+    {
+        if (!_jumpIndexDirty) return;
+        BuildActiveJumpIndex(counts, firstIndices);
+    }
+
     internal void BuildActiveJumpIndex(int[] counts, int[] firstIndices)
     {
         if (!IsDeviceAppsMode && _precomputedJumpCounts is not null && _precomputedJumpFirstIndices is not null)
         {
             Array.Copy(_precomputedJumpCounts, counts, counts.Length);
             Array.Copy(_precomputedJumpFirstIndices, firstIndices, firstIndices.Length);
+            _jumpIndexDirty = false;
             return;
         }
 
@@ -592,31 +794,14 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 static r => !r.IsAppendedSeparator && !r.IsMissing,
                 counts,
                 firstIndices);
+            _jumpIndexDirty = false;
         }
         _lastJumpIndexMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
     }
 
     /// <summary>左侧当前视图：false = 资料库，true = 当前设备的用户 App（系统 App 不展示）。</summary>
-    public bool IsDeviceAppsMode
-    {
-        get => _isDeviceAppsMode;
-        set
-        {
-            if (!SetProperty(ref _isDeviceAppsMode, value)) return;
-            OnPropertyChanged(nameof(IsLibraryScanOverlayVisible));
-            OnPropertyChanged(nameof(IsLibraryEmptyHintVisible));
-            OnPropertyChanged(nameof(ShowLibrarySelectedCount));
-            if (value) _ = SafeFireAndForget.Run(RefreshDeviceAppsAsync, "刷新设备应用");
-            else
-            {
-                try { _deviceAppsCts?.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
-                ExitDeviceAppsMultiSelect();
-            }
-            JumpBucketsChanged?.Invoke();
-        }
-    }
-
-    public ObservableCollection<DeviceAppRow> DeviceApps => _deviceApps;
+    public bool IsCustomGroupSelected =>
+        !IsDeviceAppsMode && !string.Equals(_activeGroupName, AllGroupLabel, StringComparison.Ordinal);
 
     public IReadOnlyList<QueueColumnSetting> QueueColumnSettings => _queueColumnSettings;
 
@@ -627,65 +812,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         OnPropertyChanged(nameof(QueueColumnSettings));
     }
 
-    private string _deviceAppsCountText = Strings.Main_DeviceApps_CountNotRead;
-
-    public string DeviceAppsCountText
-    {
-        get => _deviceAppsCountText;
-        private set => SetProperty(ref _deviceAppsCountText, value);
-    }
-
-    /// <summary>设备应用页的独立多选（与资料库多选互不影响）。</summary>
-    public bool IsDeviceAppsMultiSelectMode
-    {
-        get => _isDeviceAppsMultiSelectMode;
-        private set
-        {
-            if (!SetProperty(ref _isDeviceAppsMultiSelectMode, value)) return;
-            OnPropertyChanged(nameof(DeviceAppsMultiSelectButtonText));
-            OnPropertyChanged(nameof(DeviceAppsSelectedCount));
-            OnPropertyChanged(nameof(DeviceAppsSelectedCountText));
-            OnPropertyChanged(nameof(DeviceAppsBatchUninstallText));
-            OnPropertyChanged(nameof(HasSelectedDeviceApps));
-        }
-    }
-
-    public int DeviceAppsSelectedCount => _deviceAppsSelectedCount;
-    private int _deviceAppsSelectedCount;
-
-    private void RecountDeviceAppsSelected()
-    {
-        var count = 0;
-        foreach (var row in DeviceApps)
-            if (row.IsMultiSelected) count++;
-        _deviceAppsSelectedCount = count;
-    }
-
-    public string DeviceAppsMultiSelectButtonText =>
-        IsDeviceAppsMultiSelectMode
-            ? Strings.Format(nameof(Strings.Main_MultiSelect_OnFormat), DeviceAppsSelectedCount)
-            : Strings.Main_MultiSelect_Off;
-
-    public string DeviceAppsSelectedCountText =>
-        IsDeviceAppsMultiSelectMode
-            ? Strings.Format(nameof(Strings.Main_MultiSelect_SelectedCountFormat), DeviceAppsSelectedCount)
-            : "";
-
-    public string DeviceAppsBatchUninstallText =>
-        Strings.Format(nameof(Strings.Main_DeviceApps_BatchUninstallFormat), DeviceAppsSelectedCount);
-
-    public bool HasSelectedDeviceApps => DeviceAppsSelectedCount > 0;
-
-    private void NotifyDeviceAppsSelectionChanged()
-    {
-        OnPropertyChanged(nameof(DeviceAppsSelectedCount));
-        OnPropertyChanged(nameof(DeviceAppsSelectedCountText));
-        OnPropertyChanged(nameof(DeviceAppsMultiSelectButtonText));
-        OnPropertyChanged(nameof(DeviceAppsBatchUninstallText));
-        OnPropertyChanged(nameof(HasSelectedDeviceApps));
-    }
-
-    /// <summary>资料库行高（DIP）；写入即持久化到 <c>Grid.RowHeight</c>（后台写，不阻塞 UI）。</summary>
+    /// <summary>资料库行高（DIP）；写入即持久化到 <c>Grid.RowHeight</c>（经串行设置队列落库，不阻塞 UI）。</summary>
     public double LibraryRowHeight
     {
         get => _libraryRowHeight;
@@ -693,17 +820,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         {
             var clamped = Math.Clamp(value, LibraryPrefs.MinRowHeight, LibraryPrefs.MaxRowHeight);
             if (!SetProperty(ref _libraryRowHeight, clamped)) return;
+            if (System.Windows.Application.Current is { } app)
+                IdeviceGui.Views.AppTheme.ApplyFontSizeResources(app.Resources, _themeConfig.FontSize, clamped);
             if (_db is null) return;
-
-            // 审查 N2/N9：设置写入不能在 UI 线程同步做（库被外部锁住最长等 busy_timeout）；
-            // 统一用后台 Task + **Task 内部** try/catch（外层 try 抓不到 Task 内异常）。
-            var db = _db;
-            var text = LibraryPrefs.FormatRowHeight(clamped);
-            _ = SafeFireAndForget.Run(() => Task.Run(() =>
-            {
-                try { SettingsStore.SetString(db, LibraryPrefs.RowHeightSettingKey, text); }
-                catch (Exception ex) { _log.Report(LogLine.Detail($"保存行高设置失败：{ex.GetType().Name}: {ex.Message}")); }
-            }), "保存行高");
+            SaveSetting(LibraryPrefs.RowHeightSettingKey, LibraryPrefs.FormatRowHeight(clamped));
         }
     }
 
@@ -765,6 +885,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
     /// <summary>把当前设备的机型/系统版本喂给资料库（兼容过滤用）。</summary>
     private string? _lastMismatchProduct;
+    private string? _lastSpoofedVersionKey;
 
     private void SyncLibraryDeviceContext()
     {
@@ -780,6 +901,16 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             ReportError(
                 Strings.Format(nameof(Strings.Main_Status_DeviceModelMismatchFormat), device?.Product ?? Strings.Main_Status_UnknownValue),
                 logMessage: $"机型识别证据冲突（{device?.Product}），已按 HardwareModel 处理");
+        }
+
+        if (DeviceCompat.IsSuspectedSpoofedIos11OrLater(device?.HardwareModel, device?.Version))
+        {
+            var spoofKey = $"{device?.Udid}|{device?.HardwareModel}|{device?.Version}";
+            if (!string.Equals(_lastSpoofedVersionKey, spoofKey, StringComparison.Ordinal))
+            {
+                _lastSpoofedVersionKey = spoofKey;
+                AppendLog($"检测到 32 位设备 {device?.HardwareModel} 报告 iOS {device?.Version}，疑似修改版本号，已跳过 arm64 限制", LogKind.Detail, device);
+            }
         }
     }
 
@@ -857,12 +988,25 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             if (EqualityComparer<DeviceQueueViewModel?>.Default.Equals(_selectedDevice, value)) return;
             SelectedDeviceChanging?.Invoke(_selectedDevice?.Device.Udid);
             if (!SetProperty(ref _selectedDevice, value)) return;
-            OnPropertyChanged(nameof(HasSelectedDevice));
-            SyncLibraryDeviceContext();
-            if (_compatFilterMode != CompatFilterMode.Off) RefreshLibraryRows(force: true);
             if (_isDeviceAppsMode)
             {
+                DeviceApps.Clear();
+                _deviceAppsSignature = "";
+                ClearDeviceAppsSelection();
                 ExitDeviceAppsMultiSelect();
+            }
+            OnPropertyChanged(nameof(HasSelectedDevice));
+            _backups?.NotifySelectedDeviceChanged();
+            _deviceFiles?.NotifySelectedDeviceChanged(value);
+            if (_deviceFiles is not null)
+                _deviceFiles.SetViewActive(_isDeviceAppsMode && _backups?.IsActive != true && _deviceFiles.IsCurrentDeviceFilesSubMode);
+            OnPropertyChanged(nameof(IsDeviceFilesSubMode));
+            OnPropertyChanged(nameof(IsDeviceAppsEmptyHintVisible));
+            OnPropertyChanged(nameof(DeviceAppsEmptyHintText));
+            SyncLibraryDeviceContext();
+            if (_compatFilterMode != CompatFilterMode.Off) TriggerInteractiveRebuild("compat");
+            if (_isDeviceAppsMode)
+            {
                 _ = SafeFireAndForget.Run(RefreshDeviceAppsAsync, "刷新设备应用");
             }
             EnqueueCommand.RaiseCanExecuteChanged();
@@ -915,7 +1059,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     }
 
     /// <summary>安装到…窗口的刷新按钮：等待一次完整设备刷新。</summary>
-    public Task RefreshDevicesForInstallDialogAsync() => RefreshDevicesAsync(incremental: false);
+    public Task RefreshDevicesForInstallDialogAsync() => RefreshDevicesCoreAsync(incremental: false, waitForFullCompletion: true);
 
     /// <summary>多选模式（2026-11-07）：仅本次运行，不写 Settings。</summary>
     public bool IsMultiSelectMode
@@ -942,6 +1086,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
     private void RecountMultiSelected()
     {
+        // P3-01：非多选模式且计数已为 0（ClearMultiSelection 已清掉所有行勾选）时无需扫 100k 行
+        if (!_isMultiSelectMode && _multiSelectedCount == 0) return;
         var count = 0;
         foreach (var row in _libraryView.AllFiles)
             if (!row.IsGroup && row.IsMultiSelected) count++;
@@ -965,8 +1111,16 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         var measure = Services.PerfProbeLog.IsEnabled;
         var t0 = measure ? Stopwatch.GetTimestamp() : 0L;
         IsMultiSelectMode = !IsMultiSelectMode;
-        if (!IsMultiSelectMode) ClearMultiSelection(rebuild: false);
-        RefreshLibraryRows(force: true);
+        var rebuild = false;
+        if (!IsMultiSelectMode)
+        {
+            // 退出多选：只有当前确实显示着“隐藏但已选”的追加行/分隔线时，显示行才发生变化需要重建；
+            // 仅选中可见行时各行的 IsMultiSelected 绑定已原地清色，无需整库重建（P2）。
+            rebuild = _hasAppendedSelectedRows;
+            ClearMultiSelection(rebuild: false);
+        }
+        // 进入多选不改变 LibraryRows 序列（行样式由 LibraryRow.IsMultiSelected 触发），不再无条件 100k 重建。
+        if (rebuild) TriggerInteractiveRebuild("multiselect");
         NotifyMultiSelectionChanged();
         if (measure)
         {
@@ -985,12 +1139,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         // 可见行只改属性让 DataTrigger 染色；不要为一次单击重建 50k 行。
         // 被筛选隐藏后追加到末尾的行：取消选中后必须重建，把它移出列表。
-        var visibleInFilter = _visibleRowIndexByRow.ContainsKey(row);
+        var visibleInFilter = IsRowInVisibleFilter(row);
         row.IsMultiSelected = !row.IsMultiSelected;
         _multiSelectedCount += row.IsMultiSelected ? 1 : -1;
         NotifyMultiSelectionChanged();
         if (!row.IsMultiSelected && !visibleInFilter)
-            RefreshLibraryRows(force: true);
+            TriggerInteractiveRebuild("multiselect");
         if (measure)
         {
             Services.PerfProbeLog.WritePhase(
@@ -1001,17 +1155,71 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     }
 
     /// <summary>
+    /// 当前筛选后可见文件行（不含组行与末尾追加的隐藏已选行）。
+    /// 可见缓存有效时复用缓存；已失效（组折叠快路径改了行序列）时以当前 LibraryRows 为准，避免使用过期缓存。
+    /// </summary>
+    private IEnumerable<LibraryRow> EnumerateVisibleFilterRows()
+    {
+        if (_visibleScopeValid)
+        {
+            foreach (var row in _visibleFilteredRows)
+            {
+                if (!row.IsGroup) yield return row;
+            }
+            yield break;
+        }
+        for (var i = 0; i < _libraryRows.Count; i++)
+        {
+            var row = _libraryRows[i];
+            if (row.IsAppendedSeparator) break;
+            if (row.IsGroup) continue;
+            yield return row;
+        }
+    }
+
+    /// <summary>指定文件行是否属于当前筛选后的可见集（不含组行与追加的隐藏已选行/分隔线）。</summary>
+    private bool IsRowInVisibleFilter(LibraryRow row)
+    {
+        if (_visibleScopeValid) return _visibleRowIndexByRow.ContainsKey(row);
+        if (_hasAppendedSelectedRows || row.IsAppendedSeparator) return false;
+        if (_fullRowIndexByRow is { } fullIndex &&
+            fullIndex.TryGetValue(row, out var fullMapped) &&
+            (uint)fullMapped < (uint)_libraryRows.Count &&
+            ReferenceEquals(_libraryRows[fullMapped], row))
+        {
+            return true;
+        }
+        for (var i = 0; i < _libraryRows.Count; i++)
+        {
+            var item = _libraryRows[i];
+            if (item.IsAppendedSeparator) break;
+            if (ReferenceEquals(item, row)) return !item.IsGroup;
+        }
+        return false;
+    }
+
+    /// <summary>
     /// 多选拖动开始：记录拖拽前基线；拖动范围按“每行切换”计算，而不是只选中。
     /// </summary>
     public bool BeginDragSelection(LibraryRow anchor)
     {
         if (!IsMultiSelectMode || anchor.IsGroup || anchor.IsAppendedSeparator) return false;
 
+        // 无追加选中行且可见索引仍与当前行序列一致（含开启分组时）→ 直接复用缓存，避免每次起手重建 100k 索引。
         if (_visibleRowIndexByRow.TryGetValue(anchor, out var anchorIndex) &&
-            LibraryRows.Count == _visibleFilteredRows.Count)
+            _visibleScopeValid &&
+            !_hasAppendedSelectedRows)
         {
             _dragScopeRows = _visibleFilteredRows;
             _dragScopeIndexByRow = _visibleRowIndexByRow;
+        }
+        // 可见缓存已脏（组折叠快路径改行序列）或含隐藏追加行：复用上次同序列构建的 scope 缓存，避免每次起手全量重建。
+        else if (_dragFallbackScopeRows is not null &&
+                 _dragFallbackScopeIndexByRow is not null &&
+                 _dragFallbackScopeIndexByRow.TryGetValue(anchor, out anchorIndex))
+        {
+            _dragScopeRows = _dragFallbackScopeRows;
+            _dragScopeIndexByRow = _dragFallbackScopeIndexByRow;
         }
         else
         {
@@ -1027,11 +1235,21 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             if (!scopeIndex.TryGetValue(anchor, out anchorIndex)) return false;
             _dragScopeRows = scope;
             _dragScopeIndexByRow = scopeIndex;
+            _dragFallbackScopeRows = scope;
+            _dragFallbackScopeIndexByRow = scopeIndex;
         }
 
-        _dragBaseSelection = _libraryView.AllFiles
-            .Where(r => !r.IsGroup && r.IsMultiSelected)
-            .ToHashSet();
+        // 零选中（常见“直接拖拽框选”起手）直接复用空基线集合，不扫描全库 AllFiles。
+        if (_multiSelectedCount == 0)
+        {
+            _dragBaseSelection.Clear();
+        }
+        else
+        {
+            _dragBaseSelection = _libraryView.AllFiles
+                .Where(r => !r.IsGroup && r.IsMultiSelected)
+                .ToHashSet();
+        }
         _dragAnchorIndex = anchorIndex;
         _dragPrevFirst = -1;
         _dragPrevLast = -1;
@@ -1098,14 +1316,56 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         NotifyDeviceAppsSelectionChanged();
     }
 
+    /// <summary>进入资料库多选并选中上一行与当前行（Ctrl+点击自动切换多选）。</summary>
+    public void EnterLibraryMultiSelectWithPair(LibraryRow? previous, LibraryRow current)
+    {
+        if (current.IsGroup || current.IsAppendedSeparator) return;
+        if (!IsMultiSelectMode)
+        {
+            IsMultiSelectMode = true;
+        }
+        if (previous is not null && !previous.IsGroup && !previous.IsAppendedSeparator && !ReferenceEquals(previous, current))
+        {
+            if (!previous.IsMultiSelected)
+            {
+                previous.IsMultiSelected = true;
+                _multiSelectedCount++;
+            }
+        }
+        if (!current.IsMultiSelected)
+        {
+            current.IsMultiSelected = true;
+            _multiSelectedCount++;
+        }
+        NotifyMultiSelectionChanged();
+    }
+
+    /// <summary>进入资料库多选并连选 <paramref name="anchor"/> 至 <paramref name="current"/> 区间（Shift+点击）。</summary>
+    public void EnterLibraryMultiSelectRange(LibraryRow? anchor, LibraryRow current)
+    {
+        if (current.IsGroup || current.IsAppendedSeparator) return;
+        if (!IsMultiSelectMode)
+            IsMultiSelectMode = true;
+
+        var visible = EnumerateVisibleFilterRows().ToList();
+        var effectiveAnchor = anchor is not null && !anchor.IsGroup && !anchor.IsAppendedSeparator ? anchor : current;
+        MultiSelectInputHelper.SelectRange(
+            visible,
+            effectiveAnchor,
+            current,
+            static r => r.IsGroup || r.IsAppendedSeparator,
+            (_, selected) => { if (selected) _multiSelectedCount++; });
+        NotifyMultiSelectionChanged();
+    }
+
     /// <summary>全选：只选当前筛选后可见的文件行，不含被筛选隐藏后追加到末尾的行。</summary>
     public void SelectAllVisibleLibraryRows()
     {
-        if (!IsMultiSelectMode) return;
+        if (!IsMultiSelectMode)
+            IsMultiSelectMode = true;
         var visibleCount = 0;
-        foreach (var row in _visibleFilteredRows)
+        foreach (var row in EnumerateVisibleFilterRows())
         {
-            if (row.IsGroup) continue;
             visibleCount++;
             if (!row.IsMultiSelected)
             {
@@ -1127,274 +1387,15 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
     private void ClearMultiSelection(bool rebuild)
     {
-        foreach (var row in _libraryView.AllFiles)
-            if (row.IsMultiSelected) row.IsMultiSelected = false;
+        if (_multiSelectedCount > 0 || _hasAppendedSelectedRows)
+        {
+            foreach (var row in _libraryView.AllFiles)
+                if (row.IsMultiSelected) row.IsMultiSelected = false;
+        }
         _multiSelectedCount = 0;
         NotifyMultiSelectionChanged();
-        if (rebuild) RefreshLibraryRows(force: true);
-    }
-
-    // ── 用户分组（N1） ───────────────────────────────────────────────────────
-
-    private static string AllGroupLabel => Strings.Main_Group_All;
-
-    private static bool IsReservedAllGroupName(string name) =>
-        string.Equals(name, AllGroupLabel, StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(name, "全部", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>「全部」+ 各分组；仅本次运行，不写 Settings。</summary>
-    public ObservableCollection<GroupFilterOption> GroupFilterOptions { get; }
-
-    /// <summary>资料库顶栏分组下拉项：「全部」+ 各分组 +「管理分组…」动作项。</summary>
-    public ObservableCollection<GroupFilterOption> GroupComboOptions { get; }
-
-    public string ActiveGroupName
-    {
-        get => _activeGroupName;
-        set
-        {
-            if (_rebuildingGroupOptions) return;
-            if (string.Equals(value, Strings.Main_Menu_ManageGroups, StringComparison.Ordinal)) return;
-            var normalized = string.IsNullOrWhiteSpace(value) ? AllGroupLabel : value;
-            if (!string.Equals(normalized, AllGroupLabel, StringComparison.Ordinal) &&
-                (!_groupRowIds.TryGetValue(normalized, out var members) || members.Count == 0))
-                normalized = AllGroupLabel; // 空分组不可选中
-            if (string.Equals(normalized, _activeGroupName, StringComparison.Ordinal)) return;
-            _activeGroupName = normalized;
-            ApplyGroupFilter();
-            OnPropertyChanged(nameof(ActiveGroupName));
-        }
-    }
-
-    /// <summary>把当前分组成员 Id 下发给 LibraryView（全部 = null）。</summary>
-    private void ApplyGroupFilter(bool rebuild = true)
-    {
-        if (string.Equals(_activeGroupName, AllGroupLabel, StringComparison.Ordinal) ||
-            !_groupRowIds.TryGetValue(_activeGroupName, out var ids))
-            _libraryView.GroupRowIds = null;
-        else
-            _libraryView.GroupRowIds = ids;
-        if (rebuild) TriggerInteractiveRebuild();
-    }
-
-    private async Task ReloadGroupsAsync(IReadOnlyList<LibraryRow> rows, bool rebuild = true)
-    {
-        Task pendingSave;
-        lock (_groupSaveLock) pendingSave = _groupSaveTask;
-        try { await pendingSave.ConfigureAwait(true); } catch { /* 写盘失败已记录 */ }
-
-        var dataDir = AppPaths.DataDirectory;
-        var (groupFile, warning) = await Task.Run(() =>
-        {
-            var file = GroupStore.Load(dataDir, out var w);
-            return (file, w);
-        }).ConfigureAwait(true);
-
-        if (_shuttingDown) return;
-        _groupFile = groupFile;
-        if (warning is not null) AppendLog(warning, LogKind.Error);
-        var resolved = GroupStore.Resolve(_groupFile, rows);
-        _groupRowIds = resolved.RowIds;
-        if (resolved.Changed) SaveGroups();
-
-        RebuildGroupOptions(rebuild);
-    }
-
-    /// <summary>重建下拉集合时避免 ComboBox 的瞬时 null 把当前分组重置成「全部」。</summary>
-    private void RebuildGroupOptions(bool rebuild = true)
-    {
-        var active = _activeGroupName;
-        _rebuildingGroupOptions = true;
-        try
-        {
-            GroupFilterOptions.Clear();
-            GroupFilterOptions.Add(new GroupFilterOption(AllGroupLabel, true));
-            GroupComboOptions.Clear();
-            GroupComboOptions.Add(new GroupFilterOption(AllGroupLabel, true));
-            foreach (var group in _groupFile.Groups)
-            {
-                var selectable = _groupRowIds.TryGetValue(group.Name, out var members) && members.Count > 0;
-                var option = new GroupFilterOption(group.Name, selectable);
-                GroupFilterOptions.Add(option);
-                GroupComboOptions.Add(option);
-            }
-            GroupComboOptions.Add(new GroupFilterOption(Strings.Main_Menu_ManageGroups, true, isManageAction: true));
-        }
-        finally
-        {
-            _rebuildingGroupOptions = false;
-        }
-        if (!GroupFilterOptions.Any(o => string.Equals(o.Name, active, StringComparison.Ordinal)) ||
-            (!string.Equals(active, AllGroupLabel, StringComparison.Ordinal) &&
-             !GroupFilterOptions.Any(o => string.Equals(o.Name, active, StringComparison.Ordinal) && o.IsSelectable)))
-            active = AllGroupLabel;
-        _activeGroupName = active;
-        OnPropertyChanged(nameof(ActiveGroupName));
-        ApplyGroupFilter(rebuild);
-    }
-
-    private void RefreshGroupOptions()
-    {
-        RebuildGroupOptions();
-    }
-
-    private void SaveGroups()
-    {
-        var snapshot = SnapshotGroupFile(_groupFile);
-        var dataDir = AppPaths.DataDirectory;
-        lock (_groupSaveLock)
-        {
-            var previous = _groupSaveTask;
-            _groupSaveTask = SaveGroupsAfterAsync(previous, snapshot, dataDir);
-        }
-        _ = SafeFireAndForget.Run(() =>
-        {
-            lock (_groupSaveLock) return _groupSaveTask;
-        }, "保存分组");
-    }
-
-    private async Task SaveGroupsAfterAsync(Task previous, GroupFile snapshot, string dataDir)
-    {
-        try { await previous.ConfigureAwait(false); } catch { /* 前序失败已写日志 */ }
-
-        await Task.Run(() =>
-        {
-            if (!GroupStore.Save(snapshot, dataDir, out var error))
-            {
-                ReportError(
-                    Strings.Format(nameof(Strings.Main_Status_SaveGroupsFailedFormat), error ?? Strings.Main_Status_UnknownValue),
-                    logMessage: "未能保存分组：" + error);
-            }
-        }).ConfigureAwait(false);
-    }
-
-    private static GroupFile SnapshotGroupFile(GroupFile source) => new()
-    {
-        Version = source.Version,
-        Groups = source.Groups.Select(g => new UserGroup
-        {
-            Name = g.Name,
-            Members = g.Members.Select(m => new GroupMember
-            {
-                VolumeSerial = m.VolumeSerial,
-                FileIdHigh = m.FileIdHigh,
-                FileIdLow = m.FileIdLow,
-                Path = m.Path,
-                NormalizedPath = m.NormalizedPath,
-                BundleId = m.BundleId,
-                Version = m.Version,
-                Build = m.Build,
-                FileSize = m.FileSize,
-            }).ToList(),
-        }).ToList(),
-    };
-
-    public string? CreateGroup(string name)
-    {
-        name = (name ?? "").Trim();
-        if (name.Length == 0) return Strings.Main_Group_ErrorEmptyName;
-        if (IsReservedAllGroupName(name)) return Strings.Format(nameof(Strings.Main_Group_ErrorReservedNameFormat), AllGroupLabel);
-        if (_groupFile.Groups.Any(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase)))
-            return Strings.Main_Group_ErrorAlreadyExists;
-        _groupFile.Groups.Add(new UserGroup { Name = name });
-        SaveGroups();
-        RefreshGroupOptions();
-        AppendLog($"新建分组：{name}", LogKind.Detail);
-        return null;
-    }
-
-    public string? RenameGroup(string oldName, string newName)
-    {
-        newName = (newName ?? "").Trim();
-        if (newName.Length == 0) return Strings.Main_Group_ErrorEmptyName;
-        if (IsReservedAllGroupName(newName)) return Strings.Format(nameof(Strings.Main_Group_ErrorReservedNameFormat), AllGroupLabel);
-        var group = _groupFile.Groups.FirstOrDefault(g => string.Equals(g.Name, oldName, StringComparison.OrdinalIgnoreCase));
-        if (group is null) return Strings.Main_Group_ErrorNotFound;
-        if (_groupFile.Groups.Any(g => !ReferenceEquals(g, group) && string.Equals(g.Name, newName, StringComparison.OrdinalIgnoreCase)))
-            return Strings.Main_Group_ErrorAlreadyExists;
-        var wasActive = string.Equals(_activeGroupName, oldName, StringComparison.OrdinalIgnoreCase);
-        group.Name = newName;
-        if (_groupRowIds.Remove(oldName, out var groupIds)) _groupRowIds[newName] = groupIds;
-        SaveGroups();
-        RefreshGroupOptions();
-        if (wasActive) ActiveGroupName = newName; else ApplyGroupFilter();
-        return null;
-    }
-
-    public string? DeleteGroup(string name)
-    {
-        var group = _groupFile.Groups.FirstOrDefault(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (group is null) return Strings.Main_Group_ErrorNotFound;
-        _groupFile.Groups.Remove(group);
-        _groupRowIds.Remove(name);
-        SaveGroups();
-        if (string.Equals(_activeGroupName, name, StringComparison.OrdinalIgnoreCase)) _activeGroupName = AllGroupLabel;
-        RefreshGroupOptions();
-        ApplyGroupFilter();
-        AppendLog($"删除分组：{name}", LogKind.Detail);
-        return null;
-    }
-
-    public int AddSelectedToGroup(string name)
-    {
-        var group = _groupFile.Groups.FirstOrDefault(g => string.Equals(g.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (group is null) return 0;
-        var rows = GetSelectedFileRows();
-        if (rows.Count == 0) return 0;
-        var added = GroupStore.AddMembers(group, rows);
-        if (added > 0) SaveGroups();
-        ReloadGroupFilterAfterChange();
-        AppendLog(added > 0 ? $"已加入分组「{group.Name}」{added} 个文件" : $"选中文件已在分组「{group.Name}」中", LogKind.Detail);
-        return added;
-    }
-
-    public int RemoveSelectedFromActiveGroup()
-    {
-        if (string.Equals(_activeGroupName, AllGroupLabel, StringComparison.Ordinal)) return 0;
-        var group = _groupFile.Groups.FirstOrDefault(g => string.Equals(g.Name, _activeGroupName, StringComparison.OrdinalIgnoreCase));
-        if (group is null) return 0;
-        var rows = GetSelectedFileRows();
-        if (rows.Count == 0) return 0;
-        var removed = GroupStore.RemoveMembers(group, rows);
-        if (removed > 0) SaveGroups();
-        ReloadGroupFilterAfterChange();
-        AppendLog(removed > 0 ? $"已从分组「{group.Name}」移出 {removed} 个文件" : $"选中文件不在分组「{group.Name}」", LogKind.Detail);
-        return removed;
-    }
-
-    private List<LibraryRow> GetSelectedFileRows()
-    {
-        if (IsMultiSelectMode)
-            return _libraryView.AllFiles.Where(r => !r.IsGroup && r.IsMultiSelected).ToList();
-        return SelectedLibraryRow is { IsGroup: false } row
-            ? new List<LibraryRow> { row }
-            : new List<LibraryRow>();
-    }
-
-    private void ReloadGroupFilterAfterChange()
-    {
-        var snapshot = _libraryView.AllFilesCount == _libraryView.Rows.Count
-            ? _libraryView.Rows
-            : _libraryView.AllFiles.ToList();
-        var resolved = GroupStore.Resolve(_groupFile, snapshot);
-        _groupRowIds = resolved.RowIds;
-        if (resolved.Changed) SaveGroups();
-        RebuildGroupOptions();
-    }
-
-    /// <summary>分组下拉项；空分组 IsSelectable=false，由 ComboBoxItem 置灰且不可选。</summary>
-    public sealed class GroupFilterOption
-    {
-        public GroupFilterOption(string name, bool isSelectable, bool isManageAction = false)
-        {
-            Name = name;
-            IsSelectable = isSelectable;
-            IsManageAction = isManageAction;
-        }
-
-        public string Name { get; }
-        public bool IsSelectable { get; }
-        public bool IsManageAction { get; }
+        // 仅当列表末尾还显示着隐藏已选追加行时才重建移除；纯可见行选中只靠属性通知原地清色。
+        if (rebuild && _hasAppendedSelectedRows) TriggerInteractiveRebuild("multiselect");
     }
 
     /// <param name="onLayoutReady">
@@ -1414,21 +1415,26 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         //    避免首屏 200 行加载与 JIT 热身阻塞 ContentRendered（§1.4/§3.1）；
         // ③ 首帧就绪后立即并行执行设备刷新与资料库两阶段加载，并保证异常路径下 deviceRefreshTask 不成未观察任务（P3-20）。
         await OpenDatabaseAsync();
+        if (_shuttingDown) return;
         var layout = _prewarmedLayout ?? await LoadLayoutAsync();
+        if (_shuttingDown) return;
         var columns = _prewarmedColumns ?? await LoadGridColumnsAsync();
+        if (_shuttingDown) return;
         _prewarmedLayout = null;
         _prewarmedColumns = null;
         onLayoutReady?.Invoke(layout, columns);
 
         // P3-24：IPC 导入管道不依赖首帧，先于 waitForFirstRender 启动，避免首帧 0.5 s 窗口内外部导入连接被拒。
-        if (_db is not null && !string.Equals(_pipeNameOverride, "", StringComparison.Ordinal))
+        if (!_shuttingDown && !_dbRecoveryBarrier && _db is not null && !string.Equals(_pipeNameOverride, "", StringComparison.Ordinal))
         {
-            _importPipeServer = new ImportPipeServer(
+            var candidatePipe = new ImportPipeServer(
                 this,
                 _pipeNameOverride,
                 message => _log.Report(LogLine.Detail(message)));
-            _importPipeServer.Start();
-            AppendLog($"IPC 管道已启动：{_importPipeServer.PipeName}", LogKind.Detail);
+            if (TryAttachAndStartPipeServer(candidatePipe))
+                AppendLog($"IPC 管道已启动：{candidatePipe.PipeName}", LogKind.Detail);
+            else
+                _ = SafeFireAndForget.Run(() => candidatePipe.DisposeAsync().AsTask(), "释放未启用的IPC管道");
         }
 
         if (waitForFirstRender is not null)
@@ -1442,22 +1448,39 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             if (_skipStartupScan)
             {
                 var loadTask = LoadLibraryFromDatabaseOnlyAsync();
-                _activeScanTask = loadTask;
+                lock (_scanGate) _activeScanTask = loadTask;
                 await loadTask;
+                if (_shuttingDown) return;
                 await deviceRefreshTask;
                 deviceRefreshAwaited = true;
+                if (_shuttingDown) return;
                 StartDevicePolling();
                 ScheduleDeferredQuickCheck();
+                ScheduleDeferredSecondaryIndexes();
+                if (!_shuttingDown && _db is { } dbForOutdated)
+                {
+                    var outdatedCount = await TrackBackgroundDbTask(
+                        () => Task.Run(() => PackageStore.CountOutdatedParseVersion(dbForOutdated, IpaScanner.CurrentParseVersion)));
+                    if (outdatedCount > 0 && !_shuttingDown)
+                    {
+                        AppendLog($"检测到 {outdatedCount} 个安装包解析版本低于 v{IpaScanner.CurrentParseVersion}，已自动触发后台补扫（支持断点续扫）", LogKind.Start);
+                        ReportStatus(Strings.Format(nameof(Strings.Main_Status_AutoRescanOutdatedFormat), outdatedCount), recordHistory: true);
+                        await RunScanTrackedAsync(isStartupScan: true, isBackgroundStartupScan: true);
+                    }
+                }
             }
             else
             {
                 // P2-8 + A1 轻量版：先加载 DB 既有快照上屏（与设备刷新并行），再后台静默增量扫描，首屏不再被扫盘或真机枚举绑架；
                 // 冷启动（库为空）时跳过空同步，直接走前台扫描。
                 var preloaded = await PreloadLibrarySnapshotFromDatabaseAsync();
+                if (_shuttingDown) return;
                 await deviceRefreshTask;
                 deviceRefreshAwaited = true;
+                if (_shuttingDown) return;
                 StartDevicePolling();
                 ScheduleDeferredQuickCheck();
+                ScheduleDeferredSecondaryIndexes();
                 if (!_shuttingDown)
                     await RunScanTrackedAsync(isStartupScan: true, isBackgroundStartupScan: preloaded);
             }
@@ -1479,70 +1502,428 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         _ = task.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 
+    private bool IsDbAccessBlocked => _shuttingDown || _dbRecoveryBarrier;
+
+    private bool IsScanBusy()
+    {
+        lock (_scanGate)
+            return Volatile.Read(ref _manualScanRunning) != 0 || _activeScanTask is { IsCompleted: false };
+    }
+
+    private bool TryAcquireScanSlot()
+    {
+        lock (_scanGate)
+        {
+            if (IsDbAccessBlocked || _lifetimeCts.IsCancellationRequested)
+                return false;
+            if (Volatile.Read(ref _manualScanRunning) != 0 || _activeScanTask is { IsCompleted: false })
+                return false;
+            Volatile.Write(ref _manualScanRunning, 1);
+            return true;
+        }
+    }
+
+    private void ReleaseScanSlot()
+    {
+        lock (_scanGate)
+            Volatile.Write(ref _manualScanRunning, 0);
+        RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
+    }
+
+    internal int BackgroundDbTaskCountForTest => Volatile.Read(ref _dbBgTaskCount);
+
+    internal Task TrackBackgroundDbTaskForTest(Func<Task> action) => TrackBackgroundDbTask(action);
+
+    private bool TryAttachAndStartPipeServer(ImportPipeServer candidate)
+    {
+        lock (_pipeGate)
+        {
+            if (_shuttingDown || _pipeShutdown || _dbRecoveryBarrier || _importPipeServer is not null)
+                return false;
+            _importPipeServer = candidate;
+        }
+
+        candidate.Start();
+        if (_shuttingDown || _pipeShutdown || _dbRecoveryBarrier)
+        {
+            var stolen = DetachPipeServer(markShutdown: false);
+            if (stolen is not null)
+                _ = SafeFireAndForget.Run(() => stolen.DisposeAsync().AsTask(), "关闭竞态启动的IPC管道");
+            return false;
+        }
+
+        return true;
+    }
+
+    private ImportPipeServer? DetachPipeServer(bool markShutdown)
+    {
+        lock (_pipeGate)
+        {
+            if (markShutdown) _pipeShutdown = true;
+            var pipe = _importPipeServer;
+            _importPipeServer = null;
+            return pipe;
+        }
+    }
+
+    private Task TrackBackgroundDbTask(Func<Task> action)
+    {
+        var placeholder = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Increment(ref _dbBgTaskCount);
+        lock (_dbBgTasksLock)
+            _dbBgTasks.Add(placeholder.Task);
+
+        Task task;
+        try
+        {
+            task = action();
+        }
+        catch
+        {
+            CompleteBackgroundDbPlaceholder(placeholder);
+            throw;
+        }
+
+        if (task.IsCompleted)
+        {
+            CompleteBackgroundDbPlaceholder(placeholder);
+            return task;
+        }
+
+        return AwaitAndCompleteBackgroundDbTaskAsync(task, placeholder);
+    }
+
+    private async Task AwaitAndCompleteBackgroundDbTaskAsync(Task task, TaskCompletionSource placeholder)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        finally
+        {
+            CompleteBackgroundDbPlaceholder(placeholder);
+        }
+    }
+
+    private Task<T> TrackBackgroundDbTask<T>(Func<Task<T>> action)
+    {
+        var placeholder = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Increment(ref _dbBgTaskCount);
+        lock (_dbBgTasksLock)
+            _dbBgTasks.Add(placeholder.Task);
+
+        Task<T> task;
+        try
+        {
+            task = action();
+        }
+        catch
+        {
+            CompleteBackgroundDbPlaceholder(placeholder);
+            throw;
+        }
+
+        if (task.IsCompleted)
+        {
+            CompleteBackgroundDbPlaceholder(placeholder);
+            return task;
+        }
+
+        return AwaitAndCompleteBackgroundDbTaskAsync(task, placeholder);
+    }
+
+    private async Task<T> AwaitAndCompleteBackgroundDbTaskAsync<T>(Task<T> task, TaskCompletionSource placeholder)
+    {
+        try
+        {
+            return await task.ConfigureAwait(false);
+        }
+        finally
+        {
+            CompleteBackgroundDbPlaceholder(placeholder);
+        }
+    }
+
+    private void CompleteBackgroundDbPlaceholder(TaskCompletionSource placeholder)
+    {
+        bool removed;
+        lock (_dbBgTasksLock)
+            removed = _dbBgTasks.Remove(placeholder.Task);
+        if (removed)
+            Interlocked.Decrement(ref _dbBgTaskCount);
+        placeholder.TrySetResult();
+    }
+
+    private void RegisterBackgroundDbTask(Task task)
+    {
+        if (task.IsCompleted) return;
+        Interlocked.Increment(ref _dbBgTaskCount);
+        lock (_dbBgTasksLock)
+            _dbBgTasks.Add(task);
+        _ = task.ContinueWith(
+            t =>
+            {
+                _ = t.Exception;
+                lock (_dbBgTasksLock)
+                    _dbBgTasks.Remove(t);
+                Interlocked.Decrement(ref _dbBgTaskCount);
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    private async Task<bool> WaitForBackgroundDbTasksAsync(TimeSpan timeout)
+    {
+        var deadline = Stopwatch.GetTimestamp() + (long)(timeout.TotalSeconds * Stopwatch.Frequency);
+        while (true)
+        {
+            Task[] snapshot;
+            lock (_dbBgTasksLock)
+                snapshot = _dbBgTasks.Count == 0 ? Array.Empty<Task>() : _dbBgTasks.ToArray();
+            if (snapshot.Length == 0 && Volatile.Read(ref _dbBgTaskCount) == 0)
+                return true;
+
+            var remainingTicks = deadline - Stopwatch.GetTimestamp();
+            if (remainingTicks <= 0)
+                return false;
+            var remaining = TimeSpan.FromSeconds((double)remainingTicks / Stopwatch.Frequency);
+            if (snapshot.Length == 0)
+            {
+                var delay = remaining < TimeSpan.FromMilliseconds(10) ? remaining : TimeSpan.FromMilliseconds(10);
+                await Task.Delay(delay).ConfigureAwait(true);
+                continue;
+            }
+            try
+            {
+                var all = Task.WhenAll(snapshot);
+                var finished = await Task.WhenAny(all, Task.Delay(remaining)).ConfigureAwait(true);
+                if (!ReferenceEquals(finished, all))
+                    return false;
+            }
+            catch
+            {
+                // 单个任务异常不阻断等待其余后台 DB 任务收尾
+            }
+        }
+    }
+
     private void ScheduleDeferredQuickCheck()
     {
-        if (!_quickCheckDeferred || _shuttingDown) return;
+        if (!_quickCheckDeferred || IsDbAccessBlocked) return;
         _quickCheckDeferred = false;
         var db = _db;
         if (db is null) return;
         var ct = _lifetimeCts.Token;
-        _ = Task.Run(() =>
+        _ = TrackBackgroundDbTask(() => Task.Run(() =>
         {
-            if (ct.IsCancellationRequested || _shuttingDown) return;
+            if (ct.IsCancellationRequested || IsDbAccessBlocked) return;
             var measure = Services.PerfProbeLog.IsEnabled;
             var t0 = measure ? Stopwatch.GetTimestamp() : 0L;
-            var ok = db.RunQuickCheck(out var detail);
+            var status = db.RunQuickCheckStatus(out var detail);
             if (measure)
-            {
-                Services.PerfProbeLog.WritePhase(
-                    "B1-DbQuickCheck",
-                    $"ok={(ok ? 1 : 0)} elapsed_us={Services.PerfProbeLog.ElapsedUs(t0, Stopwatch.GetTimestamp())}");
-            }
-            if (!ok && !_shuttingDown)
-            {
-                _log.Report(LogLine.Error($"后台数据库快速自检发现异常：{detail}，开始自动备份并重建新库…"));
-                RunOnUi(() => _ = SafeFireAndForget.Run(
-                    () => RecoverCorruptDatabaseAfterQuickCheckAsync(db, detail),
-                    "后台坏库自动恢复"));
-            }
-        }, CancellationToken.None);
-    }
+        {
+            Services.PerfProbeLog.WritePhase(
+                "B1-DbQuickCheck",
+                $"status={status} ok={(status == QuickCheckStatus.Ok ? 1 : 0)} elapsed_us={Services.PerfProbeLog.ElapsedUs(t0, Stopwatch.GetTimestamp())}");
+        }
+        if (status == QuickCheckStatus.Corrupt && !IsDbAccessBlocked)
+        {
+            _log.Report(LogLine.Error($"后台数据库快速自检发现损坏：{detail}，开始自动备份并重建新库…"));
+            RunOnUi(() => _ = SafeFireAndForget.Run(
+                () => RecoverCorruptDatabaseAfterQuickCheckAsync(db, detail),
+                "后台坏库自动恢复"));
+        }
+        else if (status == QuickCheckStatus.Indeterminate && !IsDbAccessBlocked)
+        {
+            _log.Report(LogLine.Error($"后台数据库快速自检结果不确定（跳过自动重建）：{detail}"));
+        }
+    }, CancellationToken.None));
+}
 
-    private int _recoveringCorruptDb;
+private int _deferredSecondaryIndexesScheduled;
 
-    /// <summary>
-    /// P2-17：延后 <c>quick_check</c> 发现页级损坏时复用与启动期一致的恢复链（停写 → 备份 .corrupt → 重建 → 刷新列表与状态栏提示）。
-    /// </summary>
-    private async Task RecoverCorruptDatabaseAfterQuickCheckAsync(AppDatabase corruptDb, string detail)
+/// <summary>首屏后后台单事务补建历史库缺失的辅助索引（不占同步 Open 路径；建索引前查询仍合法）。</summary>
+private void ScheduleDeferredSecondaryIndexes()
+{
+    var db = _db;
+    if (db is null || IsDbAccessBlocked || db.PendingSecondaryIndexes.Count == 0) return;
+    if (Interlocked.Exchange(ref _deferredSecondaryIndexesScheduled, 1) != 0) return;
+    _ = TrackBackgroundDbTask(() => Task.Run(() =>
     {
-        if (_shuttingDown || !ReferenceEquals(_db, corruptDb)) return;
-        if (Interlocked.CompareExchange(ref _recoveringCorruptDb, 1, 0) != 0) return;
-
+        if (IsDbAccessBlocked) return;
         try
         {
-            CancelIndexPrefetch();
-            _libraryBuildCts?.Cancel();
-            var runningScan = _activeScanTask;
-            if (runningScan is { IsCompleted: false })
+            db.CompletePendingSecondaryIndexes();
+        }
+        catch (Exception ex)
+        {
+            _log.Report(LogLine.Detail($"补建数据库辅助索引失败（不影响查询，下次启动重试）：{ex.GetType().Name}: {ex.Message}"));
+        }
+    }, CancellationToken.None));
+}
+
+    private int _recoveringCorruptDb;
+    internal TimeSpan? CorruptDbRecoveryDrainTimeoutForTest { get; set; }
+    internal bool IsDbRecoveryBarrierActiveForTest => _dbRecoveryBarrier;
+
+    private async Task<bool> WaitForTaskWithRemainingAsync(Task? task, Func<TimeSpan> remaining)
+    {
+        if (task is null || task.IsCompleted) return true;
+        var wait = remaining();
+        if (wait <= TimeSpan.Zero) return false;
+        try
+        {
+            var finished = await Task.WhenAny(task, Task.Delay(wait)).ConfigureAwait(true);
+            return ReferenceEquals(finished, task);
+        }
+        catch
+        {
+            return task.IsCompleted;
+        }
+    }
+
+    /// <summary>
+    /// P2-17 / P1-09：延后 <c>quick_check</c> 发现页级损坏时，先立恢复栅栏阻止新写库入场，
+    /// 再请求停稳扫描并等待扫描 / IPC / 设置 / 分组 / 删除缺失 / 后台 DB 任务全部退出；
+    /// 若超时则中止自动重建并提示重启修复，绝不在活跃写入者下方换库。
+    /// </summary>
+    internal async Task RecoverCorruptDatabaseAfterQuickCheckAsync(AppDatabase corruptDb, string detail)
+    {
+        if (_shuttingDown || _dbRecoveryBarrier || !ReferenceEquals(_db, corruptDb)) return;
+        if (Interlocked.CompareExchange(ref _recoveringCorruptDb, 1, 0) != 0) return;
+
+        // 恢复栅栏：在停稳与换库期间阻止新扫描/写库/IPC 入场
+        var clearBarrierOnExit = false;
+        ImportPipeServer? stoppedPipe = null;
+        try
+        {
+            if (_dbRecoveryBarrier || _shuttingDown || !ReferenceEquals(_db, corruptDb)) return;
+            _dbRecoveryBarrier = true;
+            if (_shuttingDown || !ReferenceEquals(_db, corruptDb))
             {
-                try { await runningScan.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(true); }
-                catch { /* 等待扫描结束超时或失败，继续接管恢复 */ }
+                clearBarrierOnExit = true;
+                return;
             }
 
-            if (_shuttingDown || !ReferenceEquals(_db, corruptDb)) return;
+            var drainTimeout = CorruptDbRecoveryDrainTimeoutForTest ?? TimeSpan.FromSeconds(10);
+            var drainWatch = Stopwatch.StartNew();
+            TimeSpan RemainingDrain()
+            {
+                var left = drainTimeout - drainWatch.Elapsed;
+                return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+            }
 
-            var newDb = await Task.Run(() =>
-                AppDatabase.BackupAndRebuildCorrupt(corruptDb, msg => _fileLog?.Write("[DB-Recover] " + msg)))
+            CancelIndexPrefetch();
+            CancelBackgroundLibraryBuild();
+            RequestStopAndSaveScan();
+
+            stoppedPipe = DetachPipeServer(markShutdown: false);
+            if (stoppedPipe is not null)
+            {
+                var pipeDisposeTask = stoppedPipe.DisposeAsync().AsTask();
+                if (!await WaitForTaskWithRemainingAsync(pipeDisposeTask, RemainingDrain).ConfigureAwait(true) ||
+                    stoppedPipe.HasInFlightRequests)
+                {
+                    AbortCorruptDbRecovery(detail, Strings.Main_Error_DbRecoveryIpcImportTimeout, "IPC 导入请求未能按时结束");
+                    return;
+                }
+            }
+
+            if (_backups is { } activeBackups)
+            {
+                activeBackups.CancelAll();
+                if (!await activeBackups.WaitForActiveOperationsAsync(RemainingDrain()).ConfigureAwait(true))
+                {
+                    AbortCorruptDbRecovery(detail, Strings.Main_Error_DbRecoveryBackupTimeout, "备份/恢复操作未能按时结束");
+                    return;
+                }
+            }
+
+            Task? runningScan;
+            lock (_scanGate) runningScan = _activeScanTask;
+            if (!await WaitForTaskWithRemainingAsync(runningScan, RemainingDrain).ConfigureAwait(true))
+            {
+                AbortCorruptDbRecovery(detail, Strings.Main_Error_DbRecoveryScanTimeout, "正在运行的扫描未能按时结束");
+                return;
+            }
+
+            if (!await WaitForTaskWithRemainingAsync(_activeDeleteMissingTask, RemainingDrain).ConfigureAwait(true))
+            {
+                AbortCorruptDbRecovery(detail, Strings.Main_Error_DbRecoveryDeleteMissingTimeout, "删除缺失记录任务未能按时结束");
+                return;
+            }
+
+            Task pendingSettings;
+            lock (_settingsWriteGate) pendingSettings = _settingsWriteTask;
+            if (!await WaitForTaskWithRemainingAsync(pendingSettings, RemainingDrain).ConfigureAwait(true))
+            {
+                AbortCorruptDbRecovery(detail, Strings.Main_Error_DbRecoverySettingsWriteTimeout, "设置写入任务未能按时结束");
+                return;
+            }
+
+            Task pendingGroups;
+            lock (_groupSaveLock) pendingGroups = _groupSaveTask;
+            if (!await WaitForTaskWithRemainingAsync(pendingGroups, RemainingDrain).ConfigureAwait(true))
+            {
+                AbortCorruptDbRecovery(detail, Strings.Main_Error_DbRecoveryGroupSaveTimeout, "分组保存任务未能按时结束");
+                return;
+            }
+
+            while (Volatile.Read(ref _inFlightIpcCount) > 0 || (stoppedPipe?.HasInFlightRequests ?? false))
+            {
+                var left = RemainingDrain();
+                if (left <= TimeSpan.Zero)
+                {
+                    AbortCorruptDbRecovery(detail, Strings.Main_Error_DbRecoveryInFlightIpcTimeout, "在飞 IPC 请求未能按时结束");
+                    return;
+                }
+                await Task.Delay(left < TimeSpan.FromMilliseconds(20) ? left : TimeSpan.FromMilliseconds(20)).ConfigureAwait(true);
+            }
+
+            var bgLeft = RemainingDrain();
+            if (bgLeft <= TimeSpan.Zero || !await WaitForBackgroundDbTasksAsync(bgLeft).ConfigureAwait(true))
+            {
+                AbortCorruptDbRecovery(detail, Strings.Main_Error_DbRecoveryBackgroundDbTimeout, "后台数据库读写任务未能按时结束");
+                return;
+            }
+
+            if (_shuttingDown || !ReferenceEquals(_db, corruptDb))
+            {
+                if (!_shuttingDown && !ReferenceEquals(_db, corruptDb))
+                    clearBarrierOnExit = true;
+                return;
+            }
+
+            var newDb = await TrackBackgroundDbTask(() => Task.Run(() =>
+                AppDatabase.BackupAndRebuildCorrupt(corruptDb, msg => _fileLog?.Write("[DB-Recover] " + msg))))
                 .ConfigureAwait(true);
 
             if (_shuttingDown)
             {
+                _dbRecoveryAborted = true;
                 newDb.Dispose();
                 return;
             }
 
             _db = newDb;
             CreateScanner(newDb);
+            _dbRecoveryBarrier = false;
+            _dbRecoveryAborted = false;
+            clearBarrierOnExit = true;
+
+            if (!_shuttingDown && stoppedPipe is not null && !string.Equals(_pipeNameOverride, "", StringComparison.Ordinal))
+            {
+                var restartedPipe = new ImportPipeServer(this, _pipeNameOverride, message => _log.Report(LogLine.Detail(message)));
+                if (!TryAttachAndStartPipeServer(restartedPipe))
+                    _ = SafeFireAndForget.Run(() => restartedPipe.DisposeAsync().AsTask(), "关闭竞态重建的IPC管道");
+            }
+
+            bool hasPendingSettings;
+            lock (_settingsWriteGate) hasPendingSettings = _pendingSettingsWrites.Count > 0;
+            if (hasPendingSettings)
+                _ = SafeFireAndForget.Run(FlushSettingsIgnoreAlreadyReportedAsync, "恢复后保存设置");
+
             await SyncLibraryAsync(new List<PackageRow>()).ConfigureAwait(true);
 
             var backupPath = newDb.RecoveredFromCorruptionBackupPath;
@@ -1552,34 +1933,59 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
         catch (Exception ex)
         {
+            _dbRecoveryAborted = true;
             ReportError(
                 Strings.Format(nameof(Strings.Main_Status_DbUnavailableFormat), ex.Message, AppPaths.DataDirectory),
                 logMessage: $"后台坏库自动恢复失败（{detail}）：{ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
+            if (clearBarrierOnExit)
+                _dbRecoveryBarrier = false;
             Volatile.Write(ref _recoveringCorruptDb, 0);
         }
+    }
+
+    private void AbortCorruptDbRecovery(string detail, string uiReason, string logReason)
+    {
+        _dbRecoveryAborted = true;
+        ReportError(
+            Strings.Format(
+                nameof(Strings.Main_Status_DbUnavailableFormat),
+                Strings.Format(nameof(Strings.Main_Error_DbRecoveryRestartHintFormat), uiReason),
+                AppPaths.DataDirectory),
+            logMessage: $"后台坏库自动恢复已中止（{detail}）：{logReason}，已阻止新写入并跳过换库，请重启程序后修复");
     }
 
     // ── 界面布局（M4-b1，docs/01 §2 / §2.1） ─────────────────────────────────
 
     /// <summary>读三栏布局（比例 / 日志隐藏 / 浮层宽度）；库没打开时回默认。</summary>
-    internal Task<LayoutState> LoadLayoutAsync() => Task.Run(() => LayoutStore.Load(_db));
+    internal Task<LayoutState> LoadLayoutAsync() => TrackBackgroundDbTask(() => Task.Run(() => LayoutStore.Load(_db)));
 
     /// <summary>存三栏布局；失败只写文件日志（布局存不下来不该影响关窗）。</summary>
-    internal void SaveLayout(LayoutState state) => LayoutStore.Save(_db, state, line => _fileLog?.Write(line));
+    internal void SaveLayout(LayoutState state)
+    {
+        if (_db is { } db) SaveLayout(db, state);
+    }
+
+    internal void SaveLayout(AppDatabase db, LayoutState state) =>
+        LayoutStore.Save(db, state, line => _fileLog?.Write(line));
 
     /// <summary>读网格列配置（顺序 / 宽度 / 显隐）；库没打开或没写过 → 默认 10 列（M4-b2）。</summary>
-    internal Task<IReadOnlyList<GridColumnState>> LoadGridColumnsAsync() => LibraryColumns.LoadAsync(_db);
+    internal Task<IReadOnlyList<GridColumnState>> LoadGridColumnsAsync() => TrackBackgroundDbTask(() => LibraryColumns.LoadAsync(_db));
 
     /// <summary>后台存网格列配置：设置页「应用 / 确定」走这里，避免 UI 线程写库。</summary>
     internal Task SaveGridColumnsAsync(IReadOnlyList<GridColumnState> states, bool throwOnError = false) =>
-        LibraryColumns.SaveAsync(_db, states, line => _fileLog?.Write(line), throwOnError);
+        TrackBackgroundDbTask(() => LibraryColumns.SaveAsync(_db, states, line => _fileLog?.Write(line), throwOnError));
 
     /// <summary>存网格列配置：关窗时在 Task.Run 内按实际列状态存一次（docs/06 §3.1）。</summary>
-    internal void SaveGridColumns(IReadOnlyList<GridColumnState> states) =>
-        LibraryColumns.Save(_db, states, line => _fileLog?.Write(line));
+    internal void SaveGridColumns(IReadOnlyList<GridColumnState> states)
+    {
+        if (_db is { } db) SaveGridColumns(db, states);
+    }
+
+    internal void SaveGridColumns(AppDatabase db, IReadOnlyList<GridColumnState> states) =>
+        LibraryColumns.Save(db, states, line => _fileLog?.Write(line));
 
     internal void MarkSettingsWriteIncompleteForClosing()
     {
@@ -1587,10 +1993,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     }
 
     /// <summary>关窗：取消所有泵与子进程，确保不留孤儿进程（B1 判据）；最后关库与文件日志。</summary>
-    public async Task ShutdownAsync(Action<string>? reportStep = null)
+    public async Task ShutdownAsync(Action<string>? reportStep = null, TimeSpan? totalBudget = null)
     {
         if (_shuttingDown) return;
         _shuttingDown = true;
+        _backups?.BeginShutdown();
+        _deviceFiles?.BeginShutdown();
         _devicePollTimer?.Stop();
         _devicePollTimer = null;
         _usbChangeDebounceTimer?.Stop();
@@ -1607,8 +2015,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         var deviceAppsCts = Interlocked.Exchange(ref _deviceAppsCts, null);
         if (deviceAppsCts is not null)
         {
+            // P2：CTS 仅由持有任务在 finally 释放，此处仅取消避免竞态 ODE
             try { deviceAppsCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
-            try { deviceAppsCts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
         }
 
         foreach (var udid in _reconnectTimers.Keys.ToList())
@@ -1619,34 +2027,49 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         IconMemoryCache.Shared.WritePerfSnapshot();
         StartupDatabasePrewarm.DisposeUnconsumedAsync(Interlocked.Exchange(ref _dbPrewarmTask, null));
         DetachAppEvents();
+        // P2-04 / 增-02：与窗口布局保存共用总预算（默认 6 s），避免分项超时叠加
+        var shutdownBudget = totalBudget ?? TimeSpan.FromSeconds(6);
+        var shutdownWatch = Stopwatch.StartNew();
+        TimeSpan RemainingBudget(TimeSpan cap)
+        {
+            var left = shutdownBudget - shutdownWatch.Elapsed;
+            if (left <= TimeSpan.Zero) return TimeSpan.Zero;
+            return left < cap ? left : cap;
+        }
+
         try
         {
-            if (_importPipeServer is not null)
+            // P2：先取消生命周期 CTS 与请求停稳扫描，再释放 IPC 服务端，避免在飞扫盘耗尽关窗预算
+            try { _lifetimeCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
+            RequestStopAndSaveScan();
+
+            var pipeServer = DetachPipeServer(markShutdown: true);
+            if (pipeServer is not null)
             {
                 reportStep?.Invoke(Strings.Main_Closing_Step_ClosingImportPipe);
-                await _importPipeServer.DisposeAsync().ConfigureAwait(true);
-                if (_importPipeServer.HasInFlightRequests)
+                await pipeServer.DisposeAsync().ConfigureAwait(true);
+                if (pipeServer.HasInFlightRequests)
                 {
                     _ipcShutdownIncomplete = true;
-                    AppendLog("关闭超时：IPC 导入请求仍未完成，跳过库与文件日志的显式释放", LogKind.Detail);
+                    AppendShutdownLog("关闭超时：IPC 导入请求仍未完成，跳过库与文件日志的显式释放", LogKind.Detail);
                 }
-                _importPipeServer = null;
             }
 
-            try { _lifetimeCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
-
-            var pendingScan = _activeScanTask;
+            Task? pendingScan;
+            lock (_scanGate) pendingScan = _activeScanTask;
             if (pendingScan is { IsCompleted: false })
             {
                 reportStep?.Invoke(Strings.Main_Closing_Step_WaitingScan);
                 try
                 {
-                    var finished = await Task.WhenAny(pendingScan, Task.Delay(TimeSpan.FromSeconds(5)))
-                        .ConfigureAwait(true);
+                    var scanWait = RemainingBudget(TimeSpan.FromSeconds(5));
+                    var finished = scanWait > TimeSpan.Zero
+                        ? await Task.WhenAny(pendingScan, Task.Delay(scanWait)).ConfigureAwait(true)
+                        : null;
                     if (!ReferenceEquals(finished, pendingScan))
                     {
                         _scanShutdownIncomplete = true;
-                        AppendLog("关闭超时：扫描仍未完成，跳过库与文件日志的显式释放", LogKind.Detail);
+                        AppendShutdownLog("关闭超时：扫描仍未完成，跳过库与文件日志的显式释放", LogKind.Detail);
                     }
                 }
                 catch
@@ -1655,18 +2078,51 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 }
             }
 
-            reportStep?.Invoke(Strings.Main_Closing_Step_StoppingQueues);
-            await _queue.ShutdownAsync();
+            var pendingDelete = _activeDeleteMissingTask;
+            if (pendingDelete is { IsCompleted: false })
+            {
+                var delWait = RemainingBudget(TimeSpan.FromSeconds(2));
+                try
+                {
+                    var finished = delWait > TimeSpan.Zero
+                        ? await Task.WhenAny(pendingDelete, Task.Delay(delWait)).ConfigureAwait(true)
+                        : null;
+                    if (!ReferenceEquals(finished, pendingDelete))
+                    {
+                        _dbBgShutdownIncomplete = true;
+                        AppendShutdownLog("关闭超时：删除缺失记录任务仍未完成，跳过库与设备档案的显式释放", LogKind.Detail);
+                    }
+                }
+                catch
+                {
+                    // 取消/异常不阻断关窗
+                }
+            }
 
-            // 图标解码任务也要收尾（进度 §5.2 第 8 条）：最多等 2 s，超时不阻断关窗
-            if (!_pendingIcons.IsEmpty) reportStep?.Invoke(Strings.Main_Closing_Step_WaitingIcons);
-            for (var i = 0; i < 20 && !_pendingIcons.IsEmpty; i++)
+            reportStep?.Invoke(Strings.Main_Closing_Step_StoppingQueues);
+            await _queue.ShutdownAsync(RemainingBudget(TimeSpan.FromSeconds(6)));
+
+            // 图标解码任务也要收尾（进度 §5.2 第 8 条）：最多等 2 s 且受关窗总预算约束
+            if (!_pendingIcons.IsEmpty && shutdownWatch.Elapsed < shutdownBudget)
+                reportStep?.Invoke(Strings.Main_Closing_Step_WaitingIcons);
+            for (var i = 0; i < 20 && !_pendingIcons.IsEmpty && shutdownWatch.Elapsed < shutdownBudget; i++)
             {
                 await Task.Delay(100).ConfigureAwait(true);
             }
 
             Task pendingSettings;
-            lock (_settingsWriteGate) pendingSettings = _settingsWriteTask;
+            lock (_settingsWriteGate)
+            {
+                // P2-04：关窗布局/列保存超时（incomplete）后跳过后续 Flush，避免在悬挂写入未收尾时再并发写库；
+                // incomplete 同时让 finally 保持连接不 Dispose。
+                if (!_settingsWriteIncomplete && _pendingSettingsWrites.Count > 0 && _db is not null && !_dbRecoveryBarrier)
+                {
+                    var batch = new List<PendingSettingWrite>(_pendingSettingsWrites);
+                    _pendingSettingsWrites.Clear();
+                    _settingsWriteTask = WriteSettingsBatchAfterAsync(_settingsWriteTask, _db, batch);
+                }
+                pendingSettings = _settingsWriteTask;
+            }
             Task pendingGroups;
             lock (_groupSaveLock) pendingGroups = _groupSaveTask;
             if (!pendingSettings.IsCompleted || !pendingGroups.IsCompleted)
@@ -1674,48 +2130,112 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
             if (!pendingSettings.IsCompleted)
             {
-                try { await pendingSettings.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(true); }
-                catch (Exception ex)
+                var settingsWait = RemainingBudget(TimeSpan.FromSeconds(2));
+                if (settingsWait <= TimeSpan.Zero)
                 {
                     _settingsWriteIncomplete = true;
-                    AppendLog($"关窗等待设置写入未完成：{ex.GetType().Name}: {ex.Message}", LogKind.Detail);
+                    AppendShutdownLog("关窗等待设置写入跳过：总预算已耗尽", LogKind.Detail);
+                }
+                else
+                {
+                    try { await pendingSettings.WaitAsync(settingsWait).ConfigureAwait(true); }
+                    catch (Exception ex)
+                    {
+                        _settingsWriteIncomplete = true;
+                        AppendShutdownLog($"关窗等待设置写入未完成：{ex.GetType().Name}: {ex.Message}", LogKind.Detail);
+                    }
                 }
             }
 
             if (!pendingGroups.IsCompleted)
             {
-                try { await pendingGroups.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(true); }
-                catch (Exception ex)
+                var groupsWait = RemainingBudget(TimeSpan.FromSeconds(2));
+                if (groupsWait <= TimeSpan.Zero)
                 {
                     _settingsWriteIncomplete = true;
-                    AppendLog($"关窗等待分组写入未完成：{ex.GetType().Name}: {ex.Message}", LogKind.Detail);
+                    AppendShutdownLog("关窗等待分组写入跳过：总预算已耗尽", LogKind.Detail);
+                }
+                else
+                {
+                    try { await pendingGroups.WaitAsync(groupsWait).ConfigureAwait(true); }
+                    catch (Exception ex)
+                    {
+                        _settingsWriteIncomplete = true;
+                        AppendShutdownLog($"关窗等待分组写入未完成：{ex.GetType().Name}: {ex.Message}", LogKind.Detail);
+                    }
+                }
+            }
+
+            // S3-P2-5：等待在飞备份/恢复/提取/删除操作收尾，防止与 _db.Dispose() / _fileLog.DisposeAsync() 并发
+            if (_backups is { HasActiveOperations: true } activeBackups)
+            {
+                var backupWait = RemainingBudget(TimeSpan.FromSeconds(3));
+                if (backupWait <= TimeSpan.Zero || !await activeBackups.WaitForActiveOperationsAsync(backupWait).ConfigureAwait(true))
+                {
+                    _backupShutdownIncomplete = true;
+                    AppendShutdownLog("关闭超时：备份/恢复操作仍未完成，跳过库与文件日志的显式释放", LogKind.Detail);
+                }
+            }
+
+            // P1-11：等待所有已登记的后台 DB / DeviceProfile 读写任务收尾，超时则跳过 Dispose 防 ODE
+            if (Volatile.Read(ref _dbBgTaskCount) > 0)
+            {
+                var dbBgWait = RemainingBudget(TimeSpan.FromSeconds(2));
+                if (dbBgWait <= TimeSpan.Zero || !await WaitForBackgroundDbTasksAsync(dbBgWait).ConfigureAwait(true))
+                {
+                    _dbBgShutdownIncomplete = true;
+                    AppendShutdownLog("关闭超时：后台数据库读写任务仍未完成，跳过库与设备档案的显式释放", LogKind.Detail);
                 }
             }
 
             // 最后一道兜底：正常情况下取消已杀干净，这里只补漏网的进程树（07 §3.3）
             reportStep?.Invoke(Strings.Main_Closing_Step_KillingProcesses);
-            var killed = ProcessRunner.KillAll();
-            AppendLog(killed > 0
+            var killed = await Task.Run(IdeviceShared.ProcessRunner.KillAll).ConfigureAwait(true);
+            AppendShutdownLog(killed > 0
                 ? $"已取消所有队列与子进程：已结束 {killed} 个残留进程"
                 : "已取消所有队列与子进程", LogKind.Detail);
         }
         catch (Exception ex)
         {
-            AppendLog("未能关闭队列：" + ex.Message, LogKind.Detail);
+            AppendShutdownLog("未能关闭队列：" + ex.Message, LogKind.Detail);
         }
         finally
         {
-            AppendLog("程序退出", LogKind.Detail);
+            AppendShutdownLog("程序退出", LogKind.Detail);
             FlushLogBatchNow();   // 复审 P2-G：关窗必须把最后一批日志刷上屏（否则"程序退出"停在 pending）
-            if (_queue.ShutdownIncomplete || _scanShutdownIncomplete || _ipcShutdownIncomplete || _settingsWriteIncomplete)
+            if (_queue.ShutdownIncomplete || _scanShutdownIncomplete || _ipcShutdownIncomplete ||
+                _settingsWriteIncomplete || _dbBgShutdownIncomplete || _backupShutdownIncomplete ||
+                Volatile.Read(ref _recoveringCorruptDb) != 0 || _dbRecoveryBarrier || _dbRecoveryAborted)
             {
-                // 泵/扫描/IPC/配置落库还没退出：此时释放库会让它拿到已释放对象，进程马上退出即可（审核 P1-4 / P1-7 / P3-增-3）。
+                // 泵/扫描/IPC/配置落库/后台 DB 读写或坏库恢复未完成/已中止：此时释放库会让它拿到已释放对象，进程马上退出即可（审核 P1-4 / P1-7 / P1-11）。
             }
             else
             {
-                _fileLog?.Dispose();
+                if (_fileLog is not null)
+                    await _fileLog.DisposeAsync(RemainingBudget(TimeSpan.FromSeconds(2))).ConfigureAwait(true);
+                // 干净退出且所有 DB 写入/释放完成后回写 startup-prefs.ini：让缓存时间戳重新晚于最后一次 DB 写，
+                // 下一次启动可直接命中轻量缓存（只看设置变化；崩溃/超时退出不写，自动回落冷开）。
+                var shutdownDbPath = _db?.DatabasePath;
+                if (_deviceProfilesTask is not null)
+                    StartupDatabasePrewarm.DisposeDeviceProfilesWhenCompleted(_deviceProfilesTask);
                 _db?.Dispose();
                 Services.Imaging.IconBlobStore.CloseDirectory(AppPaths.DataDirectory);
+                if (shutdownDbPath is not null)
+                {
+                    try
+                    {
+                        var language = _uiLanguage;
+                        var theme = _themeConfig;
+                        var suppressLowIntegrity = _suppressLowIntegrityWarning;
+                        // static-safety-ignore: R18.4-4 仅回写字符串路径 shutdownDbPath，Task.Run 不访问 _db（库已释放）
+                        await Task.Run(() => UiLanguage.TryWriteStartupCache(shutdownDbPath, language, theme, suppressLowIntegrity))
+                            .ConfigureAwait(true);
+                    }
+                    catch
+                    {
+                        // best-effort 启动缓存回写
+                    }
+                }
             }
             IsShutdownCompletedForTest = true;
         }
@@ -1726,7 +2246,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
     /// <summary>测试用：关闭期间是否出现任何未能按时收尾的子系统标记。</summary>
     internal bool HasShutdownIncompleteForTest =>
-        _queue.ShutdownIncomplete || _scanShutdownIncomplete || _ipcShutdownIncomplete || _settingsWriteIncomplete;
+        _queue.ShutdownIncomplete || _scanShutdownIncomplete || _ipcShutdownIncomplete ||
+        _settingsWriteIncomplete || _dbBgShutdownIncomplete || _backupShutdownIncomplete;
 
     /// <summary>测试用：暴露队列服务实例以便校验并发终态。</summary>
     internal QueueService QueueServiceForTest => _queue;
@@ -1740,8 +2261,14 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// <summary>退订 App 级静态事件（关窗必调；单测里也要调，否则静态事件会留住 VM）。</summary>
     internal void DetachAppEvents()
     {
+        CancelAllDevicePrefetches();
         App.UnhandledErrorReported -= OnUnhandledError;
         Views.AppTheme.ThemeChanged -= OnAppThemeChanged;
+        LibraryRow.PackageMetaLookup = null;
+        LibraryRow.HasMyAppleIdsLookup = null;
+        LibraryRow.IsMyAppleIdLookup = null;
+        LibraryRow.IsMyPackageAccountLookup = null;
+        _libraryView.VaultSnapshotProvider = null;
     }
 
     internal Func<(int Start, int End)>? VisibleLibraryWindowProvider { get; set; }
@@ -1750,6 +2277,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     {
         if (_shuttingDown) return;
         LibraryRow.AdvanceThemeGeneration();
+        RefreshDeviceAppsThemeBrushes();
 
         var count = _libraryRows.Count;
         if (count == 0) return;
@@ -1768,12 +2296,26 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             _libraryRows[i].RefreshThemeAppearance();
     }
 
+    private void RefreshDeviceAppsThemeBrushes()
+    {
+        for (var i = 0; i < _deviceApps.Count; i++)
+            _deviceApps[i].RefreshThemeBrushes();
+    }
+
     /// <summary>异常统一出口：状态红字 + 历史 + 日志（带 6 秒红字粘滞保护，防止常规结果立刻覆盖）。</summary>
     private void ReportError(Exception ex) =>
-        ReportError(ex.GetType().Name + ": " + ex.Message);
+        ReportError(
+            ex.GetType().Name + ": " + ex.Message,
+            logMessage: "出现问题：" + ex.GetType().Name + ": " + ex.Message);
 
-    private void ReportError(string message, string? logMessage = null)
+    private void ReportError(string message, string? logMessage = null, DeviceInfo? device = null)
     {
+        if (device is not null && !string.IsNullOrWhiteSpace(device.ShortName))
+        {
+            var prefix = "[" + device.ShortName + "] ";
+            if (!message.StartsWith(prefix, StringComparison.Ordinal))
+                message = prefix + message;
+        }
         var logText = logMessage ?? ("出现问题：" + message);
         // 关窗期第一判据（用户 2026-10-31 提前点出）：关窗时 UI 正在拆、库与文件日志可能已 Dispose，
         // 这时候投递 UI 状态没有意义，落文件日志也只会写进已关闭的 FileLog（内部吞异常 → 记录丢失）。
@@ -1792,7 +2334,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 RecordStatusHistory(message, isError: true);
                 StatusMessage = message;
                 StatusIsError = true;
-                try { AppendLog(logText, LogKind.Error); } catch { /* best-effort: status/log dispatch or cancel teardown */ }
+                StatusIsRoutine = false;
+                try { AppendLog(logText, LogKind.Error, device); } catch { /* best-effort: status/log dispatch or cancel teardown */ }
             }))
         {
             // Dispatcher 已异常关闭（没走到上面的 _shuttingDown 分支）：至少把原因留在文件日志里
@@ -1832,8 +2375,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
     }
 
-    /// <summary>状态栏提示；仅 <paramref name="recordHistory"/>=true 时写入「重要提示历史」，常规入队/跳过扫盘噪音只刷底栏。</summary>
-    private void ReportStatus(string message, bool recordHistory = false)
+    /// <summary>状态栏提示；仅 <paramref name="recordHistory"/>=true 时写入「重要提示历史」，常规入队/跳过扫盘噪音只刷底栏（<paramref name="isRoutine"/>=true 用中性常规色）。</summary>
+    private void ReportStatus(string message, bool recordHistory = false, bool isRoutine = false)
     {
         if (_shuttingDown) return;
         RunOnUi(() =>
@@ -1844,6 +2387,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             _errorStickyUntilUtc = default;
             StatusMessage = message;
             StatusIsError = false;
+            StatusIsRoutine = isRoutine && !recordHistory;
         });
     }
 
@@ -1852,6 +2396,16 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         StatusHistory.Add(new StatusNotice(DateTime.Now, message, isError));
         while (StatusHistory.Count > MaxStatusHistory)
             StatusHistory.RemoveAt(0);
+        OnPropertyChanged(nameof(HasStatusHistory));
+        OnPropertyChanged(nameof(StatusHistoryButtonText));
+        OnPropertyChanged(nameof(StatusHoverSummary));
+    }
+
+    public void ClearStatusHistory()
+    {
+        if (StatusHistory.Count == 0) return;
+        StatusHistory.Clear();
+        OnPropertyChanged(nameof(HasStatusHistory));
         OnPropertyChanged(nameof(StatusHistoryButtonText));
         OnPropertyChanged(nameof(StatusHoverSummary));
     }
@@ -1859,13 +2413,35 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// <summary>b3b：一批日志上屏后触发一次（code-behind 用它滚一次到底，**不再在 CollectionChanged 里滚**）。</summary>
     public event Action? LogLinesFlushed;
 
+    /// <summary>端到端性能探针事件：首屏 200 行集合绑定完成（参数=行数）。</summary>
+    public event Action<int>? FirstStageRowsBound;
+
+    /// <summary>端到端性能探针事件：资料库重建完成（参数=触发源, 行数）。</summary>
+    public event Action<string, int>? LibraryRebuildCompleted;
+
+    /// <summary>端到端性能探针事件：后台图标已回填到 UI 行对象（参数=样本序号, 请求发起时间戳）。</summary>
+    public event Action<int, long>? ViewportIconApplied;
+
     /// <summary>日志入口（b3a/b3b）：**所有**行都进全量缓冲与文件日志（简洁模式"不显示但记录"）；界面按类别过滤并 50 ms 批量上屏。</summary>
     private void AppendLog(LogLine line)
+        => AppendLogCore(line, allowDuringShutdown: false);
+
+    private void AppendLog(LogLine line, string? fileLogText)
+        => AppendLogCore(line, allowDuringShutdown: false, fileLogText);
+
+    /// <summary>关窗诊断专用日志入口：即使已置 <see cref="_shuttingDown"/> 仍写入全量缓冲、文件日志与界面批次。</summary>
+    private void AppendShutdownLog(string text, LogKind kind = LogKind.Detail)
+        => AppendLogCore(new LogLine(text, kind), allowDuringShutdown: true);
+
+    private void AppendLogCore(LogLine line, bool allowDuringShutdown, string? fileLogText = null)
     {
-        if (_shuttingDown) return;   // 审查 P2-2：关窗后文件日志/UI 集合可能已释放，迟到的后台日志直接丢弃
+        if (_shuttingDown && !allowDuringShutdown) return;   // 审查 P2-2：关窗后迟到的普通后台日志直接丢弃
 
         _allLines.Add(line);
-        _fileLog?.Write(line.FormatForFile());   // b3b：界面/文件格式单一来源（复审 P3-I）
+        var fileLine = fileLogText is null
+            ? line
+            : new LogLine(fileLogText, line.Kind, line.Time, line.Udid, line.DeviceName, line.ProductType);
+        _fileLog?.Write(fileLine.FormatForFile());   // b3b：界面/文件格式单一来源（复审 P3-I）；传入 fileLogText 时文件日志保持固定中文
 
         if (!LogFilter.ShouldShow(line, _logMode)) return;
 
@@ -1970,9 +2546,9 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// 简写：不写 kind 就是过程行（Detail）。**分界行必须显式传 Start / End / Error**（b3a 复审 P0-1 口径）。
     /// 设备相关的行请把 <paramref name="device"/> 传进来（复审 P2-F：别一律当全局行，也**不要**再手拼 `[设备名]` 前缀）。
     /// </summary>
-    private void AppendLog(string text, LogKind kind = LogKind.Detail, DeviceInfo? device = null)
+    private void AppendLog(string text, LogKind kind = LogKind.Detail, DeviceInfo? device = null, string? fileLogText = null)
         => AppendLog(new LogLine(text, kind,
-            udid: device?.Udid, deviceName: device?.Name, productType: device?.Product));
+            udid: device?.Udid, deviceName: device?.Name, productType: device?.Product), fileLogText);
 
     private void AppendLogLine(LogLine line) => _logLines.AppendSingle(line, MaxLogLines);
 
@@ -1986,17 +2562,16 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         if (_db is null) return;
 
         var value = LogFilter.ToSettingValue(_logMode);
+        SaveSetting(SettingsStore.LogPanelMode, value);
         try
         {
-            await Task.Run(() => SettingsStore.SetString(_db, SettingsStore.LogPanelMode, value));
+            await FlushSettingsAsync().ConfigureAwait(true);
             var modeName = _logMode == LogMode.Simple ? "简洁" : "详细";
             AppendLog($"日志面板切换：{modeName}（{SettingsStore.LogPanelMode}={value}）", LogKind.Detail);
         }
-        catch (Exception ex)
+        catch
         {
-            ReportError(
-                Strings.Format(nameof(Strings.Main_Status_SaveLogModeFailedFormat), ex.Message),
-                logMessage: "未能保存日志模式：" + ex.Message);
+            // WriteSettingsBatchAfterAsync 内部已通过 ReportError 写入状态栏/日志并保留待写键值以便重试
         }
     }
 
@@ -2058,9 +2633,19 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                     $"wait_us={Services.PerfProbeLog.ElapsedUs(tWait0, Stopwatch.GetTimestamp())}");
             }
 
+            if (_shuttingDown)
+            {
+                init.Dispose();
+                return;
+            }
+
             diagLines = init.DiagLines;
             _prewarmedLayout = init.Layout;
             _prewarmedColumns = init.Columns;
+            _prewarmedStage1 = init.Stage1;
+            _deviceProfilesTask = init.DeviceProfilesTask;
+            _alphabetWarmupTask = init.AlphabetWarmupTask;
+            WireDeviceProfileCache();
             _quickCheckDeferred = init.QuickCheckDeferred;
 
             var db = init.Db;
@@ -2071,13 +2656,13 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 IdeviceGui.Views.ThemeConfig.NormalizeStyle(init.ThemeStyleRaw),
                 IdeviceGui.Views.ThemeConfig.NormalizeColorMode(init.ThemeColorRaw),
                 init.ThemeMica,
-                init.ThemeSpring).Normalize();
-            // P3-26：若启动偏好缓存（startup-prefs.ini）与数据库真实主题不一致，立即重放并回写缓存，防止整场主题错配。
-            if (!_themeConfig.Equals(IdeviceGui.Views.AppTheme.ActiveConfig) &&
-                System.Windows.Application.Current is { } currentApp)
+                init.ThemeSpring,
+                init.ThemeFontSize).Normalize();
+            // P3-26：以 ApplyLive 返回值判定启动偏好缓存（startup-prefs.ini）与数据库真实主题是否一致，不一致时回写缓存。
+            if (System.Windows.Application.Current is { } currentApp &&
+                IdeviceGui.Views.AppTheme.ApplyLive(currentApp, _themeConfig))
             {
-                IdeviceGui.Views.AppTheme.ApplyLive(currentApp, _themeConfig);
-                UiLanguage.TryWriteStartupCache(databasePath, _uiLanguage, _themeConfig);
+                UiLanguage.TryWriteStartupCache(databasePath, _uiLanguage, _themeConfig, init.SuppressLowIntegrityWarning);
             }
 
             // 搜索范围 / 匹配方式（2026-11-01 用户定：全部列 + 包含/前缀/精确）
@@ -2107,6 +2692,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 ParseNonNegativeInt(init.DebounceMsRaw, LibraryPrefs.DefaultSearchDebounceMs)));
             _deviceFamilyRetinaText = init.DeviceFamilyRetinaText;
             LibraryRow.UseRetinaText = _deviceFamilyRetinaText;
+            // 设备页签拖动顺序（Device.TabOrder）：预读阶段已挂载内存快照，直接读取无 IO
+            _deviceTabOrder = DeviceOrder.ParseOrder(SettingsStore.GetString(db, LibraryPrefs.DeviceTabOrderSettingKey));
 
             // 资料库行高（2026-11-01）：坏值回默认 32，范围 16–48 在属性 setter 里夹紧
             if (double.TryParse(init.RowHeightRaw, System.Globalization.NumberStyles.Float,
@@ -2114,6 +2701,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             {
                 LibraryRowHeight = savedRowHeight;
             }
+            if (System.Windows.Application.Current is { } appAfterRowHeight)
+                IdeviceGui.Views.AppTheme.ApplyFontSizeResources(appAfterRowHeight.Resources, _themeConfig.FontSize, _libraryRowHeight);
             _logMode = LogFilter.ParseMode(modeRaw);
             OnPropertyChanged(nameof(LogModeButtonText));
             _logToFile = logToFile;
@@ -2140,6 +2729,9 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             // 设备（2026-11-02）：轮询间隔 1–10 s，断连自动继续默认关
             _devicePollSeconds = Math.Clamp(ParsePositiveInt(init.PollSecondsRaw, 2), 1, 10);
             _autoResume = init.AutoResume;
+            _relaxIphone6To4Inch = init.RelaxIphone6To4Inch;
+            _libraryView.RelaxIphone6To4Inch = _relaxIphone6To4Inch;
+            ShowHorizontalScrollBar = init.ShowHorizontalScrollBar;
             _autoRetryAttempts = Math.Clamp(ParsePositiveInt(init.AutoRetryRaw, 2), 2, 5);
             _reconnectStableSeconds = Math.Clamp(ParsePositiveInt(init.ReconnectStableRaw, 3), 1, 10);
             _queue.AutoRetryAttempts = _autoRetryAttempts;
@@ -2151,6 +2743,19 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             _iconMatchDisplayScale = init.IconMatchDisplayScale;
             _iconDownscaleCache = init.IconDownscaleCache;
             _iconLoadWhileDragging = init.IconLoadWhileDragging;
+            _highPerformanceScrolling = init.HighPerformanceScrolling;
+            _scrollPreviewThresholdRows = DeferredScrollPreviewController.NormalizeThreshold(
+                int.TryParse(init.ScrollPreviewThresholdRaw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedThreshold)
+                    ? parsedThreshold
+                    : DeferredScrollPreviewController.DefaultSpeedThresholdRowsPer100Ms);
+            _scrollPreviewIntervalMs = DeferredScrollPreviewController.NormalizeIntervalMs(
+                int.TryParse(init.ScrollPreviewIntervalRaw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedInterval)
+                    ? parsedInterval
+                    : DeferredScrollPreviewController.DefaultPreviewIntervalMs);
+            _suppressLowIntegrityWarning = init.SuppressLowIntegrityWarning;
+            OnPropertyChanged(nameof(HighPerformanceScrolling));
+            OnPropertyChanged(nameof(ScrollPreviewThresholdRows));
+            OnPropertyChanged(nameof(ScrollPreviewIntervalMs));
             _scanBatchSize = ScanOptions.ResolveBatchSize(init.ScanBatchSizeRaw);
             _scanParseConcurrency = ScanOptions.ResolveParseConcurrency(init.ScanParseConcurrencyRaw);
             _skipStartupScan = init.SkipStartupScan;
@@ -2158,6 +2763,21 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             _changesSkippedRoots = init.ChangesSkippedRoots;
             _hiddenLibraryRoots = init.HiddenLibraryRoots;
             _allowOutsideProgramDirWrite = init.AllowOutsideWrite;
+            _backupFlushToDisk = init.BackupFlushToDisk;
+            _ipaExtractMode = SshTarIpaExtractor.NormalizeMode(init.IpaExtractMode);
+            _simpleCryptDisplay = init.SimpleCryptDisplay;
+            LibraryRow.SimpleCryptDisplay = _simpleCryptDisplay;
+            _simpleArchDisplay = init.SimpleArchDisplay;
+            LibraryRow.SimpleArchDisplay = _simpleArchDisplay;
+            LibraryRow.AdvanceSecurityDisplayGeneration();
+            if (Interlocked.Exchange(ref _appleIdVaultLoaded, 1) == 0)
+            {
+                _ = SafeFireAndForget.Run(async () =>
+                {
+                    await Task.Run(() => _appleIdVault.Load()).ConfigureAwait(false);
+                    RunOnUi(OnAppleIdVaultUpdated);
+                }, "加载 Apple ID 加密库");
+            }
             _fileLog = init.FileLog;
             if (_fileLog.OpenError is { } fileLogError)
             {
@@ -2186,9 +2806,15 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             AppendLog($"数据库就绪：{databasePath}（user_version={db.UserVersion}，journal_mode={db.JournalMode}，" +
                       $"busy_timeout={db.BusyTimeout} ms，文件日志={(logToFile ? "开" : "关")}）", LogKind.Detail);
             if (App.UsedSessionSingleInstanceFallback)
-                AppendLog(Strings.App_SingleInstance_SessionFallbackLog, LogKind.Error);
+                AppendLog(
+                    Strings.App_SingleInstance_SessionFallbackLog,
+                    LogKind.Error,
+                    fileLogText: "全局单实例互斥体创建被拒，已回退到当前会话级锁；若混合提权或跨会话启动，仍可能双开写入同一资料库。");
             if (App.SingleInstanceUnknown)
-                AppendLog(Strings.App_SingleInstance_UnknownContinue, LogKind.Error);
+                AppendLog(
+                    Strings.App_SingleInstance_UnknownContinue,
+                    LogKind.Error,
+                    fileLogText: "未能确认单实例互斥锁状态（详情已写入 crash.log）。程序将继续启动，请避免与已有实例同时操作同一设备或资料库。");
             if (AppPaths.ActiveDataDirectoryOverride is { } dataOverride)
                 AppendLog($"数据目录已被测试参数覆盖：{dataOverride}", LogKind.Detail);
             if (!string.IsNullOrWhiteSpace(db.RecoveredFromCorruptionBackupPath))
@@ -2208,16 +2834,22 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
         catch (Exception ex)
         {
-            _dbError = "数据库不可用（" + ex.GetType().Name + "）：" + ex.Message;
+            _dbError = Strings.Format(nameof(Strings.Main_Error_DbUnavailableDetailFormat), ex.GetType().Name, ex.Message);
+            _dbErrorLog = $"数据库不可用（{ex.GetType().Name}）：{ex.Message}";
+            if (_shuttingDown)
+            {
+                CrashReporter.Write("MainViewModel.OpenDatabaseAsync（关窗期）", ex);
+                return;
+            }
             // 数据目录可能不可写，但 logs 目录是启动自检保证过的：至少把原因与诊断信息留在文件里
             _fileLog ??= new FileLog(AppPaths.LogsDirectory, enabled: true);
             foreach (var diag in diagLines)
                 _fileLog.Write("[DB-Diag] " + diag);
-            _fileLog.Write(_dbError);
+            _fileLog.Write(_dbErrorLog);
             // 用户 2026-10-31 / M8-1：开库失败必须明确报错并暴露，绝不静默为空
             ReportError(
                 Strings.Format(nameof(Strings.Main_Status_DbUnavailableFormat), _dbError, AppPaths.DataDirectory),
-                logMessage: _dbError + " —— 资料库扫描与持久化不可用（数据目录：" + AppPaths.DataDirectory + "）");
+                logMessage: _dbErrorLog + " —— 资料库扫描与持久化不可用（数据目录：" + AppPaths.DataDirectory + "）");
         }
     }
 
@@ -2227,26 +2859,38 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// </summary>
     public async Task<int> DeleteMissingRecordsAsync()
     {
+        if (IsDbAccessBlocked) return 0;
         if (_db is null)
         {
             ReportError(Strings.Main_Status_DeleteMissingDbNotReady, logMessage: "未能删除不存在文件的记录：数据库未就绪");
             return 0;
         }
+        if (!TryAcquireScanSlot())
+        {
+            if (IsDbAccessBlocked) return 0;
+            ReportStatus(Strings.Main_Status_ScanBusyWait, recordHistory: false);
+            AppendLog("跳过删除不存在文件的记录：当前正在扫描或操作资料库，请稍后重试", LogKind.Detail);
+            return 0;
+        }
+        RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
 
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _activeDeleteMissingTask = tcs.Task;
         var db = _db;
         try
         {
             CancelIndexPrefetch();
             var transientPaths = _libraryView.GetTransientFilePaths();
-            var (newlyMarked, deleted, missingTransientPaths) = await Task.Run(() =>
+            var (newlyMarked, deleted, missingTransientPaths) = await TrackBackgroundDbTask(() => Task.Run(() =>
             {
                 var roots = ScanRootStore.List(db);
                 var reachableByRootId = new Dictionary<long, bool>(roots.Count);
                 foreach (var root in roots)
                     reachableByRootId[root.Id] = Directory.Exists(root.Path);
 
-                var current = PackageStore.LoadReachabilityForMissingCheck(db);
-                var missingIds = new List<long>();
+                var current = PackageStore.LoadAllForMissingCleanup(db);
+                var missingIdsToMark = new List<long>();
+                var missingIdsToDelete = new List<long>();
                 foreach (var row in current)
                 {
                     if (string.IsNullOrWhiteSpace(row.FilePath)) continue;
@@ -2254,7 +2898,11 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                         ? ok
                         : Directory.Exists(Path.GetDirectoryName(row.FilePath));
                     if (!rootReachable) continue;
-                    if (!File.Exists(row.FilePath)) missingIds.Add(row.Id);
+                    if (!File.Exists(row.FilePath))
+                    {
+                        if (row.Exists) missingIdsToMark.Add(row.Id);
+                        missingIdsToDelete.Add(row.Id);
+                    }
                 }
 
                 var missingTransients = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2263,10 +2911,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                     if (!File.Exists(tPath)) missingTransients.Add(tPath);
                 }
 
-                var marked = missingIds.Count > 0 ? PackageStore.MarkMissingBatch(db, missingIds) : 0;
-                var removed = PackageStore.DeleteMissing(db);
+                var marked = missingIdsToMark.Count > 0 ? PackageStore.MarkMissingBatch(db, missingIdsToMark) : 0;
+                var removed = missingIdsToDelete.Count > 0 ? PackageStore.DeleteMissingByIds(db, missingIdsToDelete) : 0;
                 return (marked, removed, missingTransients);
-            });
+            }));
+
+            if (IsDbAccessBlocked) return 0;
 
             var transientRemoved = missingTransientPaths.Count > 0
                 ? _libraryView.RemoveMissingTransients(p => !missingTransientPaths.Contains(p))
@@ -2274,13 +2924,16 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             var totalRemoved = deleted + transientRemoved;
             if (totalRemoved == 0)
             {
-                ReportStatus(Strings.Main_Status_NoMissingRecords);
+                StartIndexPrefetch();
+                ReportStatus(Strings.Main_Status_NoMissingRecords, isRoutine: true);
                 AppendLog("删除不存在文件的记录：0 条", LogKind.Detail);
                 return 0;
             }
 
-            var rows = await Task.Run(() => PackageStore.LoadAllForLibrary(db));
+            var rows = await TrackBackgroundDbTask(() => Task.Run(() => PackageStore.LoadAllForLibrary(db)));
+            if (IsDbAccessBlocked) return 0;
             await SyncLibraryAsync(rows);
+            if (IsDbAccessBlocked) return 0;
             StartIndexPrefetch();
             AppendLog($"删除不存在文件的记录：{totalRemoved} 条（补检缺失 {newlyMarked} 条）", LogKind.Detail);
             ReportStatus(Strings.Format(nameof(Strings.Main_Status_DeletedMissingFormat), totalRemoved), recordHistory: true);
@@ -2292,6 +2945,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 Strings.Format(nameof(Strings.Main_Status_DeleteMissingFailedFormat), ex.GetType().Name + ": " + ex.Message),
                 logMessage: "未能删除不存在文件的记录：" + ex.GetType().Name + ": " + ex.Message);
             return 0;
+        }
+        finally
+        {
+            tcs.TrySetResult();
+            _activeDeleteMissingTask = null;
+            ReleaseScanSlot();
         }
     }
 
@@ -2315,9 +2974,16 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
             if (!confirmedMissing || _shuttingDown) return;
             row.ExistsFlag = false;
-            if (db is not null && rowId > 0)
-                await Task.Run(() => PackageStore.MarkMissingBatch(db, new[] { rowId })).ConfigureAwait(true);
-            RefreshLibraryRows(force: true);
+            // P2-02：行状态变化不经过数据版本，显式推进筛选版本，高级筛选（状态列）与计数立即重算
+            _libraryView.NotifyRowStateChanged();
+            // R1 P3-3：界面重排不依赖 DB 状态与落库结果，先触发；避免 IsDbAccessBlocked 或落库失败时网格停留旧状态
+            TriggerInteractiveRebuild("missing");
+            if (!IsDbAccessBlocked && db is not null && rowId > 0)
+                await TrackBackgroundDbTask(() => Task.Run(() =>
+                {
+                    if (IsDbAccessBlocked) return 0;
+                    return PackageStore.MarkMissingBatch(db, new[] { rowId });
+                })).ConfigureAwait(true);
         }, "实时标记缺失文件");
     }
 
@@ -2384,24 +3050,20 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         var tTotal0 = measure ? Stopwatch.GetTimestamp() : 0L;
 
         var tStage1Db0 = measure ? Stopwatch.GetTimestamp() : 0L;
-        var stage1 = await Task.Run(() =>
-        {
-            var list = ScanRootStore.List(db).Where(r => r.Enabled).ToList();
-            var numbers = list.Count > 0
-                ? ScanRootNumbers.Ensure(db, list)
-                : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var totalCount = PackageStore.CountAll(db);
-            if (totalCount == 0)
-                return (list, numbers, totalCount, twoStage: false, rows: new List<PackageRow>());
-
-            var useTwoStage = totalCount > TwoStagePreloadThreshold;
-            var rows = useTwoStage
-                ? PackageStore.LoadTopForLibrary(db, TwoStageInitialLimit)
-                : PackageStore.LoadAllForLibrary(db);
-            return (list, numbers, totalCount, twoStage: useTwoStage, rows);
-        }, _lifetimeCts.Token).ConfigureAwait(true);
+        var prewarmedStage1 = Interlocked.Exchange(ref _prewarmedStage1, null);
+        var stage1 = prewarmedStage1 is not null
+            ? (list: prewarmedStage1.ScanRoots, numbers: prewarmedStage1.RootNumbers, totalCount: prewarmedStage1.TotalCount, twoStage: prewarmedStage1.TwoStage, rows: prewarmedStage1.Rows)
+            : await TrackBackgroundDbTask(() => Task.Run(() =>
+            {
+                var snap = Services.LibraryStage1Loader.Load(db);
+                return (list: snap.ScanRoots, numbers: snap.RootNumbers, totalCount: snap.TotalCount, twoStage: snap.TwoStage, rows: snap.Rows);
+            }, _lifetimeCts.Token)).ConfigureAwait(true);
         var stage1DbUs = measure ? Services.PerfProbeLog.ElapsedUs(tStage1Db0, Stopwatch.GetTimestamp()) : 0L;
 
+        if (_shuttingDown) return 0;
+        // zh-CN 拼音排序 ICU 预热已在启动后台任务中并行执行；首次排序前 await（已完成时同步零开销，不阻塞 UI）。
+        if (!_alphabetWarmupTask.IsCompleted)
+            await _alphabetWarmupTask.ConfigureAwait(true);
         if (_shuttingDown) return 0;
         _scanRoots.Clear();
         _scanRoots.AddRange(stage1.list);
@@ -2431,10 +3093,11 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             return stage1.rows.Count;
         }
 
-        // 阶段 1：前 200 行立即上屏（后台构建避免首帧后 100 ms UI 阻塞），用户立刻看到真实列表且 LibraryGrid 模板完成预热
+        // 阶段 1：前 200 行已在启动后台预读完成，直接同步绑定上屏（省掉冷线程池调度与首次后台构建 ~90–125 ms）。
         var tStage1Sync0 = measure ? Stopwatch.GetTimestamp() : 0L;
-        await SyncLibraryCoreAsync(stage1.rows, showOperatingOverlay: false, allowReplacePreview: false, preferBackgroundBuild: true).ConfigureAwait(true);
+        await SyncLibraryCoreAsync(stage1.rows, showOperatingOverlay: false, allowReplacePreview: false, preferBackgroundBuild: false).ConfigureAwait(true);
         long stage1TotalUs = 0L;
+        FirstStageRowsBound?.Invoke(stage1.rows.Count);
         if (measure)
         {
             var now1 = Stopwatch.GetTimestamp();
@@ -2442,19 +3105,30 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             stage1TotalUs = Services.PerfProbeLog.ElapsedUs(tTotal0, now1);
             Services.PerfProbeLog.WritePhase(
                 "B2-PreloadStage1",
-                $"rows={stage1.rows.Count} totalCount={stage1.totalCount} dbLoad_us={stage1DbUs} syncAndBind_us={stage1SyncUs} stage1_total_us={stage1TotalUs}");
+                $"rows={stage1.rows.Count} totalCount={stage1.totalCount} prewarmed={(prewarmedStage1 is not null ? 1 : 0)} dbLoad_us={stage1DbUs} syncAndBind_us={stage1SyncUs} stage1_total_us={stage1TotalUs}");
         }
 
         if (_shuttingDown) return stage1.rows.Count;
 
         // 阶段 2：后台读取全量行并无遮罩无缝接管
         var tStage2Db0 = measure ? Stopwatch.GetTimestamp() : 0L;
-        var allRows = await Task.Run(() => PackageStore.LoadAllForLibrary(db), _lifetimeCts.Token).ConfigureAwait(true);
+        var allRows = await TrackBackgroundDbTask(() => Task.Factory.StartNew(
+            () => PackageStore.LoadAllForLibrary(db),
+            _lifetimeCts.Token,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)).ConfigureAwait(true);
         var stage2DbUs = measure ? Services.PerfProbeLog.ElapsedUs(tStage2Db0, Stopwatch.GetTimestamp()) : 0L;
         if (_shuttingDown) return allRows.Count;
 
+        // 阶段 1 刚读完 groups.json 且无分组、无挂起保存时，跳过阶段 2 重复磁盘/线程池读取（消除 6–311 ms 抖动）。
+        var skipStage2GroupReload = _groupsLoadedFromDisk && _groupFile.Groups.Count == 0 && IsGroupSaveCompleted();
         var tStage2Sync0 = measure ? Stopwatch.GetTimestamp() : 0L;
-        await SyncLibraryCoreAsync(allRows, showOperatingOverlay: false, allowReplacePreview: true).ConfigureAwait(true);
+        var stage2Split = await SyncLibraryCoreAsync(
+            allRows,
+            showOperatingOverlay: false,
+            allowReplacePreview: true,
+            skipReloadGroups: skipStage2GroupReload,
+            dedicatedWorkerForHeavyWork: true).ConfigureAwait(true);
         if (measure)
         {
             var now2 = Stopwatch.GetTimestamp();
@@ -2462,7 +3136,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             var totalUs = Services.PerfProbeLog.ElapsedUs(tTotal0, now2);
             Services.PerfProbeLog.WritePhase(
                 "B2-Preload",
-                $"rows={allRows.Count} twoStage=1 stage1_us={stage1TotalUs} dbLoad_us={stage2DbUs} syncAndBind_us={stage2SyncUs} total_us={totalUs}");
+                $"rows={allRows.Count} twoStage=1 stage1_us={stage1TotalUs} dbLoad_us={stage2DbUs} syncAndBind_us={stage2SyncUs} total_us={totalUs} " +
+                $"prepare_us={stage2Split.PrepareUs} prepareWait_us={stage2Split.PrepareWaitUs} adopt_us={stage2Split.AdoptUs} " +
+                $"reloadGroups_us={stage2Split.ReloadGroupsUs} capture_us={stage2Split.CaptureUs} " +
+                $"rebuild_us={stage2Split.RebuildUs} rebuildWait_us={stage2Split.RebuildWaitUs}");
         }
 
         return allRows.Count;
@@ -2476,7 +3153,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         {
             ReportError(
                 Strings.Format(nameof(Strings.Main_Status_ScanSkippedDbNotReadyFormat), _dbError ?? Strings.Main_Status_DbNotReadyFallback),
-                logMessage: "跳过扫描：" + (_dbError ?? "数据库未就绪"));
+                logMessage: "跳过扫描：" + (_dbErrorLog ?? "数据库未就绪"));
             return;
         }
 
@@ -2491,6 +3168,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         {
             _scanStopAndSaveCts = stopAndSaveCts;
             _isStoppingAndSavingScan = false;
+            if (IsDbAccessBlocked || _lifetimeCts.IsCancellationRequested)
+                return;
             _isBackgroundStartupScan = isBackgroundStartupScan && !_forceReparseForNextScan;
             IsScanningLibrary = true;
             OnPropertyChanged(nameof(IsLibraryGridInteractive));
@@ -2502,6 +3181,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             // 先问"库能不能写"（2 s 内给结论）：否则下面的 ScanRoots 写入会等满 busy_timeout，
             // 用户要等十几秒才看到"数据库不可写"（审核 P2-3 补充实测）。放后台线程，不冻 UI。
             var probeError = await Task.Run(() => _scanner.ProbeDatabase());
+            if (IsDbAccessBlocked || _lifetimeCts.IsCancellationRequested)
+                return;
             if (probeError is not null)
             {
                 ReportError(
@@ -2522,7 +3203,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
             if (forceReparse)
             {
-                var (checkOk, checkDetail) = await Task.Run(() => _db.QuickCheck());
+                var (checkOk, checkDetail) = await TrackBackgroundDbTask(() => Task.Run(() => _db.QuickCheck()));
                 if (!checkOk)
                 {
                     ReportError(
@@ -2533,20 +3214,28 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             }
 
             var skippedSet = isStartupScan ? _startupSkippedRoots : _changesSkippedRoots;
+            HashSet<long>? outdatedRootIds = null;
+            if (!forceReparse && skippedSet.Count > 0)
+            {
+                outdatedRootIds = await TrackBackgroundDbTask(
+                    () => Task.Run(() => PackageStore.GetScanRootIdsWithOutdatedParseVersion(_db, IpaScanner.CurrentParseVersion)));
+            }
             var targetRoots = forceReparse
                 ? roots.ToList()
-                : roots.Where(r => !ScanRootIncrementalPrefs.Contains(skippedSet, r.Path)).ToList();
+                : roots.Where(r => !ScanRootIncrementalPrefs.Contains(skippedSet, r.Path)
+                                   || (outdatedRootIds is not null && outdatedRootIds.Contains(r.Id))).ToList();
             if (!forceReparse && targetRoots.Count < roots.Count)
             {
                 var skipKind = isStartupScan ? "启动扫描" : "扫描改动";
-                foreach (var skipped in roots.Where(r => ScanRootIncrementalPrefs.Contains(skippedSet, r.Path)))
+                foreach (var skipped in roots.Where(r => ScanRootIncrementalPrefs.Contains(skippedSet, r.Path)
+                                                         && (outdatedRootIds is null || !outdatedRootIds.Contains(r.Id))))
                     AppendLog($"{skipKind}已跳过（设置排除）：{skipped.Path}", LogKind.Detail);
             }
             if (targetRoots.Count == 0)
             {
                 if (!(_isBackgroundStartupScan && _libraryView.AllFilesCount > 0))
                 {
-                    var existingRows = await Task.Run(() => PackageStore.LoadAllForLibrary(_db));
+                    var existingRows = await TrackBackgroundDbTask(() => Task.Run(() => PackageStore.LoadAllForLibrary(_db)));
                     _applyingScanResults = true;
                     try { await SyncLibraryAsync(existingRows); }
                     finally { _applyingScanResults = false; _libraryRefreshPending = false; }
@@ -2690,12 +3379,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             {
                 if (forceReparse)
                 {
-                    var (cleanup, maint) = await Task.Run(() =>
+                    var (cleanup, maint) = await TrackBackgroundDbTask(() => Task.Run(() =>
                     {
                         var c = PackageStore.CleanupOrphansAndDirtyRows(_db);
                         var m = _db.RunMaintenance(isFullRepair: true);
                         return (c, m);
-                    });
+                    }));
                     AppendLog(
                         $"全量重扫数据库维护：孤儿包 -{cleanup.OrphanPackages} / 孤儿队列 -{cleanup.OrphanQueueItems} / 失败残留 -{cleanup.DirtyFailedRows}，" +
                         $"REINDEX={maint.Reindexed} / VACUUM={maint.Vacuumed}（{maint.BytesBefore / 1024.0 / 1024.0:F2} -> {maint.BytesAfter / 1024.0 / 1024.0:F2} MB）",
@@ -2703,7 +3392,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 }
                 else if (dataChanged)
                 {
-                    var maint = await Task.Run(() => _db.RunMaintenance(isFullRepair: false));
+                    var maint = await TrackBackgroundDbTask(() => Task.Run(() => _db.RunMaintenance(isFullRepair: false)));
                     if (maint.Vacuumed)
                     {
                         AppendLog(
@@ -2738,7 +3427,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             else if (canIncrementalMerge)
             {
                 var tDelta0 = Services.PerfProbeLog.IsEnabled ? Stopwatch.GetTimestamp() : 0L;
-                var deltaRows = await Task.Run(() => PackageStore.LoadByIdsForLibrary(_db, changedDeltaIds));
+                var deltaRows = await TrackBackgroundDbTask(() => Task.Run(() => PackageStore.LoadByIdsForLibrary(_db, changedDeltaIds)));
                 var returnedIds = new HashSet<long>(deltaRows.Count);
                 for (var i = 0; i < deltaRows.Count; i++) returnedIds.Add(deltaRows[i].Id);
                 List<long>? deletedIds = null;
@@ -2766,7 +3455,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             }
             else
             {
-                var rows = await Task.Run(() => PackageStore.LoadAllForLibrary(_db));
+                var rows = await TrackBackgroundDbTask(() => Task.Run(() => PackageStore.LoadAllForLibrary(_db)));
 
                 // 扫描期间不上屏，结束时必须构建一次列表（即使数据没变化；启动时列表就是空的）。
                 // 无变化时保留已有排序索引，只重建视图。
@@ -2845,7 +3534,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             if (_libraryRefreshPending)
             {
                 _libraryRefreshPending = false;
-                RefreshLibraryRows(force: true);
+                TriggerInteractiveRebuild("scan");
             }
         }
     }
@@ -2859,25 +3548,25 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         if (_scanRoots.Count == 0)
         {
-            var (rows, initialized) = await Task.Run(() => (
+            var (rows, initialized) = await TrackBackgroundDbTask(() => Task.Run(() => (
                 ScanRootStore.List(_db),
-                SettingsStore.GetBool(_db, RootsInitializedSettingKey, fallback: false)));
+                SettingsStore.GetBool(_db, RootsInitializedSettingKey, fallback: false))));
             if (rows.Count == 0 && !initialized)
             {
                 var defaultFolder = _ipaFolder;
-                var (added, error) = await Task.Run(() =>
+                var (added, error) = await TrackBackgroundDbTask(() => Task.Run(() =>
                 {
                     try { Directory.CreateDirectory(defaultFolder); } catch { /* Add will report missing folder */ }
                     var res = ScanRootStore.Add(_db, defaultFolder);
                     if (res.Row is not null) SettingsStore.SetString(_db, RootsInitializedSettingKey, "true");
                     return res;
-                });
+                }));
                 if (added is not null) rows.Add(added);
                 else AppendLog($"未能添加默认扫描根：{error}", LogKind.Error);
             }
             else if (rows.Count > 0 && !initialized)
             {
-                await Task.Run(() => SettingsStore.SetString(_db, RootsInitializedSettingKey, "true"));
+                await TrackBackgroundDbTask(() => Task.Run(() => SettingsStore.SetString(_db, RootsInitializedSettingKey, "true")));
             }
 
             _scanRoots.Clear();
@@ -2888,9 +3577,11 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         if (_db is not null)
         {
             var roots = _scanRoots;
-            _rootNumbers = await Task.Run(() => ScanRootNumbers.Ensure(_db, roots));
+            _rootNumbers = await TrackBackgroundDbTask(() => Task.Run(() => ScanRootNumbers.Ensure(_db, roots)));
         }
-        RebuildRootDisplay();
+        // P3-MV-P3-04：扫描根集合（以及编号映射）实际未变时不再进入重建/全表下发，避免每轮扫描重复遍历 10 万行。
+        if (!RootDisplayMatchesScanRoots())
+            RebuildRootDisplay();
 
         return _scanRoots;
     }
@@ -2966,9 +3657,108 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private void PublishParsedBatch(IReadOnlyList<PackageRow> rows)
     {
         if (rows.Count == 0) return;
+        var touchedVault = false;
+        if (!_appleIdVault.DecryptFailed)
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                if (row.Id <= 0) continue;
+                if (!string.IsNullOrWhiteSpace(row.PurchaserAppleId)
+                    || !string.IsNullOrWhiteSpace(row.PurchaseDate)
+                    || row.SinfUserId is > 0)
+                {
+                    _appleIdVault.SetPackageMeta(row.Id, row.PurchaserAppleId, row.PurchaseDate, row.SinfUserId);
+                    touchedVault = true;
+                }
+            }
+            if (touchedVault)
+                _appleIdVault.SaveIfDirty();
+        }
         Interlocked.Increment(ref _parsedBatchCount);
         Interlocked.Add(ref _parsedBatchRows, rows.Count);
         _batchProgress.Report(rows);      // UI 线程上执行 ApplyBatchRows
+        if (touchedVault)
+            RunOnUi(OnAppleIdVaultUpdated);
+    }
+
+    internal VaultAddAccountKind PreviewAddPackageAccount(LibraryRow? row)
+    {
+        if (row is null || row.IsGroup || row.IsTransient || row.Id <= 0)
+            return VaultAddAccountKind.None;
+        return _appleIdVault.PreviewAddPackageAccount(row.Id);
+    }
+
+    internal (bool Added, VaultAddAccountKind Kind) AddPackageAccountToMyVault(LibraryRow? row)
+    {
+        if (row is null || row.IsGroup || row.IsTransient || row.Id <= 0)
+            return (false, VaultAddAccountKind.None);
+
+        if (_appleIdVault.DecryptFailed)
+        {
+            ReportStatus(Strings.Main_Status_VaultDecryptFailedReadOnly);
+            return (false, VaultAddAccountKind.DecryptFailed);
+        }
+
+        var added = _appleIdVault.AddPackageAccountToMyVault(row.Id, out var kind);
+        if (!added)
+            return (false, kind);
+
+        _ = SafeFireAndForget.Run(() => Task.Run(() =>
+        {
+            if (!_appleIdVault.DecryptFailed)
+                _appleIdVault.SaveIfDirty();
+        }), "保存 Apple ID 加密库");
+
+        OnAppleIdVaultUpdated();
+        var msg = kind switch
+        {
+            VaultAddAccountKind.AddedAppleIdAndAutoDsid => Strings.Main_Status_AddedPackageAppleIdAndDsid,
+            VaultAddAccountKind.AddedAppleId => Strings.Main_Status_AddedPackageAppleId,
+            VaultAddAccountKind.AddedDsid => Strings.Main_Status_AddedPackageDsid,
+            _ => null,
+        };
+        if (msg is not null)
+            ReportStatus(msg);
+        return (true, kind);
+    }
+
+    internal IReadOnlyList<uint> GetMyManualDsids() => _appleIdVault.GetMyDsids();
+
+    internal IReadOnlyList<uint> GetMyAutoAssociatedDsids() => _appleIdVault.GetAutoAssociatedDsids();
+
+    private void OnAppleIdVaultUpdated()
+    {
+        if (_shuttingDown) return;
+        RefreshSecurityDisplayVisibleRows();
+        var hasMyIds = _appleIdVault.HasMyAppleIds;
+        for (var i = 0; i < _deviceApps.Count; i++)
+            _deviceApps[i].RefreshSecurityDisplay(_simpleCryptDisplay, hasMyIds, id => _appleIdVault.IsMyAppleId(id));
+
+        if (_advancedFilter.HasActivePurchaserFilter()
+            || (!string.IsNullOrWhiteSpace(_libraryView.SearchText) && (_searchScope.IsEmpty || _searchScope.IsPurchaserAccount)))
+        {
+            TriggerInteractiveRebuild("vault");
+        }
+    }
+
+    private void RefreshSecurityDisplayVisibleRows()
+    {
+        LibraryRow.AdvanceSecurityDisplayGeneration();
+        var count = _libraryRows.Count;
+        if (count <= 512)
+        {
+            for (var i = 0; i < count; i++)
+                _libraryRows[i].RefreshSecurityDisplay();
+        }
+        else
+        {
+            var (start, end) = VisibleLibraryWindowProvider?.Invoke() ?? (0, Math.Min(count - 1, 64));
+            start = Math.Max(0, start);
+            end = Math.Min(count - 1, end);
+            for (var i = start; i <= end; i++)
+                _libraryRows[i].RefreshSecurityDisplay();
+        }
     }
 
     /// <summary>把一批已解析行并进网格（M4-b2，UI 线程）：按 `Packages.Id` 原地更新，新行追加。</summary>
@@ -2977,80 +3767,30 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         // 扫描期间不上屏（2026-11-08 用户定）：只落库，扫描结束后 SyncLibrary 一次性构建。
         // 避免每批全量 Build 的平方级开销，也避免扫描中用户操作与行替换并发。
         if (_isScanningLibrary) return;
-        _libraryView.Upsert(rows);
-        _rootDisplayDirty = true;
-        ApplyRootDisplayToRows();
-        RefreshLibraryRows(force: false);
-    }
-
-    // ── IPC 命名管道适配（I3，docs/12 §3.3） ──────────────────────────────────
-
-    PipeHelloInfo IImportPipeHandler.GetHelloInfo() => GetIpcHelloSnapshot();
-
-    Task<PipeRefreshInfo> IImportPipeHandler.RefreshAsync(CancellationToken ct) => RefreshFromIpcAsync(ct);
-
-    Task<ImportFileResult> IImportPipeHandler.ImportFileAsync(string path, CancellationToken ct) =>
-        ImportFileFromIpcAsync(path, ct);
-
-    internal PipeHelloInfo GetIpcHelloSnapshot()
-    {
-        var version = typeof(MainViewModel).Assembly.GetName().Version?.ToString(3) ?? "1.0.1";
-        IReadOnlyList<string> roots = _db is null
-            ? Array.Empty<string>()
-            : ScanRootStore.List(_db).Where(r => r.Enabled).Select(r => r.Path).ToList();
-        return new PipeHelloInfo(version, ImportPipeServer.ProtocolVersion, _ipaFolder, roots);
-    }
-
-    internal async Task<PipeRefreshInfo> RefreshFromIpcAsync(CancellationToken ct)
-    {
-        if (_shuttingDown || _lifetimeCts.IsCancellationRequested || _db is null)
-            return new PipeRefreshInfo(false, 0, "", "busy");
-
-        if (Volatile.Read(ref _manualScanRunning) != 0 || _activeScanTask is { IsCompleted: false })
-            return new PipeRefreshInfo(false, 0, "", "busy");
-
-        var tcs = new TaskCompletionSource<PipeRefreshInfo>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _uiMarshaller.Report(() => _ = SafeFireAndForget.Run(() => RunRefreshOnUiAsync(tcs), "IPC 刷新"));
-        return await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
-    }
-
-    private async Task RunRefreshOnUiAsync(TaskCompletionSource<PipeRefreshInfo> tcs)
-    {
-        try
+        var touched = _libraryView.Upsert(rows);
+        // P2-MV-P2-01：仅对本次新增/变更行下发根显示（根映射真 dirty 时才走全表），不为每批全表扫描 100k 行。
+        if (_rootDisplayDirty)
         {
-            if (_shuttingDown || _lifetimeCts.IsCancellationRequested || _db is null ||
-                Volatile.Read(ref _manualScanRunning) != 0 || _activeScanTask is { IsCompleted: false })
-            {
-                tcs.TrySetResult(new PipeRefreshInfo(false, 0, "", "busy"));
-                return;
-            }
-
-            await RunManualScanAsync(forceReparse: false, label: "IPC 刷新").ConfigureAwait(true);
-            tcs.TrySetResult(new PipeRefreshInfo(true, _lastScanAdded, _lastScanSummary));
-        }
-        catch (Exception ex)
-        {
-            tcs.TrySetResult(new PipeRefreshInfo(false, 0, "", ex.Message));
-        }
-    }
-
-    internal async Task<ImportFileResult> ImportFileFromIpcAsync(string path, CancellationToken ct)
-    {
-        if (_shuttingDown || _lifetimeCts.IsCancellationRequested || _scanner is null)
-            return new ImportFileResult(false, "busy");
-
-        var result = await _scanner.ImportFileAsync(path, ct).ConfigureAwait(false);
-        if (result.Ok)
-        {
-            _log.Report(LogLine.End($"IPC 入库：{result.Name} {result.Version} ({result.BundleId})"));
+            ApplyRootDisplayToRows();
         }
         else
         {
-            ReportError(
-                Strings.Format(nameof(Strings.Main_Status_IpcImportSkippedFormat), Path.GetFileName(path), result.Error ?? Strings.Main_Status_UnknownValue),
-                logMessage: $"IPC 入库跳过：{path}（{result.Error}）");
+            for (var i = 0; i < touched.Count; i++)
+                ApplyRootDisplayToRow(touched[i]);
         }
-        return result;
+
+        // 大库批次上屏走与 SyncLibraryDeltaAsync 相同的异步重建阈值（弹操作遮罩 + 后台构建），小库维持现有同步 + 150 ms 节流语义。
+        if (_uiTimer is not null &&
+            SynchronizationContext.Current is not null &&
+            _libraryView.AllFilesCount > InteractiveOverlayThreshold &&
+            !_shuttingDown)
+        {
+            _libraryRefreshThrottleTimer?.Dispose();
+            _libraryRefreshThrottleTimer = null;
+            TriggerInteractiveRebuild("batch");
+            return;
+        }
+        RefreshLibraryRows(force: false);
     }
 
     // ── 资料库网格（M4-b2，docs/06 §3） ───────────────────────────────────────
@@ -3072,8 +3812,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             _searchTimer = null;
             _searchQueuedTimestamp = Stopwatch.GetTimestamp();
 
-            // 日常（≤1000 行）不延迟；大库采用 A5 自适应防抖（上次内环 ≤6 ms 归零，否则 clamp(内环×1.5, 0, 设置上限)）
-            if (_uiTimer is null || _libraryView.Rows.Count <= _searchDebounceRowThreshold)
+            // 日常（≤1000 行）不延迟；大库采用 A5 自适应防抖（按总库规模 AllFilesCount 判定，避免筛选后行数变少时退格跳过防抖）
+            if (_uiTimer is null || _libraryView.AllFilesCount <= _searchDebounceRowThreshold)
             {
                 ApplySearchNow();
                 return;
@@ -3133,16 +3873,18 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     public LibraryBundleDisplayMode LibraryBundleDisplayMode
     {
         get => _libraryView.BundleMode;
-        set
-        {
-            if (_libraryView.BundleMode == value) return;
-            _libraryView.BundleMode = value;
-            OnPropertyChanged(nameof(LibraryBundleDisplayMode));
-            OnPropertyChanged(nameof(LibraryMergeSameBundle));
-            OnPropertyChanged(nameof(CanCollapseLibraryGroups));
-            TriggerInteractiveRebuild();
-            if (_db is not null) SaveSetting("Grid.MergeSameBundle", FormatBundleMode(value));
-        }
+        set => SetLibraryBundleDisplayMode(value, persist: true);
+    }
+
+    private void SetLibraryBundleDisplayMode(LibraryBundleDisplayMode value, bool persist)
+    {
+        if (_libraryView.BundleMode == value) return;
+        _libraryView.BundleMode = value;
+        OnPropertyChanged(nameof(LibraryBundleDisplayMode));
+        OnPropertyChanged(nameof(LibraryMergeSameBundle));
+        OnPropertyChanged(nameof(CanCollapseLibraryGroups));
+        TriggerInteractiveRebuild();
+        if (persist && _db is not null) SaveSetting("Grid.MergeSameBundle", FormatBundleMode(value));
     }
 
     public bool CanCollapseLibraryGroups => _libraryView.BundleMode == LibraryBundleDisplayMode.Collapsed;
@@ -3183,104 +3925,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         TriggerInteractiveRebuild();
     }
 
-    /// <summary>
-    /// 设置写入统一走后台（Task 内 try/catch；审查 N2/N9 的口径）。
-    /// **2026-11-03 审查 N7 修复**：不再"每键一个 fire-and-forget"，改为入队 + 一次事务批量写；
-    /// 失败会写日志（之前被吞掉），设置窗口「应用」会 await <see cref="FlushSettingsAsync"/> 确保写完。
-    /// </summary>
-    private void SaveSetting(string key, string value)
-    {
-        if (_db is null) return;
-        lock (_settingsWriteGate) _pendingSettingsWrites.Add(new(key, value));
-        _ = SafeFireAndForget.Run(FlushSettingsIgnoreAlreadyReportedAsync, "保存设置");   // 常规路径自动落库（窗口"应用"会再 await 一次确保完成）
-    }
-
-    private async Task FlushSettingsIgnoreAlreadyReportedAsync()
-    {
-        try
-        {
-            await FlushSettingsAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // WriteSettingsBatchAfterAsync 内部已通过 ReportError 写入状态栏与日志，并在失败时把键值重并回待写队列；
-            // 这里不再上抛给 SafeFireAndForget，避免同一失败二次记录或经静态 App.UnhandledErrorReported 跨实例串台。
-        }
-    }
-
-    internal void DiscardPendingSettingsWrites()
-    {
-        lock (_settingsWriteGate)
-            _pendingSettingsWrites.Clear();
-    }
-
-    /// <summary>把排队的设置一次事务写入（可 await）；失败写日志，不再静默吞掉（审查 N7 / P1-6）。</summary>
-    internal Task FlushSettingsAsync()
-    {
-        if (_db is null) return Task.CompletedTask;
-
-        var db = _db;
-        lock (_settingsWriteGate)
-        {
-            if (_pendingSettingsWrites.Count == 0) return _settingsWriteTask;
-            var batch = new List<KeyValuePair<string, string>>(_pendingSettingsWrites);
-            _pendingSettingsWrites.Clear();
-
-            var previous = _settingsWriteTask;
-            _settingsWriteTask = WriteSettingsBatchAfterAsync(previous, db, batch);
-            return _settingsWriteTask;
-        }
-    }
-
-    private async Task WriteSettingsBatchAfterAsync(
-        Task previous, AppDatabase db, List<KeyValuePair<string, string>> batch)
-    {
-        try
-        {
-            await previous.ConfigureAwait(false);
-        }
-        catch
-        {
-            // 前序失败已通过 _log 记录
-        }
-
-        Exception? writeError = null;
-        await Task.Run(() =>
-        {
-            try
-            {
-                SettingsStore.SetMany(db, batch);
-            }
-            catch (Exception ex)
-            {
-                writeError = ex;
-                ReportError(
-                    Strings.Format(nameof(Strings.Main_Status_SaveSettingsFailedFormat), ex.GetType().Name + ": " + ex.Message),
-                    logMessage: "未能保存设置：" + ex.GetType().Name + ": " + ex.Message);
-            }
-        }).ConfigureAwait(false);
-
-        if (writeError is not null)
-        {
-            // M4-4：写库失败时把本批键值重并回待写队列（同键以队列里后写入的新值为准），下一次保存/Flush 仍可重试落库
-            lock (_settingsWriteGate)
-            {
-                var merged = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var kv in batch)
-                    merged[kv.Key] = kv.Value;
-                foreach (var kv in _pendingSettingsWrites)
-                    merged[kv.Key] = kv.Value;
-                _pendingSettingsWrites.Clear();
-                foreach (var kv in merged)
-                    _pendingSettingsWrites.Add(kv);
-            }
-            ExceptionDispatchInfo.Capture(writeError).Throw();
-        }
-    }
-
     /// <summary>点列头：切换排序、持久化到 <c>Grid.Sort</c> 并重排（2026-11-01 用户定：记忆偏好）。</summary>
     public void SetLibrarySort(LibrarySortField field, bool descending)
     {
+        Interlocked.Increment(ref _librarySortRequestSeq);
         _libraryView.Sort = new LibrarySort(field, descending);
         OnPropertyChanged(nameof(LibrarySort));
         TriggerInteractiveRebuild("sort", 0d);
@@ -3292,11 +3940,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
     private void CancelBackgroundLibraryBuild()
     {
-        var cts = _libraryBuildCts;
-        _libraryBuildCts = null;
+        var cts = Interlocked.Exchange(ref _libraryBuildCts, null);
         if (cts is null) return;
-        try { cts.Cancel(); } catch { /* best-effort: status/log dispatch or cancel teardown */ }
-        cts.Dispose();
+        // P2：仅取消，由持有任务 RunBackgroundLibraryRebuildAsync 在 finally 释放，避免竞态 ODE
+        try { cts.Cancel(); } catch (ObjectDisposedException) { /* best-effort */ }
     }
 
     private void TriggerInteractiveRebuild(string source = "other", double debounceMs = 0d)
@@ -3334,6 +3981,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         _libraryBuildCts = nextCts;
         var token = nextCts.Token;
         var version = Interlocked.Increment(ref _libraryOperateVersion);
+        var sortSeq = Volatile.Read(ref _librarySortRequestSeq);
 
         var queuedTs = Stopwatch.GetTimestamp();
         ApplyRootDisplayToRows();
@@ -3342,7 +3990,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         IsOperatingLibrary = true;
         _ = SafeFireAndForget.Run(
-            () => RunBackgroundLibraryRebuildAsync(version, source, debounceMs, queuedTs, buildInput, multiSelectActive, token),
+            () => RunBackgroundLibraryRebuildAsync(version, source, debounceMs, queuedTs, buildInput, multiSelectActive, token, ownedCts: nextCts, sortSeq: sortSeq),
             "后台重建资料库视图");
     }
 
@@ -3354,13 +4002,28 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         LibraryView.BackgroundBuildInput buildInput,
         bool multiSelectActive,
         CancellationToken ct,
-        bool progressiveTakeover = false)
+        bool progressiveTakeover = false,
+        CancellationTokenSource? ownedCts = null,
+        long? sortSeq = null,
+        bool dedicatedWorker = false,
+        Action<long>? onWorkerWaitMeasured = null)
     {
         try
         {
-            var result = await Task.Run(
-                () => LibraryView.ExecuteBackgroundBuild(buildInput, multiSelectActive, ct),
-                ct).ConfigureAwait(true);
+            var tDispatch0 = Services.PerfProbeLog.IsEnabled ? Stopwatch.GetTimestamp() : 0L;
+            var result = dedicatedWorker
+                ? await Task.Factory.StartNew(() =>
+                {
+                    if (tDispatch0 != 0L)
+                        onWorkerWaitMeasured?.Invoke(Services.PerfProbeLog.ElapsedUs(tDispatch0, Stopwatch.GetTimestamp()));
+                    return LibraryView.ExecuteBackgroundBuild(buildInput, multiSelectActive, ct);
+                }, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(true)
+                : await Task.Run(() =>
+                {
+                    if (tDispatch0 != 0L)
+                        onWorkerWaitMeasured?.Invoke(Services.PerfProbeLog.ElapsedUs(tDispatch0, Stopwatch.GetTimestamp()));
+                    return LibraryView.ExecuteBackgroundBuild(buildInput, multiSelectActive, ct);
+                }, ct).ConfigureAwait(true);
 
             if (ct.IsCancellationRequested ||
                 version != _libraryOperateVersion ||
@@ -3379,39 +4042,61 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             var swCommit = measureTiming ? Stopwatch.StartNew() : null;
 
             _libraryView.CommitBackgroundBuild(result);
+            _hasAppendedSelectedRows = result.HasAppendedSelectedRows;
             var perfCommit = swCommit?.Elapsed.TotalMilliseconds ?? 0;
             _visibleFilteredRows = result.VisibleFiltered;
             _visibleRowIndexByRow = result.VisibleIndex;
+            _fullRowIndexByRow = result.FullRowIndex;
             _lastLibraryUiRefreshMs = _libraryUiClock.ElapsedMilliseconds;
 
             var keep = _selectedRow;
             _lastJumpIndexMs = result.JumpIndexMs;
-            _precomputedJumpCounts = result.JumpCounts;
-            _precomputedJumpFirstIndices = result.JumpFirstIndices;
+            var precomputedJumpCounts = result.JumpCounts;
+            var precomputedJumpFirstIndices = result.JumpFirstIndices;
+            _precomputedJumpCounts = precomputedJumpCounts;
+            _precomputedJumpFirstIndices = precomputedJumpFirstIndices;
             Task<bool>? progressiveTask = null;
             try
             {
                 if (progressiveTakeover && _libraryRows.Count > 0 && result.FinalRows.Count > _libraryRows.Count)
                 {
-                    // P2-15：阶段 2 分块渐进接管，首片同步 ≤ 4 ms，其余按 Background 时间片补齐，消除 73 ms Reset 冻结。
-                    progressiveTask = _libraryRows.ReplaceProgressivelyAsync(result.FinalRows, result.VisibleIndex, ct);
+                    // P2-15：阶段 2 分块渐进接管，首片同步 ≤ 8 ms，其余按 Background 时间片补齐，消除 73 ms Reset 冻结。
+                    progressiveTask = _libraryRows.ReplaceProgressivelyAsync(result.FinalRows, result.FullRowIndex, ct);
                     OnPropertyChanged(nameof(IsLibraryEmptyHintVisible));
                     JumpBucketsChanged?.Invoke();
                 }
                 else
                 {
-                    SetLibraryRows(result.FinalRows, result.VisibleIndex);
+                    SetLibraryRows(result.FinalRows, result.FullRowIndex);
                 }
             }
             finally
             {
-                _precomputedJumpCounts = null;
-                _precomputedJumpFirstIndices = null;
+                // 非渐进路径在此同步清空（SetLibraryRows/JumpBucketsChanged 已消费预计算索引）；
+                // 渐进路径保留到 progressiveTask 完成后再清，避免接管窗口内点击字母桶触发 UI 全表扫描。
+                if (progressiveTask is null)
+                {
+                    _precomputedJumpCounts = null;
+                    _precomputedJumpFirstIndices = null;
+                }
+            }
+            _visibleScopeValid = true;
+            if (progressiveTask is not null)
+            {
+                if (_shuttingDown)
+                {
+                    _precomputedJumpCounts = null;
+                    _precomputedJumpFirstIndices = null;
+                }
+                else
+                {
+                    _ = ClearPrecomputedJumpAfterProgressiveAsync(progressiveTask, precomputedJumpCounts, precomputedJumpFirstIndices);
+                }
             }
             var perfBind = swCommit?.Elapsed.TotalMilliseconds ?? 0;
             swCommit?.Restart();
 
-            var restored = RestoreLibrarySelection(keep, result.FinalRows, fallbackGroupBundleId: null);
+            var restored = RestoreLibrarySelection(keep, result.FinalRows, fallbackGroupBundleId: null, result.VisibleIndex, result.GroupIndex);
             if (!ReferenceEquals(restored, keep)) SelectedLibraryRow = restored;
             var perfSelect = swCommit?.Elapsed.TotalMilliseconds ?? 0;
             swCommit?.Restart();
@@ -3434,8 +4119,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 _lastSearchInnerMs = totalSyncMs;
 
             PerfProbeLog(
-                $"async-refresh rows={result.FinalRows.Count} bgBuild={perfBuildOnly:F2} jumpIdx={result.JumpIndexMs:F2} " +
-                $"commit={perfCommit:F2} uiBind={perfBind:F2} uiTotal={totalSyncMs:F2}");
+                $"async-refresh source={rebuildSource} rows={result.FinalRows.Count} bgBuild={perfBuildOnly:F2} jumpIdx={result.JumpIndexMs:F2} " +
+                $"fs={result.FilterSortMs:F2} rg={result.RegroupMs:F2} as={result.AssembleMs:F2} commit={perfCommit:F2} uiBind={perfBind:F2} uiTotal={totalSyncMs:F2}");
+            Volatile.Write(ref _lastAppliedLibrarySortSeq, sortSeq ?? Volatile.Read(ref _librarySortRequestSeq));
+            LibraryRebuildCompleted?.Invoke(rebuildSource, result.FinalRows.Count);
 
             if (progressiveTask is not null)
                 ObserveTaskQuietly(progressiveTask);
@@ -3469,6 +4156,11 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
         finally
         {
+            if (ownedCts is not null)
+            {
+                Interlocked.CompareExchange(ref _libraryBuildCts, null, ownedCts);
+                try { ownedCts.Dispose(); } catch (ObjectDisposedException) { /* best-effort */ }
+            }
             if (version == _libraryOperateVersion)
                 IsOperatingLibrary = false;
         }
@@ -3486,7 +4178,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         if (IsMultiSelectMode)
         {
             _libraryView.ToggleGroup(row.GroupBundleId);
-            RefreshLibraryRows(force: true);
+            TriggerInteractiveRebuild("group");
             return;
         }
         var bundleId = row.GroupBundleId;
@@ -3496,14 +4188,42 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         var measureC9 = Services.PerfProbeLog.IsEnabled;
         var tC9 = measureC9 ? Stopwatch.GetTimestamp() : 0L;
+        var oldCount = _libraryRows.Count;
         var rows = _libraryView.ToggleGroupFast(bundleId);
         var perfFast = perfTotal?.Elapsed.TotalMilliseconds ?? 0;
         perfTotal?.Restart();
 
-        SetLibraryRows(rows);
+        var delta = rows.Count - oldCount;
+        var rowIndexMap = _fullRowIndexByRow;
+        if (_libraryView.LastToggleUsedFastPath &&
+            rowIndexMap is not null &&
+            rowIndexMap.TryGetValue(row, out var groupIdx) &&
+            groupIdx >= 0 && groupIdx < rows.Count &&
+            ReferenceEquals(rows[groupIdx], row))
+        {
+            if (delta < 0)
+            {
+                var removeCount = -delta;
+                for (var i = 0; i < removeCount && groupIdx + 1 + i < oldCount; i++)
+                    rowIndexMap.Remove(_libraryRows[groupIdx + 1 + i]);
+            }
+            for (var i = groupIdx + 1; i < rows.Count; i++)
+                rowIndexMap[rows[i]] = i;
+        }
+        else
+        {
+            rowIndexMap = new Dictionary<LibraryRow, int>(rows.Count);
+            for (var i = 0; i < rows.Count; i++)
+                rowIndexMap[rows[i]] = i;
+            _fullRowIndexByRow = rowIndexMap;
+        }
+
+        // 快路径直接替换了行序列（组增删成员），SetLibraryRows 会置脏可见缓存，拖拽/全选等消费者回退当前行序列。
+        _hasAppendedSelectedRows = false;
+        SetLibraryRows(rows, rowIndexMap, notifyJumpBuckets: false);
         if (keep is not null)
         {
-            var restored = RestoreLibrarySelection(keep, rows, fallbackGroupBundleId: bundleId);
+            var restored = RestoreLibrarySelection(keep, rows, fallbackGroupBundleId: bundleId, visibleIndex: rowIndexMap, groupIndex: null);
             if (!ReferenceEquals(restored, keep)) SelectedLibraryRow = restored;
         }
 
@@ -3594,6 +4314,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         // 多选模式：被当前搜索/筛选隐藏的已选文件行仍要可见，追加到末尾；
         // 清空搜索/筛选后 Build 会自然把它们放回正常位置。
+        var hasAppendedSelectedRows = false;
         if (IsMultiSelectMode && _multiSelectedCount > 0)
         {
             var visibleIds = new HashSet<long>(visibleFiltered.Count);
@@ -3603,9 +4324,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 .ToList();
             if (appended.Count > 0)
             {
+                hasAppendedSelectedRows = true;
                 foreach (var item in appended)
                 {
+                    // P3-03：与后台构建路径对齐，隐藏已选行追加到末尾时三个分组标志全部清零
                     item.IsGroupMember = false;
+                    item.IsGroupStart = false;
                     item.IsGroupEnd = false;
                 }
                 // 与正常可见行区分：中间插一条窄分隔线（DataGridRowStyle 按 IsAppendedSeparator 画）。
@@ -3614,6 +4338,11 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 rows.AddRange(appended);
             }
         }
+        _hasAppendedSelectedRows = hasAppendedSelectedRows;
+
+        var fullRowIndex = new Dictionary<LibraryRow, int>(rows.Count);
+        for (var i = 0; i < rows.Count; i++)
+            fullRowIndex[rows[i]] = i;
 
         var perfIndexMap = perfTotal?.Elapsed.TotalMilliseconds ?? 0;
         var perfBuild = perfBuildOnly + perfIndexMap;
@@ -3622,11 +4351,13 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         // 重建期间保留选中：文件行按 Id 找（对象是复用的）；组行按 BundleId 找
         var keep = _selectedRow;
         _lastJumpIndexMs = 0d;
-        SetLibraryRows(rows, _visibleRowIndexByRow);
+        _fullRowIndexByRow = fullRowIndex;
+        SetLibraryRows(rows, fullRowIndex);
+        _visibleScopeValid = true;
         var perfBind = perfTotal?.Elapsed.TotalMilliseconds ?? 0;
         perfTotal?.Restart();
 
-        var restored = RestoreLibrarySelection(keep, rows, fallbackGroupBundleId: null);
+        var restored = RestoreLibrarySelection(keep, rows, fallbackGroupBundleId: null, _visibleRowIndexByRow, groupIndex: null);
         if (!ReferenceEquals(restored, keep)) SelectedLibraryRow = restored;
         var perfSelect = perfTotal?.Elapsed.TotalMilliseconds ?? 0;
         perfTotal?.Restart();
@@ -3647,8 +4378,12 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         var perfIcons = perfTotal?.Elapsed.TotalMilliseconds ?? 0;
         var totalSyncMs = perfRoot + perfBuild + perfBind + perfSelect + perfCount + perfIcons;
         PerfProbeLog(
-            $"refresh rows={rows.Count} root={perfRoot:F2} build={perfBuild:F2} bind={perfBind:F2} select={perfSelect:F2} " +
-            $"count={perfCount:F2} icons={perfIcons:F2} total={totalSyncMs:F2}");
+            $"refresh rows={rows.Count} root={perfRoot:F2} build={perfBuild:F2} " +
+            $"(sort={_libraryView.LastMasterSortMs:F2} filt={_libraryView.LastFilterMs:F2} fs={_libraryView.LastFilterSortMs:F2} rg={_libraryView.LastRegroupMs:F2} as={_libraryView.LastAssembleMs:F2}) " +
+            $"bind={perfBind:F2} select={perfSelect:F2} count={perfCount:F2} icons={perfIcons:F2} total={totalSyncMs:F2}");
+        if (Volatile.Read(ref _libraryBuildCts) is null)
+            Volatile.Write(ref _lastAppliedLibrarySortSeq, Volatile.Read(ref _librarySortRequestSeq));
+        LibraryRebuildCompleted?.Invoke(rebuildSource, rows.Count);
         perfObserver?.Invoke(new LibraryRebuildPerfSample(
             rebuildSource,
             _libraryView.SearchText,
@@ -3680,17 +4415,56 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// </summary>
     internal static LibraryRow? RestoreLibrarySelection(
         LibraryRow? keep, IReadOnlyList<LibraryRow> rows, string? fallbackGroupBundleId)
-    {
-        var restored = keep switch
-        {
-            null => null,
-            { IsGroup: true } group => rows.FirstOrDefault(r => r.IsGroup && r.GroupBundleId == group.GroupBundleId),
-            _ => rows.FirstOrDefault(r => !r.IsGroup && r.Id == keep.Id),
-        };
+        => RestoreLibrarySelection(keep, rows, fallbackGroupBundleId, visibleIndex: null, groupIndex: null);
 
-        if (restored is null && fallbackGroupBundleId is not null && keep is { IsGroup: false })
+    internal static LibraryRow? RestoreLibrarySelection(
+        LibraryRow? keep,
+        IReadOnlyList<LibraryRow> rows,
+        string? fallbackGroupBundleId,
+        IReadOnlyDictionary<LibraryRow, int>? visibleIndex,
+        IReadOnlyDictionary<string, int>? groupIndex = null)
+    {
+        if (keep is null) return null;
+
+        LibraryRow? restored = null;
+        if (keep.IsGroup)
         {
-            restored = rows.FirstOrDefault(r => r.IsGroup && r.GroupBundleId == fallbackGroupBundleId);
+            if (groupIndex is not null &&
+                groupIndex.TryGetValue(keep.GroupBundleId, out var gIdx) &&
+                (uint)gIdx < (uint)rows.Count &&
+                rows[gIdx].IsGroup &&
+                rows[gIdx].GroupBundleId == keep.GroupBundleId)
+            {
+                restored = rows[gIdx];
+            }
+            else
+            {
+                restored = rows.FirstOrDefault(r => r.IsGroup && r.GroupBundleId == keep.GroupBundleId);
+            }
+        }
+        else if (visibleIndex is not null && visibleIndex.ContainsKey(keep))
+        {
+            restored = keep;
+        }
+        else
+        {
+            restored = rows.FirstOrDefault(r => !r.IsGroup && r.Id == keep.Id);
+        }
+
+        if (restored is null && fallbackGroupBundleId is not null && !keep.IsGroup)
+        {
+            if (groupIndex is not null &&
+                groupIndex.TryGetValue(fallbackGroupBundleId, out var fbIdx) &&
+                (uint)fbIdx < (uint)rows.Count &&
+                rows[fbIdx].IsGroup &&
+                rows[fbIdx].GroupBundleId == fallbackGroupBundleId)
+            {
+                restored = rows[fbIdx];
+            }
+            else
+            {
+                restored = rows.FirstOrDefault(r => r.IsGroup && r.GroupBundleId == fallbackGroupBundleId);
+            }
         }
 
         return restored;
@@ -3704,8 +4478,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     private static void PerfProbeLog(string line) => Services.PerfProbeLog.Write(line);
 
     private int _b4IconSamples;
+    private int _b4UiAppliedSamples;
     private long _b4IconDecodeTotalUs;
     private long _b4FirstIconBatchStartTs;
+    private long _b4UiRequestStartTs;
 
     private void RequestViewportIconsRefresh()
     {
@@ -3750,6 +4526,9 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
             if (_missingIcons.ContainsKey(key)) continue;
             if (!_pendingIcons.TryAdd(row.Id, 0)) continue;
+
+            if (Services.PerfProbeLog.IsEnabled && Volatile.Read(ref _b4UiRequestStartTs) == 0)
+                Interlocked.CompareExchange(ref _b4UiRequestStartTs, Stopwatch.GetTimestamp(), 0);
 
             var scheduledIndex = i;
             _ = SafeFireAndForget.Run(() => Task.Run(async () =>
@@ -3843,8 +4622,27 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         _staleIconRowsScratch.Clear();
         foreach (var row in _rowsWithAssignedIcon)
         {
-            var idx = _libraryRows.IndexOf(row);
-            if (idx < keepStart || idx > keepEnd)
+            // A-3 / P2-03：优先用完整行索引（覆盖组行、文件行、分隔行、多选追加行）O(1) 取下标，
+            // 其次可见快照索引；两者都校验快照引用一致，均未命中或已过期才回退线性查找。
+            var idx = -1;
+            if (_fullRowIndexByRow is { } fullIndex &&
+                fullIndex.TryGetValue(row, out var mapped) &&
+                (uint)mapped < (uint)_libraryRows.Count &&
+                ReferenceEquals(_libraryRows[mapped], row))
+            {
+                idx = mapped;
+            }
+            else if (_visibleRowIndexByRow.TryGetValue(row, out var visibleMapped) &&
+                (uint)visibleMapped < (uint)_libraryRows.Count &&
+                ReferenceEquals(_libraryRows[visibleMapped], row))
+            {
+                idx = visibleMapped;
+            }
+            else
+            {
+                idx = _libraryRows.IndexOf(row);
+            }
+            if (idx < 0 || idx < keepStart || idx > keepEnd)
                 _staleIconRowsScratch.Add(row);
         }
         for (var i = 0; i < _staleIconRowsScratch.Count; i++)
@@ -3863,17 +4661,104 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         if (!payload.Row.HasIconKey(payload.Key)) return;
         payload.Row.Icon = payload.Image;
         if (payload.Image is not null)
+        {
             _rowsWithAssignedIcon.Add(payload.Row);
+            if (Services.PerfProbeLog.IsEnabled)
+            {
+                var reqTs = Volatile.Read(ref _b4UiRequestStartTs);
+                if (reqTs > 0)
+                {
+                    var applied = Interlocked.Increment(ref _b4UiAppliedSamples);
+                    if (applied is 1 or 20)
+                        ViewportIconApplied?.Invoke(applied, reqTs);
+                }
+            }
+        }
         else
             _rowsWithAssignedIcon.Remove(payload.Row);
     }
 
-    /// <summary>包一层登记：扫描任务存入 <see cref="_activeScanTask"/>，关窗时统一等待（审核 P1-4/P1-5）。</summary>
-    private Task RunScanTrackedAsync(bool isStartupScan = false, bool isBackgroundStartupScan = false)
+    /// <summary>包一层登记：统一在 <see cref="_scanGate"/> 下获取互斥并立即写入 <see cref="_activeScanTask"/>（P1-10）。</summary>
+    private Task RunScanTrackedAsync(bool isStartupScan = false, bool isBackgroundStartupScan = false, bool ownsScanSlot = false)
     {
-        var task = ScanIpasAsync(isStartupScan, isBackgroundStartupScan);
-        _activeScanTask = task;
-        return task;
+        var acquiredHere = false;
+        var busy = false;
+        var blocked = false;
+        var completionTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_scanGate)
+        {
+            if (IsDbAccessBlocked || _lifetimeCts.IsCancellationRequested)
+            {
+                blocked = true;
+            }
+            else if (!ownsScanSlot)
+            {
+                if (Volatile.Read(ref _manualScanRunning) != 0 || _activeScanTask is { IsCompleted: false })
+                {
+                    busy = true;
+                }
+                else
+                {
+                    Volatile.Write(ref _manualScanRunning, 1);
+                    acquiredHere = true;
+                    _activeScanTask = completionTcs.Task;
+                }
+            }
+            else if (_activeScanTask is { IsCompleted: false })
+            {
+                busy = true;
+            }
+            else
+            {
+                _activeScanTask = completionTcs.Task;
+            }
+        }
+
+        if (blocked) return Task.CompletedTask;
+        if (busy)
+        {
+            ReportStatus(Strings.Main_Status_ScanBusyWait, recordHistory: false);
+            return Task.CompletedTask;
+        }
+
+        RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
+        _ = RunScanBodyAndCompleteAsync(isStartupScan, isBackgroundStartupScan, acquiredHere, completionTcs);
+        return completionTcs.Task;
+    }
+
+    private async Task RunScanBodyAndCompleteAsync(
+        bool isStartupScan, bool isBackgroundStartupScan, bool releaseSlot, TaskCompletionSource completionTcs)
+    {
+        Exception? error = null;
+        OperationCanceledException? canceled = null;
+        try
+        {
+            await ScanIpasAsync(isStartupScan, isBackgroundStartupScan).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException oce)
+        {
+            canceled = oce;
+        }
+        catch (Exception ex)
+        {
+            error = ex;
+        }
+        finally
+        {
+            if (releaseSlot)
+            {
+                lock (_scanGate)
+                    Volatile.Write(ref _manualScanRunning, 0);
+            }
+            RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
+        }
+
+        if (canceled is not null)
+            completionTcs.TrySetCanceled(canceled.CancellationToken);
+        else if (error is not null)
+            completionTcs.TrySetException(error);
+        else
+            completionTcs.TrySetResult();
     }
 
     /// <summary>
@@ -3890,9 +4775,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
     private async Task RunManualScanAsync(bool forceReparse, string label)
     {
-        if (_shuttingDown || _lifetimeCts.IsCancellationRequested) return;
-        if (Interlocked.CompareExchange(ref _manualScanRunning, 1, 0) == 1)
+        if (IsDbAccessBlocked || _lifetimeCts.IsCancellationRequested) return;
+        if (!TryAcquireScanSlot())
         {
+            if (IsDbAccessBlocked || _lifetimeCts.IsCancellationRequested) return;
             ReportStatus(Strings.Main_Status_ScanBusyWait, recordHistory: false);
             return;
         }
@@ -3904,7 +4790,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             AppendLog(forceReparse
                 ? "全量重扫：开始（所有在位文件重新解析，耗时较长）…"
                 : "手动刷新：开始增量扫描…", LogKind.Start);
-            await RunScanTrackedAsync().ConfigureAwait(true);
+            await RunScanTrackedAsync(ownsScanSlot: true).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -3920,8 +4806,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         {
             // 用完立刻复位：下一次自动/快速扫描必须回到"只解析 Pending/Failed"
             _forceReparseForNextScan = false;
-            Volatile.Write(ref _manualScanRunning, 0);
-            RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
+            ReleaseScanSlot();
         }
     }
 
@@ -3929,11 +4814,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// <summary>取消正在进行的索引预热（新一轮扫描开始 / 数据要变时调用）。</summary>
     private void CancelIndexPrefetch()
     {
-        var cts = _indexPrefetchCts;
-        _indexPrefetchCts = null;
+        var cts = Interlocked.Exchange(ref _indexPrefetchCts, null);
         if (cts is null) return;
-        try { cts.Cancel(); } catch { /* 取消失败不影响 */ }
-        cts.Dispose();
+        // P2：仅取消，由预热任务自身在 finally 释放，避免竞态 ODE
+        try { cts.Cancel(); } catch (ObjectDisposedException) { /* 取消失败不影响 */ }
     }
 
     private sealed record PrefetchResult(
@@ -3965,16 +4849,41 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         _ = SafeFireAndForget.Run(() => Task.Run(() =>
         {
-            var sw = Stopwatch.StartNew();
-            var indexes = LibraryView.BuildPrefetchIndexes(rows, token);
-            sw.Stop();
-            ((IProgress<PrefetchResult>)progress).Report(
-                new PrefetchResult(indexes, version, (long)sw.Elapsed.TotalMilliseconds));
+            try
+            {
+                var sw = Stopwatch.StartNew();
+                var indexes = LibraryView.BuildPrefetchIndexes(rows, token);
+                sw.Stop();
+                if (!token.IsCancellationRequested)
+                {
+                    ((IProgress<PrefetchResult>)progress).Report(
+                        new PrefetchResult(indexes, version, (long)sw.Elapsed.TotalMilliseconds));
+                }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // 被新一轮预热/扫描/关窗取消
+            }
+            finally
+            {
+                Interlocked.CompareExchange(ref _indexPrefetchCts, null, cts);
+                try { cts.Dispose(); } catch (ObjectDisposedException) { /* best-effort */ }
+            }
         }, token), "预热排序索引");
     }
 
     private Task SyncLibraryAsync(List<PackageRow> rows)
         => SyncLibraryCoreAsync(rows, showOperatingOverlay: true, allowReplacePreview: false);
+
+    /// <summary>B2-Preload 阶段 2 <c>syncAndBind_us</c> 的各子段耗时（微秒，P3-MV-P3-03）。</summary>
+    internal readonly record struct SyncCoreSplit(
+        long PrepareUs,
+        long PrepareWaitUs,
+        long AdoptUs,
+        long ReloadGroupsUs,
+        long CaptureUs,
+        long RebuildUs,
+        long RebuildWaitUs);
 
     /// <summary>A2 增量合并同步：仅合并变更行并后台无遮罩刷新，避免 100k 库全表重载。</summary>
     internal async Task SyncLibraryDeltaAsync(IReadOnlyList<PackageRow> upserted, IReadOnlyCollection<long>? deletedIds = null)
@@ -3984,7 +4893,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         RecountMultiSelected();
         _missingIcons.Clear();
         NotifyMultiSelectionChanged();
-        await ReloadGroupsAsync(_libraryView.AllFiles.ToList(), rebuild: false).ConfigureAwait(true);
+        await ReloadGroupsAsync(() => _libraryView.AllFiles.ToList(), rebuild: false).ConfigureAwait(true);
 
         if (_uiTimer is not null &&
             SynchronizationContext.Current is not null &&
@@ -4004,29 +4913,56 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             var buildInput = _libraryView.CaptureBackgroundBuildInput();
             var multiSelectActive = IsMultiSelectMode && _multiSelectedCount > 0;
             await RunBackgroundLibraryRebuildAsync(
-                version, "delta-sync", 0d, queuedTs, buildInput, multiSelectActive, nextCts.Token).ConfigureAwait(true);
+                version, "delta-sync", 0d, queuedTs, buildInput, multiSelectActive, nextCts.Token, ownedCts: nextCts).ConfigureAwait(true);
             return;
         }
 
         RefreshLibraryRows(force: true);
     }
 
-    private async Task SyncLibraryCoreAsync(
+    private async Task<SyncCoreSplit> SyncLibraryCoreAsync(
         List<PackageRow> rows,
         bool showOperatingOverlay,
         bool allowReplacePreview,
-        bool preferBackgroundBuild = false)
+        bool preferBackgroundBuild = false,
+        bool skipReloadGroups = false,
+        bool dedicatedWorkerForHeavyWork = false)
     {
         _rootDisplayDirty = true;   // 扫描可能带来新行/改路径：根显示要重新下发
+        var tPhase = Stopwatch.GetTimestamp();
+        long prepareUs = 0L, prepareWaitUs = 0L, adoptUs = 0L, reloadGroupsUs = 0L, captureUs = 0L, rebuildUs = 0L, rebuildWaitUs = 0L;
         // P1-1 + A1 轻量版：首次大库装载或两阶段全量接管时，把 LibraryRow 批量构造移出 UI 线程，避免 100k 行卡死首屏。
         if ((_libraryView.Rows.Count == 0 || allowReplacePreview) && rows.Count > InteractiveOverlayThreshold)
         {
             var mode = _libraryView.BundleMode;
-            var prepared = await Task.Run(
-                () => LibraryView.PrepareRowsForEmptyView(rows, mode)).ConfigureAwait(true);
+            var initialSort = _libraryView.Sort;
+            var tPrepareDispatch0 = Services.PerfProbeLog.IsEnabled ? Stopwatch.GetTimestamp() : 0L;
+            var prepared = dedicatedWorkerForHeavyWork
+                ? await Task.Factory.StartNew(() =>
+                {
+                    if (tPrepareDispatch0 != 0L)
+                        prepareWaitUs = Services.PerfProbeLog.ElapsedUs(tPrepareDispatch0, Stopwatch.GetTimestamp());
+                    return LibraryView.PrepareRowsForEmptyView(rows, mode, initialSort);
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).ConfigureAwait(true)
+                : await Task.Run(() =>
+                {
+                    if (tPrepareDispatch0 != 0L)
+                        prepareWaitUs = Services.PerfProbeLog.ElapsedUs(tPrepareDispatch0, Stopwatch.GetTimestamp());
+                    return LibraryView.PrepareRowsForEmptyView(rows, mode, initialSort);
+                }).ConfigureAwait(true);
+            var tPrepareEnd = Stopwatch.GetTimestamp();
+            prepareUs = Services.PerfProbeLog.ElapsedUs(tPhase, tPrepareEnd);
+            tPhase = tPrepareEnd;
             if (!_libraryView.TryAdoptPreparedRows(prepared, rows, allowReplacePreview))
             {
                 _libraryView.ReplaceAll(rows);
+            }
+            else if (prepared.RowsByBundle is not null && _libraryView.AllFilesCount == prepared.Rows.Count)
+            {
+                // 复用后台构建的 BundleId 索引，避免随后首次设备标记回读时在 UI 线程扫 100k 行。
+                ResetMarkerTrackingForAdoptedRows();
+                _rowsByBundleCache = prepared.RowsByBundle;
+                _rowsByBundleDataVersion = _libraryView.DataVersion;
             }
         }
         else
@@ -4037,7 +4973,17 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         RecountMultiSelected();
         _missingIcons.Clear();      // 扫描可能刚写出新图标 → 负缓存作废（进度 §5.2 第 8 条）
         NotifyMultiSelectionChanged();
-        await ReloadGroupsAsync(_libraryView.AllFiles.ToList(), rebuild: false).ConfigureAwait(true);
+        var tAdoptEnd = Stopwatch.GetTimestamp();
+        adoptUs = Services.PerfProbeLog.ElapsedUs(tPhase, tAdoptEnd);
+        tPhase = tAdoptEnd;
+
+        if (!skipReloadGroups)
+        {
+            await ReloadGroupsAsync(() => _libraryView.AllFiles.ToList(), rebuild: false).ConfigureAwait(true);
+        }
+        var tGroupsEnd = Stopwatch.GetTimestamp();
+        reloadGroupsUs = Services.PerfProbeLog.ElapsedUs(tPhase, tGroupsEnd);
+        tPhase = tGroupsEnd;
 
         // P2-4：大库首刷（以及阶段 1 首屏加载）走后台构建 + 版本守卫，避免同步 Build 占用主线程 100–300 ms。
         if (_uiTimer is not null &&
@@ -4055,7 +5001,7 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             }
             catch (ObjectDisposedException)
             {
-                return;
+                return new SyncCoreSplit(prepareUs, prepareWaitUs, adoptUs, reloadGroupsUs, captureUs, rebuildUs, rebuildWaitUs);
             }
             _libraryBuildCts = nextCts;
             var version = Interlocked.Increment(ref _libraryOperateVersion);
@@ -4065,13 +5011,23 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             var multiSelectActive = IsMultiSelectMode && _multiSelectedCount > 0;
             if (showOperatingOverlay)
                 IsOperatingLibrary = true;
+            var tCaptureEnd = Stopwatch.GetTimestamp();
+            captureUs = Services.PerfProbeLog.ElapsedUs(tPhase, tCaptureEnd);
+            tPhase = tCaptureEnd;
             await RunBackgroundLibraryRebuildAsync(
                 version, "sync", 0d, queuedTs, buildInput, multiSelectActive, nextCts.Token,
-                progressiveTakeover: allowReplacePreview).ConfigureAwait(true);
-            return;
+                progressiveTakeover: allowReplacePreview, ownedCts: nextCts,
+                dedicatedWorker: dedicatedWorkerForHeavyWork,
+                onWorkerWaitMeasured: waitUs => rebuildWaitUs = waitUs).ConfigureAwait(true);
+            if (_isDeviceAppsMode) RefreshDeviceAppsLibraryMatches();
+            rebuildUs = Services.PerfProbeLog.ElapsedUs(tPhase, Stopwatch.GetTimestamp());
+            return new SyncCoreSplit(prepareUs, prepareWaitUs, adoptUs, reloadGroupsUs, captureUs, rebuildUs, rebuildWaitUs);
         }
 
         RefreshLibraryRows(force: true);
+        if (_isDeviceAppsMode) RefreshDeviceAppsLibraryMatches();
+        rebuildUs = Services.PerfProbeLog.ElapsedUs(tPhase, Stopwatch.GetTimestamp());
+        return new SyncCoreSplit(prepareUs, prepareWaitUs, adoptUs, reloadGroupsUs, captureUs, rebuildUs, rebuildWaitUs);
     }
 
     // ── 队列事件 → 界面（UI 线程） ────────────────────────────────────────────
@@ -4118,7 +5074,9 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 device?.RemoveJob(removed.JobId);
                 break;
             case InstalledAppsEvent i:
-                device?.Apply(i);
+                // 增补-5：队列轻量回读不带大小字段；若旧列表中有同 BundleId 且同版本的已知大小，则合并保留，避免设备应用页大小短暂闪回"—"。
+                var mergedEvent = MergeInstalledSizesIfMissing(device?.InstalledApps, i);
+                device?.Apply(mergedEvent);
                 _ = SafeFireAndForget.Run(() => RunSpaceProjectionAfterReadbackAsync(i.Udid), "空间预检");
                 if (device is not null && ReferenceEquals(device, SelectedDevice) && _isDeviceAppsMode)
                     _ = SafeFireAndForget.Run(RefreshDeviceAppsAsync, "刷新设备应用");
@@ -4157,7 +5115,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             DiskUsage usage;
             try
             {
-                usage = await _cli.QueryDiskUsageAsync(udid, _lifetimeCts.Token).ConfigureAwait(true);
+                // P1GUI-P2-01：与 RunDetailProbeSafeAsync 对齐，防止 CLI 在首个 await 前同步 CreateProcessW 阻塞 UI 线程。
+                usage = await Task.Run(() => _cli.QueryDiskUsageAsync(udid, _lifetimeCts.Token), _lifetimeCts.Token).ConfigureAwait(true);
             }
             catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
             {
@@ -4257,6 +5216,91 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         if (!_markersTimer.IsEnabled) _markersTimer.Start();
     }
 
+    private void ResetMarkerTrackingForAdoptedRows()
+    {
+        foreach (var prevRow in _lastMarkedRows)
+        {
+            prevRow.Visual = OperationVisual.None;
+            prevRow.Marker = LibraryMarker.None;
+        }
+        if (_lastMarkedGroupBundles.Count > 0)
+        {
+            foreach (var prevBundle in _lastMarkedGroupBundles)
+            {
+                if (_libraryView.TryGetGroupRow(prevBundle, out var prevGroup))
+                {
+                    prevGroup.Visual = OperationVisual.None;
+                    prevGroup.GroupVisual = OperationVisual.None;
+                    prevGroup.Marker = LibraryMarker.None;
+                }
+            }
+        }
+        foreach (var prevInstalledRow in _lastInstalledMarkedRows)
+        {
+            prevInstalledRow.InstalledState = LibraryInstalledState.None;
+        }
+        _lastMarkedRows.Clear();
+        _lastMarkedGroupBundles.Clear();
+        _lastInstalledMarkedRows.Clear();
+        _lastMarkerSignature = null;
+        _lastInstalledMarkerUdid = null;
+        _lastInstalledMarkerDataVersion = -1;
+        _lastInstalledMarkerRef = null;
+        _lastInstalledMarkerCount = -2;
+        _lastInstalledMarkerContentSig = "";
+        _cachedInstalledLookup = null;
+        _cachedInstalledLookupValid = false;
+        _cachedInstalledLookupUdid = null;
+        _cachedInstalledLookupDataVersion = -1;
+        _cachedInstalledLookupRef = null;
+        _cachedInstalledLookupCount = -2;
+        _cachedInstalledLookupContentSig = "";
+        _lastGroupMarkerListGen = -1;
+    }
+
+    private Dictionary<string, InstalledApp>? GetOrBuildInstalledLookup(
+        string udid, long dataVersion, IReadOnlyList<InstalledApp>? installed, int installedCount, string contentSig)
+    {
+        if (_cachedInstalledLookupValid &&
+            _cachedInstalledLookupDataVersion == dataVersion &&
+            _cachedInstalledLookupCount == installedCount &&
+            ReferenceEquals(_cachedInstalledLookupRef, installed) &&
+            string.Equals(_cachedInstalledLookupUdid, udid, StringComparison.Ordinal) &&
+            string.Equals(_cachedInstalledLookupContentSig, contentSig, StringComparison.Ordinal))
+        {
+            return _cachedInstalledLookup;
+        }
+
+        var lookup = InstalledAppSet.ToLookup(installed);
+        _cachedInstalledLookup = lookup;
+        _cachedInstalledLookupValid = true;
+        _cachedInstalledLookupUdid = udid;
+        _cachedInstalledLookupDataVersion = dataVersion;
+        _cachedInstalledLookupRef = installed;
+        _cachedInstalledLookupCount = installedCount;
+        _cachedInstalledLookupContentSig = contentSig;
+        return lookup;
+    }
+
+    private string GetInstalledContentSignature(IReadOnlyList<InstalledApp>? installed)
+    {
+        var count = installed?.Count ?? 0;
+        if (count == 0) return "";
+        if (ReferenceEquals(_lastInstalledMarkerRef, installed) && _lastInstalledMarkerCount == count)
+            return _lastInstalledMarkerContentSig;
+
+        var sb = new System.Text.StringBuilder(count * 32);
+        for (var i = 0; i < count; i++)
+        {
+            var app = installed![i];
+            sb.Append(app.BundleId).Append('\u001F')
+                .Append(app.Version).Append('\u001F')
+                .Append(app.VersionKnown ? '1' : '0').Append('\u001F')
+                .Append(app.DisplayName).Append('\u001E');
+        }
+        return sb.ToString();
+    }
+
     /// <param name="updateInstalled">
     /// 是否重算 ✓（默认 true）。「刷新」传 false —— 用户口径是"清标记、**勾保留**"，
     /// 且回读未到时重算会把勾全清掉。
@@ -4270,10 +5314,15 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         var udid = queueVm.Device.Udid;
         var snapshot = _queue.Snapshot(udid);
         var installed = queueVm.InstalledApps;
+        var installedCount = installed?.Count ?? -1;
+        var installedContentSig = GetInstalledContentSignature(installed);
+        var isCollapsedMode = _libraryView.BundleMode == LibraryBundleDisplayMode.Collapsed;
+        var groupRowsNeedRefresh = isCollapsedMode && _lastGroupMarkerListGen != _libraryRows.Generation;
 
-        // C4（2026-11-04）：输入签名没变就直接跳过（进度事件只改百分比、不改状态 → 不再全表重算）。
-        var markerSignature = MarkerSignature(udid, snapshot, installed, updateInstalled);
-        if (string.Equals(markerSignature, _lastMarkerSignature, StringComparison.Ordinal) &&
+        // C4（2026-11-04）：输入签名没变就直接跳过（进度事件只改百分比、不改状态；仅大小补全不改名称/版本/BundleId）。
+        var markerSignature = MarkerSignature(udid, snapshot, installedContentSig, updateInstalled);
+        if (!groupRowsNeedRefresh &&
+            string.Equals(markerSignature, _lastMarkerSignature, StringComparison.Ordinal) &&
             updateInstalled == _lastMarkerUpdateInstalled)
         {
             PerfProbeLog("markers skip");
@@ -4282,6 +5331,48 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         _lastMarkerSignature = markerSignature;
         _lastMarkerUpdateInstalled = updateInstalled;
+
+        // P2-05（2026-12-23）+ 2026-12-26 增量 ✓/◐ 优化：
+        // ① InstalledState (✓/◐) 仅追踪非 None 行 + 走 BundleId 索引按 O(installed) 更新（无安装时 O(1)）；
+        // ② 队列黄/失败红/成功绿仅重置上轮脏行，并按 BundleId 索引只重算受影响行（100k 库 < 1 ms）。
+        var dataVersion = _libraryView.DataVersion;
+        if (_rowsByBundleDataVersion != dataVersion)
+        {
+            // 增补-1：清表前先复位上轮被染色的旧行/旧组，避免 DataVersion 变化且队列已清空时旧颜色短暂残留
+            foreach (var prevRow in _lastMarkedRows)
+            {
+                prevRow.Visual = OperationVisual.None;
+                prevRow.Marker = LibraryMarker.None;
+            }
+            if (_lastMarkedGroupBundles.Count > 0)
+            {
+                foreach (var prevBundle in _lastMarkedGroupBundles)
+                {
+                    if (_libraryView.TryGetGroupRow(prevBundle, out var prevGroup))
+                    {
+                        prevGroup.Visual = OperationVisual.None;
+                        prevGroup.GroupVisual = OperationVisual.None;
+                        prevGroup.Marker = LibraryMarker.None;
+                    }
+                }
+            }
+            foreach (var prevInstalledRow in _lastInstalledMarkedRows)
+            {
+                prevInstalledRow.InstalledState = LibraryInstalledState.None;
+            }
+            _rowsByBundleCache = null;
+            _rowsByBundleDataVersion = dataVersion;
+            _lastGroupMarkerListGen = -1;
+            _lastMarkedRows.Clear();
+            _lastMarkedGroupBundles.Clear();
+            _lastInstalledMarkedRows.Clear();
+            groupRowsNeedRefresh = isCollapsedMode;
+        }
+
+        var needFullInstalled = updateInstalled && (
+            !string.Equals(_lastInstalledMarkerUdid, udid, StringComparison.Ordinal) ||
+            _lastInstalledMarkerDataVersion != dataVersion ||
+            !string.Equals(_lastInstalledMarkerContentSig, installedContentSig, StringComparison.Ordinal));
 
         // 同一 BundleId 只有一个队列行；操作状态按 (UDID, BundleId) 解析。
         var jobsByBundle = new Dictionary<string, QueueItem>(StringComparer.OrdinalIgnoreCase);
@@ -4293,9 +5384,269 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             visualByBundle[item.BundleId] = OperationVisuals.Resolve(item.Kind, item.Status);
         }
 
-        // 安装任务按“包身份”（名称 + BundleId + 版本 + 大小）合并；用任务路径找到身份后，
-        // 把同身份的所有包行一起染色，而不是只染路径命中的那一行。
+        var touchedBundles = new HashSet<string>(jobsByBundle.Keys, StringComparer.OrdinalIgnoreCase);
+        _successMarks.CollectBundleIds(udid, touchedBundles);
+
+        var installedLookup = needFullInstalled || touchedBundles.Count > 0
+            ? GetOrBuildInstalledLookup(udid, dataVersion, installed, installedCount, installedContentSig)
+            : null;
+
+        // 复原上轮被染色的脏行（通常是 0–20 行）
+        foreach (var prevRow in _lastMarkedRows)
+        {
+            prevRow.Visual = OperationVisual.None;
+            prevRow.Marker = LibraryMarker.None;
+        }
+        _lastMarkedRows.Clear();
+
+        HashSet<string>? affectedInstalledBundles = null;
+        if (needFullInstalled)
+        {
+            if (_lastInstalledMarkedRows.Count > 0)
+            {
+                affectedInstalledBundles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var prevRow in _lastInstalledMarkedRows)
+                {
+                    prevRow.InstalledState = LibraryInstalledState.None;
+                    if (!string.IsNullOrWhiteSpace(prevRow.BundleId))
+                        affectedInstalledBundles.Add(prevRow.BundleId);
+                }
+                _lastInstalledMarkedRows.Clear();
+            }
+
+            var hasInstalled = installedLookup is { Count: > 0 };
+            if (hasInstalled || touchedBundles.Count > 0)
+            {
+                var rowsByBundle = EnsureRowsByBundleCache(dataVersion);
+                var identityVisual = BuildInstallIdentityVisuals(jobsByBundle, visualByBundle, useBundleCache: true);
+
+                if (hasInstalled)
+                {
+                    affectedInstalledBundles ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var bundleId in installedLookup!.Keys)
+                    {
+                        if (string.IsNullOrWhiteSpace(bundleId)) continue;
+                        affectedInstalledBundles.Add(bundleId);
+                        if (!rowsByBundle.TryGetValue(bundleId, out var bucket)) continue;
+                        var isTouched = touchedBundles.Count > 0 && touchedBundles.Contains(bundleId);
+                        for (var i = 0; i < bucket.Count; i++)
+                        {
+                            var row = bucket[i];
+                            var matchKind = InstalledMatcher.Classify(
+                                installedLookup, row.BundleId, row.PackageVersionForQueue, row.Name);
+                            var nextState = matchKind switch
+                            {
+                                InstalledMatchKind.SameVersion => LibraryInstalledState.Yes,
+                                InstalledMatchKind.OtherVersion => LibraryInstalledState.OtherVersion,
+                                _ => LibraryInstalledState.None,
+                            };
+                            row.InstalledState = nextState;
+                            if (nextState != LibraryInstalledState.None)
+                                _lastInstalledMarkedRows.Add(row);
+
+                            if (isTouched)
+                            {
+                                var visual = ResolveRowMarkerVisual(row, udid, jobsByBundle, visualByBundle, identityVisual, installedLookup, matchKind);
+                                ApplyRowMarkerVisual(row, visual);
+                            }
+                        }
+                    }
+                }
+
+                if (touchedBundles.Count > 0)
+                {
+                    foreach (var bundleId in touchedBundles)
+                    {
+                        if (hasInstalled && installedLookup!.ContainsKey(bundleId)) continue;
+                        if (!rowsByBundle.TryGetValue(bundleId, out var bucket)) continue;
+                        for (var i = 0; i < bucket.Count; i++)
+                        {
+                            var row = bucket[i];
+                            var visual = ResolveRowMarkerVisual(row, udid, jobsByBundle, visualByBundle, identityVisual, installedLookup, precomputedMatch: InstalledMatchKind.None);
+                            ApplyRowMarkerVisual(row, visual);
+                        }
+                    }
+                }
+            }
+
+            _lastInstalledMarkerUdid = udid;
+            _lastInstalledMarkerDataVersion = dataVersion;
+            _lastInstalledMarkerRef = installed;
+            _lastInstalledMarkerCount = installedCount;
+            _lastInstalledMarkerContentSig = installedContentSig;
+        }
+        else if (touchedBundles.Count > 0)
+        {
+            // 常见热路径（安装中每 150 ms 一次）：零全表扫描，只按 BundleId 索引重算受影响行！
+            var rowsByBundle = EnsureRowsByBundleCache(dataVersion);
+            var identityVisual = BuildInstallIdentityVisuals(jobsByBundle, visualByBundle, useBundleCache: true);
+            foreach (var bundleId in touchedBundles)
+            {
+                if (!rowsByBundle.TryGetValue(bundleId, out var bucket)) continue;
+                for (var i = 0; i < bucket.Count; i++)
+                {
+                    var row = bucket[i];
+                    var visual = ResolveRowMarkerVisual(row, udid, jobsByBundle, visualByBundle, identityVisual, installedLookup, precomputedMatch: null);
+                    ApplyRowMarkerVisual(row, visual);
+                }
+            }
+        }
+
+        // 组行：仅在折叠模式（或需清理上轮残留组染色时）按 O(受影响组) 查 _libraryView.TryGetGroupRow，彻底消除 100k 扫描。
+        if (isCollapsedMode && (affectedInstalledBundles is not null || touchedBundles.Count > 0 || _lastMarkedGroupBundles.Count > 0 || groupRowsNeedRefresh))
+        {
+            var targetGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (_lastMarkedGroupBundles.Count > 0)
+            {
+                foreach (var g in _lastMarkedGroupBundles) targetGroups.Add(g);
+            }
+            _lastMarkedGroupBundles.Clear();
+
+            if (affectedInstalledBundles is not null)
+            {
+                foreach (var g in affectedInstalledBundles) targetGroups.Add(g);
+            }
+            foreach (var g in touchedBundles) targetGroups.Add(g);
+            if (groupRowsNeedRefresh)
+            {
+                foreach (var row in _lastInstalledMarkedRows)
+                {
+                    if (!string.IsNullOrWhiteSpace(row.BundleId))
+                        targetGroups.Add(row.BundleId);
+                }
+            }
+
+            foreach (var bundleId in targetGroups)
+            {
+                if (!_libraryView.TryGetGroupRow(bundleId, out var row)) continue;
+                UpdateGroupRowMarker(row, bundleId, visualByBundle);
+            }
+        }
+        else if (!isCollapsedMode && _lastMarkedGroupBundles.Count > 0)
+        {
+            foreach (var prevBundle in _lastMarkedGroupBundles)
+            {
+                if (_libraryView.TryGetGroupRow(prevBundle, out var prevGroup))
+                {
+                    prevGroup.Visual = OperationVisual.None;
+                    prevGroup.GroupVisual = OperationVisual.None;
+                    prevGroup.Marker = LibraryMarker.None;
+                }
+            }
+            _lastMarkedGroupBundles.Clear();
+        }
+
+        if (isCollapsedMode)
+            _lastGroupMarkerListGen = _libraryRows.Generation;
+
+        perfTotal?.Stop();
+        PerfProbeLog($"markers rows={_libraryView.AllFilesCount} uiRows={_libraryRows.Count} full={(needFullInstalled ? 1 : 0)} touched={touchedBundles.Count} ms={(perfTotal?.Elapsed.TotalMilliseconds ?? 0):F2}");
+    }
+
+    private void UpdateGroupRowMarker(
+        LibraryRow row,
+        string bundleId,
+        Dictionary<string, OperationVisual> visualByBundle)
+    {
+        var members = _libraryView.GroupMembers(bundleId);
+        LibraryView.ApplyGroupState(row, members);
+
+        row.Visual = OperationVisual.None;
+        var hasInstalledMember = members.Any(m => m.InstalledState == LibraryInstalledState.Yes);
+        var groupVisual = hasInstalledMember &&
+                          visualByBundle.TryGetValue(bundleId, out var resolved)
+            ? resolved
+            : OperationVisual.None;
+        row.GroupVisual = groupVisual;
+        if (groupVisual != OperationVisual.None || row.Marker != LibraryMarker.None)
+            _lastMarkedGroupBundles.Add(bundleId);
+    }
+
+    private static InstalledAppsEvent MergeInstalledSizesIfMissing(
+        IReadOnlyList<InstalledApp>? previous,
+        InstalledAppsEvent incoming)
+    {
+        if (previous is null || previous.Count == 0 || incoming.Apps.Count == 0)
+            return incoming;
+
+        Dictionary<string, InstalledApp>? prevWithSizes = null;
+        foreach (var app in previous)
+        {
+            if (app.AppSizeBytes is null && app.DataSizeBytes is null) continue;
+            if (string.IsNullOrWhiteSpace(app.BundleId)) continue;
+            prevWithSizes ??= new Dictionary<string, InstalledApp>(StringComparer.OrdinalIgnoreCase);
+            prevWithSizes[app.BundleId] = app;
+        }
+        if (prevWithSizes is null) return incoming;
+
+        var rebuilt = new List<InstalledApp>(incoming.Apps.Count);
+        var anyMerged = false;
+        for (var i = 0; i < incoming.Apps.Count; i++)
+        {
+            var next = incoming.Apps[i];
+            if (next.AppSizeBytes is null && next.DataSizeBytes is null &&
+                prevWithSizes.TryGetValue(next.BundleId, out var old) &&
+                next.VersionKnown == old.VersionKnown &&
+                (!next.VersionKnown || string.Equals(next.Version, old.Version, StringComparison.Ordinal)))
+            {
+                rebuilt.Add(next with { AppSizeBytes = old.AppSizeBytes, DataSizeBytes = old.DataSizeBytes });
+                anyMerged = true;
+            }
+            else
+            {
+                rebuilt.Add(next);
+            }
+        }
+
+        return anyMerged ? incoming with { Apps = rebuilt } : incoming;
+    }
+
+    private Dictionary<string, List<LibraryRow>> EnsureRowsByBundleCache(long dataVersion)
+    {
+        if (_rowsByBundleCache is not null && _rowsByBundleDataVersion == dataVersion)
+            return _rowsByBundleCache;
+
+        var map = new Dictionary<string, List<LibraryRow>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in _libraryView.AllFiles)
+        {
+            if (string.IsNullOrWhiteSpace(row.BundleId)) continue;
+            if (!map.TryGetValue(row.BundleId, out var list))
+            {
+                list = new List<LibraryRow>(1);
+                map[row.BundleId] = list;
+            }
+            list.Add(row);
+        }
+
+        _rowsByBundleCache = map;
+        _rowsByBundleDataVersion = dataVersion;
+        return map;
+    }
+
+    private Dictionary<string, OperationVisual> BuildInstallIdentityVisuals(
+        Dictionary<string, QueueItem> jobsByBundle,
+        Dictionary<string, OperationVisual> visualByBundle,
+        bool useBundleCache)
+    {
         var identityVisual = new Dictionary<string, OperationVisual>(StringComparer.Ordinal);
+        if (jobsByBundle.Count == 0) return identityVisual;
+
+        if (useBundleCache && _rowsByBundleCache is not null)
+        {
+            foreach (var (bundleId, item) in jobsByBundle)
+            {
+                if (item.Kind != JobKind.Install || string.IsNullOrWhiteSpace(item.PackageKey)) continue;
+                if (!_rowsByBundleCache.TryGetValue(bundleId, out var bucket)) continue;
+                for (var i = 0; i < bucket.Count; i++)
+                {
+                    var row = bucket[i];
+                    if (string.Equals(item.PackageKey, row.FilePath, StringComparison.OrdinalIgnoreCase))
+                        identityVisual[PackageIdentity(row)] = visualByBundle[bundleId];
+                }
+            }
+            return identityVisual;
+        }
+
         foreach (var row in _libraryView.AllFiles)
         {
             if (!jobsByBundle.TryGetValue(row.BundleId, out var item) || item.Kind != JobKind.Install) continue;
@@ -4303,87 +5654,63 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             if (!string.Equals(item.PackageKey, row.FilePath, StringComparison.OrdinalIgnoreCase)) continue;
             identityVisual[PackageIdentity(row)] = visualByBundle[row.BundleId];
         }
+        return identityVisual;
+    }
 
-        var installedLookup = InstalledAppSet.ToLookup(installed);
-
-        // 普通行：**遍历全部文件行**（含被搜索过滤 / 组收起后不在网格里的成员）。
-        foreach (var row in _libraryView.AllFiles)
+    private OperationVisual ResolveRowMarkerVisual(
+        LibraryRow row,
+        string udid,
+        Dictionary<string, QueueItem> jobsByBundle,
+        Dictionary<string, OperationVisual> visualByBundle,
+        Dictionary<string, OperationVisual> identityVisual,
+        Dictionary<string, InstalledApp>? installedLookup,
+        InstalledMatchKind? precomputedMatch)
+    {
+        var visual = OperationVisual.None;
+        if (jobsByBundle.TryGetValue(row.BundleId, out var item))
         {
-            InstalledMatchKind? matchKind = null;
-            if (updateInstalled)
+            var candidate = visualByBundle[row.BundleId];
+            if (candidate != OperationVisual.None)
             {
-                matchKind = InstalledMatcher.Classify(
-                    installedLookup, row.BundleId, row.PackageVersionForQueue, row.Name);
-                row.InstalledState = matchKind.Value switch
+                if (item.Kind == JobKind.Install)
                 {
-                    InstalledMatchKind.SameVersion => LibraryInstalledState.Yes,
-                    InstalledMatchKind.OtherVersion => LibraryInstalledState.OtherVersion,
-                    _ => LibraryInstalledState.None,
-                };
-            }
-
-            var visual = OperationVisual.None;
-            if (jobsByBundle.TryGetValue(row.BundleId, out var item))
-            {
-                var candidate = visualByBundle[row.BundleId];
-                if (candidate != OperationVisual.None)
-                {
-                    if (item.Kind == JobKind.Install)
-                    {
-                        // 安装：优先精确路径；否则按包身份共享颜色
-                        if (string.Equals(item.PackageKey, row.FilePath, StringComparison.OrdinalIgnoreCase) ||
-                            identityVisual.ContainsKey(PackageIdentity(row)))
-                            visual = candidate;
-                    }
-                    else if (item.Status == QueueStatus.Done)
-                    {
-                        // 卸载完成：设备回读已没有该 App，按 BundleId 把资料库里的行标成功；
-                        // 若回读仍能匹配到实际安装版本，则只标匹配行（下面分支覆盖）。
+                    if (string.Equals(item.PackageKey, row.FilePath, StringComparison.OrdinalIgnoreCase) ||
+                        identityVisual.ContainsKey(PackageIdentity(row)))
                         visual = candidate;
-                    }
-                    else
-                    {
-                        // 卸载中/失败：只给当前设备实际安装版本的行染色（名称 + BundleId + 版本，大小不参与）。
-                        matchKind ??= InstalledMatcher.Classify(
-                            installedLookup, row.BundleId, row.PackageVersionForQueue, row.Name);
-                        if (matchKind.Value == InstalledMatchKind.SameVersion)
-                            visual = candidate;
-                    }
+                }
+                else if (item.Status == QueueStatus.Done)
+                {
+                    visual = candidate;
+                }
+                else
+                {
+                    var matchKind = precomputedMatch ?? InstalledMatcher.Classify(
+                        installedLookup, row.BundleId, row.PackageVersionForQueue, row.Name);
+                    if (matchKind == InstalledMatchKind.SameVersion)
+                        visual = candidate;
                 }
             }
-
-            // 本次安装成功（队列已清但内存成功标记还在）仍然整行绿。
-            if (visual == OperationVisual.None &&
-                _successMarks.Contains(udid, row.BundleId, row.PackageVersionForQueue))
-                visual = OperationVisual.Succeeded;
-
-            row.Visual = visual;
-            row.Marker = visual switch
-            {
-                OperationVisual.Failed => LibraryMarker.Failed,
-                OperationVisual.Succeeded => LibraryMarker.Installed,
-                OperationVisual.None => LibraryMarker.None,
-                _ => LibraryMarker.Queued,
-            };
         }
 
-        // 组行：勾列 = 任一成员匹配已安装；icon 列只按匹配已安装版本的成员取操作状态。
-        foreach (var row in _libraryRows)
+        if (visual == OperationVisual.None &&
+            _successMarks.Contains(udid, row.BundleId, row.PackageVersionForQueue))
+            visual = OperationVisual.Succeeded;
+
+        return visual;
+    }
+
+    private void ApplyRowMarkerVisual(LibraryRow row, OperationVisual visual)
+    {
+        row.Visual = visual;
+        row.Marker = visual switch
         {
-            if (!row.IsGroup) continue;
-            var members = _libraryView.GroupMembers(row.GroupBundleId);
-            LibraryView.ApplyGroupState(row, members);
-
-            row.Visual = OperationVisual.None;
-            var hasInstalledMember = members.Any(m => m.InstalledState == LibraryInstalledState.Yes);
-            row.GroupVisual = hasInstalledMember &&
-                              visualByBundle.TryGetValue(row.GroupBundleId, out var groupVisual)
-                ? groupVisual
-                : OperationVisual.None;
-        }
-
-        perfTotal?.Stop();
-        PerfProbeLog($"markers rows={_libraryRows.Count} ms={(perfTotal?.Elapsed.TotalMilliseconds ?? 0):F2}");
+            OperationVisual.Failed => LibraryMarker.Failed,
+            OperationVisual.Succeeded => LibraryMarker.Installed,
+            OperationVisual.None => LibraryMarker.None,
+            _ => LibraryMarker.Queued,
+        };
+        if (visual != OperationVisual.None)
+            _lastMarkedRows.Add(row);
     }
 
     /// <summary>资料库包身份：名称 + BundleId + 版本 + 大小（2026-11-06 用户定）。</summary>
@@ -4392,13 +5719,13 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
            + row.FileSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// 标记重算输入签名（C4）：设备 + 队列状态/Kind/Key + 已装列表引用 + 绿色版本 + 行数据版本 + 是否重算勾。
-    /// 只用于"这轮和上轮完全一样就跳过"，不决定具体行状态（状态仍由下面全量重算得出）。
+    /// 标记重算输入签名（C4）：设备 + 队列状态/Kind/Key + 已装列表内容（不含大小）+ 绿色版本 + 行数据版本 + 是否重算勾。
+    /// 只用于"这轮和上轮完全一样就跳过"，不决定具体行状态（状态仍由下面增量重算得出）。
     /// </summary>
     private string MarkerSignature(
-        string udid, IReadOnlyList<QueueItem> snapshot, IReadOnlyList<InstalledApp>? installed, bool updateInstalled)
+        string udid, IReadOnlyList<QueueItem> snapshot, string installedContentSig, bool updateInstalled)
     {
-        var sb = new System.Text.StringBuilder(256);
+        var sb = new System.Text.StringBuilder(256 + installedContentSig.Length);
         sb.Append(udid).Append('|').Append(updateInstalled ? '1' : '0').Append('|')
             .Append(_libraryView.DataVersion).Append('|').Append(_successMarks.Version).Append('|');
         foreach (var item in snapshot)
@@ -4407,585 +5734,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                 .Append(':').Append(item.PackageKey).Append(':').Append(item.BundleId).Append(';');
         }
 
-        sb.Append('|').Append(installed is null ? "null" : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(installed).ToString(System.Globalization.CultureInfo.InvariantCulture))
-            .Append(',').Append(installed?.Count ?? 0);
+        sb.Append('|').Append(installedContentSig);
         return sb.ToString();
-    }
-
-    // ── 设置（2026-11-02 用户定：设置窗口，docs/01 §2.4 / docs/09 §3.2）──────────
-
-    /// <summary>设置窗口是否已打开（防重复开窗）。</summary>
-    public bool TryBeginOpenSettings()
-    {
-        if (_settingsWindowOpen) return false;
-        _settingsWindowOpen = true;
-        return true;
-    }
-
-    public void EndOpenSettings() => _settingsWindowOpen = false;
-
-    /// <summary>窗口用的设置快照（布局两项由窗口从 MainWindow 补上）。</summary>
-    public SettingsDraft CaptureSettings() => new()
-    {
-        RowHeight = _libraryRowHeight,
-        Sort = new LibrarySort(_libraryView.Sort.Field, _libraryView.Sort.Descending),
-        Scope = SettingsDraft.CloneScope(_searchScope),
-        MatchMode = _searchMatchMode,
-        SearchDebounceRows = _searchDebounceRowThreshold,
-        SearchDebounceMs = (int)_searchDebounce.TotalMilliseconds,
-        DeviceFamilyRetinaText = _deviceFamilyRetinaText,
-        BundleDisplayMode = _libraryView.BundleMode,
-        ShowMissingFiles = _showMissingFiles,
-        ScanBatchSize = _scanBatchSize,
-        SkipStartupScan = _skipStartupScan,
-        StartupSkippedRoots = new HashSet<string>(_startupSkippedRoots, StringComparer.OrdinalIgnoreCase),
-        ChangesSkippedRoots = new HashSet<string>(_changesSkippedRoots, StringComparer.OrdinalIgnoreCase),
-        HiddenLibraryRoots = new HashSet<string>(_hiddenLibraryRoots, StringComparer.OrdinalIgnoreCase),
-        IconCacheMaxMb = _iconCacheMaxMb,
-        IconMemoryCacheMaxMb = _iconMemoryCacheMaxMb,
-        IconMatchDisplayScale = _iconMatchDisplayScale,
-        IconDownscaleCache = _iconDownscaleCache,
-        IconLoadWhileDragging = _iconLoadWhileDragging,
-        IconBucketRound = 16,
-        LogToFile = _logToFile,
-        LogDetailMode = _logMode == LogMode.Detail,
-        LogHidden = false,          // 由设置窗口用 MainWindow 当前值覆盖
-        LogOverlayWidth = 420,      // 同上
-        UiLanguage = _uiLanguage,
-        Theme = _themeConfig.Normalize(),
-        PollSeconds = _devicePollSeconds,
-        AutoResume = _autoResume,
-        ReconnectStableSeconds = _reconnectStableSeconds,
-        AutoRetryAttempts = _autoRetryAttempts,
-        DeviceFields = DeviceInfo.Fields.ToList(),
-        QueueColumns = _queueColumnSettings.ToList(),
-        AllowOutsideProgramDirWrite = _allowOutsideProgramDirWrite,
-    };
-
-    /// <summary>设置窗口显示用：排序/搜索范围显示“已保存的默认值”，其余仍是当前状态。</summary>
-    public SettingsDraft CaptureDefaultSettings()
-    {
-        var draft = CaptureSettings();
-        draft.Sort = new LibrarySort(_defaultSort.Field, _defaultSort.Descending);
-        draft.Scope = SettingsDraft.CloneScope(_defaultScope);
-        return draft;
-    }
-
-    /// <summary>当前设备轮询秒数（设置窗口读）。</summary>
-    public int DevicePollSeconds => _devicePollSeconds;
-
-    /// <summary>
-    /// 应用设置（2026-11-02 用户定）：`persist=false` 只做**预览**，`true` 同时写库。
-    /// 布局两项（日志显示/浮层宽度）由设置窗口直接作用到 MainWindow，不在这里处理。
-    /// </summary>
-    public void ApplySettings(SettingsDraft draft, bool persist)
-    {
-        ArgumentNullException.ThrowIfNull(draft);
-
-        // ① 行高（图标尺寸=行高，视图那边跟着变）
-        // 注意：设置窗口是"先预览（persist=false）后应用（persist=true）"，预览已经改过内存值；
-        // 因此 persist 时必须**无条件写键**，不能只在"和内存不同"时写（否则预览过的值永远落不了库）。
-        var rowHeight = LibraryPrefs.ClampRowHeight(draft.RowHeight);
-        if (Math.Abs(_libraryRowHeight - rowHeight) > 0.01)
-        {
-            _libraryRowHeight = rowHeight;
-            OnPropertyChanged(nameof(LibraryRowHeight));
-        }
-        if (persist) SaveSetting(LibraryPrefs.RowHeightSettingKey, LibraryPrefs.FormatRowHeight(rowHeight));
-
-        // ② 排序：persist 时更新“默认排序”，当前视图同步到该值；预览只改当前视图。
-        if (persist)
-        {
-            _defaultSort = new LibrarySort(draft.Sort.Field, draft.Sort.Descending);
-            SaveSetting(LibraryPrefs.SortSettingKey, LibraryPrefs.FormatSort(_defaultSort));
-        }
-        if (draft.Sort != _libraryView.Sort)
-        {
-            _libraryView.Sort = new LibrarySort(draft.Sort.Field, draft.Sort.Descending);
-            OnPropertyChanged(nameof(LibrarySort));
-            RefreshLibraryRows(force: true);
-        }
-
-        // ③ 搜索范围 / 匹配方式
-        _searchScope.CopyFrom(draft.Scope);
-        if (persist)
-        {
-            _defaultScope = SettingsDraft.CloneScope(_searchScope);
-            SaveSetting(LibraryPrefs.SearchScopeSettingKey, _defaultScope.Format());
-        }
-        if (_searchMatchMode != draft.MatchMode)
-        {
-            _searchMatchMode = draft.MatchMode;
-            OnPropertyChanged(nameof(SearchMatchMode));
-            OnPropertyChanged(nameof(SearchMatchModeText));
-        }
-        _libraryView.Scope = _searchScope;
-        _libraryView.MatchMode = _searchMatchMode;
-        if (persist)
-        {
-            // 搜索范围默认值已在上面保存；匹配方式沿用原逻辑
-            SaveSetting(LibraryPrefs.SearchModeSettingKey, LibraryPrefs.FormatSearchMode(_searchMatchMode));
-        }
-
-        // ③b 搜索防抖（2026-11-04）：行数阈值 / 延迟 ms；预览只改内存，persist 才写库
-        var debounceRows = LibraryPrefs.ClampSearchDebounceRows(draft.SearchDebounceRows);
-        var debounceMs = LibraryPrefs.ClampSearchDebounceMs(draft.SearchDebounceMs);
-        if (_searchDebounceRowThreshold != debounceRows)
-            _searchDebounceRowThreshold = debounceRows;
-        if ((int)_searchDebounce.TotalMilliseconds != debounceMs)
-            _searchDebounce = TimeSpan.FromMilliseconds(debounceMs);
-        if (persist)
-        {
-            // 预览已改过内存值 → persist 时无条件写键（同 ① 行高）
-            SaveSetting(LibraryPrefs.SearchDebounceRowsSettingKey,
-                debounceRows.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            SaveSetting(LibraryPrefs.SearchDebounceMsSettingKey,
-                debounceMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-
-        // ③c 设备族 Retina/R 文案（2026-11-05）：预览即改内存并重算，persist 才写库
-        if (_deviceFamilyRetinaText != draft.DeviceFamilyRetinaText)
-        {
-            _deviceFamilyRetinaText = draft.DeviceFamilyRetinaText;
-            _libraryView.ReloadDeviceFamilyText(_deviceFamilyRetinaText);
-            RefreshLibraryRows(force: true);
-        }
-        if (persist) SaveSetting(LibraryPrefs.DeviceFamilyRetinaSettingKey,
-            _deviceFamilyRetinaText ? "true" : "false");
-
-        // ④ 合并 / 显示缺失 / 兼容过滤（2026-11-02 起持久化）
-        LibraryBundleDisplayMode = draft.BundleDisplayMode;
-        ShowMissingFiles = draft.ShowMissingFiles;
-        if (persist)
-        {
-            SaveSetting("Grid.MergeSameBundle", FormatBundleMode(draft.BundleDisplayMode));
-            SaveSetting("Grid.ShowMissingFiles", draft.ShowMissingFiles ? "true" : "false");
-        }
-
-        // ⑤ 扫描 / 图标（要重建扫描器；只改实际变化的值，避免预览时反复重建）
-        var scanChanged = false;
-        var batch = Math.Clamp(draft.ScanBatchSize, 1, ScanOptions.MaxBatchSize);
-        if (_scanBatchSize != batch) { _scanBatchSize = batch; scanChanged = true; }
-        _skipStartupScan = draft.SkipStartupScan;
-        _startupSkippedRoots = new HashSet<string>(draft.StartupSkippedRoots, StringComparer.OrdinalIgnoreCase);
-        _changesSkippedRoots = new HashSet<string>(draft.ChangesSkippedRoots, StringComparer.OrdinalIgnoreCase);
-        var hiddenChanged = !_hiddenLibraryRoots.SetEquals(draft.HiddenLibraryRoots);
-        _hiddenLibraryRoots = new HashSet<string>(draft.HiddenLibraryRoots, StringComparer.OrdinalIgnoreCase);
-        if (hiddenChanged)
-        {
-            SyncHiddenLibraryRootsToView();
-            RefreshLibraryRows(force: true);
-        }
-        if (persist)
-        {
-            SaveSetting(ScanOptions.BatchSizeKey, batch.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            SaveSetting(SettingsDraft.SkipStartupScanKey, _skipStartupScan ? "true" : "false");
-            SaveSetting(ScanRootIncrementalPrefs.StartupSkippedSettingsKey, ScanRootIncrementalPrefs.Format(_startupSkippedRoots));
-            SaveSetting(ScanRootIncrementalPrefs.ChangesSkippedSettingsKey, ScanRootIncrementalPrefs.Format(_changesSkippedRoots));
-            SaveSetting(ScanRootIncrementalPrefs.HiddenLibrarySettingsKey, ScanRootIncrementalPrefs.Format(_hiddenLibraryRoots));
-        }
-
-        var iconChanged = false;
-        var cacheMax = Math.Clamp(draft.IconCacheMaxMb, 64, 20480);
-        if (_iconCacheMaxMb != cacheMax) { _iconCacheMaxMb = cacheMax; iconChanged = true; }
-        var memCacheMax = IconMemoryCache.ClampMaxMb(draft.IconMemoryCacheMaxMb);
-        if (_iconMemoryCacheMaxMb != memCacheMax)
-        {
-            _iconMemoryCacheMaxMb = memCacheMax;
-            IconMemoryCache.Shared.SetMaxMegabytes(memCacheMax);
-        }
-        if (_iconMatchDisplayScale != draft.IconMatchDisplayScale) { _iconMatchDisplayScale = draft.IconMatchDisplayScale; iconChanged = true; }
-        if (_iconDownscaleCache != draft.IconDownscaleCache) { _iconDownscaleCache = draft.IconDownscaleCache; iconChanged = true; }
-        _iconLoadWhileDragging = draft.IconLoadWhileDragging;
-        if (persist)
-        {
-            SaveSetting(IconCacheOptions.CacheMaxMbKey, cacheMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            SaveSetting(IconCacheOptions.MemoryCacheMaxMbKey, memCacheMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            SaveSetting(IconCacheOptions.MatchDisplayScaleKey, _iconMatchDisplayScale ? "true" : "false");
-            SaveSetting(IconCacheOptions.DownscaleCacheKey, _iconDownscaleCache ? "true" : "false");
-            SaveSetting(IconCacheOptions.LoadWhileDraggingKey, _iconLoadWhileDragging ? "true" : "false");
-        }
-        if ((scanChanged || iconChanged) && _db is not null) CreateScanner(_db);
-
-        // ⑥ 日志
-        ApplyLogToFile(draft.LogToFile, persist);
-        SetLogPanelMode(draft.LogDetailMode ? LogMode.Detail : LogMode.Simple, persist);
-
-        // ⑦ 设备：轮询间隔 / 断连自动继续
-        var pollSeconds = Math.Clamp(draft.PollSeconds, 1, 10);
-        if (_devicePollSeconds != pollSeconds)
-        {
-            _devicePollSeconds = pollSeconds;
-            UpdatePollTimerInterval();
-        }
-        if (persist) SaveSetting("Device.PollSeconds", pollSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
-
-        if (_autoResume != draft.AutoResume)
-        {
-            _autoResume = draft.AutoResume;
-        }
-        if (persist) SaveSetting("Device.AutoResumeAfterReconnect", _autoResume ? "true" : "false");
-
-        var stableSeconds = Math.Clamp(draft.ReconnectStableSeconds, 1, 10);
-        if (_reconnectStableSeconds != stableSeconds)
-        {
-            _reconnectStableSeconds = stableSeconds;
-        }
-        if (persist) SaveSetting("Device.ReconnectStableSeconds", stableSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture));
-
-        var retryAttempts = Math.Clamp(draft.AutoRetryAttempts, 2, 5);
-        if (_autoRetryAttempts != retryAttempts)
-        {
-            _autoRetryAttempts = retryAttempts;
-            _queue.AutoRetryAttempts = retryAttempts;
-        }
-        if (persist) SaveSetting("Queue.AutoRetryAttempts", retryAttempts.ToString(System.Globalization.CultureInfo.InvariantCulture));
-
-        // ⑧ 设备信息字段（顺序 + 可见性）
-        if (!DeviceInfo.Fields.SequenceEqual(draft.DeviceFields))
-        {
-            DeviceInfo.Fields = draft.DeviceFields.ToList();
-            foreach (var device in Devices) device.Device.RefreshInfoLine();
-        }
-        if (persist) SaveSetting(DeviceInfoFields.SettingsKey, DeviceInfoFields.Serialize(DeviceInfo.Fields));
-
-        // ⑨ 队列行字段（顺序 + 可见性；Display 字符串重新拼）
-        if (!_queueColumnSettings.SequenceEqual(draft.QueueColumns))
-        {
-            _queueColumnSettings = draft.QueueColumns.ToList();
-            ApplyQueueColumnsToDevices();
-        }
-        if (persist) SaveSetting(QueueColumns.SettingsKey, QueueColumns.Serialize(_queueColumnSettings));
-
-        // ⑩ 界面语言与外观主题（主题实时生效，仅 Ui.Language 需重启生效）
-        var normalizedLang = UiLanguage.NormalizeSetting(draft.UiLanguage);
-        _uiLanguage = normalizedLang;
-        if (persist) SaveSetting(UiLanguage.SettingKey, normalizedLang);
-
-        var normalizedTheme = draft.Theme.Normalize();
-        _themeConfig = normalizedTheme;
-        if (System.Windows.Application.Current is { } app && IdeviceGui.Views.AppTheme.ActiveConfig != normalizedTheme)
-            IdeviceGui.Views.AppTheme.ApplyLive(app, normalizedTheme);
-        if (persist)
-        {
-            SaveSetting(IdeviceGui.Views.ThemeConfig.StyleKey, normalizedTheme.Style);
-            SaveSetting(IdeviceGui.Views.ThemeConfig.ColorModeKey, normalizedTheme.ColorMode);
-            SaveSetting(IdeviceGui.Views.ThemeConfig.MicaKey, normalizedTheme.MicaEnabled ? "true" : "false");
-            SaveSetting(IdeviceGui.Views.ThemeConfig.ClickSpringKey, normalizedTheme.ClickSpringEnabled ? "true" : "false");
-        }
-
-        // ⑪ 安全（docs/12 §3.4.2）：允许程序在程序目录外写入（默认 false）
-        _allowOutsideProgramDirWrite = draft.AllowOutsideProgramDirWrite;
-        if (persist) SaveSetting(SettingsDraft.AllowOutsideProgramDirWriteKey, _allowOutsideProgramDirWrite ? "true" : "false");
-    }
-
-    /// <summary>A11：异步统计磁盘图标库总占用与可回收无引用条目（不阻塞 UI 线程）。</summary>
-    internal Task<IconCachePaths.DiskCacheStats> MeasureIconDiskStatsAsync()
-    {
-        var db = _db;
-        var dataDir = AppPaths.DataDirectory;
-        return Task.Run(() =>
-        {
-            var refs = db is null
-                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                : PackageStore.LoadLiveIconKeys(db);
-            return IconCachePaths.GetDiskStats(dataDir, refs);
-        });
-    }
-
-    /// <summary>A11：手动淘汰全部未引用磁盘图标并写日志，在用 IconKey 保持有效。</summary>
-    internal async Task<IconCachePaths.ManualEvictResult> EvictUnreferencedIconsAsync()
-    {
-        var db = _db;
-        var dataDir = AppPaths.DataDirectory;
-        var result = await Task.Run(() =>
-        {
-            var refs = db is null
-                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                : PackageStore.LoadLiveIconKeys(db);
-            return IconCachePaths.ManualEvictUnreferenced(dataDir, refs);
-        }).ConfigureAwait(true);
-
-        AppendLog(
-            $"手动淘汰未引用图标：删除 {result.RemovedCount} 条，释放 {result.FreedBytes / 1024.0 / 1024.0:F1} MB，" +
-            $"保留 {result.RemainingCount} 条（{result.RemainingBytes / 1024.0 / 1024.0:F1} MB）",
-            LogKind.End);
-        return result;
-    }
-
-    private void ApplyLogToFile(bool enabled, bool persist)
-    {
-        if (_logToFile != enabled)
-        {
-            _logToFile = enabled;
-            try { _fileLog?.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
-            _fileLog = new FileLog(AppPaths.LogsDirectory, enabled);
-            AppendLog(enabled ? "已打开文件日志：logs\\app.log" : "已关闭文件日志（crash.log 仍写）", LogKind.Detail);
-        }
-        if (persist) SaveSetting(SettingsStore.LogToFile, enabled ? "true" : "false");
-    }
-
-    private void SetLogPanelMode(LogMode mode, bool persist)
-    {
-        if (_logMode != mode)
-        {
-            _logMode = mode;
-            OnPropertyChanged(nameof(LogModeButtonText));
-            RebuildLogLines();
-        }
-        if (persist) SaveSetting(SettingsStore.LogPanelMode, LogFilter.ToSettingValue(mode));
-    }
-
-    /// <summary>设置窗口「扫描」分组的根列表：显示名 + 该根当前的包数（只统计库里的行）。</summary>
-    public IReadOnlyList<(ScanRootRow Row, string Label, int Packages)> ScanRootEntries()
-    {
-        var counts = new Dictionary<long, int>();
-        foreach (var row in _libraryView.AllFiles)
-        {
-            if (row.ScanRootId == 0) continue;
-            counts[row.ScanRootId] = counts.GetValueOrDefault(row.ScanRootId) + 1;
-        }
-
-        var list = new List<(ScanRootRow, string, int)>(_scanRoots.Count);
-        foreach (var root in _scanRoots)
-            list.Add((root, LabelFor(root), counts.GetValueOrDefault(root.Id)));
-        return list;
-    }
-
-    /// <summary>获取扫描根变更互斥并安全停稳在跑扫描：真实扫描主动触发「保存更改并中止」，纯测试占位任务只等待完成。</summary>
-    private async Task<bool> AcquireScanRootMutationSlotAsync()
-    {
-        while (Interlocked.CompareExchange(ref _manualScanRunning, 1, 0) == 1)
-        {
-            if (_shuttingDown || _lifetimeCts.IsCancellationRequested)
-                return false;
-            if (_isScanningLibrary) RequestStopAndSaveScan();
-            await Task.Delay(50).ConfigureAwait(true);
-        }
-
-        if (_isScanningLibrary) RequestStopAndSaveScan();
-        if (await WaitForActiveScanToFinishAsync().ConfigureAwait(true) &&
-            !_shuttingDown && !_lifetimeCts.IsCancellationRequested)
-        {
-            RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
-            return true;
-        }
-
-        Volatile.Write(ref _manualScanRunning, 0);
-        RunOnUi(System.Windows.Input.CommandManager.InvalidateRequerySuggested);
-        return false;
-    }
-
-    /// <summary>添加扫描根（设置窗口 / 工具栏共用）：停稳旧扫描 → 写库并立即返回刷新列表 → 后台增量扫描。</summary>
-    public async Task<(bool Ok, string? Error)> AddScanRootAsync(string path)
-    {
-        if (_db is null || _scanner is null) return (false, Strings.Settings_Scan_DbNotReady);
-        if (!await AcquireScanRootMutationSlotAsync().ConfigureAwait(true))
-            return (false, Strings.Settings_Scan_DbNotReady);
-
-        var triggerBackgroundScan = false;
-        try
-        {
-            var (row, error) = await Task.Run(() =>
-            {
-                var res = ScanRootStore.Add(_db, path);
-                if (res.Row is not null) SettingsStore.SetString(_db, RootsInitializedSettingKey, "true");
-                return res;
-            });
-            if (row is null) return (false, error ?? Strings.Settings_Scan_UnknownError);
-
-            _scanRoots.Clear();
-            var rows = await Task.Run(() => ScanRootStore.List(_db));
-            _scanRoots.AddRange(rows.Where(r => r.Enabled));
-            _rootNumbers = await Task.Run(() => ScanRootNumbers.Ensure(_db, _scanRoots));
-            RebuildRootDisplay();
-
-            var label = LabelFor(row);
-            AppendLog($"已添加扫描目录 {label}：{row.Path}，后台增量扫描中…", LogKind.End);
-            ApplySettingsPreviewRefresh();
-            triggerBackgroundScan = true;
-            return (true, null);
-        }
-        catch (Exception ex)
-        {
-            return (false, ex.GetType().Name + ": " + ex.Message);
-        }
-        finally
-        {
-            Volatile.Write(ref _manualScanRunning, 0);
-            if (triggerBackgroundScan)
-                _ = SafeFireAndForget.Run(ScanAfterRootChangeAsync, "添加扫描根后扫描");
-        }
-    }
-
-    /// <summary>删除扫描根（设置窗口用）：停稳旧扫描 → 删根 + 删包行并立即刷新列表 → 后台增量刷新。</summary>
-    public async Task<(bool Ok, string? Error)> DeleteScanRootAsync(ScanRootRow root)
-    {
-        if (_db is null || _scanner is null) return (false, Strings.Settings_Scan_DbNotReady);
-        if (!await AcquireScanRootMutationSlotAsync().ConfigureAwait(true))
-            return (false, Strings.Settings_Scan_DbNotReady);
-
-        var triggerBackgroundRescan = false;
-        try
-        {
-            var removed = await Task.Run(() =>
-            {
-                var count = ScanRootStore.Delete(_db, root.Id);
-                ScanRootNumbers.Remove(_db, root.Path);
-                ScanRootIncrementalPrefs.Remove(_db, root.Path);
-                SettingsStore.SetString(_db, RootsInitializedSettingKey, "true");
-                return count;
-            });
-            var normalizedRoot = ScanRootNumbers.Normalize(root.Path);
-            _startupSkippedRoots.Remove(normalizedRoot);
-            _changesSkippedRoots.Remove(normalizedRoot);
-            _hiddenLibraryRoots.Remove(normalizedRoot);
-
-            // 重读根列表：**删到 0 个根也不补默认目录**（删完就是没有根）
-            _scanRoots.Clear();
-            var rows = await Task.Run(() => ScanRootStore.List(_db));
-            _scanRoots.AddRange(rows.Where(r => r.Enabled));
-            _rootNumbers = await Task.Run(() => ScanRootNumbers.Ensure(_db, _scanRoots));
-            RebuildRootDisplay();
-            ApplySettingsPreviewRefresh();
-
-            if (_scanRoots.Count > 0)
-            {
-                AppendLog($"已删除扫描目录 {root.Path}（同时移除该根下 {removed} 个包行），后台增量刷新中…", LogKind.End);
-                triggerBackgroundRescan = true;
-            }
-            else
-            {
-                var remainingPackages = await Task.Run(() => PackageStore.LoadAllForLibrary(_db));
-                await SyncLibraryAsync(remainingPackages);
-                AppendLog($"已删除扫描目录 {root.Path}（同时移除该根下 {removed} 个包行；当前无扫描目录）", LogKind.End);
-            }
-            return (true, null);
-        }
-        catch (Exception ex)
-        {
-            return (false, ex.GetType().Name + ": " + ex.Message);
-        }
-        finally
-        {
-            Volatile.Write(ref _manualScanRunning, 0);
-            if (triggerBackgroundRescan)
-                _ = SafeFireAndForget.Run(ScanAfterRootChangeAsync, "删除扫描根后刷新");
-        }
-    }
-
-    private async Task<bool> WaitForActiveScanToFinishAsync()
-    {
-        var deadline = Environment.TickCount64 + 30_000;
-        while (!_shuttingDown && !_lifetimeCts.IsCancellationRequested && Environment.TickCount64 < deadline)
-        {
-            var running = _activeScanTask;
-            if (running is null || running.IsCompleted) return true;
-            try { await running.ConfigureAwait(true); } catch { /* 旧扫描失败不影响后续动作 */ }
-        }
-        return _activeScanTask is not { IsCompleted: false };
-    }
-
-    /// <summary>
-    /// 扫描根增删后的扫描入口（审查 N3，2026-11-03）：先等正在跑的扫描收尾（避免"刚删根、旧扫描还在写该根"→ FK 违约），
-    /// 再走与手动刷新同一套互斥 + <see cref="RunScanTrackedAsync"/>（登记关窗链）。
-    /// </summary>
-    private async Task ScanAfterRootChangeAsync()
-    {
-        await WaitForActiveScanToFinishAsync().ConfigureAwait(true);
-
-        if (_shuttingDown || _lifetimeCts.IsCancellationRequested) return;
-
-        // 与手动刷新互斥（连点只跑一轮）
-        while (Interlocked.CompareExchange(ref _manualScanRunning, 1, 0) == 1)
-        {
-            if (_shuttingDown) return;
-            await Task.Delay(50).ConfigureAwait(true);
-        }
-
-        try
-        {
-            await RunScanTrackedAsync().ConfigureAwait(true);
-        }
-        catch (OperationCanceledException)
-        {
-            AppendLog("扫描根变化后的扫描已取消", LogKind.End);
-        }
-        catch (Exception ex)
-        {
-            ReportError(
-                Strings.Format(nameof(Strings.Main_Status_ScanFailedFormat), ex.GetType().Name + ": " + ex.Message),
-                logMessage: "扫描根变化后的扫描未完成：" + ex.GetType().Name + ": " + ex.Message);
-        }
-        finally
-        {
-            Volatile.Write(ref _manualScanRunning, 0);
-        }
-    }
-
-    /// <summary>扫描根变化后把"路径列显示"与列表刷新一次（根增删是动作、不进设置草稿）。</summary>
-    private void ApplySettingsPreviewRefresh()
-    {
-        RefreshLibraryRows(force: true);
-    }
-
-    /// <summary>重算根显示缓存（Id → 路径 + RootN）并下发到行。</summary>
-    private void RebuildRootDisplay()
-    {
-        _rootDisplayDirty = true;
-        _rootDisplay.Clear();
-        foreach (var root in _scanRoots)
-        {
-            var label = LabelFor(root);
-            _rootDisplay[root.Id] = (root.Path, label);
-        }
-
-        ApplyRootDisplayToRows();
-        SyncHiddenLibraryRootsToView();
-    }
-
-    private void SyncHiddenLibraryRootsToView()
-    {
-        if (_hiddenLibraryRoots.Count == 0 || _scanRoots.Count == 0)
-        {
-            _libraryView.HiddenRootIds = null;
-            return;
-        }
-
-        var hiddenIds = new HashSet<long>();
-        foreach (var root in _scanRoots)
-        {
-            if (ScanRootIncrementalPrefs.Contains(_hiddenLibraryRoots, root.Path))
-                hiddenIds.Add(root.Id);
-        }
-
-        _libraryView.HiddenRootIds = hiddenIds.Count > 0 ? hiddenIds : null;
-    }
-
-    private void ApplyRootDisplayToRows()
-    {
-        // C2：根映射/扫描数据没变时不再全表重设（50k 每次刷新省 2–5 ms）
-        if (!_rootDisplayDirty) return;
-        _rootDisplayDirty = false;
-        foreach (var row in _libraryView.AllFiles)
-        {
-            if (row.ScanRootId != 0 && _rootDisplay.TryGetValue(row.ScanRootId, out var info))
-            {
-                row.RootPath = info.Path;
-                row.RootLabel = info.Label;
-            }
-            else
-            {
-                row.RootPath = "";
-                row.RootLabel = "";
-            }
-        }
-    }
-
-    private string LabelFor(ScanRootRow root)
-    {
-        var key = ScanRootNumbers.Normalize(root.Path);
-        return _rootNumbers.TryGetValue(key, out var number) ? ScanRootNumbers.Label(number) : "Root?";
     }
 
     // ── IPA ───────────────────────────────────────────────────────────────────
@@ -5002,13 +5752,43 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     /// 加互斥：同一时刻只允许一轮设备刷新，后进来的直接返回（下一轮轮询会补上）。
     /// </para>
     /// </summary>
-    private async Task RefreshDevicesAsync(bool incremental = false)
+    private Task RefreshDevicesAsync(bool incremental = false)
+        => RefreshDevicesCoreAsync(incremental, waitForFullCompletion: false, ownedFullWaiters: null);
+
+    private async Task RefreshDevicesCoreAsync(
+        bool incremental = false,
+        bool waitForFullCompletion = false,
+        List<TaskCompletionSource>? ownedFullWaiters = null)
     {
-        if (Interlocked.CompareExchange(ref _deviceRefreshing, 1, 0) != 0)
+        Task? waitTask = null;
+        lock (_deviceRefreshWaitGate)
         {
-            // 审查 A5：被丢弃的刷新不能无声无息——记一个待补跑标记，当前这轮结束后补一次
-            if (!incremental) Interlocked.Exchange(ref _pendingFullDeviceRefresh, 1);
-            Interlocked.Exchange(ref _deviceRefreshPending, 1);
+            if (_deviceRefreshing != 0)
+            {
+                // 审查 A5：被丢弃的刷新不能无声无息——原子记录待补跑标记与等待者
+                if (!incremental) _pendingFullDeviceRefresh = 1;
+                _deviceRefreshPending = 1;
+                if (ownedFullWaiters is { Count: > 0 })
+                    (_pendingFullRefreshWaiters ??= new List<TaskCompletionSource>()).AddRange(ownedFullWaiters);
+                if (waitForFullCompletion && !incremental && !_shuttingDown)
+                {
+                    var waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    (_pendingFullRefreshWaiters ??= new List<TaskCompletionSource>()).Add(waiter);
+                    waitTask = waiter.Task;
+                }
+                else
+                {
+                    return;
+                }
+            }
+            else
+            {
+                _deviceRefreshing = 1;
+            }
+        }
+        if (waitTask is not null)
+        {
+            await waitTask.ConfigureAwait(true);
             return;
         }
         try
@@ -5018,15 +5798,25 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             var usbEventTs = Interlocked.Exchange(ref _lastUsbEventTs, 0L);
             long uiApplyUs = 0L;
             var ct = _lifetimeCts.Token;
-            var udids = await _cli.ListUdidsAsync(ct);
+            var udids = await Task.Run(() => _cli.ListUdidsAsync(ct), ct);
             var seen = new HashSet<string>(udids, StringComparer.Ordinal);
             var refreshedUdids = new HashSet<string>(StringComparer.Ordinal);
+            var unsupportedChanged = PruneUnsupportedDevices(seen);
 
+            // B5 优化：刚通过 ListUdidsAsync 确认过在线列表，跳过 Probe 内部冗余 idevice_id -l，
+            // 并按不同 UDID 并行探测（限流 4 并发 + 单设备异常隔离，增-05；单设备详情内部另做 4 路只读并行，增补-4）。
+            var toProbe = new List<(string Udid, DeviceQueueViewModel? Existing)>(udids.Count);
             foreach (var udid in udids)
             {
                 ct.ThrowIfCancellationRequested();
                 var existing = Devices.FirstOrDefault(d =>
                     string.Equals(d.Device.Udid, udid, StringComparison.Ordinal));
+
+                if (incremental && _unsupportedDevices.ContainsKey(udid))
+                {
+                    // 已确认是不支持的早期 Protocol v1 设备：增量刷新跳过重复探测，拔插或手动全量刷新才重测
+                    continue;
+                }
 
                 if (incremental
                     && existing is not null
@@ -5038,36 +5828,74 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                     continue;
                 }
 
-                var probe = await _cli.ProbeAsync(udid, ct);
+                toProbe.Add((udid, existing));
+            }
+
+            var probeResults = await ProbeDevicesBoundedAsync(toProbe, ct);
+            IReadOnlyList<QueueColumn>? orderedQueueColumns = null;
+
+            foreach (var (udid, existing, probe, cachedTotalBytes) in probeResults)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (probe.IsUnsupportedLegacyProtocol)
+                {
+                    var displayName = string.IsNullOrWhiteSpace(probe.Name) ? Strings.Device_UnknownName : probe.Name;
+                    var isFirst = !_unsupportedDevices.TryGetValue(udid, out var prevName);
+                    if (isFirst || !string.Equals(prevName, displayName, StringComparison.Ordinal))
+                    {
+                        _unsupportedDevices[udid] = displayName;
+                        unsupportedChanged = true;
+                    }
+                    if (isFirst)
+                    {
+                        var shortUdid = udid.Length > 8 ? udid[..8] : udid;
+                        var proto = string.IsNullOrWhiteSpace(probe.ProtocolVersion) ? "1" : probe.ProtocolVersion;
+                        AppendLog(
+                            $"[{displayName} ({shortUdid})] 检测到早期设备（Protocol v{proto} / iPhone OS 1.x），lockdown SSL 握手失败（-5），无 IPA 安装协议，已忽略",
+                            LogKind.Detail);
+                        ReportStatus(
+                            Strings.Format(nameof(Strings.Main_Status_UnsupportedLegacyDeviceFormat), displayName),
+                            recordHistory: false,
+                            isRoutine: true);
+                    }
+                    continue;
+                }
+
                 if (!probe.Present)
                 {
                     _deviceProbeFailStreak++;   // 在列表里但探测失败 → 计一次（审查 A5 退避用）
                     continue;
                 }
 
+                if (_unsupportedDevices.Remove(udid))
+                    unsupportedChanged = true;
                 _deviceProbeFailStreak = 0;
 
                 var tApply0 = measureB5 ? Stopwatch.GetTimestamp() : 0L;
                 if (existing is null)
                 {
-                    var device = new DeviceInfo
+                    // 先在未挂订阅时一次性填好全部探测字段与缓存容量，避免触发多次 RaiseDerived 与 RefreshSpaceForecast
+                    var device = new DeviceInfo { Udid = udid, Online = true };
+                    device.BeginUpdate();
+                    try
                     {
-                        Udid = udid,
-                        Name = string.IsNullOrEmpty(probe.Name) ? Strings.Device_UnknownName : probe.Name,
-                        Product = probe.ProductType,
-                        Version = probe.Version,
-                        CpuArch = probe.CpuArch,
-                        Online = true,
-                    };
+                        device.Name = string.IsNullOrEmpty(probe.Name) ? Strings.Device_UnknownName : probe.Name;
+                        device.Product = probe.ProductType;
+                        device.Version = probe.Version;
+                        device.CpuArch = probe.CpuArch;
+                        ApplyProbe(device, probe);
+                        if (cachedTotalBytes is > 0) device.SetCachedTotalBytes(cachedTotalBytes.Value);
+                    }
+                    finally { device.EndUpdate(); }
                     var queueVm = new DeviceQueueViewModel(_queue, device);
-                    queueVm.ApplyQueueColumns(QueueColumns.OrderedVisible(_queueColumnSettings));
+                    orderedQueueColumns ??= QueueColumns.OrderedVisible(_queueColumnSettings);
+                    queueVm.ApplyQueueColumns(orderedQueueColumns);
                     queueVm.Device.PropertyChanged += (_, args) =>
                     {
                         if (args.PropertyName == nameof(DeviceInfo.Online)) OnDeviceOnlineChanged(queueVm);
                     };
-                    Devices.Add(queueVm);
                     _queue.SetDeviceIdentity(udid, probe.ProductType, probe.Version, probe.Name);
-                    ApplyProbe(device, probe);
+                    Devices.Add(queueVm);
                     _ = SafeFireAndForget.Run(() => RefreshDeviceDetailAsync(device), "读取设备详情");
                 }
                 else
@@ -5083,6 +5911,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                         existing.MarkOnline();   // 2026-11-02：插回时把 Offline 复位 Idle（否则一直显示"设备离线"）
                         _queue.SetDeviceIdentity(udid, probe.ProductType, probe.Version, probe.Name);
                         ApplyProbe(existing.Device, probe);
+                        if (cachedTotalBytes is > 0)
+                            existing.Device.SetCachedTotalBytes(cachedTotalBytes.Value);
                     }
                     finally
                     {
@@ -5101,6 +5931,9 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             {
                 stale.MarkOffline();
             }
+
+            if (unsupportedChanged)
+                OnPropertyChanged(nameof(DeviceStripEmptyText));
 
             ArrangeDevices();
 
@@ -5153,14 +5986,51 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
         finally
         {
-            Interlocked.Exchange(ref _deviceRefreshing, 0);
-
-            // 被丢弃的那次刷新现在补跑（只补一次；期间可能又有新请求，flag 会再被置起）
-            if (Interlocked.Exchange(ref _deviceRefreshPending, 0) == 1 && !_shuttingDown)
+            if (ownedFullWaiters is not null)
             {
-                var retryFull = Interlocked.Exchange(ref _pendingFullDeviceRefresh, 0) == 1;
-                _ = SafeFireAndForget.Run(() => RefreshDevicesAsync(incremental: !retryFull), "重试设备刷新");
+                foreach (var waiter in ownedFullWaiters)
+                    waiter.TrySetResult();
             }
+
+            bool retry = false, retryFull = false;
+            List<TaskCompletionSource>? orphaned = null, nextWaiters = null;
+            lock (_deviceRefreshWaitGate)
+            {
+                _deviceRefreshing = 0;
+                // 被丢弃的那次刷新原子取走并补跑，避免与入口登记 waiter 竞态
+                if (_deviceRefreshPending == 1)
+                {
+                    _deviceRefreshPending = 0;
+                    if (_shuttingDown)
+                    {
+                        orphaned = _pendingFullRefreshWaiters;
+                        _pendingFullRefreshWaiters = null;
+                    }
+                    else
+                    {
+                        retry = true;
+                        retryFull = _pendingFullDeviceRefresh == 1;
+                        _pendingFullDeviceRefresh = 0;
+                        if (retryFull)
+                        {
+                            nextWaiters = _pendingFullRefreshWaiters;
+                            _pendingFullRefreshWaiters = null;
+                        }
+                    }
+                }
+                else if (_shuttingDown)
+                {
+                    orphaned = _pendingFullRefreshWaiters;
+                    _pendingFullRefreshWaiters = null;
+                }
+            }
+            if (orphaned is not null)
+            {
+                foreach (var waiter in orphaned)
+                    waiter.TrySetResult();
+            }
+            if (retry)
+                _ = SafeFireAndForget.Run(() => RefreshDevicesCoreAsync(incremental: !retryFull, ownedFullWaiters: nextWaiters), "重试设备刷新");
         }
     }
 
@@ -5238,15 +6108,20 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
 
         try
         {
-            var udids = await _cli.ListUdidsAsync(_lifetimeCts.Token);
+            var udids = await Task.Run(() => _cli.ListUdidsAsync(_lifetimeCts.Token), _lifetimeCts.Token);
             _pollErrorLogged = false;
             var seen = new HashSet<string>(udids, StringComparer.Ordinal);
+            if (PruneUnsupportedDevices(seen))
+                OnPropertyChanged(nameof(DeviceStripEmptyText));
+            var effectiveSeen = _unsupportedDevices.Count == 0
+                ? seen
+                : seen.Where(u => !_unsupportedDevices.ContainsKey(u)).ToHashSet(StringComparer.Ordinal);
             var online = Devices.Where(d => d.Device.Online)
                 .Select(d => d.Device.Udid)
                 .ToHashSet(StringComparer.Ordinal);
 
-            // 插回（seen 有、我们标离线）/ 拔掉（我们标在线、seen 没有）/ 全新设备 → 走增量刷新
-            if (!online.SetEquals(seen) || udids.Any(u => Devices.All(d => d.Device.Udid != u)))
+            // 插回（effectiveSeen 有、我们标离线）/ 拔掉（我们标在线、effectiveSeen 没有）/ 全新设备 → 走增量刷新
+            if (!online.SetEquals(effectiveSeen) || effectiveSeen.Any(u => Devices.All(d => d.Device.Udid != u)))
             {
                 await RefreshDevicesAsync(incremental: true);
             }
@@ -5275,8 +6150,370 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
     }
 
-    /// <summary>在线设备排前面、离线的排最后（2026-11-02 用户定：离线 tab 置灰并自动置后）。</summary>
-    private void ArrangeDevices() => DeviceOrder.Arrange(Devices);
+    /// <summary>在线设备排前面、离线的排最后（2026-11-02 用户定：离线 tab 置灰并自动置后）；组内按用户拖动顺序（Device.TabOrder）。</summary>
+    private void ArrangeDevices() => DeviceOrder.ArrangeByOrder(Devices, d => d.Device.Udid, _deviceTabOrder);
+
+    /// <summary>
+    /// 设备页签拖动排序（DeviceTabStrip.TabReordered 在集合尚未 Move 前触发）：
+    /// 按 oldIndex/newIndex 重排 <see cref="Devices"/>（在线组/离线组各自组内），并把当前设备顺序 + 历史未出现的 UDID
+    /// 合并保存到设置键 Device.TabOrder（新设备保留在组内末尾，离线设备历史顺序不丢）。
+    /// </summary>
+    internal void HandleDeviceTabReordered(object item, int oldIndex, int newIndex)
+    {
+        if (item is not DeviceQueueViewModel moved) return;
+        var currentIndex = Devices.IndexOf(moved);
+        if (currentIndex < 0) return;
+        if (oldIndex < 0 || oldIndex >= Devices.Count || newIndex < 0 || newIndex >= Devices.Count) return;
+        if (currentIndex != oldIndex) oldIndex = currentIndex;
+        if (oldIndex == newIndex) return;
+
+        // 严格限定同组（在线组 / 离线组）内排序，防止跨组写入混合顺序
+        var target = Devices[newIndex];
+        if (target.IsOnline != moved.IsOnline) return;
+
+        Devices.Move(oldIndex, newIndex);
+
+        // 仅在旧偏好中同组设备占据的槽位内更新顺序，避免把当前离线设备的历史高位降级到末尾
+        var groupUdids = new List<string>();
+        var groupSet = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var queueVm in Devices)
+        {
+            if (queueVm.IsOnline != moved.IsOnline) continue;
+            var udid = queueVm.Device.Udid?.Trim();
+            if (!string.IsNullOrEmpty(udid) && groupSet.Add(udid))
+                groupUdids.Add(udid);
+        }
+
+        var merged = new List<string>(_deviceTabOrder.Count + groupUdids.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var nextGroupIdx = 0;
+        foreach (var existing in _deviceTabOrder)
+        {
+            var key = existing?.Trim();
+            if (string.IsNullOrEmpty(key) || !seen.Add(key)) continue;
+            if (groupSet.Contains(key))
+            {
+                if (nextGroupIdx < groupUdids.Count)
+                    merged.Add(groupUdids[nextGroupIdx++]);
+            }
+            else
+            {
+                merged.Add(key);
+            }
+        }
+        while (nextGroupIdx < groupUdids.Count)
+        {
+            var udid = groupUdids[nextGroupIdx++];
+            if (seen.Add(udid))
+                merged.Add(udid);
+        }
+        // 确保其余在线/离线组的新设备也保留在偏好末尾
+        foreach (var queueVm in Devices)
+        {
+            var udid = queueVm.Device.Udid?.Trim();
+            if (!string.IsNullOrEmpty(udid) && seen.Add(udid))
+                merged.Add(udid);
+        }
+
+        var serialized = DeviceOrder.SerializeOrder(merged);
+        _deviceTabOrder = DeviceOrder.ParseOrder(serialized);
+        SaveSetting(LibraryPrefs.DeviceTabOrderSettingKey, serialized);
+    }
+
+    /// <summary>设备电源/重命名指令所需的工具链目录（后台线程调用，避免 UI 线程同步 File.Exists）。</summary>
+    internal string GetToolkitDir()
+    {
+        if (_cli is CliRunner runner)
+            return runner.ToolkitDir;
+        var baseDir = AppContext.BaseDirectory;
+        return File.Exists(Path.Combine(baseDir, "ideviceinstaller.exe"))
+            ? baseDir
+            : Path.Combine(baseDir, "toolkit");
+    }
+
+    /// <summary>
+    /// 设备页签右键菜单统一执行入口：走 DevicePowerService，全程异步不阻塞 UI。
+    /// 按 UDID 防并发重入，确认框返回后复检在线状态，await 后按 UDID 重新定位设备再改名。
+    /// </summary>
+    internal async Task ExecuteDevicePowerActionAsync(
+        string udid,
+        string deviceName,
+        string actionLabel,
+        Func<string, string, CancellationToken, Task<DevicePowerResult>> action,
+        string? renameTo = null)
+    {
+        if (_shuttingDown || string.IsNullOrWhiteSpace(udid)) return;
+        var key = udid.Trim();
+        var cleanLabel = (actionLabel ?? string.Empty).Trim().TrimEnd('…', '.');
+
+        var deviceVm = Devices.FirstOrDefault(d => string.Equals(d.Device.Udid, key, StringComparison.Ordinal));
+        if (deviceVm is null || !deviceVm.IsOnline)
+        {
+            var offlineMsg = Strings.Format(nameof(Strings.DeviceTab_ActionFailed), cleanLabel, Strings.DeviceTab_OfflineActionDisabled);
+            ReportError(offlineMsg, logMessage: offlineMsg, device: deviceVm?.Device);
+            return;
+        }
+        if (!_devicePowerInFlight.Add(key))
+            return;
+
+        DevicePowerResult result;
+        try
+        {
+            var toolDir = await Task.Run(GetToolkitDir, _lifetimeCts.Token).ConfigureAwait(true);
+            result = await action(toolDir, key, _lifetimeCts.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            result = new DevicePowerResult(false, ex.Message);
+        }
+        finally
+        {
+            _devicePowerInFlight.Remove(key);
+        }
+
+        var currentDevice = Devices.FirstOrDefault(d => string.Equals(d.Device.Udid, key, StringComparison.Ordinal))?.Device;
+        if (result.Ok)
+        {
+            var message = Strings.Format(nameof(Strings.DeviceTab_ActionSucceeded), cleanLabel, result.Message);
+            AppendLog(message, LogKind.End, currentDevice);
+            ShowStatus(message);
+            if (currentDevice is not null && !string.IsNullOrWhiteSpace(renameTo))
+            {
+                currentDevice.Name = renameTo.Trim();
+                if (!_shuttingDown)
+                    await RefreshDevicesAsync(incremental: true).ConfigureAwait(true);
+            }
+            return;
+        }
+
+        var failure = Strings.Format(nameof(Strings.DeviceTab_ActionFailed), cleanLabel, result.Message);
+        ReportError(failure, logMessage: failure, device: currentDevice);
+    }
+
+    internal async Task OpenSshTerminalAsync(string udid, string deviceName)
+    {
+        if (_shuttingDown || string.IsNullOrWhiteSpace(udid)) return;
+        var key = udid.Trim();
+        var displayName = string.IsNullOrWhiteSpace(deviceName) ? key : deviceName;
+        var actionLabel = Strings.DeviceTab_OpenSsh;
+
+        var deviceVm = Devices.FirstOrDefault(d => string.Equals(d.Device.Udid, key, StringComparison.Ordinal));
+        if (deviceVm is null || !deviceVm.IsOnline)
+        {
+            var offlineMsg = Strings.Format(nameof(Strings.DeviceTab_ActionFailed), actionLabel, Strings.DeviceTab_OfflineActionDisabled);
+            ReportError(offlineMsg, logMessage: $"打开 SSH 终端失败：{displayName}（设备离线）", device: deviceVm?.Device);
+            return;
+        }
+
+        SshTerminalLaunchResult result;
+        try
+        {
+            var request = new SshTerminalLaunchRequest(key, ManualHost: null, Port: 22, Username: "root", WindowTitle: displayName);
+            result = await Task.Run(
+                    () => SshTerminalLauncher.LaunchAsync(
+                        request,
+                        _lifetimeCts.Token,
+                        exitCode =>
+                        {
+                            if (_shuttingDown) return;
+                            RunOnUi(() =>
+                            {
+                                var dev = Devices.FirstOrDefault(d => string.Equals(d.Device.Udid, key, StringComparison.Ordinal))?.Device;
+                                if (exitCode is not 0)
+                                    AppendLog($"SSH 终端异常退出：{displayName}（退出码 {exitCode?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "未知"}）", LogKind.Detail, dev);
+                                else
+                                    AppendLog($"SSH 终端已退出：{displayName}", LogKind.Detail, dev);
+                            });
+                        }),
+                    _lifetimeCts.Token)
+                .ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            result = new SshTerminalLaunchResult(false, null, null, ex.Message);
+        }
+
+        var currentDevice = Devices.FirstOrDefault(d => string.Equals(d.Device.Udid, key, StringComparison.Ordinal))?.Device;
+        if (result.Success)
+        {
+            var portText = result.LocalForwardPort?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—";
+            var pidText = result.ProcessId?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "—";
+            var statusMsg = Strings.Format(nameof(Strings.DeviceTab_OpenSshSucceededFormat), displayName, portText, pidText);
+            AppendLog($"已启动 SSH 终端：{displayName}（本地端口 {portText}，PID {pidText}）", LogKind.End, currentDevice);
+            ShowStatus(statusMsg);
+            return;
+        }
+
+        var errDetail = string.IsNullOrWhiteSpace(result.Error) ? Strings.Common_Unknown : result.Error;
+        var failure = Strings.Format(nameof(Strings.DeviceTab_ActionFailed), actionLabel, $"{displayName}: {errDetail}");
+        ReportError(failure, logMessage: $"打开 SSH 终端失败：{displayName}：{errDetail}", device: currentDevice);
+    }
+
+    internal async Task CheckDeviceEnvironmentAsync(DeviceQueueViewModel deviceVm)
+    {
+        ArgumentNullException.ThrowIfNull(deviceVm);
+        if (_shuttingDown || deviceVm.IsCheckingEnvironment) return;
+
+        var udid = deviceVm.Device.Udid;
+        var displayName = deviceVm.Device.ShortName;
+        if (!deviceVm.IsOnline)
+        {
+            var offlineMsg = Strings.Format(nameof(Strings.DeviceInfo_Env_StatusFailedFormat), Strings.DeviceTab_OfflineActionDisabled);
+            ReportError(offlineMsg, logMessage: $"设备环境检测跳过：{displayName}（设备离线）", device: deviceVm.Device);
+            return;
+        }
+
+        deviceVm.IsCheckingEnvironment = true;
+        ShowStatus(Strings.DeviceInfo_Env_Checking);
+        AppendLog($"开始检测设备环境：{displayName}", LogKind.Detail, deviceVm.Device);
+
+        try
+        {
+            using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
+            probeCts.CancelAfter(TimeSpan.FromSeconds(25));
+            var ct = probeCts.Token;
+
+            var result = await DeviceEnvironmentProbe.EvaluateAsync(
+                async token =>
+                {
+                    var afc2Outcome = await Task.Run(() => _afc.ProbeAfc2Async(udid, bundleId: null, log: null, token), token).ConfigureAwait(false);
+                    return afc2Outcome.DeviceUnreachable || afc2Outcome.TimedOut
+                        ? DeviceEnvState.Unknown
+                        : (afc2Outcome.Afc2 ? DeviceEnvState.Installed : DeviceEnvState.NotInstalled);
+                },
+                token => Task.Run(() => DeviceEnvironmentProbe.ProbeOpenSshAsync(udid, DeviceEnvironmentProbe.DefaultSshPort, TimeSpan.FromSeconds(4), token), token),
+                async token =>
+                {
+                    var listReq = new AfcListDirRequest(udid, DeviceEnvironmentProbe.DynamicLibrariesPath, AfcBackupContracts.ChannelAfc2);
+                    var listOutcome = await Task.Run(() => _afc.ListDirectoryAsync(listReq, log: null, token), token).ConfigureAwait(false);
+                    return listOutcome.Success
+                        ? new DynamicLibrariesListing(true, listOutcome.Entries.Select(e => e.Name).ToArray())
+                        : new DynamicLibrariesListing(false, Array.Empty<string>(), listOutcome.Error);
+                },
+                async token =>
+                {
+                    var (s, src, n) = await ProbeAppSyncViaSshDpkgAsync(udid, token).ConfigureAwait(false);
+                    return new SshDpkgProbeResult(s, src, n);
+                },
+                ct).ConfigureAwait(true);
+
+            var afc2State = result.Afc2;
+            var sshState = result.OpenSsh;
+            var appSyncState = result.AppSync;
+            var appSyncSource = result.AppSyncSource;
+            var note = result.Note;
+
+            if (_shuttingDown) return;
+
+            deviceVm.EnvironmentResult = result;
+            deviceVm.IsCheckingEnvironment = false;
+
+            var summary = deviceVm.EnvironmentStatusMenuText;
+            var bannerNote = string.IsNullOrWhiteSpace(result.SshBanner) ? "" : $"，banner={result.SshBanner}";
+            var extraNote = string.IsNullOrWhiteSpace(note) ? "" : $"（{note}）";
+            AppendLog($"环境检测完成：{displayName} — AFC2={afc2State}，OpenSSH={sshState}，AppSync={appSyncState}（{appSyncSource}）{bannerNote}{extraNote}", LogKind.End, deviceVm.Device);
+            ShowStatus($"{displayName} · {summary}");
+        }
+        catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
+        {
+            deviceVm.IsCheckingEnvironment = false;
+        }
+        catch (Exception ex)
+        {
+            if (_shuttingDown) return;
+            deviceVm.IsCheckingEnvironment = false;
+            var msg = Strings.Format(nameof(Strings.DeviceInfo_Env_StatusFailedFormat), ex.Message);
+            ReportError(msg, logMessage: $"设备环境检测失败：{displayName} — {ex.Message}", device: deviceVm.Device);
+        }
+    }
+
+    private static async Task<(DeviceEnvState State, string Source, string? Note)> ProbeAppSyncViaSshDpkgAsync(
+        string udid,
+        CancellationToken ct)
+    {
+        UsbmuxTcpForwarder? forwarder = null;
+        try
+        {
+            forwarder = await UsbmuxTcpForwarder.StartAsync(udid, DeviceEnvironmentProbe.DefaultSshPort, ct)
+                .ConfigureAwait(false);
+            var connInfo = new Renci.SshNet.ConnectionInfo(
+                "127.0.0.1",
+                forwarder.LocalPort,
+                DeviceEnvironmentProbe.DefaultSshUsername,
+                new Renci.SshNet.PasswordAuthenticationMethod(
+                    DeviceEnvironmentProbe.DefaultSshUsername,
+                    DeviceEnvironmentProbe.DefaultSshPassword))
+            {
+                Timeout = TimeSpan.FromSeconds(6),
+            };
+
+            var ssh = new Renci.SshNet.SshClient(connInfo);
+            ssh.HostKeyReceived += (_, e) => e.CanTrust = true;
+            using var cancelReg = ct.Register(() =>
+            {
+                try { ssh.Disconnect(); } catch { }
+            });
+
+            var runTask = Task.Run(() =>
+            {
+                ct.ThrowIfCancellationRequested();
+                ssh.Connect();
+                using var cmd = ssh.CreateCommand($"cat -- {DeviceEnvironmentProbe.DpkgStatusPath}");
+                cmd.CommandTimeout = TimeSpan.FromSeconds(8);
+                var stdout = cmd.Execute();
+                return (ExitStatus: cmd.ExitStatus, StdOut: stdout, StdErr: cmd.Error);
+            });
+
+            try
+            {
+                var res = await runTask.WaitAsync(ct).ConfigureAwait(false);
+                try { if (ssh.IsConnected) ssh.Disconnect(); } catch { }
+                try { ssh.Dispose(); } catch { }
+
+                if (res.ExitStatus != 0 || string.IsNullOrWhiteSpace(res.StdOut))
+                    return (DeviceEnvState.Unknown, DeviceEnvSources.SshFailed, string.IsNullOrWhiteSpace(res.StdErr) ? $"dpkg 读取失败（退出码 {res.ExitStatus}）" : res.StdErr.Trim());
+
+                var found = DeviceEnvironmentProbe.IsAppSyncInstalledInDpkgStatus(res.StdOut);
+                return (found ? DeviceEnvState.Installed : DeviceEnvState.NotInstalled, DeviceEnvSources.SshDpkg, null);
+            }
+            catch
+            {
+                _ = runTask.ContinueWith(static (t, state) =>
+                {
+                    var c = (Renci.SshNet.SshClient)state!;
+                    _ = t.Exception;
+                    try { if (c.IsConnected) c.Disconnect(); } catch { }
+                    try { c.Dispose(); } catch { }
+                }, ssh, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                throw;
+            }
+        }
+        catch (Renci.SshNet.Common.SshAuthenticationException)
+        {
+            return (DeviceEnvState.Unknown, DeviceEnvSources.SshAuthFailed, "SSH 默认密码认证失败");
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (DeviceEnvState.Unknown, DeviceEnvSources.SshFailed, ex.Message);
+        }
+        finally
+        {
+            if (forwarder is not null)
+                await forwarder.DisposeAsync().ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// 任何来源的在线状态变化（轮询刷新 / 队列失败判离线）都要重排 + 调焦点：
@@ -5326,12 +6563,14 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
                     ReportStatus(Strings.Format(nameof(Strings.Main_Status_AutoResumeRestoredFormat), queueVm.Device.ShortName, restored), recordHistory: true);
                 }
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested || _shuttingDown || _lifetimeCts.IsCancellationRequested)
+            {
+                // 断开/重连/关窗取消
+            }
             finally
             {
-                if (_reconnectTimers.TryRemove(new KeyValuePair<string, CancellationTokenSource>(udid, cts)))
-                {
-                    try { cts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
-                }
+                _reconnectTimers.TryRemove(new KeyValuePair<string, CancellationTokenSource>(udid, cts));
+                try { cts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed */ }
             }
         }, "联机恢复");
     }
@@ -5340,8 +6579,8 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
     {
         if (_reconnectTimers.TryRemove(udid, out var cts))
         {
+            // P2：CTS 仅由 ScheduleReconnectResume 任务在 finally 释放，此处仅取消避免竞态 ODE
             try { cts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
-            try { cts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
         }
     }
 
@@ -5364,9 +6603,126 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
     }
 
+    private async Task<(string Udid, DeviceQueueViewModel? Existing, DeviceProbe Probe, long? CachedTotalBytes)[]> ProbeDevicesBoundedAsync(
+        List<(string Udid, DeviceQueueViewModel? Existing)> toProbe,
+        CancellationToken ct)
+    {
+        if (toProbe.Count == 0)
+            return Array.Empty<(string Udid, DeviceQueueViewModel? Existing, DeviceProbe Probe, long? CachedTotalBytes)>();
+
+        if (toProbe.Count == 1)
+        {
+            var item = toProbe[0];
+            var (probe, cachedBytes) = await ProbeSingleWithProfileAsync(item.Udid, ct);
+            return new[] { (item.Udid, item.Existing, probe, cachedBytes) };
+        }
+
+        const int maxConcurrency = 4;
+        using var gate = new SemaphoreSlim(maxConcurrency, maxConcurrency);
+        return await Task.WhenAll(toProbe.Select(async item =>
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                var (probe, cachedBytes) = await ProbeSingleWithProfileAsync(item.Udid, ct);
+                return (item.Udid, item.Existing, Probe: probe, CachedTotalBytes: cachedBytes);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }));
+    }
+
+    private async Task<(DeviceProbe Probe, long? CachedTotalBytes)> ProbeSingleWithProfileAsync(string udid, CancellationToken ct)
+    {
+        var probe = await ProbeSingleSafeAsync(udid, ct).ConfigureAwait(false);
+        if (!probe.Present)
+            return (probe, null);
+
+        var profiles = await GetDeviceProfilesAsync().ConfigureAwait(false);
+        if (profiles is null)
+            return (probe, null);
+
+        var profileKey = DeviceProfileKey.Create(udid, probe.Ecid, probe.ProductType, probe.Serial, probe.Version);
+        var cached = profiles.TryGet(profileKey);
+        return (probe, cached is { TotalBytes: > 0 } ? cached.TotalBytes : null);
+    }
+
+    private Task<DeviceProfileDatabase?> GetDeviceProfilesAsync()
+        => _deviceProfilesTask ?? Task.FromResult<DeviceProfileDatabase?>(null);
+
+    private async Task<DeviceProbe> ProbeSingleSafeAsync(string udid, CancellationToken ct)
+    {
+        try
+        {
+            // P1GUI-P2-01：与 RunDetailProbeSafeAsync 对齐，防止 CLI 在首个 await 前同步 CreateProcessW 阻塞 UI 线程。
+            return await Task.Run(() => _cli.ProbeKnownPresentAsync(udid, ct), ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"探测设备 {udid} 异常，已跳过本轮：{ex.GetType().Name}: {ex.Message}", LogKind.Detail);
+            return DeviceProbe.Missing;
+        }
+    }
+
+    private async Task<T> RunDetailProbeSafeAsync<T>(
+        string udid,
+        string label,
+        Func<Task<T>> action,
+        T fallback,
+        CancellationToken ct)
+    {
+        try
+        {
+            // P1-04：探针 CLI 在首个 await 之前会同步 CreateProcessW；统一调度到线程池，
+            // 保证 UI 线程零同步进程启动（取消令牌透传，异常仍在本方法内隔离）。
+            return await Task.Run(action, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"读取设备 {udid} {label} 异常，已隔离：{ex.GetType().Name}: {ex.Message}", LogKind.Detail);
+            return fallback;
+        }
+    }
+
+    private void WireDeviceProfileCache()
+    {
+        if (_cli is not CliRunner cliRunner || _deviceProfilesTask is null) return;
+        cliRunner.EnclosureColorLookup = key =>
+        {
+            if (IsDbAccessBlocked) return null;
+            var profilesTask = _deviceProfilesTask;
+            return profilesTask is { IsCompletedSuccessfully: true }
+                ? profilesTask.Result?.TryGet(key)?.EnclosureColor
+                : null;
+        };
+        cliRunner.EnclosureColorStore = (key, color) =>
+        {
+            if (IsDbAccessBlocked) return;
+            _ = SafeFireAndForget.Run(() => TrackBackgroundDbTask(() => Task.Run(() =>
+            {
+                if (IsDbAccessBlocked) return;
+                // 后台线程等待设备档案库打开任务（内部已吞异常并回落 null）。
+                var profiles = _deviceProfilesTask is { } task ? task.GetAwaiter().GetResult() : null;
+                if (profiles is null || IsDbAccessBlocked) return;
+                profiles.Upsert(key, color, totalBytes: null);
+            })), "保存设备外壳色缓存");
+        };
+    }
+
     /// <summary>
-    /// M4-b4：每台设备的"慢信息"（容量 + 电池三条）后台补，不挡设备列表与扫描；
+    /// M4-b4 / 性能-4：每台设备的"慢信息"（容量 + 电池三条）后台并行补齐，不挡设备列表与扫描；
     /// 同一台设备同时只跑一份（<see cref="_detailRefreshing"/>）。
+    /// **电池健康 / 电量 / 规格每次重连必查，不做任何缓存或负缓存。**
     /// </summary>
     private async Task RefreshDeviceDetailAsync(DeviceInfo device)
     {
@@ -5382,10 +6738,16 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         try
         {
             var ct = _lifetimeCts.Token;
-            var space = await _cli.QueryDiskUsageAsync(udid, ct);
-            var usage = await _cli.ReadBatteryUsageAsync(udid, ct);
-            var health = await _cli.ReadBatteryHealthAsync(udid, ct);
-            var spec = await _cli.ReadBatterySpecAsync(udid, ct);
+            var spaceTask = RunDetailProbeSafeAsync(udid, "磁盘空间", () => _cli.QueryDiskUsageAsync(udid, ct), DiskUsage.Unknown, ct);
+            var usageTask = RunDetailProbeSafeAsync(udid, "电量", () => _cli.ReadBatteryUsageAsync(udid, ct), Services.Diagnostics.BatteryUsage.Unknown, ct);
+            var healthTask = RunDetailProbeSafeAsync(udid, "电池健康", () => _cli.ReadBatteryHealthAsync(udid, ct), Services.Diagnostics.BatteryHealth.Unknown, ct);
+            var specTask = RunDetailProbeSafeAsync(udid, "电池规格", () => _cli.ReadBatterySpecAsync(udid, ct), Services.Diagnostics.BatterySpec.Unknown, ct);
+            await Task.WhenAll(spaceTask, usageTask, healthTask, specTask);
+
+            var space = await spaceTask;
+            var usage = await usageTask;
+            var health = await healthTask;
+            var spec = await specTask;
 
             if (!device.Online) return;   // 中途断电：丢弃这次结果，下次刷新再补
 
@@ -5399,10 +6761,46 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
             {
                 device.EndUpdate();
             }
+
+            if (!IsDbAccessBlocked && space.Ok && space.TotalBytes > 0)
+            {
+                var profiles = await GetDeviceProfilesAsync().ConfigureAwait(true);
+                if (profiles is not null)
+                {
+                    var profileKey = DeviceProfileKey.Create(udid, device.Ecid, device.Product, device.Serial, device.Version);
+                    if (profileKey.IsValid && profiles.TryGet(profileKey)?.TotalBytes != space.TotalBytes)
+                    {
+                        var totalBytes = space.TotalBytes;
+                        _ = SafeFireAndForget.Run(
+                            () => TrackBackgroundDbTask(() => Task.Run(() =>
+                            {
+                                if (IsDbAccessBlocked) return;
+                                profiles.Upsert(profileKey, enclosureColor: null, totalBytes);
+                            })),
+                            "保存设备容量缓存");
+                    }
+                }
+            }
+            static string FormatBatteryUsageLog(Services.Diagnostics.BatteryUsage u)
+            {
+                if (u.Percent is not { } pct) return "未知";
+                if (u.Charging) return $"{pct}%（充电中）";
+                if (u.FullyCharged) return $"{pct}%（已充满）";
+                return $"{pct}%";
+            }
+            static string FormatBatteryHealthLog(Services.Diagnostics.BatteryHealth h)
+            {
+                if (h.Ratio is not { } ratio) return "未知";
+                var pct = (ratio * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+                return h.Unreliable ? $"{pct}%（不可信）" : $"{pct}%";
+            }
+            var spaceLog = space.Ok
+                ? $"可用 {space.FreeBytes / 1073741824.0:F1} / {space.TotalBytes / 1073741824.0:F1} GB"
+                : "未知";
             AppendLog(
-                $"设备信息：{device.ShortName} 容量 {(space.Ok ? device.SpaceText : "未知")}、" +
-                $"电量 {(usage.HasValue ? usage.Display : "未知")}、" +
-                $"健康 {(health.HasValue ? device.BatteryHealthText : "未知")}",
+                $"设备信息：{device.ShortName} 容量 {spaceLog}、" +
+                $"电量 {FormatBatteryUsageLog(usage)}、" +
+                $"健康 {FormatBatteryHealthLog(health)}",
                 LogKind.Detail);
         }
         catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
@@ -5423,18 +6821,36 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
     }
 
-    /// <summary>后台回读某设备已安装集合，结果经 _queueEvents 投递回 UI 线程。</summary>
+    /// <summary>
+    /// 后台两段回读某设备已安装集合：
+    /// 第 1 段不请求 StaticDiskUsage/DynamicDiskUsage，秒出名单与资料库「✓ 已装」勾列；
+    /// 第 2 段仅在有用户 App 时补拉完整大小（结果经 _queueEvents 投递回 UI 线程原地更新）。
+    /// </summary>
     private async Task PrefetchInstalledAsync(string udid)
     {
         if (_shuttingDown) return;          // 审查 P2-2
         var sw = System.Diagnostics.Stopwatch.StartNew();
+        var shortUdid = udid[..Math.Min(8, udid.Length)];
         try
         {
             _readback.Invalidate(udid);
-            var apps = await _readback.ListInstalledAsync(udid, _lifetimeCts.Token);
-            sw.Stop();
-            _queueEvents.Report(new InstalledAppsEvent(udid, apps));
-            AppendLog($"[{udid[..Math.Min(8, udid.Length)]}] 已回读安装列表：{apps.Count} 个 App，{sw.ElapsedMilliseconds} ms", LogKind.Detail);
+            var ct = _lifetimeCts.Token;
+            var lightApps = await Task.Run(() => _readback.ListInstalledAsync(udid, ct, includeDiskUsage: false), ct);
+            var lightMs = sw.ElapsedMilliseconds;
+            _queueEvents.Report(new InstalledAppsEvent(udid, lightApps));
+            AppendLog($"[{shortUdid}] 已回读安装列表（轻量）：{lightApps.Count} 个 App，{lightMs} ms", LogKind.Detail);
+
+            if (_shuttingDown || ct.IsCancellationRequested || lightApps.Count == 0) return;
+
+            var swFull = System.Diagnostics.Stopwatch.StartNew();
+            var fullApps = await Task.Run(() => _readback.ListInstalledAsync(udid, ct, includeDiskUsage: true), ct);
+            swFull.Stop();
+            if (_shuttingDown || ct.IsCancellationRequested) return;
+            _queueEvents.Report(new InstalledAppsEvent(udid, fullApps));
+            AppendLog($"[{shortUdid}] 已补全应用大小：{fullApps.Count} 个 App，{swFull.ElapsedMilliseconds} ms", LogKind.Detail);
+
+            // 设备重连/刷新后后台并行预读设备图标与加密状态（含实时购买者 iTunesMetadata.plist），仅内存缓存。
+            _ = SafeFireAndForget.Run(() => PrefetchDeviceExtrasAsync(udid, fullApps, ct), "预读设备图标与加密状态");
         }
         catch (OperationCanceledException) when (_shuttingDown || _lifetimeCts.IsCancellationRequested)
         {
@@ -5442,992 +6858,10 @@ internal sealed class MainViewModel : ObservableObject, IImportPipeHandler
         }
         catch (Exception ex)
         {
-            var shortUdid = udid[..Math.Min(8, udid.Length)];
             ReportError(
                 Strings.Format(nameof(Strings.Main_Status_ReadInstalledFailedFormat), shortUdid, ex.Message),
                 logMessage: $"[{shortUdid}] 未能回读安装列表：{ex.Message}");
         }
     }
 
-    // ── 入队 & 驱动器无响应软超时探测 ──────────────────────────────────────
-
-    private string ResolveRootCircuitKey(string path)
-    {
-        try
-        {
-            var root = Path.GetPathRoot(path);
-            return string.IsNullOrWhiteSpace(root) ? path : root;
-        }
-        catch
-        {
-            return path;
-        }
-    }
-
-    private bool CheckFileExistsForProbe(string path) => (FileExistsProbeForTest ?? File.Exists)(path);
-
-    internal async Task<FileReachability> ProbeFileReachableAsync(string path)
-    {
-        if (string.IsNullOrWhiteSpace(path)) return FileReachability.Missing;
-
-        var rootKey = ResolveRootCircuitKey(path);
-        if (_timedOutRoots.TryGetValue(rootKey, out var blockedUntilUtc))
-        {
-            if (DateTime.UtcNow < blockedUntilUtc)
-                return FileReachability.TimedOut;
-            _timedOutRoots.TryRemove(rootKey, out _);
-        }
-
-        if (_inFlightRootProbes.TryGetValue(rootKey, out var activeProbe) && !activeProbe.IsCompleted)
-        {
-            _timedOutRoots[rootKey] = DateTime.UtcNow + DriveCircuitBreakDuration;
-            return FileReachability.TimedOut;
-        }
-
-        var probeTask = Task.Run(() => CheckFileExistsForProbe(path));
-        if (!_inFlightRootProbes.TryAdd(rootKey, probeTask))
-        {
-            _ = probeTask.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            _timedOutRoots[rootKey] = DateTime.UtcNow + DriveCircuitBreakDuration;
-            return FileReachability.TimedOut;
-        }
-
-        _ = probeTask.ContinueWith(
-            t =>
-            {
-                _ = t.Exception;
-                _inFlightRootProbes.TryRemove(new KeyValuePair<string, Task>(rootKey, t));
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-
-        var timeout = SingleFileProbeTimeoutForTest ?? SingleFileProbeTimeout;
-        var completed = await Task.WhenAny(probeTask, Task.Delay(timeout)).ConfigureAwait(true);
-        if (!ReferenceEquals(completed, probeTask))
-        {
-            _timedOutRoots[rootKey] = DateTime.UtcNow + DriveCircuitBreakDuration;
-            return FileReachability.TimedOut;
-        }
-
-        _timedOutRoots.TryRemove(rootKey, out _);
-        return await probeTask.ConfigureAwait(true)
-            ? FileReachability.Reachable
-            : FileReachability.Missing;
-    }
-
-    private async Task<(List<LibraryRow> Ready, bool TimedOut)> CheckBatchFilesReachableAsync(List<LibraryRow> rows)
-    {
-        if (rows.Count == 0) return (rows, false);
-
-        var distinctRoots = rows.Select(r => ResolveRootCircuitKey(r.FilePath)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var blockedRoot = distinctRoots
-            .FirstOrDefault(k =>
-                (_timedOutRoots.TryGetValue(k, out var until) && DateTime.UtcNow < until)
-                || (_inFlightRootProbes.TryGetValue(k, out var active) && !active.IsCompleted));
-        if (blockedRoot is not null)
-            return (new List<LibraryRow>(), true);
-
-        var probeTask = Task.Run(() => rows.Where(r => CheckFileExistsForProbe(r.FilePath)).ToList());
-        var registeredRoots = new List<string>(distinctRoots.Count);
-        foreach (var rootKey in distinctRoots)
-        {
-            if (_inFlightRootProbes.TryAdd(rootKey, probeTask))
-                registeredRoots.Add(rootKey);
-        }
-
-        if (registeredRoots.Count != distinctRoots.Count)
-        {
-            foreach (var rootKey in registeredRoots)
-                _inFlightRootProbes.TryRemove(new KeyValuePair<string, Task>(rootKey, probeTask));
-            _ = probeTask.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-            return (new List<LibraryRow>(), true);
-        }
-
-        _ = probeTask.ContinueWith(
-            t =>
-            {
-                _ = t.Exception;
-                foreach (var rootKey in registeredRoots)
-                    _inFlightRootProbes.TryRemove(new KeyValuePair<string, Task>(rootKey, t));
-            },
-            CancellationToken.None,
-            TaskContinuationOptions.ExecuteSynchronously,
-            TaskScheduler.Default);
-
-        var completed = await Task.WhenAny(probeTask, Task.Delay(BatchFileProbeTimeout)).ConfigureAwait(true);
-        if (!ReferenceEquals(completed, probeTask))
-        {
-            foreach (var rootKey in distinctRoots)
-                _timedOutRoots[rootKey] = DateTime.UtcNow + DriveCircuitBreakDuration;
-            return (new List<LibraryRow>(), true);
-        }
-
-        return (await probeTask.ConfigureAwait(true), false);
-    }
-
-    /// <summary>
-    /// 瞬间入队：磁盘存在性先通过 <see cref="ProbeFileReachableAsync"/> 在后台限时探测，不在 UI 线程调 <see cref="File.Exists"/>；
-    /// 设备身份、文件可读、空间、覆盖判断仍延后由 QueueService 在安装前执行。
-    /// </summary>
-    private async Task EnqueueAsync()
-    {
-        var queue = SelectedDevice;
-        var ipa = SelectedLibraryRow;
-        if (queue is null || ipa is null || ipa.IsGroup) return;
-
-        var reachability = await ProbeFileReachableAsync(ipa.FilePath).ConfigureAwait(true);
-        if (_shuttingDown) return;
-        if (reachability == FileReachability.TimedOut)
-        {
-            ReportError(Strings.Format(nameof(Strings.Main_Status_DriveTimedOutFormat), ipa.FilePath),
-                logMessage: $"驱动器或共享响应超时，跳过入队：{ipa.FilePath}");
-            return;
-        }
-        if (reachability == FileReachability.Missing)
-        {
-            MarkRowMissingIfReachable(ipa);
-            ReportError(Strings.Format(nameof(Strings.Main_Status_SourceFileMissingFormat), ipa.FilePath),
-                logMessage: "未能入队：源文件已不存在（已删除或移动）：" + ipa.FilePath);
-            return;
-        }
-
-        TryEnqueueRowAsync(queue, ipa, fileExistsChecked: true);
-    }
-
-    /// <summary>右键单行「强制安装到当前设备」：异步探盘后只跳过最低 iOS 与空间检查。</summary>
-    internal void ForceInstallToCurrentDevice(LibraryRow? row)
-        => _ = SafeFireAndForget.Run(() => ForceInstallToCurrentDeviceAsync(row), "强制安装");
-
-    internal async Task<bool> ForceInstallToCurrentDeviceAsync(LibraryRow? row)
-    {
-        var queue = SelectedDevice;
-        if (queue is null || row is null || row.IsGroup) return false;
-
-        var reachability = await ProbeFileReachableAsync(row.FilePath).ConfigureAwait(true);
-        if (_shuttingDown) return false;
-        if (reachability == FileReachability.TimedOut)
-        {
-            ReportError(Strings.Format(nameof(Strings.Main_Status_DriveTimedOutFormat), row.FilePath),
-                logMessage: $"驱动器或共享响应超时，跳过强制安装：{row.FilePath}");
-            return false;
-        }
-        if (reachability == FileReachability.Missing)
-        {
-            MarkRowMissingIfReachable(row);
-            ReportError(Strings.Format(nameof(Strings.Main_Status_SourceFileMissingFormat), row.FilePath),
-                logMessage: "未能入队：源文件已不存在（已删除或移动）：" + row.FilePath);
-            return false;
-        }
-
-        return TryEnqueueRowAsync(queue, row, fileExistsChecked: true, forceInstall: true);
-    }
-
-    /// <summary>
-    /// 统一的"取消排队/在跑任务"入口（2026-11-01 用户要求复用接口）：
-    /// 资料库双击、队列双击、工具栏按钮都调这里；具体行为由 <see cref="QueueService.Cancel"/> 决定（07 §9 矩阵）。
-    /// </summary>
-    internal void CancelQueuedItem(DeviceQueueViewModel queue, Guid jobId, string displayName)
-    {
-        var outcome = _queue.Cancel(queue.Device.Udid, jobId, out var wasUploading);
-        switch (outcome)
-        {
-            case QueueService.CancelOutcome.CancelledPending:
-                AppendLog($"已取消（未开始）：{displayName}", LogKind.End, queue.Device);
-                ReportStatus(Strings.Format(nameof(Strings.Main_Status_CancelledPendingFormat), queue.Device.ShortName, displayName));
-                break;
-
-            case QueueService.CancelOutcome.CancelledRunning:
-                if (wasUploading)
-                {
-                    AppendLog($"已取消（上传中断）：{displayName}", LogKind.End, queue.Device);
-                    ReportStatus(Strings.Format(nameof(Strings.Main_Status_CancelledUploadFormat), queue.Device.ShortName, displayName));
-                }
-                else
-                {
-                    AppendLog($"已取消（未开始执行）：{displayName}", LogKind.End, queue.Device);
-                    ReportStatus(Strings.Format(nameof(Strings.Main_Status_CancelledBeforeUploadFormat), queue.Device.ShortName, displayName));
-                }
-                break;
-
-            case QueueService.CancelOutcome.ScheduledAfterInstall:
-                AppendLog($"未能中止：{displayName} 已进入安装段，稍后将自动卸载", LogKind.End, queue.Device);
-                ReportStatus(Strings.Format(nameof(Strings.Main_Status_CancelAfterInstallFormat), queue.Device.ShortName, displayName));
-                break;
-
-            default:
-                // AlreadyCancelled / NotCancellable / NotFound：无操作（不弹提示）
-                break;
-        }
-    }
-
-    /// <summary>队列行双击 = 取消该任务（复用 <see cref="CancelQueuedItem"/>，不重写逻辑）。</summary>
-    internal void CancelJob(DeviceQueueViewModel queue, JobViewModel job)
-        => CancelQueuedItem(queue, job.Id, job.FileName);
-
-    /// <summary>
-    /// 队列行双击（2026-11-02 用户定）：**任何时候都"取消/撤销"**——
-    /// ① 同 BundleId 还有活任务（排队/上传/安装/卸载/暂停…）→ 取消它（复用统一取消入口）；
-    /// ② 该行已安装成功（Done）→ **入队卸载**（而不是无反应）；
-    /// ③ Failed / Cancelled → 无动作（已经结束，无可撤销）。
-    /// </summary>
-    internal void HandleQueueItemDoubleClick(DeviceQueueViewModel queue, JobViewModel job)
-    {
-        var udid = queue.Device.Udid;
-        var live = _queue.FindLiveItem(udid, job.Id, job.BundleId);
-
-        if (live is not null)
-        {
-            CancelQueuedItem(queue, live.Id, job.FileName);
-            return;
-        }
-
-        if (job.Status != QueueStatus.Done) return;
-
-        EnqueueUninstall(queue, job.BundleId, job.DisplayNameText);
-    }
-
-    /// <summary>
-    /// 卸载入队（队列双击 / 设备应用双击共用）：不做 Probe，检查交给 QueueService。
-    /// </summary>
-    internal bool EnqueueUninstall(DeviceQueueViewModel queue, string bundleId, string displayName)
-    {
-        var enqueued = _queue.Enqueue(queue.Device.Udid, JobKind.Uninstall, bundleId,
-            filePath: null, packageKey: null, packageVersion: null,
-            packageDisplayName: string.IsNullOrWhiteSpace(displayName) ? null : displayName);
-        if (enqueued.Disposition == EnqueueDisposition.AlreadyRunning)
-        {
-            ReportStatus(Strings.Format(nameof(Strings.Main_Status_UninstallAlreadyQueuedFormat), queue.Device.ShortName, bundleId));
-            return false;
-        }
-
-        if (enqueued.Disposition == EnqueueDisposition.KindConflict)
-        {
-            ReportError(
-                Strings.Format(nameof(Strings.Main_Status_UninstallConflictFormat), queue.Device.ShortName, enqueued.CurrentStatus.ToText()),
-                logMessage: $"已拒绝卸载请求：{bundleId} 在队列中仍有安装任务（{enqueued.CurrentStatus.ToText()}）");
-            return false;
-        }
-
-        queue.AddJob(enqueued.Item);
-        queue.ReorderJobs();
-        _queue.StartPump(queue.Device.Udid);
-        if (_isDeviceAppsMode) RefreshDeviceAppsMarkers();
-        AppendLog($"已加入卸载队列：{displayName}（{bundleId}）", LogKind.End, queue.Device);
-        ReportStatus(Strings.Format(nameof(Strings.Main_Status_UninstallQueuedFormat), queue.Device.ShortName, displayName));
-        return true;
-    }
-
-    /// <summary>设备应用行双击：卸载该 BundleId（与队列双击同一个入队接口）。</summary>
-    internal void UninstallDeviceApp(DeviceAppRow row)
-    {
-        var queue = SelectedDevice;
-        if (queue is null) return;
-        EnqueueUninstall(queue, row.BundleId, row.Name);
-    }
-
-    /// <summary>切换设备应用页多选；只在设备应用视图使用。</summary>
-    public void ToggleDeviceAppsMultiSelectMode()
-    {
-        IsDeviceAppsMultiSelectMode = !IsDeviceAppsMultiSelectMode;
-        if (!IsDeviceAppsMultiSelectMode) ClearDeviceAppsSelection();
-        NotifyDeviceAppsSelectionChanged();
-    }
-
-    /// <summary>设备应用单击：多选模式下切换该行选中，返回 true 表示已处理。</summary>
-    public bool ToggleDeviceAppMultiSelect(DeviceAppRow row)
-    {
-        if (!IsDeviceAppsMultiSelectMode) return false;
-        row.IsMultiSelected = !row.IsMultiSelected;
-        _deviceAppsSelectedCount += row.IsMultiSelected ? 1 : -1;
-        NotifyDeviceAppsSelectionChanged();
-        return true;
-    }
-
-    public void SelectAllDeviceApps()
-    {
-        if (!IsDeviceAppsMultiSelectMode) return;
-        foreach (var row in DeviceApps) row.IsMultiSelected = true;
-        _deviceAppsSelectedCount = DeviceApps.Count;
-        NotifyDeviceAppsSelectionChanged();
-    }
-
-    public void ClearDeviceAppsSelection()
-    {
-        foreach (var row in DeviceApps)
-            if (row.IsMultiSelected) row.IsMultiSelected = false;
-        _deviceAppsSelectedCount = 0;
-        NotifyDeviceAppsSelectionChanged();
-    }
-
-    /// <summary>退出设备应用多选并清空选择（切走视图 / 换设备时调用）。</summary>
-    public void ExitDeviceAppsMultiSelect()
-    {
-        IsDeviceAppsMultiSelectMode = false;
-        ClearDeviceAppsSelection();
-    }
-
-    /// <summary>批量卸载：所有选中行复用同一个卸载入队接口，不复制 QueueService 逻辑。</summary>
-    public void UninstallSelectedDeviceApps()
-    {
-        var queue = SelectedDevice;
-        if (queue is null) return;
-        var selected = DeviceApps
-            .Where(r => r.IsMultiSelected)
-            .GroupBy(r => r.BundleId, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.First())
-            .ToList();
-        if (selected.Count == 0) return;
-
-        var accepted = selected.Count(row => EnqueueUninstall(queue, row.BundleId, row.Name));
-        ClearDeviceAppsSelection();
-        IsDeviceAppsMultiSelectMode = false;
-        var rejected = selected.Count - accepted;
-        AppendLog($"批量卸载：已提交 {accepted} 个 App" +
-                  (rejected > 0 ? $"，拒绝 {rejected} 个" : ""), LogKind.End, queue.Device);
-        ReportStatus(rejected > 0
-            ? Strings.Format(nameof(Strings.Main_Status_UninstallBatchWithRejectedFormat), queue.Device.ShortName, accepted, rejected)
-            : Strings.Format(nameof(Strings.Main_Status_UninstallBatchFormat), queue.Device.ShortName, accepted));
-    }
-
-    /// <summary>刷新当前设备“设备应用”列表（只取已回读的用户 App，不含系统 App）。</summary>
-    /// <summary>复用资料库的队列颜色口径：任一活跃任务→黄；否则任一失败→红；否则无。</summary>
-    private void RefreshDeviceAppsMarkers()
-    {
-        var queue = SelectedDevice;
-        if (queue is null) return;
-        var snapshot = _queue.Snapshot(queue.Device.Udid);
-        var visualByBundle = new Dictionary<string, OperationVisual>(snapshot.Count, StringComparer.OrdinalIgnoreCase);
-        foreach (var item in snapshot)
-        {
-            if (string.IsNullOrWhiteSpace(item.BundleId)) continue;
-            var candidate = OperationVisuals.Resolve(item.Kind, item.Status);
-            if (!visualByBundle.TryGetValue(item.BundleId, out var existing) ||
-                OperationVisuals.Priority(candidate) > OperationVisuals.Priority(existing))
-            {
-                visualByBundle[item.BundleId] = candidate;
-            }
-        }
-
-        foreach (var row in DeviceApps)
-        {
-            var visual = visualByBundle.TryGetValue(row.BundleId, out var found)
-                ? found
-                : OperationVisual.None;
-
-            row.Visual = visual;
-            row.Marker = visual switch
-            {
-                OperationVisual.Failed => LibraryMarker.Failed,
-                OperationVisual.Succeeded => LibraryMarker.Installed,
-                OperationVisual.None => LibraryMarker.None,
-                _ => LibraryMarker.Queued,
-            };
-        }
-    }
-
-    private async Task RefreshDeviceAppsAsync()
-    {
-        // 先让切换动作回到消息循环：设备应用页先显示出来，再构建行与取图标，
-        // 避免设备 App 较多时切换按钮看起来“卡住”。
-        await Task.Yield();
-
-        var queue = SelectedDevice;
-        if (queue is null)
-        {
-            DeviceApps.Clear();
-            _deviceAppsSignature = "";
-            DeviceAppsCountText = Strings.Main_DeviceApps_CountNoDevice;
-            ExitDeviceAppsMultiSelect();
-            JumpBucketsChanged?.Invoke();
-            return;
-        }
-
-        var installed = queue.InstalledApps;
-        if (installed is null)
-        {
-            DeviceApps.Clear();
-            _deviceAppsSignature = "";
-            DeviceAppsCountText = Strings.Main_DeviceApps_CountReading;
-            ExitDeviceAppsMultiSelect();
-            JumpBucketsChanged?.Invoke();
-            if (_deviceAppsPrefetching.TryAdd(queue.Device.Udid, 0))
-            {
-                _ = SafeFireAndForget.Run(async () =>
-                {
-                    try { await PrefetchInstalledAsync(queue.Device.Udid); }
-                    finally { _deviceAppsPrefetching.TryRemove(queue.Device.Udid, out _); }
-                }, "设备应用回读");
-            }
-            return;
-        }
-
-        // 同一设备、同一已安装集合：直接复用现有行与已解码图标，切走再切回不再重建/重取。
-        var signature = queue.Device.Udid + "\u001f" + string.Join("\u001e",
-            installed.Select(a => a.BundleId + "\u001d" + a.VersionKnown + "\u001d" + a.Version));
-        if (string.Equals(signature, _deviceAppsSignature, StringComparison.Ordinal) && DeviceApps.Count > 0)
-            return;
-
-        var cts = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCts.Token);
-        var oldCts = Interlocked.Exchange(ref _deviceAppsCts, cts);
-        if (oldCts is not null)
-        {
-            try { oldCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
-            try { oldCts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
-        }
-        var token = cts.Token;
-
-        try
-        {
-            // 行构建放到后台；同设备变更时复用已有行与已解码图标，只同步差异。
-            var versionUnknown = Strings.Main_DeviceApps_VersionUnknown;
-            var sameDevice = _deviceAppsSignature.StartsWith(queue.Device.Udid + "\u001f", StringComparison.Ordinal);
-            var existingByBundle = sameDevice && DeviceApps.Count > 0
-                ? DeviceApps.GroupBy(r => r.BundleId, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase)
-                : null;
-
-            var built = await Task.Run(() => installed
-                .Select(a => (
-                    a.BundleId,
-                    Name: string.IsNullOrWhiteSpace(a.DisplayName) ? a.BundleId : a.DisplayName,
-                    VersionText: a.VersionKnown ? a.Version : versionUnknown))
-                .OrderBy(r => r.Name, Comparer<string>.Create(AlphabetBuckets.CompareNames))
-                .ToList(), token).ConfigureAwait(true);
-            if (token.IsCancellationRequested || !ReferenceEquals(SelectedDevice, queue)) return;
-
-            var rows = new List<DeviceAppRow>(built.Count);
-            if (existingByBundle is null)
-            {
-                foreach (var item in built)
-                {
-                    rows.Add(new DeviceAppRow
-                    {
-                        BundleId = item.BundleId,
-                        Name = item.Name,
-                        VersionText = item.VersionText,
-                    });
-                }
-                DeviceApps.Clear();
-                foreach (var row in rows) DeviceApps.Add(row);
-            }
-            else
-            {
-                var targetSet = new HashSet<string>(built.Select(x => x.BundleId), StringComparer.OrdinalIgnoreCase);
-                for (var i = DeviceApps.Count - 1; i >= 0; i--)
-                {
-                    if (!targetSet.Contains(DeviceApps[i].BundleId))
-                        DeviceApps.RemoveAt(i);
-                }
-
-                for (var i = 0; i < built.Count; i++)
-                {
-                    var spec = built[i];
-                    if (existingByBundle.TryGetValue(spec.BundleId, out var reused) &&
-                        string.Equals(reused.Name, spec.Name, StringComparison.Ordinal) &&
-                        string.Equals(reused.VersionText, spec.VersionText, StringComparison.Ordinal))
-                    {
-                        rows.Add(reused);
-                        var curIdx = DeviceApps.IndexOf(reused);
-                        if (curIdx >= 0 && curIdx != i) DeviceApps.Move(curIdx, i);
-                        else if (curIdx < 0) DeviceApps.Insert(i, reused);
-                    }
-                    else
-                    {
-                        var created = new DeviceAppRow
-                        {
-                            BundleId = spec.BundleId,
-                            Name = spec.Name,
-                            VersionText = spec.VersionText,
-                            Icon = existingByBundle.TryGetValue(spec.BundleId, out var prev) ? prev.Icon : null,
-                        };
-                        rows.Add(created);
-                        var oldIdx = existingByBundle.TryGetValue(spec.BundleId, out var old) ? DeviceApps.IndexOf(old) : -1;
-                        if (oldIdx >= 0) DeviceApps[oldIdx] = created;
-                        if (oldIdx >= 0 && oldIdx != i) DeviceApps.Move(oldIdx, i);
-                        else if (oldIdx < 0) DeviceApps.Insert(i, created);
-                    }
-                }
-            }
-
-            _deviceAppsSignature = signature;
-            ClearDeviceAppsSelection();
-            DeviceAppsCountText = Strings.Format(nameof(Strings.Main_DeviceApps_CountFormat), rows.Count);
-            RefreshDeviceAppsMarkers();
-            JumpBucketsChanged?.Invoke();
-
-            var needIcons = rows.Where(r => r.Icon is null).Select(r => r.BundleId).ToList();
-            if (needIcons.Count == 0) return;
-
-            Action<string> iconLog = msg => _log.Report(LogLine.Detail(msg));
-            var paths = await DeviceIconService.EnsureAsync(queue.Device.Udid, needIcons, token, iconLog)
-                .ConfigureAwait(true);
-            if (token.IsCancellationRequested || !ReferenceEquals(SelectedDevice, queue)) return;
-
-            var iconMap = await Task.Run(() => paths.ToDictionary(
-                kv => kv.Key,
-                kv => DeviceIconService.Load(kv.Value, iconLog),
-                StringComparer.OrdinalIgnoreCase), token).ConfigureAwait(true);
-            if (token.IsCancellationRequested || !ReferenceEquals(SelectedDevice, queue)) return;
-            foreach (var row in rows)
-            {
-                if (row.Icon is null && iconMap.TryGetValue(row.BundleId, out var icon)) row.Icon = icon;
-            }
-        }
-        finally
-        {
-            if (ReferenceEquals(Interlocked.CompareExchange(ref _deviceAppsCts, null, cts), cts))
-            {
-                try { cts.Dispose(); } catch (ObjectDisposedException) { /* best-effort: CTS already disposed during scan/close */ }
-            }
-        }
-    }
-
-    /// <summary>
-    /// 资料库行双击（2026-11-01 用户定）：不在当前设备队列 → 入队；已在队列 → 取消（按 07 §9 矩阵）。
-    /// 双击判定在 code-behind（400 ms），这里只做动作。
-    /// </summary>
-    internal async Task ToggleLibraryQueueAsync(LibraryRow row)
-    {
-        var queue = SelectedDevice;
-        if (queue is null || row.IsGroup || string.IsNullOrWhiteSpace(row.BundleId)) return;
-
-        var installs = _queue.Snapshot(queue.Device.Udid)
-            .Where(x => x.Kind == JobKind.Install)
-            .ToList();
-
-        var existing = installs.FirstOrDefault(x =>
-            string.Equals(x.PackageKey, row.FilePath, StringComparison.OrdinalIgnoreCase));
-
-        // 审查 N13：包被移动/改名后 PackageKey 还是旧路径 → 按 BundleId 回退（只在该 BundleId 唯一时）
-        existing ??= installs.Count(x =>
-            string.Equals(x.BundleId, row.BundleId, StringComparison.OrdinalIgnoreCase)) == 1
-            ? installs.First(x => string.Equals(x.BundleId, row.BundleId, StringComparison.OrdinalIgnoreCase))
-            : null;
-
-        // 只有"还活着"的条目才算在队列里可取消；已取消/已完成/失败 → 当作未入队，重新入队（2026-11-01 修复）
-        var stillLive = existing is not null && !existing.Status.IsFinished();
-
-        if (stillLive)
-        {
-            CancelQueuedItem(queue, existing!.Id, row.NameText);
-            return;
-        }
-
-        // 双击入队复用「安装 →」按钮的同一套逻辑（2026-11-01 用户要求）：
-        // 先把它设为选中行，再走 EnqueueAsync（含 BundleId/文件存在/设备身份/版本闸门/入队提示）。
-        SelectedLibraryRow = row;
-        await EnqueueAsync();
-    }
-
-    /// <summary>
-    /// 入队前用**已知的**设备容量做一次快速空间校验（2026-11-20 用户定）。
-    /// 空间未知 / 新包峰值未知时不拦，交给安装前 QueueService 的实时检查。
-    /// </summary>
-    private bool HasEnoughSpaceForEnqueue(DeviceQueueViewModel queue, LibraryRow ipa, out string error)
-    {
-        error = "";
-        var usage = queue.Device.Space;
-        if (!usage.Ok) return true;
-
-        // 旧快照不能当硬拦依据（审查 P2-1）：超过 60 s 就放行，交给安装前实时检查；
-        // 每次拒绝后补一次详情刷新，让下一次点击用新数字。
-        var captured = queue.Device.SpaceCapturedUtc;
-        if (captured != default && DateTimeOffset.UtcNow - captured > TimeSpan.FromSeconds(60))
-        {
-            AppendLog(
-                $"空间数据较旧（采集于 {captured.ToLocalTime():HH:mm:ss}），本次入队不拦；安装前会再检查。",
-                LogKind.Detail,
-                queue.Device);
-            return true;
-        }
-
-        var newPeak = QueueSpaceProjectionCalculator.PeakBytes(ipa.FileSize, ipa.AppSize);
-        if (newPeak <= 0) return true;
-
-        var startedById = queue.Jobs.ToDictionary(j => j.Id, j => j.InFlightStartedUtc);
-        var completedById = queue.Jobs.ToDictionary(j => j.Id, j => j.CompletedUtc);
-        var snapshot = _queue.Snapshot(queue.Device.Udid);
-        if (CheckEnqueueSpace(
-                usage.FreeBytes,
-                captured,
-                snapshot,
-                startedById,
-                ipa.BundleId,
-                newPeak,
-                ipa.AppSize > 0 ? ipa.AppSize : null,
-                out var required,
-                completedById))
-        {
-            return true;
-        }
-
-        var when = captured == default ? Strings.Main_Status_UnknownValue : captured.ToLocalTime().ToString("HH:mm:ss");
-        error = Strings.Format(
-            nameof(Strings.Main_Status_SpaceInsufficientFormat),
-            ipa.NameText,
-            QueueService.FormatBytes(required),
-            QueueService.FormatBytes(usage.FreeBytes),
-            when);
-        _ = SafeFireAndForget.Run(() => RefreshDeviceDetailAsync(queue.Device), "拒绝入队后刷新容量");
-        return false;
-    }
-
-    /// <summary>
-    /// 入队前空间模拟（P2-12）：
-    /// ① 仅当在飞任务的开始时间早于等于 <paramref name="spaceCapturedUtc"/> 时才视为已扣减，否则作为首项参与模拟；
-    /// ② 按队列实际执行序（Pending 按 PeakBytes 降序 + OrderIndex 升序）调用 <see cref="QueueSpaceProjectionCalculator.Check"/> 模拟。
-    /// </summary>
-    internal static bool CheckEnqueueSpace(
-        long freeBytes,
-        DateTimeOffset spaceCapturedUtc,
-        IReadOnlyList<QueueItem> snapshot,
-        IReadOnlyDictionary<Guid, DateTimeOffset?> inFlightStartedByJobId,
-        string candidateBundleId,
-        long candidatePeakBytes,
-        long? candidateAppSize,
-        out long required,
-        IReadOnlyDictionary<Guid, DateTimeOffset?>? completedByJobId = null)
-    {
-        required = 0;
-        if (freeBytes <= 0 || candidatePeakBytes <= 0) return true;
-
-        var inFlightUnreflected = new List<QueueItem>();
-        var pendingOrWaiting = new List<QueueItem>();
-        var deferredOther = new List<QueueItem>();
-
-        foreach (var item in snapshot)
-        {
-            if (item.Kind != JobKind.Install)
-                continue;
-
-            if (item.Status == QueueStatus.Done)
-            {
-                if (completedByJobId is null ||
-                    !completedByJobId.TryGetValue(item.Id, out var completedUtc) ||
-                    DeviceQueueViewModel.IsDoneIncludedInSpaceSnapshot(completedUtc, spaceCapturedUtc) ||
-                    string.Equals(item.BundleId, candidateBundleId, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                inFlightUnreflected.Add(CloneAsPendingForProjection(item));
-                continue;
-            }
-
-            if (item.Status.IsFinished())
-                continue;
-
-            if (item.Status.IsInFlight())
-            {
-                inFlightStartedByJobId.TryGetValue(item.Id, out var startedUtc);
-                if (DeviceQueueViewModel.IsJobIncludedInSpaceSnapshot(startedUtc, spaceCapturedUtc))
-                    continue;
-
-                inFlightUnreflected.Add(CloneAsPendingForProjection(item));
-                continue;
-            }
-
-            if (string.Equals(item.BundleId, candidateBundleId, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            if (item.Status == QueueStatus.Pending)
-                pendingOrWaiting.Add(item);
-            else
-                deferredOther.Add(item);
-        }
-
-        var candidateFinal = candidateAppSize is > 0 ? candidateAppSize.Value : candidatePeakBytes;
-        var candidateItem = new QueueItem
-        {
-            Udid = "",
-            Kind = JobKind.Install,
-            BundleId = candidateBundleId,
-            ExpectedUncompressedBytes = candidateAppSize,
-            PeakBytes = candidatePeakBytes,
-            FinalBytes = candidateFinal,
-            OrderIndex = int.MaxValue,
-            Status = QueueStatus.Pending,
-        };
-        pendingOrWaiting.Add(candidateItem);
-
-        pendingOrWaiting.Sort((left, right) =>
-        {
-            var byPeak = right.PeakBytes.CompareTo(left.PeakBytes);
-            return byPeak != 0 ? byPeak : left.OrderIndex.CompareTo(right.OrderIndex);
-        });
-
-        var simulated = new List<QueueItem>(inFlightUnreflected.Count + pendingOrWaiting.Count + deferredOther.Count);
-        simulated.AddRange(inFlightUnreflected);
-        simulated.AddRange(pendingOrWaiting);
-        simulated.AddRange(deferredOther);
-
-        var projection = QueueSpaceProjectionCalculator.Check(freeBytes, simulated);
-        if (!projection.CannotFit.Any(x => ReferenceEquals(x, candidateItem)))
-            return true;
-
-        var cannotFit = projection.CannotFit.ToHashSet();
-        var consumedBeforeCandidate = 0L;
-        foreach (var item in simulated)
-        {
-            if (ReferenceEquals(item, candidateItem)) break;
-            if (cannotFit.Contains(item)) continue;
-            var peak = item.PeakBytes > 0 ? item.PeakBytes : 0;
-            if (peak <= 0) continue;
-            var final = item.FinalBytes > 0 ? Math.Min(item.FinalBytes, peak) : peak;
-            consumedBeforeCandidate += final;
-        }
-
-        required = consumedBeforeCandidate + candidatePeakBytes + QueueSpaceProjectionCalculator.MarginBytes;
-        return false;
-    }
-
-    private static QueueItem CloneAsPendingForProjection(QueueItem item) => new()
-    {
-        Udid = item.Udid,
-        Kind = JobKind.Install,
-        BundleId = item.BundleId,
-        FilePath = item.FilePath,
-        ExpectedUncompressedBytes = item.ExpectedUncompressedBytes,
-        PeakBytes = item.PeakBytes,
-        FinalBytes = item.FinalBytes,
-        OrderIndex = item.OrderIndex,
-        Status = QueueStatus.Pending,
-    };
-
-    /// <summary>把一行 IPA 加入指定设备队列（单包入队与双击入队共用；入队检查见 docs/07 §12）。</summary>
-    private bool TryEnqueueRowAsync(
-        DeviceQueueViewModel queue,
-        LibraryRow ipa,
-        bool fileExistsChecked = false,
-        bool forceInstall = false,
-        bool deferReorder = false)
-    {
-        // 入队前提：包已解析出 BundleId（07 §2）；解析失败不允许入队
-        if (string.IsNullOrWhiteSpace(ipa.BundleId))
-        {
-            ReportError(
-                Strings.Format(nameof(Strings.Main_Status_MissingBundleIdFormat), ipa.NameText),
-                logMessage: $"拒绝安装请求：{ipa.NameText} 没有 BundleID，请重试");
-            return false;
-        }
-
-        if (!ipa.ExistsFlag)
-        {
-            ReportError(
-                Strings.Format(nameof(Strings.Main_Status_SourceFileMissingFormat), ipa.FilePath),
-                logMessage: "未能入队：源文件已不存在（已删除或移动）：" + ipa.FilePath);
-            return false;
-        }
-
-        // 版本前置校验仍保留（纯内存，用的是刷新时已知的设备版本）。
-        if (!forceInstall &&
-            VersionRules.CheckMinimumOs(ipa.MinOs, queue.Device.Version) is { } minOsError)
-        {
-            ReportError(
-                Strings.Format(nameof(Strings.Main_Status_MinOsRejectedFormat), ipa.NameText, minOsError),
-                logMessage: $"拒绝入队：{ipa.NameText} {minOsError}（未上传；可右键该行使用强制安装）");
-            return false;
-        }
-        if (forceInstall)
-        {
-            AppendLog($"强制安装：{ipa.NameText}（跳过最低 iOS 与空间检查）", LogKind.End, queue.Device);
-            ReportStatus(Strings.Format(nameof(Strings.Main_Status_ForceInstallQueuedFormat), queue.Device.ShortName, ipa.NameText));
-        }
-        else if (!HasEnoughSpaceForEnqueue(queue, ipa, out var spaceError))
-        {
-            ReportError(spaceError, logMessage: spaceError);
-            return false;
-        }
-
-        // 覆盖安装：2026-11-01 用户决定不再提示、不弹确认（“老 iOS 没什么重要数据”）。
-
-        var enqueued = _queue.Enqueue(
-            queue.Device.Udid,
-            JobKind.Install,
-            ipa.BundleId,
-            ipa.FilePath,
-            packageKey: ipa.FilePath,
-            packageVersion: ipa.PackageVersionForQueue,   // 版本未知给 null（审核 P2-2）
-            expectedUncompressedBytes: ipa.AppSize > 0 ? ipa.AppSize : null,
-            packageMinOs: string.IsNullOrWhiteSpace(ipa.MinOs) ? null : ipa.MinOs,
-            packageDisplayName: string.IsNullOrWhiteSpace(ipa.Name) ? null : ipa.Name,
-            packageOriginText: string.IsNullOrWhiteSpace(ipa.OriginText) ? null : ipa.OriginText,
-            packageDeviceFamilyText: string.IsNullOrWhiteSpace(ipa.DeviceFamilyText) ? null : ipa.DeviceFamilyText,
-            forceInstall: forceInstall);
-
-        switch (enqueued.Disposition)
-        {
-            case EnqueueDisposition.KindConflict:
-                ReportError(
-                    Strings.Format(nameof(Strings.Main_Status_InstallConflictFormat), ipa.NameText, enqueued.CurrentStatus.ToText()),
-                    logMessage: $"拒绝入队安装：{ipa.NameText} 在队列里还有卸载任务（{enqueued.CurrentStatus.ToText()}），请先处理它");
-                return false;
-            case EnqueueDisposition.AlreadyRunning:
-                AppendLog($"{ipa.NameText} 已在队列中（当前：{enqueued.CurrentStatus.ToText()}），本次点击忽略", LogKind.End, queue.Device);
-                ReportStatus(Strings.Format(nameof(Strings.Main_Status_InstallAlreadyQueuedFormat), ipa.NameText, enqueued.CurrentStatus.ToText()));
-                break;
-            case EnqueueDisposition.Reset:
-                AppendLog($"已重新排入队尾 {ipa.NameText}", LogKind.End, queue.Device);
-                ReportStatus(Strings.Format(nameof(Strings.Main_Status_RequeuedFormat), queue.Device.ShortName, ipa.NameText));
-                break;
-            default:
-                AppendLog($"已入队（等待中）{ipa.NameText}", LogKind.End, queue.Device);
-                ReportStatus(Strings.Format(nameof(Strings.Main_Status_QueuedFormat), queue.Device.ShortName, ipa.NameText));
-                break;
-        }
-
-        queue.AddJob(enqueued.Item);
-        if (!deferReorder)
-        {
-            queue.ReorderJobs();   // 2026-11-02：入队后立刻按优先级重排（大包靠上）
-            _queue.StartPump(queue.Device.Udid);
-        }
-        return true;
-    }
-
-    /// <summary>多选 / 单选统一的待入队文件集合（多选含被筛选隐藏的已选行）。</summary>
-    private List<LibraryRow> GetInstallRows()
-    {
-        if (IsMultiSelectMode)
-        {
-            return _libraryView.AllFiles
-                .Where(r => r.IsMultiSelected && !r.IsGroup && !string.IsNullOrWhiteSpace(r.BundleId))
-                .ToList();
-        }
-
-        return SelectedLibraryRow is { IsGroup: false } row && !string.IsNullOrWhiteSpace(row.BundleId)
-            ? new List<LibraryRow> { row }
-            : new List<LibraryRow>();
-    }
-
-    public async Task EnqueueSelectionToDeviceAsync(DeviceQueueViewModel queue)
-    {
-        var rows = GetInstallRows();
-        if (rows.Count == 0)
-        {
-            ReportStatus(Strings.Main_Status_NoInstallableSelected);
-            return;
-        }
-
-        var (ready, timedOut) = await CheckBatchFilesReachableAsync(rows);
-        if (_shuttingDown) return;
-        if (timedOut)
-        {
-            ReportError(Strings.Format(nameof(Strings.Main_Status_DriveTimedOutFormat), rows[0].FilePath));
-            return;
-        }
-        if (ready.Count == 0)
-        {
-            ReportError(Strings.Main_Status_NoMissingFreeSelected);
-            return;
-        }
-
-        var count = 0;
-        foreach (var row in ready)
-            if (TryEnqueueRowAsync(queue, row, fileExistsChecked: true, deferReorder: true)) count++;
-        if (count > 0)
-        {
-            queue.ReorderJobs();
-            _queue.StartPump(queue.Device.Udid);
-            ReportStatus(Strings.Format(nameof(Strings.Main_Status_BatchQueuedSingleFormat), queue.Device.ShortName, count));
-        }
-    }
-
-    public async Task EnqueueSelectionToAllOnlineAsync()
-    {
-        var targets = Devices.Where(d => d.Device.Online).ToList();
-        if (targets.Count == 0)
-        {
-            ReportStatus(Strings.Main_Status_NoOnlineDevices);
-            return;
-        }
-
-        var rows = GetInstallRows();
-        if (rows.Count == 0)
-        {
-            ReportStatus(Strings.Main_Status_NoInstallableSelected);
-            return;
-        }
-
-        var (ready, timedOut) = await CheckBatchFilesReachableAsync(rows);
-        if (_shuttingDown) return;
-        if (timedOut)
-        {
-            ReportError(Strings.Format(nameof(Strings.Main_Status_DriveTimedOutFormat), rows[0].FilePath));
-            return;
-        }
-        if (ready.Count == 0)
-        {
-            ReportError(Strings.Main_Status_NoMissingFreeSelected);
-            return;
-        }
-
-        var count = 0;
-        foreach (var queue in targets)
-        {
-            var deviceAdded = 0;
-            foreach (var row in ready)
-                if (TryEnqueueRowAsync(queue, row, fileExistsChecked: true, deferReorder: true)) deviceAdded++;
-            if (deviceAdded > 0)
-            {
-                queue.ReorderJobs();
-                _queue.StartPump(queue.Device.Udid);
-                count += deviceAdded;
-            }
-        }
-        ReportStatus(Strings.Format(nameof(Strings.Main_Status_BatchQueuedMultiFormat), ready.Count, targets.Count, count));
-    }
-
-    public async Task EnqueueSelectionToUdidsAsync(IEnumerable<string> udids)
-    {
-        var set = new HashSet<string>(udids, StringComparer.OrdinalIgnoreCase);
-        if (set.Count == 0)
-        {
-            ReportStatus(Strings.Main_Status_NoDevicesSelected);
-            return;
-        }
-
-        var targets = Devices.Where(d => d.Device.Online && set.Contains(d.Device.Udid)).ToList();
-        if (targets.Count == 0)
-        {
-            ReportStatus(Strings.Main_Status_NoOnlineDevices);
-            return;
-        }
-
-        var rows = GetInstallRows();
-        if (rows.Count == 0)
-        {
-            ReportStatus(Strings.Main_Status_NoInstallableSelected);
-            return;
-        }
-
-        var (ready, timedOut) = await CheckBatchFilesReachableAsync(rows);
-        if (_shuttingDown) return;
-        if (timedOut)
-        {
-            ReportError(Strings.Format(nameof(Strings.Main_Status_DriveTimedOutFormat), rows[0].FilePath));
-            return;
-        }
-        if (ready.Count == 0)
-        {
-            ReportError(Strings.Main_Status_NoMissingFreeSelected);
-            return;
-        }
-
-        var count = 0;
-        foreach (var queue in targets)
-        {
-            var deviceAdded = 0;
-            foreach (var row in ready)
-                if (TryEnqueueRowAsync(queue, row, fileExistsChecked: true, deferReorder: true)) deviceAdded++;
-            if (deviceAdded > 0)
-            {
-                queue.ReorderJobs();
-                _queue.StartPump(queue.Device.Udid);
-                count += deviceAdded;
-            }
-        }
-        ReportStatus(Strings.Format(nameof(Strings.Main_Status_BatchQueuedMultiFormat), ready.Count, targets.Count, count));
-    }
 }

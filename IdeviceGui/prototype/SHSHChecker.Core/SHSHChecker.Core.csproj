@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SHSHChecker.Core</AssemblyName>
+    <RootNamespace>SHSHCheckerWin.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IdeviceShared.Core\IdeviceShared.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdeviceGui.Tests" />
+    <InternalsVisibleTo Include="SHSHChecker" />
+    <InternalsVisibleTo Include="LimCli" />
+    <InternalsVisibleTo Include="lim" />
+  </ItemGroup>
+
+</Project>

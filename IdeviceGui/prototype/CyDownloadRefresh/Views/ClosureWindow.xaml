@@ -4,29 +4,76 @@
         xmlns:res="clr-namespace:CyDownloadRefresh.Resources"
         xmlns:theme="clr-namespace:IdeviceShared;assembly=IdeviceShared.Wpf"
         Title="{x:Static res:Strings.Closure_Title}"
-        Width="860" Height="640"
-        MinWidth="680" MinHeight="480"
+        Width="860" Height="600"
+        MinWidth="680" MinHeight="460"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
+    <Window.Resources>
+        <Style x:Key="ClosureRowStyle" TargetType="DataGridRow">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="UseLayoutRounding" Value="True" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Template" Value="{DynamicResource Theme_DataGridRowTemplate}" />
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Theme_SelectedRowBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ClosureRowHeaderStyle" TargetType="DataGridRowHeader">
+            <Setter Property="Width" Value="0" />
+            <Setter Property="Background" Value="{DynamicResource Theme_SurfaceCardBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+
+        <Style x:Key="ClosureCellStyle" TargetType="DataGridCell">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource Theme_TextPrimaryBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource Theme_GridLineBrush}" />
+            <Setter Property="BorderThickness" Value="{DynamicResource Theme_CellSeparatorThickness}" />
+            <Setter Property="Padding" Value="{DynamicResource Theme_CellPadding}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template" Value="{DynamicResource Theme_DataGridCellTemplate}" />
+        </Style>
+    </Window.Resources>
     <DockPanel Margin="{DynamicResource Theme_DialogMargin}" UseLayoutRounding="True">
-        <StackPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-            <TextBlock x:Name="TargetText" FontSize="12" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
-            <TextBlock x:Name="SummaryText" FontSize="13" FontWeight="SemiBold" Margin="0,4,0,0" />
-            <TextBlock x:Name="CyclesText" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"
-                       Foreground="{DynamicResource Theme_WarningFgBrush}" Visibility="Collapsed" />
-            <TextBlock x:Name="FailureText" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"
-                       Foreground="{DynamicResource Theme_ErrorTextBrush}" Visibility="Collapsed" />
-        </StackPanel>
+        <Border DockPanel.Dock="Top" Style="{DynamicResource Theme_SettingsCardStyle}" Margin="0,0,0,8">
+            <StackPanel>
+                <TextBlock x:Name="TargetText" FontSize="12" Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+                <TextBlock x:Name="SummaryText" FontSize="13" FontWeight="SemiBold" Margin="0,3,0,0" />
+                <TextBlock x:Name="CyclesText" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Theme_WarningFgBrush}" Visibility="Collapsed" />
+                <TextBlock x:Name="FailureText" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Theme_ErrorTextBrush}" Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
 
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right"
                     Margin="{DynamicResource Theme_DialogButtonBarMargin}">
-            <Button x:Name="EnqueueButton" Content="{x:Static res:Strings.Closure_Button_Enqueue}"
+            <Button x:Name="PushToDeviceButton" Content="{x:Static res:Strings.Closure_Button_PushToDevice}"
                     Style="{DynamicResource Theme_AccentButtonStyle}"
+                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Network}"
+                    Padding="12,0" Click="OnPushToDeviceClick" />
+            <Button x:Name="EnqueueButton" Content="{x:Static res:Strings.Closure_Button_Enqueue}"
                     theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.InstallTo}"
-                    Padding="12,0" Click="OnEnqueueClick" />
+                    Padding="12,0" Margin="8,0,0,0" Click="OnEnqueueClick" />
             <Button x:Name="DownloadAndExportButton" Content="{x:Static res:Strings.Closure_Button_DownloadAndExport}"
                     theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Export}"
                     Padding="12,0" Margin="8,0,0,0" Click="OnDownloadAndExportClick" />
+            <Button x:Name="DownloadAndPackTarButton" Content="{x:Static res:Strings.Closure_Button_DownloadAndPackTar}"
+                    theme:ThemeEffects.IconData="{x:Static theme:ThemeIcons.Export}"
+                    Padding="12,0" Margin="8,0,0,0" Click="OnDownloadAndPackTarClick" />
             <Button Content="{x:Static res:Strings.Dialog_Close}"
                     Padding="12,0" Margin="8,0,0,0" IsCancel="True" Click="OnCloseClick" />
         </StackPanel>
@@ -35,9 +82,17 @@
             <TabItem Header="{x:Static res:Strings.Closure_Tab_ToDownload}">
                 <DataGrid x:Name="DownloadGrid" AutoGenerateColumns="False" IsReadOnly="True"
                           CanUserAddRows="False" CanUserDeleteRows="False"
-                          VirtualizingPanel.ScrollUnit="Item" EnableColumnVirtualization="True"
-                          HeadersVisibility="Column" GridLinesVisibility="All"
-                          HorizontalScrollBarVisibility="Hidden"
+                          BorderThickness="0" RowHeight="26"
+                          EnableRowVirtualization="True" EnableColumnVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Item"
+                          VirtualizingPanel.CacheLength="2,4" VirtualizingPanel.CacheLengthUnit="Item"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="{DynamicResource Theme_GridLineBrush}"
+                          RowHeaderStyle="{StaticResource ClosureRowHeaderStyle}"
+                          RowStyle="{StaticResource ClosureRowStyle}"
+                          CellStyle="{StaticResource ClosureCellStyle}"
+                          HorizontalScrollBarVisibility="Auto"
                           theme:ThemeEffects.SmartWheelScrolling="True">
                     <DataGrid.Columns>
                         <DataGridTextColumn x:Name="CdPackageId" Binding="{Binding PackageId}" Width="240" />
@@ -52,9 +107,17 @@
             <TabItem Header="{x:Static res:Strings.Closure_Tab_Satisfied}">
                 <DataGrid x:Name="SatisfiedGrid" AutoGenerateColumns="False" IsReadOnly="True"
                           CanUserAddRows="False" CanUserDeleteRows="False"
-                          VirtualizingPanel.ScrollUnit="Item" EnableColumnVirtualization="True"
-                          HeadersVisibility="Column" GridLinesVisibility="All"
-                          HorizontalScrollBarVisibility="Hidden"
+                          BorderThickness="0" RowHeight="26"
+                          EnableRowVirtualization="True" EnableColumnVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Item"
+                          VirtualizingPanel.CacheLength="2,4" VirtualizingPanel.CacheLengthUnit="Item"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="{DynamicResource Theme_GridLineBrush}"
+                          RowHeaderStyle="{StaticResource ClosureRowHeaderStyle}"
+                          RowStyle="{StaticResource ClosureRowStyle}"
+                          CellStyle="{StaticResource ClosureCellStyle}"
+                          HorizontalScrollBarVisibility="Auto"
                           theme:ThemeEffects.SmartWheelScrolling="True">
                     <DataGrid.Columns>
                         <DataGridTextColumn x:Name="CsName" Binding="{Binding Name}" Width="240" />
@@ -68,9 +131,17 @@
             <TabItem Header="{x:Static res:Strings.Closure_Tab_Unresolved}">
                 <DataGrid x:Name="UnresolvedGrid" AutoGenerateColumns="False" IsReadOnly="True"
                           CanUserAddRows="False" CanUserDeleteRows="False"
-                          VirtualizingPanel.ScrollUnit="Item" EnableColumnVirtualization="True"
-                          HeadersVisibility="Column" GridLinesVisibility="All"
-                          HorizontalScrollBarVisibility="Hidden"
+                          BorderThickness="0" RowHeight="26"
+                          EnableRowVirtualization="True" EnableColumnVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                          VirtualizingPanel.ScrollUnit="Item"
+                          VirtualizingPanel.CacheLength="2,4" VirtualizingPanel.CacheLengthUnit="Item"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="{DynamicResource Theme_GridLineBrush}"
+                          RowHeaderStyle="{StaticResource ClosureRowHeaderStyle}"
+                          RowStyle="{StaticResource ClosureRowStyle}"
+                          CellStyle="{StaticResource ClosureCellStyle}"
+                          HorizontalScrollBarVisibility="Auto"
                           theme:ThemeEffects.SmartWheelScrolling="True">
                     <DataGrid.Columns>
                         <DataGridTextColumn x:Name="CuText" Binding="{Binding Text}" Width="220" />

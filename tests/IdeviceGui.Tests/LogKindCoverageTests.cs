@@ -17,7 +17,14 @@ public sealed class LogKindCoverageTests
 
     private static string ReadSource(params string[] parts)
     {
+        // 2026-12-27 核心库抽离（docs/21）：纯 .NET 文件已移到 IdeviceGui.Core（保留原命名空间与相对路径）。
         var path = Path.Combine(new[] { RepoRoot(), "IdeviceGui", "prototype", "IdeviceGui" }.Concat(parts).ToArray());
+        if (!File.Exists(path))
+        {
+            var corePath = Path.Combine(new[] { RepoRoot(), "IdeviceGui", "prototype", "IdeviceGui.Core" }.Concat(parts).ToArray());
+            if (File.Exists(corePath)) path = corePath;
+        }
+
         Assert.True(File.Exists(path), "找不到源文件：" + path);
         return File.ReadAllText(path);
     }

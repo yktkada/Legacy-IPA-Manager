@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO;
 using IdeviceShared;
 using Microsoft.Data.Sqlite;
 
@@ -41,19 +40,25 @@ internal sealed class IndexReadStore
 {
     private readonly string _dbPath;
     private readonly string _connectionString;
+    private readonly bool _isUnsafePath;
 
     public IndexReadStore(string dbPath)
     {
-        _dbPath = dbPath;
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = dbPath,
-            Mode = SqliteOpenMode.ReadOnly,
-            Pooling = true,
-        }.ToString();
+        _dbPath = dbPath ?? string.Empty;
+        _isUnsafePath = string.IsNullOrWhiteSpace(_dbPath) || PathBoundary.IsUncOrDeviceNamespacePath(_dbPath);
+        _connectionString = _isUnsafePath
+            ? string.Empty
+            : new SqliteConnectionStringBuilder
+            {
+                DataSource = _dbPath,
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = true,
+            }.ToString();
     }
 
-    public bool IsAvailable => File.Exists(_dbPath);
+    public bool IsAvailable => !_isUnsafePath
+                               && PathBoundary.IsPresentNonReparseFile(_dbPath)
+                               && !PathBoundary.TryFindReparsePoint(_dbPath, out _);
 
     public RemotePageResult QueryPage(string? search, string? sort, bool desc, int page, int pageSize = 30)
     {
@@ -169,6 +174,8 @@ internal sealed class IndexReadStore
 
     private SqliteConnection OpenReadOnly()
     {
+        if (!IsAvailable)
+            throw new InvalidOperationException("索引数据库路径不可用或不安全。");
         var conn = new SqliteConnection(_connectionString);
         conn.Open();
         return conn;

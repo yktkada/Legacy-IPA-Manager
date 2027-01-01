@@ -15,6 +15,7 @@ public partial class SourceEditWindow : Window
     internal SourceEditWindow(RepoDescriptor? existing = null, IReadOnlyCollection<string>? existingNames = null)
     {
         AppTheme.EnsureForWindow(this);
+        AppTheme.EnsureDeferredThemeMerged(this);
         InitializeComponent();
 
         _existing = existing;

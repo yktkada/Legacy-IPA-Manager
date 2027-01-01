@@ -5,23 +5,21 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <data name="App_DbOpenFailedFormat" xml:space="preserve"><value>Failed to open archive database: {0}</value></data>
-  <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve"><value>CyDownload Refresh is already running.</value></data>
-  <data name="App_SingleInstance_Title" xml:space="preserve"><value>CyDownload Refresh</value></data>
-  <data name="App_Title" xml:space="preserve"><value>CyDownload Refresh</value></data>
+  <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve"><value>CyDownload is already running.</value></data>
+  <data name="App_SingleInstance_Title" xml:space="preserve"><value>CyDownload</value></data>
+  <data name="App_Title" xml:space="preserve"><value>CyDownload</value></data>
   <data name="App_WritableRootFailedFormat" xml:space="preserve"><value>Cannot write to application directory: {0}</value></data>
   <data name="Browse_Action_Detail" xml:space="preserve"><value>Details</value></data>
   <data name="Browse_Action_DownloadDeps" xml:space="preserve"><value>Download (with Deps)</value></data>
-  <data name="Browse_Action_DownloadDirect" xml:space="preserve"><value>Download (.deb Only)</value></data>
+  <data name="Browse_Action_DownloadDirect" xml:space="preserve"><value>Download .deb only; do not resolve dependencies</value></data>
   <data name="Browse_Action_ResolveClosure" xml:space="preserve"><value>Inspect Closure</value></data>
-  <data name="Browse_Action_Sync" xml:space="preserve"><value>Sync Source</value></data>
-  <data name="Browse_AggregateToolTip" xml:space="preserve"><value>Group packages by ID (latest version shown by default; expand arrow for history)</value></data>
+  <data name="Browse_AggregateToolTip" xml:space="preserve"><value>Version display mode: group by package ID, latest version on top, expand to see full history</value></data>
   <data name="Browse_Aggregate_Collapse" xml:space="preserve"><value>Fold Versions</value></data>
   <data name="Browse_Aggregate_Flat" xml:space="preserve"><value>Flat All</value></data>
   <data name="Browse_AllSections" xml:space="preserve"><value>All Sections</value></data>
   <data name="Browse_AllSources" xml:space="preserve"><value>All Enabled Sources</value></data>
-  <data name="Browse_Col_Versions" xml:space="preserve"><value>Versions</value></data>
-  <data name="Browse_ConfirmDeleteSourceWithCountFormat" xml:space="preserve"><value>Delete source &quot;{0}&quot;?
-This will also remove {1} indexed package record(s) (cached .deb files in the pool remain untouched).</value></data>
+  <data name="Browse_ConfirmDeleteSourceWithCountFormat" xml:space="preserve"><value>Delete source "{0}"? 
+ This will also remove {1} indexed package record(s); cached .deb files in the pool are kept.</value></data>
   <data name="Browse_ConfirmResetSources" xml:space="preserve"><value>Restore built-in default APT sources?
 This resets default URLs, layouts, and enabled states for built-in repositories.</value></data>
   <data name="Browse_CopyPackageId" xml:space="preserve"><value>Copy Package ID</value></data>
@@ -63,7 +61,7 @@ This resets default URLs, layouts, and enabled states for built-in repositories.
   <data name="Closure_Col_RequiredBy" xml:space="preserve"><value>Required By</value></data>
   <data name="Closure_Col_Role" xml:space="preserve"><value>Role</value></data>
   <data name="Closure_Col_SatisfiedBy" xml:space="preserve"><value>Satisfied By</value></data>
-  <data name="Closure_CyclesFormat" xml:space="preserve"><value>Detected dependency cycles (auto-broken cleanly): {0}</value></data>
+  <data name="Closure_CyclesFormat" xml:space="preserve"><value>Dependency cycles detected and auto-broken during export: {0}</value></data>
   <data name="Closure_Role_Dependency" xml:space="preserve"><value>Dependency</value></data>
   <data name="Closure_Role_Target" xml:space="preserve"><value>Selected target</value></data>
   <data name="Closure_SummaryFormat" xml:space="preserve"><value>To download: {0} ({1})  |  Satisfied by base: {2}  |  Unresolved: {3}</value></data>
@@ -77,7 +75,7 @@ This resets default URLs, layouts, and enabled states for built-in repositories.
   <data name="Col_Name" xml:space="preserve"><value>Name</value></data>
   <data name="Col_PackageId" xml:space="preserve"><value>Package ID</value></data>
   <data name="Col_Repo" xml:space="preserve"><value>Source</value></data>
-  <data name="Col_RepoTarget" xml:space="preserve"><value>Source / Target</value></data>
+  <data name="Col_Compatibility" xml:space="preserve"><value>Compatibility</value></data>
   <data name="Col_Section" xml:space="preserve"><value>Section</value></data>
   <data name="Col_Size" xml:space="preserve"><value>Size</value></data>
   <data name="Col_Time" xml:space="preserve"><value>Time</value></data>
@@ -100,17 +98,16 @@ This resets default URLs, layouts, and enabled states for built-in repositories.
   <data name="Dialog_No" xml:space="preserve"><value>No</value></data>
   <data name="Dialog_OK" xml:space="preserve"><value>OK</value></data>
   <data name="Dialog_Yes" xml:space="preserve"><value>Yes</value></data>
-  <data name="Export_SelectFolderTitle" xml:space="preserve"><value>Select export directory (e.g. Cydia AutoInstall folder)</value></data>
+  <data name="Export_SelectFolderTitle" xml:space="preserve"><value>Select export directory, such as the Cydia AutoInstall folder</value></data>
   <data name="GroupMgr_AddGroup" xml:space="preserve"><value>Add</value></data>
-  <data name="GroupMgr_AddSelectedFormat" xml:space="preserve"><value>Add Selected ({0}) Here</value></data>
   <data name="GroupMgr_DeleteGroup" xml:space="preserve"><value>Delete</value></data>
+  <data name="GroupMgr_DeleteConfirmFormat" xml:space="preserve">
+    <value>Delete group "{0}"?</value>
+  </data>
   <data name="GroupMgr_Error_DuplicateName" xml:space="preserve"><value>A group with this name already exists.</value></data>
   <data name="GroupMgr_Error_EmptyName" xml:space="preserve"><value>Group name cannot be empty.</value></data>
   <data name="GroupMgr_Error_ReservedName" xml:space="preserve"><value>That name is reserved by the system. Please choose another.</value></data>
-  <data name="GroupMgr_Groups" xml:space="preserve"><value>Groups</value></data>
-  <data name="GroupMgr_Members" xml:space="preserve"><value>Group Members</value></data>
-  <data name="GroupMgr_NewGroupHint" xml:space="preserve"><value>Enter group name</value></data>
-  <data name="GroupMgr_RemoveMember" xml:space="preserve"><value>Remove</value></data>
+  <data name="GroupMgr_NewGroupHint" xml:space="preserve"><value>Enter a group name to create or rename</value></data>
   <data name="GroupMgr_RenameGroup" xml:space="preserve"><value>Rename</value></data>
   <data name="GroupMgr_Title" xml:space="preserve"><value>Manage User Groups</value></data>
   <data name="GroupName_Title" xml:space="preserve"><value>New Group</value></data>
@@ -122,15 +119,13 @@ This resets default URLs, layouts, and enabled states for built-in repositories.
   <data name="Library_Action_ToggleExpand" xml:space="preserve"><value>Expand / Collapse</value></data>
   <data name="Library_AddToGroup" xml:space="preserve"><value>Add to Group</value></data>
   <data name="Library_AddToGroup_NewOrManage" xml:space="preserve"><value>New or Manage Groups...</value></data>
-  <data name="Library_AddToGroup_NoneYet" xml:space="preserve"><value>(No custom groups yet)</value></data>
+  <data name="Library_AddToGroup_NoneYet" xml:space="preserve"><value>No custom groups yet</value></data>
   <data name="Library_AddedToGroupStatusFormat" xml:space="preserve"><value>Added {0} package(s) to group &quot;{1}&quot;</value></data>
-  <data name="Library_BundleModeToolTip" xml:space="preserve"><value>Group display mode</value></data>
+  <data name="Library_BundleModeToolTip" xml:space="preserve"><value>Same-package display: Grouped, Adjacent, or Off</value></data>
   <data name="Library_BundleMode_Adjacent" xml:space="preserve"><value>Adjacent</value></data>
   <data name="Library_BundleMode_Collapse" xml:space="preserve"><value>Folded</value></data>
   <data name="Library_BundleMode_Off" xml:space="preserve"><value>Flat</value></data>
   <data name="Library_ConfirmDeleteMissing" xml:space="preserve"><value>Remove all database ledger entries whose local .deb files are missing?</value></data>
-  <data name="Library_ConfirmDeleteRunFormat" xml:space="preserve"><value>Delete {0} selected download/export history group(s)?
-Cached .deb files in the pool are kept untouched.</value></data>
   <data name="Library_DeleteMissingDoneFormat" xml:space="preserve"><value>Removed {0} missing ledger records</value></data>
   <data name="Library_DeleteMissingNone" xml:space="preserve"><value>No missing file records found</value></data>
   <data name="Library_EmptyHint" xml:space="preserve"><value>Sync APT sources and download packages in Sources first.</value></data>
@@ -214,13 +209,13 @@ See THIRD_PARTY_NOTICES.md and LICENSES\ beside the executable for complete lice
   <data name="RepoArchive_AutoGroupCheck" xml:space="preserve"><value>Add downloaded packages to a custom library group automatically:</value></data>
   <data name="RepoArchive_DefaultGroupNameFormat" xml:space="preserve"><value>Archive · {0}</value></data>
   <data name="RepoArchive_HeaderFormat" xml:space="preserve"><value>Source: {0}</value></data>
-  <data name="RepoArchive_ScopeAll" xml:space="preserve"><value>All historical versions (full mirror archive)</value></data>
-  <data name="RepoArchive_ScopeHeader" xml:space="preserve"><value>Archive Scope (bypasses dependency resolution and downloads .deb files directly into the local pool):</value></data>
+  <data name="RepoArchive_ScopeAll" xml:space="preserve"><value>Download all historical versions for a full mirror archive</value></data>
+  <data name="RepoArchive_ScopeHeader" xml:space="preserve"><value>Archive scope: skip dependency resolution, download .deb files directly into the local pool at the configured concurrency, and skip cached files.</value></data>
   <data name="RepoArchive_ScopeLatest" xml:space="preserve"><value>Latest version of each package only (recommended)</value></data>
   <data name="RepoArchive_StartButton" xml:space="preserve"><value>Start Download</value></data>
   <data name="RepoArchive_StartedStatusFormat" xml:space="preserve"><value>Enqueued {0} package(s) from source &quot;{1}&quot; directly for archiving.</value></data>
   <data name="RepoArchive_StatsKnownFormat" xml:space="preserve"><value>{0} packages, total {1}, {2} already cached</value></data>
-  <data name="RepoArchive_StatsWithUnknownFormat" xml:space="preserve"><value>{0} packages, approx. {1} ({2} unknown size), {3} already cached</value></data>
+  <data name="RepoArchive_StatsWithUnknownFormat" xml:space="preserve"><value>{0} packages, approx. {1}, including {2} of unknown size; {3} already cached</value></data>
   <data name="RepoArchive_Title" xml:space="preserve"><value>Download Repo Packages for Archive</value></data>
   <data name="Search_ClearToolTip" xml:space="preserve"><value>Clear search</value></data>
   <data name="Search_MatchModeHeader" xml:space="preserve"><value>Match mode</value></data>
@@ -233,6 +228,8 @@ See THIRD_PARTY_NOTICES.md and LICENSES\ beside the executable for complete lice
   <data name="Settings_About_ThirdPartyButton" xml:space="preserve"><value>Third-Party Notices...</value></data>
   <data name="Settings_About_VersionFormat" xml:space="preserve"><value>Version {0}</value></data>
   <data name="Settings_Appearance_ClickSpring" xml:space="preserve"><value>Enable subtle 0.97x button press spring</value></data>
+  <data name="Settings_Appearance_FontSize" xml:space="preserve"><value>Font Size (DIP):</value></data>
+  <data name="Settings_Appearance_FontSizeHint" xml:space="preserve"><value>10–16 DIP (default 12)</value></data>
   <data name="Settings_Appearance_ColorDark" xml:space="preserve"><value>Dark</value></data>
   <data name="Settings_Appearance_ColorLight" xml:space="preserve"><value>Light</value></data>
   <data name="Settings_Appearance_ColorMode" xml:space="preserve"><value>Color Mode:</value></data>
@@ -240,12 +237,8 @@ See THIRD_PARTY_NOTICES.md and LICENSES\ beside the executable for complete lice
   <data name="Settings_Appearance_LangHeader" xml:space="preserve"><value>Language</value></data>
   <data name="Settings_Appearance_LangSystem" xml:space="preserve"><value>Follow System (Chinese / English)</value></data>
   <data name="Settings_Appearance_Language" xml:space="preserve"><value>Display Language:</value></data>
-  <data name="Settings_Appearance_LegacyHint" xml:space="preserve"><value>Legacy theme stays compact light; Dark / Mica / ClickSpring require Fluent.</value></data>
   <data name="Settings_Appearance_Mica" xml:space="preserve"><value>Enable Windows 11 Mica backdrop when supported</value></data>
   <data name="Settings_Appearance_RestartHint" xml:space="preserve"><value>Takes effect after restart.</value></data>
-  <data name="Settings_Appearance_Style" xml:space="preserve"><value>UI Style:</value></data>
-  <data name="Settings_Appearance_StyleFluent" xml:space="preserve"><value>Fluent (Windows 11 style)</value></data>
-  <data name="Settings_Appearance_StyleLegacy" xml:space="preserve"><value>Legacy (Classic light style)</value></data>
   <data name="Settings_Appearance_ThemeHeader" xml:space="preserve"><value>Theme &amp; Visual Style (Applies Live)</value></data>
   <data name="Settings_Button_Apply" xml:space="preserve"><value>Apply</value></data>
   <data name="Settings_Button_Ok" xml:space="preserve"><value>OK</value></data>
@@ -255,26 +248,26 @@ See THIRD_PARTY_NOTICES.md and LICENSES\ beside the executable for complete lice
   <data name="Settings_Library_Header" xml:space="preserve"><value>Library Display &amp; Sources</value></data>
   <data name="Settings_Library_LogsDir" xml:space="preserve"><value>Logs Directory:</value></data>
   <data name="Settings_Library_MergeGroups" xml:space="preserve"><value>Merge download groups by root package name</value></data>
-  <data name="Settings_Library_PathsHeader" xml:space="preserve"><value>Portable / LocalState Directories</value></data>
+  <data name="Settings_Library_PathsHeader" xml:space="preserve"><value>Isolated storage paths: app folder only or LocalState</value></data>
   <data name="Settings_Network_ConcurrencyHeader" xml:space="preserve"><value>Queue Concurrency</value></data>
-  <data name="Settings_Network_HttpHeader" xml:space="preserve"><value>HTTP Timeouts (Old APT Repos)</value></data>
+  <data name="Settings_Network_HttpHeader" xml:space="preserve"><value>HTTP timeouts: resilient settings for old APT repositories</value></data>
   <data name="Settings_Network_MaxParallel" xml:space="preserve"><value>Global Concurrent Downloads:</value></data>
   <data name="Settings_Network_MaxPerRepo" xml:space="preserve"><value>Max Per Repo:</value></data>
   <data name="Settings_Network_MaxPerRepoHint" xml:space="preserve"><value>Old Cydia servers often return 502 above 2 connections.</value></data>
   <data name="Settings_Network_NoProgressHint" xml:space="preserve"><value>Aborts only when stream stalls; slow continuous downloads keep running.</value></data>
   <data name="Settings_Network_NoProgressSec" xml:space="preserve"><value>No-Progress Timeout (s):</value></data>
   <data name="Settings_Network_TotalMinutes" xml:space="preserve"><value>Total Timeout (min):</value></data>
-  <data name="Settings_Network_TotalMinutesHint" xml:space="preserve"><value>Hard upper bound per index or deb request (1 - 60 min).</value></data>
+  <data name="Settings_Network_TotalMinutesHint" xml:space="preserve"><value>Hard upper bound per index or deb request: 1–60 min.</value></data>
   <data name="Settings_Tab_About" xml:space="preserve"><value>About</value></data>
   <data name="Settings_Tab_Appearance" xml:space="preserve"><value>Appearance</value></data>
   <data name="Settings_Tab_Library" xml:space="preserve"><value>Library &amp; Paths</value></data>
   <data name="Settings_Tab_Network" xml:space="preserve"><value>Network &amp; Queue</value></data>
   <data name="Settings_Tab_Target" xml:space="preserve"><value>Target Device</value></data>
   <data name="Settings_Target_Arches" xml:space="preserve"><value>Architectures:</value></data>
-  <data name="Settings_Target_ArchesHint" xml:space="preserve"><value>e.g. iphoneos-arm or iphoneos-arm64 (comma separated)</value></data>
+  <data name="Settings_Target_ArchesHint" xml:space="preserve"><value>For example, iphoneos-arm or iphoneos-arm64; separate multiples with commas</value></data>
   <data name="Settings_Target_BaseMode" xml:space="preserve"><value>Installed Base Mode:</value></data>
-  <data name="Settings_Target_BaseNone" xml:space="preserve"><value>None (download all reachable dependencies)</value></data>
-  <data name="Settings_Target_BasePreset" xml:space="preserve"><value>Preset (31 core jailbreak base packages)</value></data>
+  <data name="Settings_Target_BaseNone" xml:space="preserve"><value>No baseline; download all reachable dependencies</value></data>
+  <data name="Settings_Target_BasePreset" xml:space="preserve"><value>Preset: 31 core jailbreak packages, recommended for new jailbreaks and daily use</value></data>
   <data name="Settings_Target_CfVersion" xml:space="preserve"><value>CoreFoundation:</value></data>
   <data name="Settings_Target_Header" xml:space="preserve"><value>Dependency Resolution Target</value></data>
   <data name="Settings_Target_IosVersion" xml:space="preserve"><value>iOS Version:</value></data>
@@ -285,19 +278,19 @@ See THIRD_PARTY_NOTICES.md and LICENSES\ beside the executable for complete lice
   <data name="Settings_Target_Preset" xml:space="preserve"><value>Device Preset:</value></data>
   <data name="Settings_Target_ProductType" xml:space="preserve"><value>Product Type:</value></data>
   <data name="Settings_Target_ResolverLimits" xml:space="preserve"><value>Solver Safeguards</value></data>
-  <data name="Settings_Title" xml:space="preserve"><value>Settings - CyDownload Refresh</value></data>
+  <data name="Settings_Title" xml:space="preserve"><value>Settings - CyDownload</value></data>
   <data name="SourceEdit_ArchAndPriority" xml:space="preserve"><value>Arch / Priority:</value></data>
   <data name="SourceEdit_Component" xml:space="preserve"><value>Component:</value></data>
   <data name="SourceEdit_DistsNeedSuiteComponent" xml:space="preserve"><value>Dists layout requires both Suite and Component.</value></data>
   <data name="SourceEdit_DuplicateNameFormat" xml:space="preserve"><value>A source named &quot;{0}&quot; already exists. Please use another name.</value></data>
-  <data name="SourceEdit_Enabled" xml:space="preserve"><value>Enable this source during batch sync</value></data>
+  <data name="SourceEdit_Enabled" xml:space="preserve"><value>Enable this source for batch sync and dependency resolution</value></data>
   <data name="SourceEdit_InvalidUrlFormat" xml:space="preserve"><value>Invalid source URL: {0}</value></data>
   <data name="SourceEdit_Layout" xml:space="preserve"><value>Layout:</value></data>
   <data name="SourceEdit_MissingName" xml:space="preserve"><value>Cannot derive source name; please enter one manually.</value></data>
   <data name="SourceEdit_Name" xml:space="preserve"><value>Display Name:</value></data>
   <data name="SourceEdit_NameHint" xml:space="preserve"><value>Leave blank to derive automatically from the host name.</value></data>
   <data name="SourceEdit_Preview" xml:space="preserve"><value>Index URL Preview:</value></data>
-  <data name="SourceEdit_PriorityHint" xml:space="preserve"><value>Smaller priority number is preferred during dependency resolution.</value></data>
+  <data name="SourceEdit_PriorityHint" xml:space="preserve"><value>Smaller numbers get higher priority during dependency resolution.</value></data>
   <data name="SourceEdit_Suite" xml:space="preserve"><value>Suite / Dist:</value></data>
   <data name="SourceEdit_Title" xml:space="preserve"><value>Edit APT Source</value></data>
   <data name="SourceEdit_Url" xml:space="preserve"><value>Source URL:</value></data>
@@ -305,7 +298,7 @@ See THIRD_PARTY_NOTICES.md and LICENSES\ beside the executable for complete lice
   <data name="Tab_Library" xml:space="preserve"><value>Library</value></data>
   <data name="Tab_Queue" xml:space="preserve"><value>Download Queue</value></data>
   <data name="Target_CustomLabel" xml:space="preserve"><value>Custom...</value></data>
-  <data name="Window_Title" xml:space="preserve"><value>CyDownload Refresh - Legacy IPA Manager</value></data>
+  <data name="Window_Title" xml:space="preserve"><value>CyDownload</value></data>
   <data name="Settings_About_CheckNow" xml:space="preserve"><value>Check Now</value></data>
   <data name="Settings_About_Checking" xml:space="preserve"><value>Checking for updates...</value></data>
   <data name="Settings_About_UpToDateFormat" xml:space="preserve"><value>You are up to date ({0}).</value></data>
@@ -321,4 +314,244 @@ See THIRD_PARTY_NOTICES.md and LICENSES\ beside the executable for complete lice
 Current version: {1}
 
 Open the release page now?</value></data>
+  <data name="App_LowIntegrity_Title" xml:space="preserve"><value>Restricted Permissions Warning</value></data>
+  <data name="App_LowIntegrity_Message" xml:space="preserve"><value>The app is running in a Low Integrity restricted folder, so opening browsers or folders may fail. Move the app to a regular folder such as Desktop or C:\Tools\; for temporary use, close it and choose "Run as administrator" from the right-click menu.</value></data>
+  <data name="Main_Status_OpenFilePathLowIntegrityFormat" xml:space="preserve"><value>Cannot open folder while running in a Low Integrity restricted directory: {0}. Move the app to a regular folder such as Desktop or C:\Tools\; for temporary use, right-click and choose "Run as administrator".</value></data>
+  <data name="Main_Status_OpenFilePathFailedFormat" xml:space="preserve"><value>Failed to open path: {0}</value></data>
+  <data name="Settings_Library_ShowLowIntegrityWarning" xml:space="preserve"><value>Show low-integrity restricted-folder warning on startup</value></data>
+  <data name="Main_Toolbar_Afc2Bootstrap" xml:space="preserve"><value>AFC2 Bootstrap</value></data>
+  <data name="Afc2_Title" xml:space="preserve"><value>SSH Auto-Bootstrap AFC2</value></data>
+  <data name="Afc2_Description" xml:space="preserve"><value>Connect to a jailbroken iOS 4–10 device with OpenSSH over USB or a manual IP:port, then install Apple File Conduit 2 (com.saurik.afc2d) and its required dependencies. Existing newer versions are never downgraded.</value></data>
+  <data name="Afc2_Label_Device" xml:space="preserve"><value>USB Device</value></data>
+  <data name="Afc2_Label_Connection" xml:space="preserve"><value>Connection</value></data>
+  <data name="Afc2_Label_ManualHost" xml:space="preserve"><value>Manual IP / Port</value></data>
+  <data name="Afc2_Label_Username" xml:space="preserve"><value>Username</value></data>
+  <data name="Afc2_Label_Password" xml:space="preserve"><value>Password</value></data>
+  <data name="Afc2_Label_InstallMode" xml:space="preserve"><value>Install Mode</value></data>
+  <data name="Afc2_Label_Log" xml:space="preserve"><value>Execution Log</value></data>
+  <data name="Afc2_Mode_DpkgImmediate" xml:space="preserve"><value>Install immediately via dpkg -i -G (recommended)</value></data>
+  <data name="Afc2_Mode_AutoInstall" xml:space="preserve"><value>Copy to /var/root/Media/Cydia/AutoInstall/; installs on reboot</value></data>
+  <data name="Afc2_Option_AutoRestart" xml:space="preserve"><value>Automatically restart device after completion</value></data>
+  <data name="Afc2_Button_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Afc2_Button_Start" xml:space="preserve"><value>Start Bootstrap</value></data>
+  <data name="Afc2_Button_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Afc2_Status_Ready" xml:space="preserve"><value>Ready</value></data>
+  <data name="Afc2_Status_RefreshingDevices" xml:space="preserve"><value>Refreshing USB devices...</value></data>
+  <data name="Afc2_Status_NoDevices" xml:space="preserve"><value>No USB iOS devices detected.</value></data>
+  <data name="Afc2_Status_DevicesFoundFormat" xml:space="preserve"><value>{0} device(s) detected.</value></data>
+  <data name="Afc2_Status_RefreshFailedFormat" xml:space="preserve"><value>Device refresh failed: {0}</value></data>
+  <data name="Afc2_Log_Started" xml:space="preserve"><value>AFC2 bootstrap started.</value></data>
+  <data name="Afc2_Result_AlreadyEnabled" xml:space="preserve"><value>AFC2 is already enabled on this device; no bootstrap needed.</value></data>
+  <data name="Afc2_Result_DeviceNotFound" xml:space="preserve"><value>Target device was not found in usbmuxd.</value></data>
+  <data name="Afc2_Result_OpenSshNotRunning" xml:space="preserve"><value>SSH port refused connection. Please install or enable OpenSSH in Cydia first.</value></data>
+  <data name="Afc2_Result_AuthFailed" xml:space="preserve"><value>SSH authentication failed. Verify username and password.</value></data>
+  <data name="Afc2_Result_ConflictFormat" xml:space="preserve"><value>Conflicting AFC2 package(s) detected: {0}. Remove them in Cydia first.</value></data>
+  <data name="Afc2_Result_DownloadFailedFormat" xml:space="preserve"><value>Package download/verification failed: {0}</value></data>
+  <data name="Afc2_Result_UploadFailedFormat" xml:space="preserve"><value>Upload failed: {0}</value></data>
+  <data name="Afc2_Result_InstallFailedFormat" xml:space="preserve"><value>Install failed: {0}</value></data>
+  <data name="Afc2_Result_VerifyFailedFormat" xml:space="preserve"><value>Post-install verification failed: {0}</value></data>
+  <data name="Afc2_Result_Canceled" xml:space="preserve"><value>Operation canceled.</value></data>
+  <data name="Afc2_Result_SuccessRestartTriggered" xml:space="preserve"><value>Bootstrap completed and device restart requested. Re-check AFC2 after reboot.</value></data>
+  <data name="Afc2_Result_SuccessVerified" xml:space="preserve"><value>Bootstrap completed and AFC2 is now verified available.</value></data>
+  <data name="Afc2_Result_SuccessPendingRestart" xml:space="preserve"><value>Bootstrap completed. Reboot the device (or respring) to activate AFC2.</value></data>
+  <data name="Afc2_Mode_AutoSmart" xml:space="preserve"><value>Smart auto: install immediately via AFC2/SSH; fall back to AutoInstall when SSH is unavailable</value></data>
+  <data name="Afc2_Option_RunUiCache" xml:space="preserve"><value>Automatically run uicache after installation</value></data>
+  <data name="Afc2_Result_FallbackAutoInstall" xml:space="preserve"><value>SSH unavailable; fell back to AFC2 AutoInstall, reboot to apply.</value></data>
+  <data name="Afc2_Result_SuccessDpkgFormat" xml:space="preserve"><value>Installation complete: channel {0}, {1} installed.</value></data>
+  <data name="Afc2_Result_SuccessAutoInstallFormat" xml:space="preserve"><value>Staged in AutoInstall via {0}: {1} package(s). Reboot the device to finish installation.</value></data>
+  <data name="DevicePush_Title" xml:space="preserve"><value>Push &amp; Install Packages to Device</value></data>
+  <data name="DevicePush_DescriptionFormat" xml:space="preserve"><value>Push the following {0} deb package(s), including dependencies, to the device: {1}</value></data>
+  <data name="DevicePush_Button_Start" xml:space="preserve"><value>Start Push</value></data>
+  <data name="Browse_Action_PushToDevice" xml:space="preserve"><value>Download &amp; Push...</value></data>
+  <data name="Library_Action_PushToDevice" xml:space="preserve"><value>Push to Device...</value></data>
+  <data name="Closure_Button_PushToDevice" xml:space="preserve"><value>Push to Device...</value></data>
+  <data name="Settings_Behavior_Header" xml:space="preserve"><value>Interaction &amp; Device Push</value></data>
+  <data name="Settings_Behavior_DoubleClick" xml:space="preserve"><value>Sources double-click action:</value></data>
+  <data name="Settings_Behavior_DoubleClick_DownloadDeps" xml:space="preserve"><value>Download with dependencies (default)</value></data>
+  <data name="Settings_Behavior_DoubleClick_PreviewClosure" xml:space="preserve"><value>Preview dependency closure</value></data>
+  <data name="Settings_Behavior_DoubleClick_ShowDetail" xml:space="preserve"><value>Show package details</value></data>
+  <data name="Settings_Behavior_PushRunUiCache" xml:space="preserve"><value>Run uicache automatically after device push by default</value></data>
+  <data name="Settings_Behavior_PushAutoRestart" xml:space="preserve"><value>Restart device automatically after device push by default</value></data>
+  <data name="Afc2_Device_TrustPromptFormat" xml:space="preserve"><value>Please trust this computer on the device ({0}…)</value></data>
+  <data name="Afc2_Progress_VerifyDevice" xml:space="preserve"><value>Verifying target device status and identity...</value></data>
+  <data name="Afc2_Progress_Probe" xml:space="preserve"><value>Checking device AFC2 status...</value></data>
+  <data name="Afc2_Progress_DownloadPrepareFormat" xml:space="preserve"><value>Preparing and verifying {0} deb package(s)...</value></data>
+  <data name="Afc2_Progress_DownloadFileWithTotalFormat" xml:space="preserve"><value>Downloading {0} ({1:N0} / {2:N0} B)</value></data>
+  <data name="Afc2_Progress_DownloadFileFormat" xml:space="preserve"><value>Downloading {0} ({1:N0} B)</value></data>
+  <data name="Afc2_Progress_Connect" xml:space="preserve"><value>Connecting to device via SSH...</value></data>
+  <data name="Afc2_Progress_Inspect" xml:space="preserve"><value>Checking installed packages and conflicts...</value></data>
+  <data name="Afc2_Progress_UploadAfc2Format" xml:space="preserve"><value>Pushing {0} deb package(s) via AFC2...</value></data>
+  <data name="Afc2_Progress_UploadSftpFormat" xml:space="preserve"><value>Uploading {0} via SFTP...</value></data>
+  <data name="Afc2_Progress_UploadAutoInstallPrep" xml:space="preserve"><value>Preparing Cydia AutoInstall directory...</value></data>
+  <data name="Afc2_Progress_UploadAutoInstallSftpFormat" xml:space="preserve"><value>Staging {0} in AutoInstall...</value></data>
+  <data name="Afc2_Progress_UploadAutoInstallAfc2" xml:space="preserve"><value>Staging packages in Cydia AutoInstall via AFC2...</value></data>
+  <data name="Afc2_Progress_UploadAutoInstallFallback" xml:space="preserve"><value>SSH unavailable; falling back to AFC2 AutoInstall...</value></data>
+  <data name="Afc2_Progress_Install" xml:space="preserve"><value>Installing packages with dpkg -i -G...</value></data>
+  <data name="Afc2_Progress_UiCache" xml:space="preserve"><value>Refreshing icon cache (uicache)...</value></data>
+  <data name="Afc2_Progress_Restart" xml:space="preserve"><value>Requesting device restart...</value></data>
+  <data name="Afc2_Progress_Verify" xml:space="preserve"><value>Re-checking AFC2 status...</value></data>
+  <data name="Afc2_Progress_Done" xml:space="preserve"><value>Operation completed.</value></data>
+  <data name="Afc2_Progress_DoneNoChanges" xml:space="preserve"><value>Completed; no new packages installed.</value></data>
+  <data name="Afc2_Progress_DoneAutoInstall" xml:space="preserve"><value>Staged in AutoInstall; reboot to apply.</value></data>
+  <data name="Afc2_Progress_DoneAutoInstallFallback" xml:space="preserve"><value>Fell back to AutoInstall; reboot to apply.</value></data>
+  <data name="Tab_Device" xml:space="preserve"><value>Device</value></data>
+  <data name="Device_Tab_RefreshToolTip" xml:space="preserve"><value>Refresh connected devices</value></data>
+  <data name="Device_Tab_OfflineToolTip" xml:space="preserve"><value>Device is offline</value></data>
+  <data name="Device_Tab_EmptyText" xml:space="preserve"><value>No USB devices detected</value></data>
+  <data name="Device_Ssh_HostLabel" xml:space="preserve"><value>SSH Host:</value></data>
+  <data name="Device_Ssh_HostToolTip" xml:space="preserve"><value>Leave blank for USB usbmuxd tunnel, or enter a manual IP address</value></data>
+  <data name="Device_Ssh_PortLabel" xml:space="preserve"><value>Port:</value></data>
+  <data name="Device_Ssh_UserLabel" xml:space="preserve"><value>User:</value></data>
+  <data name="Device_Ssh_PassLabel" xml:space="preserve"><value>Password:</value></data>
+  <data name="Device_Ssh_Connect" xml:space="preserve"><value>Connect / Refresh</value></data>
+  <data name="Device_Ssh_OpenBootstrap" xml:space="preserve"><value>AFC2 / OpenSSH Bootstrap...</value></data>
+  <data name="Device_Filter_SearchPlaceholder" xml:space="preserve"><value>Search name / ID / section</value></data>
+  <data name="Device_Filter_HideSystemBase" xml:space="preserve"><value>Hide system base packages</value></data>
+  <data name="Device_Col_LibraryStatus" xml:space="preserve"><value>✓</value></data>
+  <data name="Device_Col_Size" xml:space="preserve"><value>Size</value></data>
+  <data name="Device_Col_State" xml:space="preserve"><value>State</value></data>
+  <data name="Device_State_Installed" xml:space="preserve"><value>Installed</value></data>
+  <data name="Device_State_PendingConfig" xml:space="preserve"><value>Pending config</value></data>
+  <data name="Device_State_ConfigFilesOnly" xml:space="preserve"><value>Config only</value></data>
+  <data name="Device_State_Broken" xml:space="preserve"><value>Broken</value></data>
+  <data name="Device_Lib_SameVersion" xml:space="preserve"><value>Same version in library ({0})</value></data>
+  <data name="Device_Lib_LibraryNewer" xml:space="preserve"><value>Newer version in library ({0})</value></data>
+  <data name="Device_Lib_DeviceNewer" xml:space="preserve"><value>Device version is newer; library has {0}</value></data>
+  <data name="Device_Empty_NoDeviceTitle" xml:space="preserve"><value>No iOS device connected</value></data>
+  <data name="Device_Empty_NoDeviceHint" xml:space="preserve"><value>Connect a device via USB and refresh, or enter a manual SSH IP above.</value></data>
+  <data name="Device_Empty_NotConnectedTitle" xml:space="preserve"><value>Installed packages not loaded</value></data>
+  <data name="Device_Empty_NotConnectedHint" xml:space="preserve"><value>Click Connect / Refresh to query dpkg over SSH, or run the bootstrap helper first.</value></data>
+  <data name="Device_Empty_BootstrapFailedTitle" xml:space="preserve"><value>SSH connection failed</value></data>
+  <data name="Device_Action_ExportToLibrary" xml:space="preserve"><value>Export to library</value></data>
+  <data name="Device_Action_ExportSelected" xml:space="preserve"><value>Export selected to library</value></data>
+  <data name="Device_Action_SaveCopy" xml:space="preserve"><value>Save .deb copy...</value></data>
+  <data name="Device_Action_InstallFromLibrary" xml:space="preserve"><value>Install / update from library</value></data>
+  <data name="Device_Action_Uninstall" xml:space="preserve"><value>Uninstall...</value></data>
+  <data name="Device_Action_Detail" xml:space="preserve"><value>View details</value></data>
+  <data name="Device_SummaryFormat" xml:space="preserve"><value>Showing {0} / {1} packages</value></data>
+  <data name="Device_Export_DoneFormat" xml:space="preserve"><value>Exported {0}/{1} packages: {2} cached, {3} repacked</value></data>
+  <data name="Device_Export_SavedCopyFormat" xml:space="preserve"><value>Saved {0}/{1} .deb files to {2}</value></data>
+  <data name="Device_Uninstall_ConfirmFormat" xml:space="preserve"><value>Uninstall {0} ({1})?</value></data>
+  <data name="Device_Uninstall_EssentialWarning" xml:space="preserve"><value>Warning: This is a system base package (Essential / required). Removing it may break boot or Cydia!</value></data>
+  <data name="Device_Uninstall_DependentsWarningFormat" xml:space="preserve"><value>Installed packages depending on it: {0}</value></data>
+  <data name="Device_Uninstall_DoneFormat" xml:space="preserve"><value>Uninstalled {0}; verified via dpkg -s</value></data>
+  <data name="Device_Uninstall_StillPresentFormat" xml:space="preserve"><value>Uninstall incomplete: {0} is still present in dpkg (rc={1})</value></data>
+  <data name="Device_InstallFromLib_NoMatch" xml:space="preserve"><value>No matching .deb file found in the library.</value></data>
+  <data name="Device_Status_ConnectedFormat" xml:space="preserve"><value>Loaded {0} installed packages</value></data>
+  <data name="Device_Status_NoSshFormat" xml:space="preserve"><value>SSH unavailable: {0}</value></data>
+  <data name="Device_Status_Busy" xml:space="preserve"><value>Device operation in progress...</value></data>
+  <data name="Device_Status_DeviceMismatch" xml:space="preserve"><value>Device disconnected or changed; operation aborted.</value></data>
+  <data name="Library_Action_DeleteFilesAndRecords" xml:space="preserve"><value>Delete Files &amp; Records</value></data>
+  <data name="Library_Action_DeleteGroup_ToolTip" xml:space="preserve"><value>Delete selected history/pool records; .deb files on disk are kept</value></data>
+  <data name="Library_Action_DeleteFilesAndRecords_ToolTip" xml:space="preserve"><value>Delete selected records and remove unreferenced .deb files from disk</value></data>
+  <data name="Library_ConfirmDeleteRecordsFormat" xml:space="preserve"><value>Delete {0} history group(s) and {1} standalone pool record(s)?
+
+Cached .deb files will remain on disk.</value></data>
+  <data name="Library_ConfirmDeleteFilesAndRecordsFormat" xml:space="preserve"><value>Permanently delete {0} history group(s), {1} pool record(s), and any unreferenced .deb files from disk?
+
+Shared files still referenced by other records will be kept.</value></data>
+  <data name="Library_DeleteRecordsDoneFormat" xml:space="preserve"><value>Deleted {0} group(s) and {1} record(s); files kept</value></data>
+  <data name="Library_DeleteFilesDoneFormat" xml:space="preserve"><value>Deleted {0} group(s), {1} record(s), and {2} file(s) ({3})</value></data>
+  <data name="Library_SaveGroupsFailedFormat" xml:space="preserve"><value>Failed to save custom groups: {0}</value></data>
+  <data name="Queue_ExportFailedSuffixFormat" xml:space="preserve"><value>export failed: {0}</value></data>
+  <data name="Queue_ExportMissingSuffixFormat" xml:space="preserve"><value>export missing {0} file(s)</value></data>
+  <data name="Device_Col_LibraryStatusToolTip" xml:space="preserve"><value>✓ Same version in library
+↑ Newer version in library
+↓ Device version is newer</value></data>
+  <data name="Device_Error_InvalidPort" xml:space="preserve"><value>Invalid SSH port (1-65535).</value></data>
+  <data name="Device_Error_SshUnreachable" xml:space="preserve"><value>OpenSSH port 22 unreachable</value></data>
+  <data name="Device_Error_SshAuthFailed" xml:space="preserve"><value>SSH authentication failed</value></data>
+  <data name="Device_Status_DpkgStatusFailedFormat" xml:space="preserve"><value>Failed to read dpkg status (rc={0}): {1}</value></data>
+  <data name="Device_Uninstall_VerifyFailedFormat" xml:space="preserve"><value>Uninstall verification failed (rc={0}): {1}</value></data>
+  <data name="Afc2_ConfirmCloseWhileBusy" xml:space="preserve"><value>An operation is currently running. Stop it and close this window?</value></data>
+  <data name="Afc2_Channel_Probing" xml:space="preserve"><value>Detecting device channels (AFC2 / SSH)...</value></data>
+  <data name="Afc2_Channel_BothAvailable" xml:space="preserve"><value>Detected: AFC2 and SSH are both available.</value></data>
+  <data name="Afc2_Channel_SshOnly" xml:space="preserve"><value>Detected: SSH only — will bootstrap AFC2 via SSH (dpkg).</value></data>
+  <data name="Afc2_Channel_Afc2Only" xml:space="preserve"><value>Detected: AFC2 only. OpenSSH will be staged via AFC2 AutoInstall; reboot to apply.</value></data>
+  <data name="Afc2_Channel_Neither" xml:space="preserve"><value>Detected: Neither AFC2 nor SSH is available. Install one in Cydia first.</value></data>
+  <data name="Afc2_Channel_ProbeFailedFormat" xml:space="preserve"><value>Channel probe failed: {0}</value></data>
+  <data name="Afc2_OpenSsh_MissingFromRepo" xml:space="preserve"><value>Cannot resolve &quot;openssh&quot; from local repositories. Please sync a repo containing OpenSSH first.</value></data>
+  <data name="Afc2_OpenSsh_MissingLocalDebsFormat" xml:space="preserve"><value>OpenSSH closure resolved, but {0} .deb file(s) are missing from the local pool: {1}. Download them in Sources first.</value></data>
+  <data name="Afc2_OpenSsh_StagedReboot" xml:space="preserve"><value>OpenSSH packages staged in Cydia AutoInstall. Reboot the device to finish installation.</value></data>
+  <data name="Afc2_Result_ManualInstallRequired" xml:space="preserve"><value>Neither AFC2 nor SSH is available on this device. Install OpenSSH or AFC2 manually in Cydia first.</value></data>
+  <data name="Settings_Target_BuildVersion" xml:space="preserve"><value>Build:</value></data>
+  <data name="Settings_Target_KernelVersion" xml:space="preserve"><value>Darwin:</value></data>
+  <data name="Settings_Error_RequiredFields" xml:space="preserve"><value>Product Type and iOS Version cannot be empty.</value></data>
+  <data name="Settings_Error_InvalidNumberFormat" xml:space="preserve"><value>&quot;{0}&quot; must be an integer between {1} and {2}.</value></data>
+  <data name="Target_AutoLabel" xml:space="preserve"><value>Auto: match package compatibility</value></data>
+  <data name="Target_AutoSummary" xml:space="preserve"><value>Auto: match package compatibility</value></data>
+  <data name="Settings_Target_AutoEnabled" xml:space="preserve"><value>Automatically match target iOS &amp; device per package (recommended)</value></data>
+  <data name="Filter_Button" xml:space="preserve"><value>Filter ▾</value></data>
+  <data name="Filter_ButtonToolTip" xml:space="preserve"><value>Configure multi-group advanced filter (Ctrl+Shift+F)</value></data>
+  <data name="Filter_ToggleName" xml:space="preserve"><value>Enable advanced filter</value></data>
+  <data name="Filter_ToggleToolTip" xml:space="preserve"><value>Toggle advanced filter on/off (Ctrl+Alt+F)</value></data>
+  <data name="Filter_Title_Browse" xml:space="preserve"><value>Advanced Filter — Sources</value></data>
+  <data name="Filter_Title_Library" xml:space="preserve"><value>Advanced Filter — Library</value></data>
+  <data name="Filter_Hint" xml:space="preserve"><value>Add multiple condition groups: AND between groups, AND/OR within a group. Each column can be used once.</value></data>
+  <data name="Filter_Group_HeaderFormat" xml:space="preserve"><value>Group {0}</value></data>
+  <data name="Filter_Group_JoinLabel" xml:space="preserve"><value>  Match: </value></data>
+  <data name="Filter_Join_And" xml:space="preserve"><value>AND</value></data>
+  <data name="Filter_Join_Or" xml:space="preserve"><value>OR</value></data>
+  <data name="Filter_AddCondition" xml:space="preserve"><value>+ Condition</value></data>
+  <data name="Filter_RemoveGroup" xml:space="preserve"><value>Remove Group</value></data>
+  <data name="Filter_AddGroup" xml:space="preserve"><value>+ Add Group</value></data>
+  <data name="Filter_ClearAll" xml:space="preserve"><value>Clear All</value></data>
+  <data name="Filter_Apply" xml:space="preserve"><value>Apply</value></data>
+  <data name="Filter_DuplicateColumnFormat" xml:space="preserve"><value>Column &quot;{0}&quot; is used more than once. Keep only one condition per column.</value></data>
+  <data name="Filter_InvalidSizeRange" xml:space="preserve"><value>Please enter a valid non-negative number (MB).</value></data>
+  <data name="Filter_Mode_Range" xml:space="preserve"><value>Range</value></data>
+  <data name="Filter_Mode_TargetIos" xml:space="preserve"><value>Compatible iOS</value></data>
+  <data name="Filter_Col_CacheState" xml:space="preserve"><value>Library Status</value></data>
+  <data name="Filter_Col_MissingState" xml:space="preserve"><value>File Status</value></data>
+  <data name="Filter_Col_GroupState" xml:space="preserve"><value>Group Status</value></data>
+  <data name="Filter_Cache_Cached" xml:space="preserve"><value>In Library</value></data>
+  <data name="Filter_Cache_NotCached" xml:space="preserve"><value>Not Downloaded</value></data>
+  <data name="Filter_Missing_Normal" xml:space="preserve"><value>Present</value></data>
+  <data name="Filter_Missing_Missing" xml:space="preserve"><value>Missing</value></data>
+  <data name="Filter_Group_Grouped" xml:space="preserve"><value>Grouped</value></data>
+  <data name="Filter_Group_Single" xml:space="preserve"><value>Standalone</value></data>
+  <data name="Filter_Quick_Aggregate" xml:space="preserve"><value>Version Display</value></data>
+  <data name="Filter_Quick_Section" xml:space="preserve"><value>Section</value></data>
+  <data name="Filter_Quick_BundleMode" xml:space="preserve"><value>Group Display</value></data>
+  <data name="Filter_Quick_MissingFilter" xml:space="preserve"><value>Missing Files</value></data>
+  <data name="Filter_Quick_Missing_All" xml:space="preserve"><value>Show All</value></data>
+  <data name="Filter_Quick_Missing_Hide" xml:space="preserve"><value>Hide Missing</value></data>
+  <data name="Filter_Quick_Missing_Only" xml:space="preserve"><value>Missing Only</value></data>
+  <data name="Filter_Quick_MasterSwitchOff" xml:space="preserve"><value>Advanced filter is off; conditions retained</value></data>
+  <data name="Filter_Quick_InOtherGroup" xml:space="preserve"><value>in another group</value></data>
+  <data name="Filter_Quick_Clear" xml:space="preserve"><value>Clear Quick Filters</value></data>
+  <data name="Filter_Quick_AdvancedDialog" xml:space="preserve"><value>Advanced Filter…</value></data>
+  <data name="Filter_Quick_Apply" xml:space="preserve"><value>Apply</value></data>
+  <data name="Filter_Quick_MinMbHint" xml:space="preserve"><value>Min MB</value></data>
+  <data name="Filter_Quick_MaxMbHint" xml:space="preserve"><value>Max MB</value></data>
+  <data name="Filter_Quick_SizeAny" xml:space="preserve"><value>Any Size</value></data>
+  <data name="Filter_Quick_SizeUnderHalf" xml:space="preserve"><value>&lt; 0.5 MB</value></data>
+  <data name="Filter_Quick_SizeHalfToTwo" xml:space="preserve"><value>0.5 – 2 MB</value></data>
+  <data name="Filter_Quick_SizeTwoToTen" xml:space="preserve"><value>2 – 10 MB</value></data>
+  <data name="Filter_Quick_SizeOverTen" xml:space="preserve"><value>≥ 10 MB</value></data>
+  <data name="Filter_Quick_CompatClear" xml:space="preserve"><value>Clear iOS Filter</value></data>
+  <data name="Filter_Quick_CompatMinHint" xml:space="preserve"><value>Min iOS version</value></data>
+  <data name="Filter_Quick_CompatMaxHint" xml:space="preserve"><value>Max iOS version</value></data>
+  <data name="DeviceTab_Restart" xml:space="preserve"><value>Restart Device</value></data>
+  <data name="DeviceTab_Shutdown" xml:space="preserve"><value>Shut Down</value></data>
+  <data name="DeviceTab_Sleep" xml:space="preserve"><value>Sleep</value></data>
+  <data name="DeviceTab_Rename" xml:space="preserve"><value>Rename...</value></data>
+  <data name="DeviceTab_CopyUdid" xml:space="preserve"><value>Copy UDID</value></data>
+  <data name="DeviceTab_Refresh" xml:space="preserve"><value>Refresh Devices</value></data>
+  <data name="DeviceTab_ConfirmRestart" xml:space="preserve"><value>Restart device "{0}"?</value></data>
+  <data name="DeviceTab_ConfirmShutdown" xml:space="preserve"><value>Shut down device "{0}"?</value></data>
+  <data name="DeviceTab_RenameTitle" xml:space="preserve"><value>Rename Device</value></data>
+  <data name="DeviceTab_RenamePrompt" xml:space="preserve"><value>Enter a new device name; this updates the device's system name:</value></data>
+  <data name="DeviceTab_ActionSucceeded" xml:space="preserve"><value>Sent {0} command: {1}</value></data>
+  <data name="DeviceTab_ActionFailed" xml:space="preserve"><value>{0} failed: {1}</value></data>
+  <data name="DeviceTab_OpenSshTerminal" xml:space="preserve"><value>Open SSH Terminal</value></data>
+  <data name="DeviceTab_OpenSshTerminalSucceededFormat" xml:space="preserve"><value>Opened SSH terminal for {0}</value></data>
+  <data name="DeviceTab_OpenSshTerminalFailedFormat" xml:space="preserve"><value>Failed to open SSH terminal: {0}</value></data>
+  <data name="Library_Action_PackAutoInstallTar" xml:space="preserve"><value>Pack as sshdeb.tar</value></data>
+  <data name="Library_PackTarDoneFormat" xml:space="preserve"><value>Packed {0} deb(s) into {1}</value></data>
+  <data name="Library_PackTarFailedFormat" xml:space="preserve"><value>Failed to pack sshdeb.tar: {0}</value></data>
+  <data name="Library_PackTarEmpty" xml:space="preserve"><value>No local .deb files found for the selected rows.</value></data>
+  <data name="Closure_Button_DownloadAndPackTar" xml:space="preserve"><value>Download &amp; Pack sshdeb.tar</value></data>
+  <data name="Queue_PackTarFailedSuffixFormat" xml:space="preserve"><value>sshdeb.tar failed: {0}</value></data>
+  <data name="Queue_PackTarDoneSuffixFormat" xml:space="preserve"><value>packed {0} into {1}</value></data>
 </root>

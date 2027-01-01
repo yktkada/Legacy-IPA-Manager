@@ -23,7 +23,6 @@ public sealed class IndexImporterTests
         "ix_entries_title",
         "ix_sources_entry",
         "ix_sources_host",
-        "ix_descriptions_lang",
     ];
 
     [Fact]
@@ -86,7 +85,7 @@ public sealed class IndexImporterTests
     }
 
     [Fact]
-    public async Task ImportJsonAsync_FullReplace_SupportsJsonlJsonlGzJsonArray_AndCreatesAll9Indexes()
+    public async Task ImportJsonAsync_FullReplace_SupportsJsonlJsonlGzJsonArray_AndCreatesAllExpectedIndexes()
     {
         using var ws = new TestWorkspace("index-import-full");
 
@@ -147,7 +146,7 @@ public sealed class IndexImporterTests
         Assert.Equal(2, resGz.TotalEntries);
         Assert.Equal(2, resGz.UpsertedCount);
 
-        // Verify all 9 indexes exist, unsafe source URL was dropped, unsafe icon was stripped, semantic range works
+        // Verify all expected indexes exist (unused descriptions(lang) index removed), unsafe source URL was dropped, unsafe icon was stripped, semantic range works
         using (var conn = new SqliteConnection($"Data Source={dbFromGz};Mode=ReadOnly;Pooling=False"))
         {
             conn.Open();
@@ -158,6 +157,7 @@ public sealed class IndexImporterTests
             while (r.Read()) idxNames.Add(r.GetString(0));
             foreach (var expected in ExpectedIndexes)
                 Assert.Contains(expected, idxNames);
+            Assert.DoesNotContain("ix_descriptions_lang", idxNames);
         }
 
         var db = new IndexDatabase(dbFromGz);

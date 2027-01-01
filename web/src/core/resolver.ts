@@ -53,6 +53,7 @@ export interface ResolutionResult {
 export interface ResolveOptions {
   readonly maxNodes?: number;
   readonly maxCandidatesPerName?: number;
+  readonly deadlineMs?: number;
   readonly pinnedTargets?: Readonly<Record<string, string>>;
 }
 
@@ -174,6 +175,8 @@ export function resolveDependencies(
   const t0 = performance.now();
   const maxNodes = options.maxNodes ?? 5000;
   const maxCandidatesPerName = options.maxCandidatesPerName ?? 8;
+  const deadlineMs = options.deadlineMs ?? 400;
+  const deadlineAt = t0 + deadlineMs;
   const pinned = options.pinnedTargets;
 
   const targetNames: string[] = [];
@@ -201,12 +204,50 @@ export function resolveDependencies(
   }
 
   const selected = new Map<string, PackageCandidate>();
+  // W-5: O(1) lookup index for already-selected packages and their Provides virtual names
+  const selectedProviders = new Map<string, PackageCandidate[]>();
   const pending: DependencyClause[] = targetNames.map((name) => ({
     alternatives: [{ name, constraint: null }],
   }));
   const depsCache = new Map<PackageRow, DependencyExpr>();
   let nodes = 0;
   let limitExceeded = false;
+  let timedOut = false;
+
+  const trackSelected = (key: string, cand: PackageCandidate): void => {
+    selected.set(key, cand);
+    const register = (name: string) => {
+      let list = selectedProviders.get(name);
+      if (!list) {
+        list = [];
+        selectedProviders.set(name, list);
+      }
+      list.push(cand);
+    };
+    register(cand.pkg.packageId);
+    if (cand.pkg.provides) {
+      for (const item of index.getProvided(cand.pkg.provides)) {
+        if (item.name !== cand.pkg.packageId) register(item.name);
+      }
+    }
+  };
+
+  const untrackSelected = (key: string, cand: PackageCandidate): void => {
+    selected.delete(key);
+    const unregister = (name: string) => {
+      const list = selectedProviders.get(name);
+      if (!list) return;
+      const idx = list.lastIndexOf(cand);
+      if (idx >= 0) list.splice(idx, 1);
+      if (list.length === 0) selectedProviders.delete(name);
+    };
+    unregister(cand.pkg.packageId);
+    if (cand.pkg.provides) {
+      for (const item of index.getProvided(cand.pkg.provides)) {
+        if (item.name !== cand.pkg.packageId) unregister(item.name);
+      }
+    }
+  };
 
   const getDeps = (pkg: PackageRow): DependencyExpr => {
     let cached = depsCache.get(pkg);
@@ -220,8 +261,11 @@ export function resolveDependencies(
   const clauseSatisfied = (clause: DependencyClause): boolean => {
     for (const alt of clause.alternatives) {
       if (base.isSatisfied(alt.name, alt.constraint).satisfied) return true;
-      for (const sel of selected.values()) {
-        if (index.satisfies(sel.pkg, alt.name, alt.constraint)) return true;
+      const providers = selectedProviders.get(alt.name);
+      if (providers) {
+        for (let i = 0; i < providers.length; i++) {
+          if (index.satisfies(providers[i].pkg, alt.name, alt.constraint)) return true;
+        }
       }
     }
     return false;
@@ -275,8 +319,13 @@ export function resolveDependencies(
             limitExceeded = true;
             return false;
           }
+          if ((nodes & 63) === 0 && performance.now() > deadlineAt) {
+            timedOut = true;
+            limitExceeded = true;
+            return false;
+          }
 
-          selected.set(alt.name, cand);
+          trackSelected(alt.name, cand);
           const deps = getDeps(cand.pkg);
           const added = deps.clauses.length;
           for (const c of deps.clauses) pending.push(c);
@@ -284,7 +333,7 @@ export function resolveDependencies(
           if (trySolve(position + 1)) return true;
 
           pending.length -= added;
-          selected.delete(alt.name);
+          untrackSelected(alt.name, cand);
 
           if (limitExceeded) return false;
         }
@@ -298,8 +347,14 @@ export function resolveDependencies(
 
   const solved = trySolve(0);
   if (!solved) {
-    const diagnosis = diagnose(index, base, targetNames, maxNodes, enumerateCandidates, getDeps);
-    const reason = limitExceeded ? `Node limit exceeded (${maxNodes})` : 'Unresolvable dependencies';
+    const diagnosis = timedOut
+      ? []
+      : diagnose(index, base, targetNames, Math.min(maxNodes, limitExceeded ? 200 : maxNodes), enumerateCandidates, getDeps);
+    const reason = timedOut
+      ? `Solver timed out (${deadlineMs} ms)`
+      : limitExceeded
+        ? `Node limit exceeded (${maxNodes})`
+        : 'Unresolvable dependencies';
     return {
       ok: false,
       toDownload: [],

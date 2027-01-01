@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -13,7 +14,11 @@ using IdeviceGui.Resources;
 using IdeviceGui.Services;
 using IdeviceGui.ViewModels;
 using IdeviceGui.ViewModels.Library;
+using IdeviceGui.Views.Backups;
+using IdeviceGui.Views.DeviceFiles;
 using IdeviceShared;
+using GridColumnEntry = IdeviceGui.ViewModels.Library.GridColumnEntry;
+using GridColumnState = IdeviceGui.ViewModels.Library.GridColumnState;
 using Microsoft.Win32;
 
 namespace IdeviceGui.Views;
@@ -21,18 +26,39 @@ namespace IdeviceGui.Views;
 public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
+    private readonly CancellationTokenSource _windowCts = new();
     private readonly TaskCompletionSource _firstRenderTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private bool _closing;
+    private volatile bool _closing;
+    private int _pendingExitCode;
+    private bool _skipSaveOnClose;
     private bool _addingRoot;
     private string? _baseTitle;
     private System.Windows.Interop.HwndSource? _hwndSource;
     private readonly Dictionary<string, double> _libraryScrollOffsetsByUdid = new(StringComparer.Ordinal);
     private string? _lastLibraryScrollUdid;
     private readonly DispatcherTimer _viewportIconTimer;
+    private readonly DispatcherTimer _libraryPreviewTimer;
+    private readonly DeferredScrollPreviewController _libraryScrollPreview = new();
+    private readonly ScrollIconThrottleState _libraryIconThrottle = new();
+    private readonly ScrollBarPreviewPopup _libraryScrollPopup = new();
+    private readonly DispatcherTimer _deviceAppsPreviewTimer;
+    private readonly DeferredScrollPreviewController _deviceAppsScrollPreview = new();
+    private readonly ScrollBarPreviewPopup _deviceAppsScrollPopup = new();
     private ScrollViewer? _libraryScrollViewer;
+    private ScrollViewer? _deviceAppsScrollViewer;
+    private ScrollBar? _libraryVerticalScrollBar;
+    private Thumb? _libraryVerticalThumb;
+    private readonly HorizontalThumbDeferredScrollGuard _libraryHorizontalScrollGuard = new();
+    private ScrollBar? _deviceAppsVerticalScrollBar;
+    private Thumb? _deviceAppsVerticalThumb;
+    private readonly HorizontalThumbDeferredScrollGuard _deviceAppsHorizontalScrollGuard = new();
     private bool _isDraggingLibraryScroll;
     private bool _contextMenuOpenedOnce;
     private long _lastShshLaunchTickMs;
+    private long _lastSearchInputTs;
+    private long _lastSortClickTs;
+    private int _controlWarmupScheduled;
+    private ControlWarmupSession? _controlWarmupSession;
 
     // 三栏布局（M4-b1）：比例 + 日志栏是否隐藏 + 浮层宽度（浮层本身在 M4-b3 落地）
     private LayoutState _layout = LayoutState.Default;
@@ -41,8 +67,29 @@ public partial class MainWindow : Window
     /// <summary>列对象 → 稳定 key（抓配置时用；顺序按 <see cref="DataGridColumn.DisplayIndex"/>）。</summary>
     private readonly Dictionary<DataGridColumn, string> _columnKeys = new();
 
+    // P1-02 懒创建：DeviceAppsGrid、DeviceFilesView 与 BackupsView 在首次切换到对应模式时才实例化（启动期不解析 XAML/模板）。
+    private DataGrid? _deviceAppsGrid;
+    private DeviceFilesView? _deviceFilesView;
+    private AppBackupView? _backupsView;
+
+    internal DataGrid? DeviceAppsGrid => _deviceAppsGrid;
+    internal DeviceFilesView? DeviceFilesView => _deviceFilesView;
+    internal AppBackupView? BackupsView => _backupsView;
+
     // 多选模式：右键菜单切到专用菜单；关闭时恢复原来的单一模式菜单。
+    // P3-03：单个资料库右键菜单改为首次使用时懒构造（EnsureSingleLibraryContextMenu），启动期不再解析 19 个 MenuItem。
     private ContextMenu? _singleLibraryContextMenu;
+    private MenuItem? _singleForceInstallMenu;
+    private MenuItem? _singleInstallToMenu;
+    private MenuItem? _singleInstallOptionsMenu;
+    private MenuItem? _singleCopyFileNameMenu;
+    private MenuItem? _singleCopyFilePathMenu;
+    private MenuItem? _singleOpenFilePathMenu;
+    private MenuItem? _singleJoinGroupMenu;
+    private MenuItem? _singleNewGroupMenu;
+    private MenuItem? _singleManageGroupsMenu;
+    private MenuItem? _singleRemoveGroupMenu;
+    private MenuItem? _singleAddAccountToMyVaultMenu;
     private ContextMenu? _multiLibraryContextMenu;
     private MenuItem? _modeContainsMenuItem;
     private MenuItem? _modePrefixMenuItem;
@@ -66,8 +113,6 @@ public partial class MainWindow : Window
         var t1 = measure ? Stopwatch.GetTimestamp() : 0L;
         InitializeComponent();
         var t2 = measure ? Stopwatch.GetTimestamp() : 0L;
-        _singleLibraryContextMenu = SingleLibraryContextMenu;
-        MenuShortcutIcons.ApplyFromTags(_singleLibraryContextMenu);
 
         _vm = new MainViewModel(
             cli,
@@ -79,6 +124,8 @@ public partial class MainWindow : Window
         var t3 = measure ? Stopwatch.GetTimestamp() : 0L;
         _vm.VisibleLibraryWindowProvider = GetVisibleLibraryRowWindow;
         DataContext = _vm;
+        DeviceTabs.TabReordered += (_, args) => _vm.HandleDeviceTabReordered(args.Item, args.OldIndex, args.NewIndex);
+        DeviceTabs.TabContextMenuFactory = BuildDeviceTabContextMenu;
         var t4 = measure ? Stopwatch.GetTimestamp() : 0L;
         // 分组集合重建（扫描/管理）后 ComboBox 可能被清空到 null；按 Name 直接恢复 SelectedItem（避免 SelectedValue 同值不触发重选）。
         SyncGroupFilterSelection();
@@ -90,23 +137,60 @@ public partial class MainWindow : Window
         _vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainViewModel.LibraryRowHeight)) ApplyIconColumnWidth();
-            else if (e.PropertyName == nameof(MainViewModel.SelectedDevice)) RestoreLibraryScrollOffsetForSelectedDevice();
+            else if (e.PropertyName == nameof(MainViewModel.SelectedDevice))
+            {
+                RestoreLibraryScrollOffsetForSelectedDevice();
+                if (_vm.IsDeviceAppsMode && !_vm.Backups.IsActive)
+                    ApplyLeftMode();
+            }
+            else if (e.PropertyName == nameof(MainViewModel.IsDeviceFilesSubMode)) ApplyLeftMode();
             else if (e.PropertyName == nameof(MainViewModel.IsMultiSelectMode)) MultiSelectButton.Tag = _vm.IsMultiSelectMode ? "Active" : null;
             else if (e.PropertyName == nameof(MainViewModel.IsDeviceAppsMultiSelectMode)) DeviceAppsMultiSelectButton.Tag = _vm.IsDeviceAppsMultiSelectMode ? "Active" : null;
+            else if (e.PropertyName == nameof(MainViewModel.HighPerformanceScrolling) ||
+                 e.PropertyName == nameof(MainViewModel.ScrollPreviewThresholdRows) ||
+                 e.PropertyName == nameof(MainViewModel.ScrollPreviewIntervalMs))
+            ApplyHighPerformanceScrollingPolicy();
+            else if (e.PropertyName == nameof(MainViewModel.ShowHorizontalScrollBar)) ApplyHorizontalScrollBarVisibility();
+            else if (e.PropertyName is nameof(MainViewModel.CompatFilterMode) or nameof(MainViewModel.LibraryBundleDisplayMode) or nameof(MainViewModel.AdvancedFilterEnabled)) UpdateFilterButtonIndicator();
         };
 
         _vm.LogLinesFlushed += OnLogFlushed;
         _vm.StatusHistory.CollectionChanged += OnStatusHistoryChanged;
         _vm.JumpBucketsChanged += RefreshJumpBar;
+        _vm.LibraryRebuildCompleted += OnLibraryRebuildCompletedForJump;
         _vm.ViewportIconsNeeded += OnViewportIconsNeeded;
+        _vm.FirstStageRowsBound += OnFirstStageRowsBound;
+        if (measure)
+        {
+            _vm.LibraryRebuildCompleted += OnLibraryRebuildCompletedPerf;
+            _vm.ViewportIconApplied += OnViewportIconAppliedPerf;
+        }
         _viewportIconTimer = new DispatcherTimer(DispatcherPriority.Loaded, Dispatcher)
         {
-            Interval = TimeSpan.FromMilliseconds(50),
+            Interval = TimeSpan.FromMilliseconds(ScrollIconThrottleState.NormalDebounceMs),
         };
         _viewportIconTimer.Tick += OnViewportIconTimerTick;
-        LibraryGrid.Loaded += (_, _) => AttachLibraryScrollHook();
+        _libraryPreviewTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(DeferredScrollPreviewController.DefaultPreviewIntervalMs),
+        };
+        _libraryPreviewTimer.Tick += OnLibraryPreviewTimerTick;
+        _deviceAppsPreviewTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(DeferredScrollPreviewController.DefaultPreviewIntervalMs),
+        };
+        _deviceAppsPreviewTimer.Tick += OnDeviceAppsPreviewTimerTick;
+        LibraryGrid.Loaded += (_, _) =>
+        {
+            AttachLibraryScrollHook();
+            ApplyHighPerformanceScrollingPolicy();
+            ApplyHorizontalScrollBarVisibility();
+        };
         LibraryGrid.LoadingRow += OnLibraryLoadingRow;
+        LibraryGrid.IsEnabledChanged += OnLibraryGridIsEnabledChanged;
+        Deactivated += OnWindowDeactivatedCancelScrollPreview;
         LibraryGrid.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnLibraryThumbDragStarted), handledEventsToo: true);
+        LibraryGrid.AddHandler(Thumb.DragDeltaEvent, new DragDeltaEventHandler(OnLibraryScrollThumbDragDelta), handledEventsToo: true);
         LibraryGrid.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnLibraryThumbDragCompleted), handledEventsToo: true);
         if (measure)
         {
@@ -132,6 +216,7 @@ public partial class MainWindow : Window
                 {
                     var measureC11 = PerfProbeLog.IsEnabled;
                     var tC11 = measureC11 ? Stopwatch.GetTimestamp() : 0L;
+                    if (measureC11) Volatile.Write(ref _lastSearchInputTs, tC11);
                     _vm.LibrarySearchText = SearchBox.Text;
                     if (measureC11)
                     {
@@ -145,18 +230,29 @@ public partial class MainWindow : Window
         SearchBox.LostKeyboardFocus += (_, _) => _isSearchImeComposing = false;
         JumpBar.BucketClicked += OnJumpBarBucketClicked;
         RefreshJumpBar();
+        UpdateFilterButtonIndicator();
         Closing += OnClosing;
         PreviewKeyDown += OnPreviewKeyDown;
+        PreviewKeyUp += OnPreviewKeyUp;
+        Deactivated += (_, _) =>
+        {
+            _altStandaloneTap = false;
+            HideAltKeyTips();
+        };
+        SizeChanged += (_, _) =>
+        {
+            if (_altKeyTipsVisible) PositionAltKeyTips();
+        };
         ContentRendered += (_, _) =>
         {
             _firstRenderTcs.TrySetResult();
-            // P3-28：挪到 ApplicationIdle，确保阶段 1（200 行上屏）不再被 55 ms 离屏预热推迟，空闲时立刻完成预热并输出 B3 埋点。
-            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
-            {
-                if (!_closing) ControlWarmup.WarmupLibraryControls(this);
-            }));
         };
-        Closed += (_, _) => _firstRenderTcs.TrySetResult();
+        Closed += (_, _) =>
+        {
+            _firstRenderTcs.TrySetResult();
+            try { _windowCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort */ }
+            _windowCts.Dispose();
+        };
         Loaded += (_, _) => SafeFireAndForget.RunHandler(async () =>
         {
             UpdateMinSize();
@@ -166,9 +262,12 @@ public partial class MainWindow : Window
                 ApplyLayout(layout);
                 ApplyLibraryColumns(columns);
             }, waitForFirstRender: _firstRenderTcs.Task);
+            // 空库或未触发阶段 1 时兜底预热；非空库已由 FirstStageRowsBound 在首屏 200 行上屏后再安排预热。
+            ScheduleControlWarmupOnce();
             if (!string.IsNullOrWhiteSpace(_vm.DatabaseError) &&
                 ReferenceEquals(Application.Current?.MainWindow, this))
             {
+                RequestFatalExit(exitCode: 1, skipSaveOnClose: true);
                 AppDialog.Show(
                     this,
                     Strings.Format(nameof(Strings.Main_Status_DbUnavailableFormat), _vm.DatabaseError, AppPaths.DataDirectory) +
@@ -176,7 +275,7 @@ public partial class MainWindow : Window
                     Strings.App_Error_CannotStartTitle,
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
-                Application.Current?.Shutdown(1);
+                Application.Current?.Shutdown(_pendingExitCode);
                 return;
             }
             _ = RunStartupUpdateCheckAsync();
@@ -358,6 +457,11 @@ public partial class MainWindow : Window
         ScrollStatusHistoryToBottom();
     }
 
+    private void OnClearStatusHistoryClick(object sender, RoutedEventArgs e)
+    {
+        _vm?.ClearStatusHistory();
+    }
+
     private void OnStatusHistoryChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
         if (StatusHistoryPopup.IsOpen)
@@ -438,19 +542,402 @@ public partial class MainWindow : Window
         UpdateMinSize();
     }
 
+    private bool _altKeyTipsVisible;
+    private bool _altStandaloneTap;
+    private readonly List<(string KeyText, FrameworkElement Target, FrameworkElement EnableSource, Border Badge)> _altKeyTipCache = new();
+
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
         if (key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
         {
+            HideAltKeyTips();
             ToggleLog();
             e.Handled = true;
             return;
         }
+        if (_vm is not null && !_vm.Backups.IsActive)
+        {
+            var handledSelection = _vm.IsDeviceAppsMode
+                ? MultiSelectInputHelper.TryHandleSelectionShortcut(
+                    key,
+                    Keyboard.Modifiers,
+                    Keyboard.FocusedElement,
+                    _vm.IsDeviceAppsMultiSelectMode,
+                    selectAll: _vm.DeviceApps.Count > 0
+                        ? () =>
+                        {
+                            HideAltKeyTips();
+                            _vm.SelectAllDeviceApps();
+                            RefreshDeviceAppsSelectionBindings();
+                        }
+                        : null,
+                    exitMultiSelect: () =>
+                    {
+                        HideAltKeyTips();
+                        _vm.ExitDeviceAppsMultiSelect();
+                        RefreshDeviceAppsSelectionBindings();
+                    })
+                : MultiSelectInputHelper.TryHandleSelectionShortcut(
+                    key,
+                    Keyboard.Modifiers,
+                    Keyboard.FocusedElement,
+                    _vm.IsMultiSelectMode,
+                    selectAll: _vm.IsLibraryGridInteractive && _vm.LibraryRows.Count > 0
+                        ? () =>
+                        {
+                            HideAltKeyTips();
+                            _vm.SelectAllVisibleLibraryRows();
+                            ApplyMultiSelectMode();
+                        }
+                        : null,
+                    exitMultiSelect: () =>
+                    {
+                        HideAltKeyTips();
+                        if (_vm.IsMultiSelectMode)
+                        {
+                            _vm.ToggleMultiSelectMode();
+                            ApplyMultiSelectMode();
+                        }
+                    });
+            if (handledSelection)
+            {
+                e.Handled = true;
+                return;
+            }
+        }
+        if (IdeviceShared.FilterShortcutHelper.TryHandle(
+            e,
+            focusSearch: LibrarySearchBorder.Visibility == Visibility.Visible && SearchBox.IsEnabled
+                ? () => { HideAltKeyTips(); SearchBox.Focus(); SearchBox.SelectAll(); }
+                : null,
+            openAdvancedFilter: AdvancedFilterButton.Visibility == Visibility.Visible && AdvancedFilterButton.IsEnabled
+                ? () => { HideAltKeyTips(); OpenAdvancedFilterDialog(); }
+                : null,
+            toggleAdvancedFilter: null,
+            clearFilters: _vm is not null && AdvancedFilterButton.Visibility == Visibility.Visible && AdvancedFilterButton.IsEnabled
+                ? () =>
+                {
+                    HideAltKeyTips();
+                    var next = _vm.CaptureAdvancedFilter();
+                    if (next.HasActiveQuickFilters())
+                    {
+                        next.ClearQuickFilters();
+                        _vm.ApplyAdvancedFilter(next);
+                    }
+                }
+                : null))
+        {
+            return;
+        }
 
-        if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Alt) && HandleGlobalActionShortcut(key))
+        var sysKey = e.SystemKey == Key.ImeProcessed ? e.ImeProcessedKey : e.SystemKey;
+        if (ProcessPreviewKeyDownForAlt(e.Key, sysKey, Keyboard.Modifiers, e.IsRepeat))
         {
             e.Handled = true;
+            return;
+        }
+
+        if (ShouldInterceptGlobalActionShortcut(Keyboard.Modifiers, Keyboard.FocusedElement) &&
+            HandleGlobalActionShortcut(key))
+        {
+            e.Handled = true;
+        }
+    }
+
+    internal static bool IsTextInputFocused(IInputElement? focusedElement)
+        => MultiSelectInputHelper.IsTextInputFocused(focusedElement);
+
+    internal static bool ShouldInterceptGlobalActionShortcut(ModifierKeys modifiers, IInputElement? focusedElement)
+        => modifiers == (ModifierKeys.Control | ModifierKeys.Alt) && !IsTextInputFocused(focusedElement);
+
+    internal bool ProcessPreviewKeyDownForAlt(Key rawKey, Key effectiveSystemKey, ModifierKeys modifiers, bool isRepeat)
+    {
+        if (rawKey == Key.System && modifiers == ModifierKeys.Alt)
+        {
+            if (effectiveSystemKey is Key.LeftAlt or Key.RightAlt)
+            {
+                if (!isRepeat)
+                {
+                    _altStandaloneTap = true;
+                    ShowAltKeyTips();
+                }
+                return false;
+            }
+            _altStandaloneTap = false;
+            HideAltKeyTips();
+            return HandleTopBarAltShortcut(effectiveSystemKey);
+        }
+        _altStandaloneTap = false;
+        if (_altKeyTipsVisible && modifiers != ModifierKeys.Alt)
+        {
+            HideAltKeyTips();
+        }
+        return false;
+    }
+
+    private void OnPreviewKeyUp(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (key is Key.LeftAlt or Key.RightAlt && _altStandaloneTap)
+        {
+            // 独立按下并松开 Alt：吞掉释放事件，阻止 Windows 进入空系统菜单模式（下次按 Alt 延迟的根因）
+            _altStandaloneTap = false;
+            HideAltKeyTips();
+            e.Handled = true;
+            return;
+        }
+        if (_altKeyTipsVisible && (key is Key.LeftAlt or Key.RightAlt || (Keyboard.Modifiers & ModifierKeys.Alt) == 0))
+        {
+            HideAltKeyTips();
+        }
+    }
+
+    private IReadOnlyList<(string KeyText, FrameworkElement Target, FrameworkElement EnableSource)> GetAltKeyTipTargets() =>
+    [
+        ("A", AddRootButton, AddRootButton),
+        ("R", IncrementalScanButton, IncrementalScanButton),
+        ("I", OpenIndexButton, OpenIndexButton),
+        ("C", OpenCyDownloadButton, OpenCyDownloadButton),
+        ("H", OpenShshCheckerButton, OpenShshCheckerButton),
+        ("W", OpenIdeviceWebButton, OpenIdeviceWebButton),
+        ("S", SettingsButton, SettingsButton),
+        ("M", MoreDeviceButton, MoreDeviceButton),
+        ("D", DeviceTabs.RefreshButton, DeviceTabs.RefreshButton),
+        ("1", LibraryModeButton, LibraryModeButton),
+        ("2", DeviceAppsModeButton, DeviceAppsModeButton),
+        ("3", BackupsModeButton, BackupsModeButton),
+        ("G", GroupFilterCombo, GroupFilterCombo),
+        ("F", AdvancedFilterButton, AdvancedFilterButton),
+        ("E", LibrarySearchBorder, SearchBox),
+    ];
+
+    private static bool IsControlAccessibleForKeyTip(FrameworkElement target, FrameworkElement enableSource)
+    {
+        if (!enableSource.IsEnabled || target.ActualWidth <= 0 || target.ActualHeight <= 0)
+            return false;
+        if (target.IsVisible) return true;
+        for (DependencyObject? cur = target; cur is not null; cur = VisualTreeHelper.GetParent(cur))
+        {
+            if (cur is UIElement ui && ui.Visibility != Visibility.Visible)
+                return false;
+        }
+        return true;
+    }
+
+    private void ShowAltKeyTips()
+    {
+        if (_altKeyTipCache.Count == 0)
+        {
+            foreach (var (keyText, target, enableSource) in GetAltKeyTipTargets())
+            {
+                var badge = new Border
+                {
+                    CornerRadius = new CornerRadius(4),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(4, 0, 4, 0),
+                    MinWidth = 16,
+                    Height = 16,
+                    IsHitTestVisible = false,
+                    Child = new TextBlock
+                    {
+                        Text = keyText,
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        TextAlignment = TextAlignment.Center,
+                    },
+                };
+                badge.SetResourceReference(Border.BackgroundProperty, "Theme_SurfaceCardBrush");
+                badge.SetResourceReference(Border.BorderBrushProperty, "Theme_CardBorderBrush");
+                ((TextBlock)badge.Child).SetResourceReference(TextBlock.ForegroundProperty, "Theme_TextPrimaryBrush");
+                badge.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+
+                AltKeyTipLayer.Children.Add(badge);
+                _altKeyTipCache.Add((keyText, target, enableSource, badge));
+            }
+        }
+
+        var anyAccessible = false;
+        foreach (var (_, target, enableSource, _) in _altKeyTipCache)
+        {
+            if (IsControlAccessibleForKeyTip(target, enableSource))
+            {
+                anyAccessible = true;
+                break;
+            }
+        }
+        if (!anyAccessible)
+        {
+            HideAltKeyTips();
+            return;
+        }
+
+        _altKeyTipsVisible = true;
+        AltKeyTipLayer.Visibility = Visibility.Visible;
+        PositionAltKeyTips();
+    }
+
+    private void PositionAltKeyTips()
+    {
+        if (!_altKeyTipsVisible || RootLayoutGrid.ActualWidth <= 0 || RootLayoutGrid.ActualHeight <= 0)
+            return;
+
+        foreach (var (_, target, enableSource, badge) in _altKeyTipCache)
+        {
+            if (!IsControlAccessibleForKeyTip(target, enableSource))
+            {
+                badge.Visibility = Visibility.Collapsed;
+                continue;
+            }
+            badge.Visibility = Visibility.Visible;
+            try
+            {
+                var topLeft = target.TranslatePoint(new System.Windows.Point(0, 0), RootLayoutGrid);
+                var w = badge.DesiredSize.Width;
+                var h = badge.DesiredSize.Height;
+                var x = topLeft.X + (target.ActualWidth - w) * 0.5;
+                var y = topLeft.Y - h + 5;
+                if (x < 2) x = 2;
+                if (y < 2) y = 2;
+                Canvas.SetLeft(badge, Math.Round(x));
+                Canvas.SetTop(badge, Math.Round(y));
+            }
+            catch (InvalidOperationException)
+            {
+                badge.Visibility = Visibility.Collapsed;
+            }
+        }
+    }
+
+    private void HideAltKeyTips()
+    {
+        if (!_altKeyTipsVisible && AltKeyTipLayer.Visibility == Visibility.Collapsed)
+            return;
+        _altKeyTipsVisible = false;
+        AltKeyTipLayer.Visibility = Visibility.Collapsed;
+    }
+
+    private bool HandleTopBarAltShortcut(Key key)
+    {
+        if (_vm is null) return false;
+        switch (key)
+        {
+            case Key.A:
+                if (AddRootButton.Visibility == Visibility.Visible && AddRootButton.IsEnabled)
+                {
+                    OnAddRootClick(AddRootButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.R:
+                if (IncrementalScanButton.Visibility == Visibility.Visible && IncrementalScanButton.IsEnabled &&
+                    _vm.RescanCommand.CanExecute(null))
+                {
+                    _vm.RescanCommand.Execute(null);
+                    return true;
+                }
+                return false;
+            case Key.I:
+                if (OpenIndexButton.Visibility == Visibility.Visible && OpenIndexButton.IsEnabled)
+                {
+                    OnOpenIndexClick(OpenIndexButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.C:
+                if (OpenCyDownloadButton.Visibility == Visibility.Visible && OpenCyDownloadButton.IsEnabled)
+                {
+                    OnOpenCyDownloadClick(OpenCyDownloadButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.H:
+                if (OpenShshCheckerButton.Visibility == Visibility.Visible && OpenShshCheckerButton.IsEnabled)
+                {
+                    OnOpenShshCheckerClick(OpenShshCheckerButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.W:
+                if (OpenIdeviceWebButton.Visibility == Visibility.Visible && OpenIdeviceWebButton.IsEnabled)
+                {
+                    OnOpenIdeviceWebClick(OpenIdeviceWebButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.S:
+                if (SettingsButton.Visibility == Visibility.Visible && SettingsButton.IsEnabled)
+                {
+                    OnOpenSettingsClick(SettingsButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.M:
+                if (MoreDeviceButton.Visibility == Visibility.Visible && MoreDeviceButton.IsEnabled)
+                {
+                    OnMoreDeviceInfoClick(MoreDeviceButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.D:
+                if (DeviceTabs.RefreshButton.Visibility == Visibility.Visible && DeviceTabs.RefreshButton.IsEnabled &&
+                    _vm.RefreshDevicesCommand.CanExecute(null))
+                {
+                    _vm.RefreshDevicesCommand.Execute(null);
+                    return true;
+                }
+                return false;
+            case Key.D1:
+            case Key.NumPad1:
+                if (LibraryModeButton.Visibility == Visibility.Visible && LibraryModeButton.IsEnabled)
+                {
+                    OnLibraryModeClick(LibraryModeButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.D2:
+            case Key.NumPad2:
+                if (DeviceAppsModeButton.Visibility == Visibility.Visible && DeviceAppsModeButton.IsEnabled)
+                {
+                    OnDeviceAppsModeClick(DeviceAppsModeButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.D3:
+            case Key.NumPad3:
+                if (BackupsModeButton.Visibility == Visibility.Visible && BackupsModeButton.IsEnabled)
+                {
+                    OnBackupsModeClick(BackupsModeButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.G:
+                if (GroupFilterCombo.Visibility == Visibility.Visible && GroupFilterCombo.IsEnabled)
+                {
+                    GroupFilterCombo.Focus();
+                    GroupFilterCombo.IsDropDownOpen = true;
+                    return true;
+                }
+                return false;
+            case Key.F:
+                if (AdvancedFilterButton.Visibility == Visibility.Visible && AdvancedFilterButton.IsEnabled)
+                {
+                    OnAdvancedFilterClick(AdvancedFilterButton, new RoutedEventArgs());
+                    return true;
+                }
+                return false;
+            case Key.E:
+                if (LibrarySearchBorder.Visibility == Visibility.Visible && SearchBox.IsEnabled)
+                {
+                    SearchBox.Focus();
+                    SearchBox.SelectAll();
+                    return true;
+                }
+                return false;
+            default:
+                return false;
         }
     }
 
@@ -467,29 +954,10 @@ public partial class MainWindow : Window
     private bool HandleDeviceAppsShortcut(Key key)
     {
         if (_vm is null) return false;
-        var row = DeviceAppsGrid.SelectedItem as DeviceAppRow;
         switch (key)
         {
-            case Key.U:
-                if (row is null) return false;
-                _vm.UninstallDeviceApp(row);
-                return true;
-            case Key.D:
-                if (!_vm.IsDeviceAppsMultiSelectMode || _vm.DeviceAppsSelectedCount <= 0) return false;
-                _vm.UninstallSelectedDeviceApps();
-                return true;
             case Key.L:
                 _vm.ToggleDeviceAppsMultiSelectMode();
-                RefreshDeviceAppsSelectionBindings();
-                return true;
-            case Key.S:
-                if (!_vm.IsDeviceAppsMultiSelectMode) return false;
-                _vm.SelectAllDeviceApps();
-                RefreshDeviceAppsSelectionBindings();
-                return true;
-            case Key.Z:
-                if (!_vm.IsDeviceAppsMultiSelectMode) return false;
-                _vm.ClearDeviceAppsSelection();
                 RefreshDeviceAppsSelectionBindings();
                 return true;
             default:
@@ -506,17 +974,8 @@ public partial class MainWindow : Window
         {
             switch (key)
             {
-                case Key.A:
-                    _ = SafeFireAndForget.Run(() => _vm.EnqueueSelectionToAllOnlineAsync(), "批量入队所有设备");
-                    return true;
                 case Key.K:
                     OpenInstallToWindow();
-                    return true;
-                case Key.S:
-                    _vm.SelectAllVisibleLibraryRows();
-                    return true;
-                case Key.Z:
-                    _vm.ClearMultiSelection();
                     return true;
                 case Key.G:
                     OpenQuickSubmenu(BuildJoinGroupQuickMenu(), LibraryGrid);
@@ -527,18 +986,11 @@ public partial class MainWindow : Window
                 case Key.M:
                     OnManageGroupsClick(this, new RoutedEventArgs());
                     return true;
-                case Key.X:
-                    if (!IsAllGroupActive()) _vm.RemoveSelectedFromActiveGroup();
-                    return true;
             }
         }
 
         switch (key)
         {
-            case Key.I:
-                if (selected is null || selected.IsGroup || selected.IsAppendedSeparator) return false;
-                _vm.ForceInstallToCurrentDevice(selected);
-                return true;
             case Key.T:
                 if (selected is null || selected.IsGroup || selected.IsAppendedSeparator || !_vm.HasSelectedDevice) return false;
                 _vm.SelectedLibraryRow = selected;
@@ -596,16 +1048,8 @@ public partial class MainWindow : Window
             case Key.M:
                 OnManageGroupsClick(this, new RoutedEventArgs());
                 return true;
-            case Key.X:
-                if (selected is null || selected.IsGroup || selected.IsAppendedSeparator || IsAllGroupActive()) return false;
-                _vm.SelectedLibraryRow = selected;
-                _vm.RemoveSelectedFromActiveGroup();
-                return true;
             case Key.H:
                 _vm.ToggleMissingFiles();
-                return true;
-            case Key.D:
-                SafeFireAndForget.RunHandler(() => _vm.DeleteMissingRecordsAsync(), "删除不存在文件的记录");
                 return true;
             case Key.L:
                 _vm.ToggleMultiSelectMode();
@@ -675,71 +1119,7 @@ public partial class MainWindow : Window
     }
 
     private void OnContextMenuPreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (Keyboard.Modifiers != ModifierKeys.None) return;
-        var key = e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key;
-        var keyStr = KeyToShortcutTag(key);
-        if (keyStr is null) return;
-
-        if (sender is not ContextMenu rootMenu) return;
-        var container = FindDeepestOpenMenuItemsControl(rootMenu);
-        if (TryTriggerMenuItemByTag(container, keyStr, rootMenu))
-            e.Handled = true;
-    }
-
-    private static ItemsControl FindDeepestOpenMenuItemsControl(ContextMenu rootMenu)
-    {
-        ItemsControl current = rootMenu;
-        while (true)
-        {
-            MenuItem? openSub = null;
-            foreach (var obj in current.Items)
-            {
-                if (obj is MenuItem mi && mi.IsSubmenuOpen && mi.HasItems)
-                {
-                    openSub = mi;
-                    break;
-                }
-            }
-            if (openSub is null) return current;
-            current = openSub;
-        }
-    }
-
-    private static bool TryTriggerMenuItemByTag(ItemsControl parent, string tag, ContextMenu rootMenu)
-    {
-        foreach (var obj in parent.Items)
-        {
-            if (obj is not MenuItem item || item.Visibility != Visibility.Visible || !item.IsEnabled) continue;
-            if (item.Tag is not string itemTag || !string.Equals(itemTag, tag, StringComparison.OrdinalIgnoreCase)) continue;
-
-            if (item.HasItems)
-            {
-                item.IsSubmenuOpen = true;
-                item.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
-                {
-                    foreach (var child in item.Items)
-                    {
-                        if (child is MenuItem c && c.Visibility == Visibility.Visible && c.IsEnabled)
-                        {
-                            c.Focus();
-                            break;
-                        }
-                    }
-                });
-            }
-            else
-            {
-                rootMenu.IsOpen = false;
-                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, item));
-            }
-            return true;
-        }
-        return false;
-    }
-
-    private static string? KeyToShortcutTag(Key key)
-        => key is >= Key.A and <= Key.Z ? key.ToString() : null;
+        => IdeviceShared.ContextMenuShortcutHelper.OnContextMenuPreviewKeyDown(sender, e);
 
     private void OnViewportIconsNeeded()
     {
@@ -764,7 +1144,9 @@ public partial class MainWindow : Window
     {
         if (e.Row.Item is LibraryRow row)
         {
+            // 必须在任何提前退出之前同步主题代数，避免回收行沿用旧主题色。
             row.SyncThemeGenerationIfNeeded();
+            // TryAssignCachedIcon 为纯内存 O(1) 命中（零磁盘 IO/解码），拖动期间始终保留已缓存图标。
             _vm?.TryAssignCachedIcon(row);
         }
     }
@@ -799,18 +1181,383 @@ public partial class MainWindow : Window
 
     private void OnLibraryThumbDragStarted(object sender, DragStartedEventArgs e)
     {
-        if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is null) return;
+        var sb = FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject);
+        if (sb is null) return;
+        if (_libraryHorizontalScrollGuard.TryBeginDrag(LibraryGrid, sb, e.OriginalSource))
+            return;
         _isDraggingLibraryScroll = true;
-        if (!(_vm?.IconLoadWhileDragging ?? true))
-            _viewportIconTimer.Stop();
+        var highPerf = _vm?.HighPerformanceScrolling ?? true;
+        _libraryIconThrottle.ResetPolicies(_vm?.IconLoadWhileDragging ?? true, highPerf);
+        var iconAction = _libraryIconThrottle.OnThumbDragStarted();
+        ApplyLibraryIconTimerAction(iconAction);
+
+        if (highPerf && sb.Orientation == Orientation.Vertical && e.OriginalSource is Thumb thumb)
+        {
+            _libraryVerticalScrollBar = sb;
+            _libraryVerticalThumb = thumb;
+            var sv = _libraryScrollViewer ??= FindDescendant<ScrollViewer>(LibraryGrid);
+            var isItem = VirtualizingPanel.GetScrollUnit(LibraryGrid) == ScrollUnit.Item && (sv?.CanContentScroll ?? false);
+            var rowH = _vm?.LibraryRowHeight ?? 32.0;
+            var count = _vm?.LibraryRows.Count ?? 0;
+            var currentOffset = sv?.VerticalOffset ?? 0.0;
+            var currentRow = DeferredScrollPreviewController.EstimateDisplayRowIndex(currentOffset, count, isItem, rowH);
+            _libraryScrollPreview.SpeedThresholdRowsPer100Ms = _vm?.ScrollPreviewThresholdRows ?? DeferredScrollPreviewController.DefaultSpeedThresholdRowsPer100Ms;
+            _libraryScrollPreview.BeginDrag(currentOffset, currentRow, Environment.TickCount64);
+            _libraryScrollPopup.LockWidthForTotalCount(sb, count);
+            UpdateLibraryScrollPreviewPopup(sb, thumb, currentRow);
+        }
+    }
+
+    private void OnLibraryScrollThumbDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (_closing) return;
+        // 横向拖动已在 DragStarted 时关闭延迟滚动，交由 WPF 原生 ScrollViewer 处理；
+        // 严禁在此用 hsb.Value 回写 ScrollToHorizontalOffset（DragDelta 冒泡期内 hsb.Value 仍为旧值，会反冲锁死在起点）。
+        if (_libraryHorizontalScrollGuard.IsDragging(e.OriginalSource))
+            return;
+        if (!_libraryScrollPreview.IsDragging) return;
+        if (_libraryVerticalScrollBar is not { } sb || _libraryVerticalThumb is not { } thumb) return;
+        if (!ReferenceEquals(e.OriginalSource, thumb)) return;
+
+        var sv = _libraryScrollViewer ??= FindDescendant<ScrollViewer>(LibraryGrid);
+        var isItem = VirtualizingPanel.GetScrollUnit(LibraryGrid) == ScrollUnit.Item && (sv?.CanContentScroll ?? false);
+        var rowH = _vm?.LibraryRowHeight ?? 32.0;
+        var count = _vm?.LibraryRows.Count ?? 0;
+        var exactOffset = sv is not null ? Math.Clamp(sb.Value, 0.0, sv.ScrollableHeight) : Math.Max(0.0, sb.Value);
+        var displayRow = DeferredScrollPreviewController.EstimateDisplayRowIndex(exactOffset, count, isItem, rowH);
+        UpdateLibraryScrollPreviewPopup(sb, thumb, displayRow);
+
+        var shouldStartTimer = _libraryScrollPreview.UpdateTarget(exactOffset, displayRow, Environment.TickCount64, out var applyImmediately);
+        if (applyImmediately)
+        {
+            ApplyLibraryPreviewOffset(exactOffset);
+        }
+        else if (shouldStartTimer && !_libraryPreviewTimer.IsEnabled)
+        {
+            _libraryPreviewTimer.Start();
+        }
+    }
+
+    private void OnLibraryPreviewTimerTick(object? sender, EventArgs e)
+    {
+        if (_closing || !_libraryScrollPreview.IsDragging)
+        {
+            _libraryPreviewTimer.Stop();
+            return;
+        }
+
+        if (_libraryVerticalScrollBar is { } sb && _libraryVerticalThumb is { } thumb)
+        {
+            var sv = _libraryScrollViewer ??= FindDescendant<ScrollViewer>(LibraryGrid);
+            var isItem = VirtualizingPanel.GetScrollUnit(LibraryGrid) == ScrollUnit.Item && (sv?.CanContentScroll ?? false);
+            var rowH = _vm?.LibraryRowHeight ?? 32.0;
+            var count = _vm?.LibraryRows.Count ?? 0;
+            var latestOffset = sv is not null ? Math.Clamp(sb.Value, 0.0, sv.ScrollableHeight) : Math.Max(0.0, sb.Value);
+            var displayRow = DeferredScrollPreviewController.EstimateDisplayRowIndex(latestOffset, count, isItem, rowH);
+            _libraryScrollPreview.SetFinalOffset(latestOffset);
+            UpdateLibraryScrollPreviewPopup(sb, thumb, displayRow);
+        }
+
+        if (_libraryScrollPreview.TryTakePreviewOffset(out var targetOffset))
+        {
+            ApplyLibraryPreviewOffset(targetOffset);
+        }
+        else
+        {
+            _libraryPreviewTimer.Stop();
+        }
     }
 
     private void OnLibraryThumbDragCompleted(object sender, DragCompletedEventArgs e)
     {
         if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is null) return;
+        if (_libraryHorizontalScrollGuard.IsDragging(e.OriginalSource))
+        {
+            _libraryHorizontalScrollGuard.Restore(LibraryGrid, _vm?.HighPerformanceScrolling ?? true);
+            return;
+        }
         _isDraggingLibraryScroll = false;
-        _viewportIconTimer.Stop();
-        LoadVisibleWindowIconsNow();
+        _libraryPreviewTimer.Stop();
+        _libraryScrollPopup.Hide();
+        if (_libraryVerticalScrollBar is { } sb && _libraryScrollPreview.IsDragging)
+        {
+            var sv = _libraryScrollViewer ??= FindDescendant<ScrollViewer>(LibraryGrid);
+            var latestOffset = sv is not null ? Math.Clamp(sb.Value, 0.0, sv.ScrollableHeight) : Math.Max(0.0, sb.Value);
+            _libraryScrollPreview.SetFinalOffset(latestOffset);
+        }
+        var needsFinalScroll = _libraryScrollPreview.EndDrag(out var finalOffset);
+        _libraryVerticalScrollBar = null;
+        _libraryVerticalThumb = null;
+        if (needsFinalScroll && (_vm?.HighPerformanceScrolling ?? true))
+            ApplyLibraryPreviewOffset(finalOffset);
+
+        ApplyLibraryIconTimerAction(_libraryIconThrottle.OnThumbDragCompleted());
+    }
+
+    private void ApplyLibraryPreviewOffset(double exactOffset)
+    {
+        var sv = _libraryScrollViewer ??= FindDescendant<ScrollViewer>(LibraryGrid);
+        if (sv is null) return;
+        sv.ScrollToVerticalOffset(Math.Clamp(exactOffset, 0.0, sv.ScrollableHeight));
+    }
+
+    private void UpdateLibraryScrollPreviewPopup(ScrollBar scrollBar, Thumb thumb, int targetRow)
+    {
+        var rows = _vm?.LibraryRows;
+        var count = rows?.Count ?? 0;
+        if (rows is null || count <= 0)
+        {
+            _libraryScrollPopup.Hide();
+            return;
+        }
+
+        var idx = Math.Clamp(targetRow, 0, count - 1);
+        var title = rows[idx].Name;
+        var bucketIdx = AlphabetBuckets.ClassifyIndex(title);
+        var bucket = (uint)bucketIdx < (uint)AlphabetBuckets.Labels.Length ? AlphabetBuckets.Labels[bucketIdx] : "#";
+        _libraryScrollPopup.ShowOrUpdate(scrollBar, thumb, $"{bucket} · {idx + 1:N0} / {count:N0}", title);
+    }
+
+    private void OnWindowDeactivatedCancelScrollPreview(object? sender, EventArgs e)
+    {
+        if (_libraryScrollPreview.IsDragging || _libraryHorizontalScrollGuard.HasActiveDrag)
+            CancelLibraryDeferredScrollPreview();
+        if (_deviceAppsScrollPreview.IsDragging || _deviceAppsHorizontalScrollGuard.HasActiveDrag)
+            CancelDeviceAppsDeferredScrollPreview();
+    }
+
+    private void OnLibraryGridIsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (!LibraryGrid.IsEnabled && (_libraryScrollPreview.IsDragging || _libraryHorizontalScrollGuard.HasActiveDrag))
+            CancelLibraryDeferredScrollPreview();
+    }
+
+    private void OnDeviceAppsGridIsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (_deviceAppsGrid is not null && !_deviceAppsGrid.IsEnabled &&
+            (_deviceAppsScrollPreview.IsDragging || _deviceAppsHorizontalScrollGuard.HasActiveDrag))
+            CancelDeviceAppsDeferredScrollPreview();
+    }
+
+    private void OnDeviceAppsThumbDragStarted(object sender, DragStartedEventArgs e)
+    {
+        if (_deviceAppsGrid is not { } grid) return;
+        var sb = FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject);
+        if (sb is null || e.OriginalSource is not Thumb thumb) return;
+        if (_deviceAppsHorizontalScrollGuard.TryBeginDrag(grid, sb, e.OriginalSource))
+            return;
+        if (!(_vm?.HighPerformanceScrolling ?? true)) return;
+
+        _deviceAppsVerticalScrollBar = sb;
+        _deviceAppsVerticalThumb = thumb;
+        var sv = _deviceAppsScrollViewer ??= FindDescendant<ScrollViewer>(grid);
+        var isItem = VirtualizingPanel.GetScrollUnit(grid) == ScrollUnit.Item && (sv?.CanContentScroll ?? false);
+        var rowH = _vm?.LibraryRowHeight ?? 32.0;
+        var count = _vm?.DeviceApps.Count ?? 0;
+        var currentOffset = sv?.VerticalOffset ?? 0.0;
+        var currentRow = DeferredScrollPreviewController.EstimateDisplayRowIndex(currentOffset, count, isItem, rowH);
+        _deviceAppsScrollPreview.SpeedThresholdRowsPer100Ms = _vm?.ScrollPreviewThresholdRows ?? DeferredScrollPreviewController.DefaultSpeedThresholdRowsPer100Ms;
+        _deviceAppsScrollPreview.BeginDrag(currentOffset, currentRow, Environment.TickCount64);
+        _deviceAppsScrollPopup.LockWidthForTotalCount(sb, count);
+        UpdateDeviceAppsScrollPreviewPopup(sb, thumb, currentRow);
+    }
+
+    private void OnDeviceAppsScrollThumbDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (_closing || _deviceAppsGrid is not { } grid) return;
+        // 横向拖动交由 WPF 原生 ScrollViewer 处理，避免在 DragDelta 冒泡期内用旧 hsb.Value 回写锁死。
+        if (_deviceAppsHorizontalScrollGuard.IsDragging(e.OriginalSource))
+            return;
+        if (!_deviceAppsScrollPreview.IsDragging) return;
+        if (_deviceAppsVerticalScrollBar is not { } sb || _deviceAppsVerticalThumb is not { } thumb) return;
+        if (!ReferenceEquals(e.OriginalSource, thumb)) return;
+
+        var sv = _deviceAppsScrollViewer ??= FindDescendant<ScrollViewer>(grid);
+        var isItem = VirtualizingPanel.GetScrollUnit(grid) == ScrollUnit.Item && (sv?.CanContentScroll ?? false);
+        var rowH = _vm?.LibraryRowHeight ?? 32.0;
+        var count = _vm?.DeviceApps.Count ?? 0;
+        var exactOffset = sv is not null ? Math.Clamp(sb.Value, 0.0, sv.ScrollableHeight) : Math.Max(0.0, sb.Value);
+        var displayRow = DeferredScrollPreviewController.EstimateDisplayRowIndex(exactOffset, count, isItem, rowH);
+        UpdateDeviceAppsScrollPreviewPopup(sb, thumb, displayRow);
+
+        var shouldStartTimer = _deviceAppsScrollPreview.UpdateTarget(exactOffset, displayRow, Environment.TickCount64, out var applyImmediately);
+        if (applyImmediately)
+            ApplyDeviceAppsPreviewOffset(exactOffset);
+        else if (shouldStartTimer && !_deviceAppsPreviewTimer.IsEnabled)
+            _deviceAppsPreviewTimer.Start();
+    }
+
+    private void OnDeviceAppsPreviewTimerTick(object? sender, EventArgs e)
+    {
+        if (_closing || !_deviceAppsScrollPreview.IsDragging || _deviceAppsGrid is not { } grid)
+        {
+            _deviceAppsPreviewTimer.Stop();
+            return;
+        }
+
+        if (_deviceAppsVerticalScrollBar is { } sb && _deviceAppsVerticalThumb is { } thumb)
+        {
+            var sv = _deviceAppsScrollViewer ??= FindDescendant<ScrollViewer>(grid);
+            var isItem = VirtualizingPanel.GetScrollUnit(grid) == ScrollUnit.Item && (sv?.CanContentScroll ?? false);
+            var rowH = _vm?.LibraryRowHeight ?? 32.0;
+            var count = _vm?.DeviceApps.Count ?? 0;
+            var latestOffset = sv is not null ? Math.Clamp(sb.Value, 0.0, sv.ScrollableHeight) : Math.Max(0.0, sb.Value);
+            var displayRow = DeferredScrollPreviewController.EstimateDisplayRowIndex(latestOffset, count, isItem, rowH);
+            _deviceAppsScrollPreview.SetFinalOffset(latestOffset);
+            UpdateDeviceAppsScrollPreviewPopup(sb, thumb, displayRow);
+        }
+
+        if (_deviceAppsScrollPreview.TryTakePreviewOffset(out var targetOffset))
+            ApplyDeviceAppsPreviewOffset(targetOffset);
+        else
+            _deviceAppsPreviewTimer.Stop();
+    }
+
+    private void OnDeviceAppsThumbDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is null) return;
+        if (_deviceAppsHorizontalScrollGuard.IsDragging(e.OriginalSource))
+        {
+            _deviceAppsHorizontalScrollGuard.Restore(_deviceAppsGrid, _vm?.HighPerformanceScrolling ?? true);
+            return;
+        }
+        _deviceAppsPreviewTimer.Stop();
+        _deviceAppsScrollPopup.Hide();
+        if (_deviceAppsGrid is { } grid && _deviceAppsVerticalScrollBar is { } sb && _deviceAppsScrollPreview.IsDragging)
+        {
+            var sv = _deviceAppsScrollViewer ??= FindDescendant<ScrollViewer>(grid);
+            var latestOffset = sv is not null ? Math.Clamp(sb.Value, 0.0, sv.ScrollableHeight) : Math.Max(0.0, sb.Value);
+            _deviceAppsScrollPreview.SetFinalOffset(latestOffset);
+        }
+        var needsFinalScroll = _deviceAppsScrollPreview.EndDrag(out var finalOffset);
+        _deviceAppsVerticalScrollBar = null;
+        _deviceAppsVerticalThumb = null;
+        if (needsFinalScroll && (_vm?.HighPerformanceScrolling ?? true))
+            ApplyDeviceAppsPreviewOffset(finalOffset);
+    }
+
+    private void ApplyDeviceAppsPreviewOffset(double exactOffset)
+    {
+        if (_deviceAppsGrid is not { } grid) return;
+        var sv = _deviceAppsScrollViewer ??= FindDescendant<ScrollViewer>(grid);
+        if (sv is null) return;
+        sv.ScrollToVerticalOffset(Math.Clamp(exactOffset, 0.0, sv.ScrollableHeight));
+    }
+
+    private void UpdateDeviceAppsScrollPreviewPopup(ScrollBar scrollBar, Thumb thumb, int targetRow)
+    {
+        var rows = _vm?.DeviceApps;
+        var count = rows?.Count ?? 0;
+        if (rows is null || count <= 0)
+        {
+            _deviceAppsScrollPopup.Hide();
+            return;
+        }
+
+        var idx = Math.Clamp(targetRow, 0, count - 1);
+        var title = rows[idx].Name;
+        var bucketIdx = AlphabetBuckets.ClassifyIndex(title);
+        var bucket = (uint)bucketIdx < (uint)AlphabetBuckets.Labels.Length ? AlphabetBuckets.Labels[bucketIdx] : "#";
+        _deviceAppsScrollPopup.ShowOrUpdate(scrollBar, thumb, $"{bucket} · {idx + 1:N0} / {count:N0}", title);
+    }
+
+    private void CancelDeviceAppsDeferredScrollPreview()
+    {
+        _deviceAppsHorizontalScrollGuard.Restore(_deviceAppsGrid, _vm?.HighPerformanceScrolling ?? true);
+        _deviceAppsPreviewTimer.Stop();
+        _deviceAppsScrollPreview.Cancel();
+        _deviceAppsScrollPopup.Hide();
+        _deviceAppsVerticalScrollBar = null;
+        _deviceAppsVerticalThumb = null;
+    }
+
+    private void CancelLibraryDeferredScrollPreview()
+    {
+        _libraryHorizontalScrollGuard.Restore(LibraryGrid, _vm?.HighPerformanceScrolling ?? true);
+        var wasDragging = _libraryScrollPreview.IsDragging || _isDraggingLibraryScroll;
+        _libraryPreviewTimer.Stop();
+        _libraryScrollPreview.Cancel();
+        _libraryScrollPopup.Hide();
+        _libraryVerticalScrollBar = null;
+        _libraryVerticalThumb = null;
+        _isDraggingLibraryScroll = false;
+        if (wasDragging)
+            ApplyLibraryIconTimerAction(_libraryIconThrottle.OnThumbDragCompleted());
+    }
+
+    internal ScrollBarPreviewPopup LibraryScrollPopupForTests => _libraryScrollPopup;
+    internal DeferredScrollPreviewController LibraryScrollPreviewForTests => _libraryScrollPreview;
+
+    private void ApplyHorizontalScrollBarVisibility()
+    {
+        if (_vm is null) return;
+        var vis = _vm.ShowHorizontalScrollBar ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
+        ScrollViewer.SetHorizontalScrollBarVisibility(LibraryGrid, vis);
+        if (_deviceAppsGrid is { } deviceGrid)
+            ScrollViewer.SetHorizontalScrollBarVisibility(deviceGrid, vis);
+    }
+
+    private void ApplyHighPerformanceScrollingPolicy()
+    {
+        var enabled = _vm?.HighPerformanceScrolling ?? true;
+        // High-performance mode uses deferred thumb scrolling + 100 ms preview refresh + position bubble
+        // so the scrollbar thumb stays completely decoupled from per-frame DataGrid row recycling.
+        ScrollViewer.SetIsDeferredScrollingEnabled(LibraryGrid, enabled);
+        VirtualizingPanel.SetCacheLength(
+            LibraryGrid,
+            enabled ? new VirtualizationCacheLength(2, 4) : new VirtualizationCacheLength(20, 40));
+        if (_deviceAppsGrid is { } deviceGrid)
+        {
+            ScrollViewer.SetIsDeferredScrollingEnabled(deviceGrid, enabled);
+            VirtualizingPanel.SetCacheLength(
+                deviceGrid,
+                enabled ? new VirtualizationCacheLength(2, 4) : new VirtualizationCacheLength(20, 40));
+        }
+        _libraryScrollPreview.SpeedThresholdRowsPer100Ms = _vm?.ScrollPreviewThresholdRows ?? DeferredScrollPreviewController.DefaultSpeedThresholdRowsPer100Ms;
+        _deviceAppsScrollPreview.SpeedThresholdRowsPer100Ms = _libraryScrollPreview.SpeedThresholdRowsPer100Ms;
+        var previewIntervalMs = DeferredScrollPreviewController.NormalizeIntervalMs(
+            _vm?.ScrollPreviewIntervalMs ?? DeferredScrollPreviewController.DefaultPreviewIntervalMs);
+        _libraryScrollPreview.PreviewIntervalMs = previewIntervalMs;
+        _deviceAppsScrollPreview.PreviewIntervalMs = previewIntervalMs;
+        _libraryPreviewTimer.Interval = TimeSpan.FromMilliseconds(previewIntervalMs);
+        _deviceAppsPreviewTimer.Interval = TimeSpan.FromMilliseconds(previewIntervalMs);
+        _libraryIconThrottle.ResetPolicies(_vm?.IconLoadWhileDragging ?? true, enabled);
+        if (!enabled)
+        {
+            CancelLibraryDeferredScrollPreview();
+            CancelDeviceAppsDeferredScrollPreview();
+        }
+    }
+
+    private void ApplyLibraryIconTimerAction(ScrollIconTimerAction action)
+    {
+        switch (action)
+        {
+            case ScrollIconTimerAction.Stop:
+                _viewportIconTimer.Stop();
+                break;
+            case ScrollIconTimerAction.EnsureNormal:
+                if (_viewportIconTimer.Interval.TotalMilliseconds != ScrollIconThrottleState.NormalDebounceMs)
+                    _viewportIconTimer.Interval = TimeSpan.FromMilliseconds(ScrollIconThrottleState.NormalDebounceMs);
+                if (!_viewportIconTimer.IsEnabled)
+                    _viewportIconTimer.Start();
+                break;
+            case ScrollIconTimerAction.SwitchToBurst:
+                _viewportIconTimer.Stop();
+                _viewportIconTimer.Interval = TimeSpan.FromMilliseconds(ScrollIconThrottleState.BurstDebounceMs);
+                _viewportIconTimer.Start();
+                break;
+            case ScrollIconTimerAction.EnsureBurst:
+                if (_viewportIconTimer.Interval.TotalMilliseconds != ScrollIconThrottleState.BurstDebounceMs)
+                    _viewportIconTimer.Interval = TimeSpan.FromMilliseconds(ScrollIconThrottleState.BurstDebounceMs);
+                if (!_viewportIconTimer.IsEnabled)
+                    _viewportIconTimer.Start();
+                break;
+            case ScrollIconTimerAction.DrainNow:
+                _viewportIconTimer.Stop();
+                LoadVisibleWindowIconsNow();
+                break;
+        }
     }
 
     private void OnLibraryScrollChanged(object sender, ScrollChangedEventArgs e)
@@ -818,20 +1565,24 @@ public partial class MainWindow : Window
         if (Math.Abs(e.VerticalChange) <= 0.01 && Math.Abs(e.ViewportHeightChange) <= 0.01 && Math.Abs(e.ExtentHeightChange) <= 0.01)
             return;
 
-        ScheduleViewportIconLoad();
+        _libraryIconThrottle.ResetPolicies(_vm?.IconLoadWhileDragging ?? true, _vm?.HighPerformanceScrolling ?? true);
+        ApplyLibraryIconTimerAction(_libraryIconThrottle.OnScrollChanged(Environment.TickCount64));
     }
 
     private void ScheduleViewportIconLoad()
     {
         if (_closing) return;
-        if (_isDraggingLibraryScroll && !(_vm?.IconLoadWhileDragging ?? true)) return;
+        if (_libraryIconThrottle.IsThumbDragging && _libraryIconThrottle.ShouldDefer) return;
         if (!_viewportIconTimer.IsEnabled) _viewportIconTimer.Start();
     }
 
     private void OnViewportIconTimerTick(object? sender, EventArgs e)
     {
         _viewportIconTimer.Stop();
-        if (_isDraggingLibraryScroll && !(_vm?.IconLoadWhileDragging ?? true)) return;
+        _libraryIconThrottle.OnTimerTick();
+        if (_viewportIconTimer.Interval.TotalMilliseconds != ScrollIconThrottleState.NormalDebounceMs)
+            _viewportIconTimer.Interval = TimeSpan.FromMilliseconds(ScrollIconThrottleState.NormalDebounceMs);
+        if (_libraryIconThrottle.IsThumbDragging && _libraryIconThrottle.ShouldDefer) return;
         LoadVisibleWindowIconsNow();
     }
 
@@ -861,7 +1612,99 @@ public partial class MainWindow : Window
         if (!PerfProbeLog.IsEnabled) return;
         PerfProbeLog.WritePhase(
             "C7-ThemeSwitch",
-            $"isDark={(AppTheme.IsDarkMode ? 1 : 0)} isFluent={(AppTheme.IsFluent ? 1 : 0)} elapsed_us={AppTheme.LastApplyLiveUs}");
+            $"isDark={(AppTheme.IsDarkMode ? 1 : 0)} isFluent=1 elapsed_us={AppTheme.LastApplyLiveUs}");
+    }
+
+    private void OnFirstStageRowsBound(int rowCount)
+    {
+        if (PerfProbeLog.IsEnabled)
+        {
+            PerfFrameProbe.MeasureToNextFrame(
+                Dispatcher,
+                "startup-stage1-e2e",
+                "B2-PreloadStage1-E2E",
+                PerfProbeLog.StartupTimestampValue,
+                $"rows={rowCount}");
+        }
+        ScheduleControlWarmupOnce();
+    }
+
+    private void ScheduleControlWarmupOnce()
+    {
+        if (Interlocked.Exchange(ref _controlWarmupScheduled, 1) != 0) return;
+        _controlWarmupSession = ControlWarmup.BeginFrameWarmup(this, ControlWarmup.FrameWarmupRows);
+        if (_controlWarmupSession is null) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(RunControlWarmupFrame));
+    }
+
+    private void RunControlWarmupFrame()
+    {
+        var session = _controlWarmupSession;
+        if (session is null || _closing)
+        {
+            _controlWarmupSession = null;
+            return;
+        }
+
+        bool completed;
+        try
+        {
+            completed = session.Step();
+        }
+        catch
+        {
+            // 预热失败绝不影响主流程
+            completed = true;
+        }
+
+        if (completed)
+        {
+            _controlWarmupSession = null;
+            return;
+        }
+
+        // 每帧只做 ≤8 ms 的有界工作，剩余阶段继续落到后续 ApplicationIdle 帧（不遮挡输入/渲染）。
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(RunControlWarmupFrame));
+    }
+
+    private void OnLibraryRebuildCompletedPerf(string source, int rowCount)
+    {
+        if (string.Equals(source, "search", StringComparison.Ordinal))
+        {
+            var startTs = Interlocked.Exchange(ref _lastSearchInputTs, 0);
+            if (startTs > 0)
+            {
+                PerfFrameProbe.MeasureToNextFrame(
+                    Dispatcher,
+                    "search-e2e",
+                    "C11-SearchInput-E2E",
+                    startTs,
+                    $"rows={rowCount}");
+            }
+        }
+        else if (string.Equals(source, "sort", StringComparison.Ordinal))
+        {
+            var startTs = Interlocked.Exchange(ref _lastSortClickTs, 0);
+            if (startTs > 0)
+            {
+                PerfFrameProbe.MeasureToNextFrame(
+                    Dispatcher,
+                    "sort-e2e",
+                    "C10-SortClick-E2E",
+                    startTs,
+                    $"rows={rowCount}");
+            }
+        }
+    }
+
+    private void OnViewportIconAppliedPerf(int sampleCount, long requestStartTs)
+    {
+        PerfFrameProbe.MeasureToNextFrame(
+            Dispatcher,
+            $"icon-e2e-{sampleCount}",
+            "B4-ViewportIcons-E2E",
+            requestStartTs,
+            $"samples={sampleCount}");
     }
 
     private void LoadVisibleWindowIconsNow()
@@ -888,6 +1731,8 @@ public partial class MainWindow : Window
 
     private readonly int[] _jumpCounts = new int[AlphabetBuckets.BucketCount];
     private readonly int[] _jumpFirstIndices = new int[AlphabetBuckets.BucketCount];
+    private int _pendingJumpBucketIndex = -1;
+    private long _pendingJumpExpectedSortSeq;
     private bool _isSearchImeComposing;
 
     private void RefreshJumpBar()
@@ -899,34 +1744,70 @@ public partial class MainWindow : Window
             SyncSortIndicatorsFromViewModel();
     }
 
+    private void OnLibraryRebuildCompletedForJump(string source, int rowCount)
+    {
+        if (_closing || _vm is null || _pendingJumpBucketIndex < 0) return;
+        // 绑定请求代际：忽略比目标排序更早完成的旧重建，防止误消费 _pendingJumpBucketIndex
+        if (_vm.LastAppliedLibrarySortSeq < _pendingJumpExpectedSortSeq) return;
+        if (_vm.IsDeviceAppsMode || _vm.LibrarySort.Field != LibrarySortField.Name || _vm.LibrarySort.Descending)
+        {
+            if (string.Equals(source, "sort", StringComparison.Ordinal))
+            {
+                _pendingJumpBucketIndex = -1;
+                _pendingJumpExpectedSortSeq = 0;
+            }
+            return;
+        }
+
+        var pending = _pendingJumpBucketIndex;
+        _pendingJumpBucketIndex = -1;
+        _pendingJumpExpectedSortSeq = 0;
+        ExecuteLibraryJumpToBucket(pending);
+    }
+
     private void OnJumpBarBucketClicked(int bucketIndex)
     {
         if (_vm is null || bucketIndex < 0 || bucketIndex >= AlphabetBuckets.BucketCount) return;
 
         if (_vm.IsDeviceAppsMode)
         {
+            if (_deviceAppsGrid is not { } deviceGrid) return;
             var view = System.Windows.Data.CollectionViewSource.GetDefaultView(_vm.DeviceApps);
             if (view is not null && view.SortDescriptions.Count > 0)
             {
                 view.SortDescriptions.Clear();
-                foreach (var col in DeviceAppsGrid.Columns) col.SortDirection = null;
+                foreach (var col in deviceGrid.Columns) col.SortDirection = null;
                 RefreshJumpBar();
+                UpdateFilterButtonIndicator();
             }
 
             var idx = _jumpFirstIndices[bucketIndex];
             if (idx < 0 || idx >= _vm.DeviceApps.Count) return;
             var target = _vm.DeviceApps[idx];
-            DeviceAppsGrid.SelectedItem = target;
-            ScrollDataGridToRowTop(DeviceAppsGrid, idx, target);
+            deviceGrid.SelectedItem = target;
+            ScrollDataGridToRowTop(deviceGrid, idx, target, _deviceAppsScrollViewer ??= FindDescendant<ScrollViewer>(deviceGrid));
             return;
         }
 
         if (_vm.LibrarySort.Field != LibrarySortField.Name || _vm.LibrarySort.Descending)
         {
+            _pendingJumpBucketIndex = bucketIndex;
+            _pendingJumpExpectedSortSeq = _vm.LibrarySortRequestSeq + 1;
             _vm.SetLibrarySort(LibrarySortField.Name, descending: false);
             SyncSortIndicatorsFromViewModel();
+            // 同步重建场景已由 OnLibraryRebuildCompletedForJump 消费；大库异步重建会在完成后使用最新 _jumpFirstIndices 执行跳转。
+            return;
         }
 
+        _pendingJumpBucketIndex = -1;
+        _pendingJumpExpectedSortSeq = 0;
+        _vm.EnsureJumpIndexFreshIfNeeded(_jumpCounts, _jumpFirstIndices);
+        ExecuteLibraryJumpToBucket(bucketIndex);
+    }
+
+    private void ExecuteLibraryJumpToBucket(int bucketIndex)
+    {
+        if (_closing || _vm is null || bucketIndex < 0 || bucketIndex >= AlphabetBuckets.BucketCount) return;
         var measureC5 = PerfProbeLog.IsEnabled;
         var tC5 = measureC5 ? Stopwatch.GetTimestamp() : 0L;
         var rowIndex = _jumpFirstIndices[bucketIndex];
@@ -934,25 +1815,37 @@ public partial class MainWindow : Window
         var row = _vm.LibraryRows[rowIndex];
         LibraryGrid.SelectedItem = row;
         _vm.SelectedLibraryRow = row;
-        ScrollDataGridToRowTop(LibraryGrid, rowIndex, row);
+        ScrollDataGridToRowTop(LibraryGrid, rowIndex, row, _libraryScrollViewer ??= FindDescendant<ScrollViewer>(LibraryGrid));
         if (measureC5)
         {
             PerfProbeLog.WritePhase(
                 "C5-JumpScroll",
                 $"rowIndex={rowIndex} rows={_vm.LibraryRows.Count} elapsed_us={PerfProbeLog.ElapsedUs(tC5, Stopwatch.GetTimestamp())}");
+            PerfFrameProbe.MeasureToNextFrame(
+                Dispatcher,
+                "jump-e2e",
+                "C5-JumpScroll-E2E",
+                tC5,
+                $"rowIndex={rowIndex} rows={_vm.LibraryRows.Count}");
         }
     }
 
-    private static void ScrollDataGridToRowTop(DataGrid grid, int rowIndex, object item)
+    private static void ScrollDataGridToRowTop(DataGrid grid, int rowIndex, object item, ScrollViewer? cachedScrollViewer = null)
     {
-        if (FindDescendant<ScrollViewer>(grid) is { CanContentScroll: true } sv)
+        // P3-1：复用已缓存的 ScrollViewer（缺省才遍历可视树）；Item 滚动单位下按行号一次定位后无须再 ScrollIntoView 二次滚动。
+        var sv = cachedScrollViewer ?? FindDescendant<ScrollViewer>(grid);
+        var scrolledByItemOffset = false;
+        if (sv is { CanContentScroll: true })
         {
-            var targetOffset = VirtualizingPanel.GetScrollUnit(grid) == ScrollUnit.Item
+            var isItemScroll = VirtualizingPanel.GetScrollUnit(grid) == ScrollUnit.Item;
+            var targetOffset = isItemScroll
                 ? rowIndex
                 : rowIndex * Math.Max(16.0, grid.RowHeight);
             sv.ScrollToVerticalOffset(Math.Clamp(targetOffset, 0d, sv.ScrollableHeight));
+            scrolledByItemOffset = isItemScroll;
         }
-        grid.ScrollIntoView(item);
+        if (!scrolledByItemOffset)
+            grid.ScrollIntoView(item);
     }
 
     private static T? FindDescendant<T>(DependencyObject? root) where T : DependencyObject
@@ -1050,10 +1943,22 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        const int WmSysCommand = 0x0112;
+        const int ScKeyMenu = 0xF100;
         const int WmDeviceChange = 0x0219;
         const int DbtDevNodesChanged = 0x0007;
         const int DbtDeviceArrival = 0x8000;
         const int DbtDeviceRemoveComplete = 0x8004;
+
+        // 纯空 Alt 抬起触发的 SC_KEYMENU（lParam==0）：兜底吞掉，避免进入系统菜单 modal loop；
+        // Alt+Space（lParam=0x20）与 Alt+F4（lParam 非 0）不受影响。
+        if (msg == WmSysCommand &&
+            (unchecked((int)(long)wParam) & 0xFFF0) == ScKeyMenu &&
+            lParam == IntPtr.Zero)
+        {
+            handled = true;
+            return IntPtr.Zero;
+        }
 
         if (msg == WmDeviceChange)
         {
@@ -1063,6 +1968,16 @@ public partial class MainWindow : Window
         }
         return IntPtr.Zero;
     }
+
+    internal void RequestFatalExit(int exitCode, bool skipSaveOnClose = true)
+    {
+        _pendingExitCode = exitCode;
+        _skipSaveOnClose = skipSaveOnClose;
+    }
+
+    internal int PendingExitCodeForTest => _pendingExitCode;
+    internal bool SkipSaveOnCloseForTest => _skipSaveOnClose;
+    internal bool ShouldSaveLayoutOnClose => !_skipSaveOnClose;
 
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
@@ -1074,50 +1989,79 @@ public partial class MainWindow : Window
         }
         _closing = true;
         e.Cancel = true;
+        try { _windowCts.Cancel(); } catch (ObjectDisposedException) { /* best-effort */ }
+        _pendingJumpBucketIndex = -1;
+        _viewportIconTimer.Stop();
+        _viewportIconTimer.Tick -= OnViewportIconTimerTick;
+        Deactivated -= OnWindowDeactivatedCancelScrollPreview;
+        LibraryGrid.IsEnabledChanged -= OnLibraryGridIsEnabledChanged;
+        CancelLibraryDeferredScrollPreview();
+        _libraryPreviewTimer.Tick -= OnLibraryPreviewTimerTick;
+        _libraryScrollPopup.Dispose();
+        if (_deviceAppsGrid is { } devGrid)
+            devGrid.IsEnabledChanged -= OnDeviceAppsGridIsEnabledChanged;
+        CancelDeviceAppsDeferredScrollPreview();
+        _deviceAppsPreviewTimer.Tick -= OnDeviceAppsPreviewTimerTick;
+        _deviceAppsScrollPopup.Dispose();
+        if (_libraryScrollViewer is not null)
+        {
+            _libraryScrollViewer.ScrollChanged -= OnLibraryScrollChanged;
+            _libraryScrollViewer = null;
+        }
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;
         AppTheme.ThemeChanged -= OnThemeChangedPerf;
+        _vm.LibraryRebuildCompleted -= OnLibraryRebuildCompletedForJump;
+        _vm.LibraryRebuildCompleted -= OnLibraryRebuildCompletedPerf;
         _vm.SetUsbEventHookActive(false);
+        PerfFrameProbe.CancelAll();
         ClearArmedRow();
         ClearDeviceAppArmed();
-        SetClosingTitleStep(Strings.Main_Closing_Step_SavingLayout);
+        ResetLibraryDragState();
+        ResetDeviceAppDragState();
+        ClearLibraryContextMenu();
+
+        // 增-02：布局保存与 VM 关闭共用 6 s 总预算（不再叠加成 2 s + 6 s）
+        var closingTotalBudget = TimeSpan.FromSeconds(6);
+        var closingWatch = System.Diagnostics.Stopwatch.StartNew();
+        if (ShouldSaveLayoutOnClose)
+        {
+            SetClosingTitleStep(Strings.Main_Closing_Step_SavingLayout);
+            try
+            {
+                var layout = _layout with { LogHidden = _logHidden, Columns = CurrentColumns() };
+                var columns = CaptureLibraryColumns();
+                // P2-04：纳入 VM 设置写入串行链（不再裸 Task.Run），超时后仍保持串行，避免与 ShutdownAsync 并发写库
+                var saveTask = _vm.SaveCloseLayoutAndColumnsAsync(layout, columns);
+                var finished = await Task.WhenAny(saveTask, Task.Delay(TimeSpan.FromSeconds(2)));
+                if (ReferenceEquals(finished, saveTask))
+                {
+                    await saveTask;
+                }
+                else
+                {
+                    _ = saveTask.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    _vm.MarkSettingsWriteIncompleteForClosing();
+                    SetClosingTitleStep(Strings.Main_Closing_Step_SaveLayoutTimedOut);
+                }
+            }
+            catch
+            {
+                // 布局存不下来不影响关窗
+            }
+        }
 
         try
         {
-            var layout = _layout with { LogHidden = _logHidden, Columns = CurrentColumns() };
-            var columns = CaptureLibraryColumns();
-            var saveTask = Task.Run(() =>
-            {
-                _vm.SaveLayout(layout);
-                _vm.SaveGridColumns(columns);
-            });
-            var finished = await Task.WhenAny(saveTask, Task.Delay(TimeSpan.FromSeconds(2)));
-            if (ReferenceEquals(finished, saveTask))
-            {
-                await saveTask;
-            }
-            else
-            {
-                _ = saveTask.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-                _vm.MarkSettingsWriteIncompleteForClosing();
-                SetClosingTitleStep(Strings.Main_Closing_Step_SaveLayoutTimedOut);
-            }
-        }
-        catch
-        {
-            // 布局存不下来不影响关窗
-        }
-
-        try
-        {
-            await _vm.ShutdownAsync(SetClosingTitleStep);
+            var remainingBudget = closingTotalBudget - closingWatch.Elapsed;
+            await _vm.ShutdownAsync(SetClosingTitleStep, remainingBudget > TimeSpan.Zero ? remainingBudget : TimeSpan.Zero);
         }
         catch
         {
             // 关闭路径不再抛异常
         }
 
-        Application.Current?.Shutdown();
+        Application.Current?.Shutdown(_pendingExitCode);
     }
 
     // ── 资料库网格（M4-b2，docs/06 §3.1） ───────────────────────────────────
@@ -1218,6 +2162,12 @@ public partial class MainWindow : Window
                 column.Width = new DataGridLength(width, DataGridLengthUnitType.Pixel);
             }
         }
+        if (_deviceAppsGrid is { } deviceGrid && deviceGrid.Columns.Count > 1)
+        {
+            var width = _vm.LibraryRowHeight;
+            deviceGrid.Columns[1].MinWidth = width;
+            deviceGrid.Columns[1].Width = new DataGridLength(width, DataGridLengthUnitType.Pixel);
+        }
     }
 
     private void EnsureLibraryPrefixOrder()
@@ -1260,15 +2210,43 @@ public partial class MainWindow : Window
 
     private void OnDeviceAppsColumnReordering(object? sender, DataGridColumnReorderingEventArgs e)
     {
-        if (DeviceAppsGrid.Columns.IndexOf(e.Column) == 0)
+        if (_deviceAppsGrid is { } grid && grid.Columns.IndexOf(e.Column) is 0 or 1)
             e.Cancel = true;
     }
 
     private void OnDeviceAppsColumnReordered(object? sender, DataGridColumnEventArgs e)
     {
-        if (DeviceAppsGrid.Columns.Count > 0 && DeviceAppsGrid.Columns[0].DisplayIndex != 0)
-            DeviceAppsGrid.Columns[0].DisplayIndex = 0;
-        IdeviceShared.ThemeEffects.UpdateFixedColumnGrippers(DeviceAppsGrid);
+        if (_deviceAppsGrid is not { } grid) return;
+        if (grid.Columns.Count > 0 && grid.Columns[0].DisplayIndex != 0)
+            grid.Columns[0].DisplayIndex = 0;
+        if (grid.Columns.Count > 1 && grid.Columns[1].DisplayIndex != 1)
+            grid.Columns[1].DisplayIndex = 1;
+        IdeviceShared.ThemeEffects.UpdateFixedColumnGrippers(grid);
+    }
+
+    private void OnDeviceAppsSorting(object sender, DataGridSortingEventArgs e)
+    {
+        if (_vm is null || _deviceAppsGrid is not { } grid) return;
+        var member = e.Column.SortMemberPath;
+        if (string.IsNullOrWhiteSpace(member)) return;
+
+        e.Handled = true;
+        var isSizeColumn = member is nameof(DeviceAppRow.TotalSizeBytes)
+            or nameof(DeviceAppRow.AppSizeBytes)
+            or nameof(DeviceAppRow.DataSizeBytes);
+        var descending = e.Column.SortDirection switch
+        {
+            ListSortDirection.Ascending => true,
+            ListSortDirection.Descending => false,
+            _ => isSizeColumn,
+        };
+
+        foreach (var col in grid.Columns)
+            col.SortDirection = ReferenceEquals(col, e.Column)
+                ? (descending ? ListSortDirection.Descending : ListSortDirection.Ascending)
+                : null;
+
+        _vm.SortDeviceApps(member, descending);
     }
 
     private DataGridColumn? BuildColumn(string key) => key switch
@@ -1276,7 +2254,7 @@ public partial class MainWindow : Window
         LibraryColumns.Installed => BuildInstalledColumn(),
         LibraryColumns.Icon => BuildIconColumn(),
         LibraryColumns.Name => TextColumn(key, Strings.Main_Column_Name, nameof(LibraryRow.NameText)),
-        LibraryColumns.Origin => TextColumn(key, Strings.Main_Column_Origin, nameof(LibraryRow.OriginText)),
+        LibraryColumns.Origin => TextColumn(key, Strings.Main_Column_Origin, nameof(LibraryRow.OriginText), tooltipExtractor: static r => r.BuildOriginToolTip(), foregroundPath: nameof(LibraryRow.OriginForegroundBrush)),
         LibraryColumns.AppSize => TextColumn(key, Strings.Main_Column_AppSize, nameof(LibraryRow.AppSizeText), right: true),
         LibraryColumns.Version => TextColumn(key, Strings.Main_Column_Version, nameof(LibraryRow.VersionText)),
         LibraryColumns.MinOs => TextColumn(key, "iOS", nameof(LibraryRow.MinOsText)),
@@ -1301,7 +2279,8 @@ public partial class MainWindow : Window
         string header,
         string path,
         bool right = false,
-        Func<LibraryRow, string?>? tooltipExtractor = null)
+        Func<LibraryRow, string?>? tooltipExtractor = null,
+        string? foregroundPath = null)
     {
         var column = new DataGridTextColumn
         {
@@ -1311,18 +2290,17 @@ public partial class MainWindow : Window
             CanUserSort = true,
         };
         {
-            var extractor = tooltipExtractor ?? CreateDefaultTextTooltipExtractor(key);
             var style = new Style(typeof(TextBlock));
             style.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(right ? 0 : 4, 0, right ? 6 : 4, 0)));
             // 2026-10-31：列窄时**截断显示 `…`** 而不是静默切字（之前组行的体积范围被裁成"9.1GB−1.92GB"看不出原因）
             style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
             // 2026-11-02 用户定：资料库所有文字**上下居中**
             style.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));
-            style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, ""));
-            style.Setters.Add(new Setter(LazyToolTipExtractorProperty, extractor));
-            style.Setters.Add(new EventSetter(FrameworkElement.ToolTipOpeningEvent, new ToolTipEventHandler(OnLibraryCellToolTipOpening)));
             if (right) style.Setters.Add(new Setter(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Right));
+            if (!string.IsNullOrEmpty(foregroundPath))
+                style.Setters.Add(new Setter(TextBlock.ForegroundProperty, new Binding(foregroundPath) { Mode = BindingMode.OneWay }));
             column.ElementStyle = style;
+            column.SetValue(LazyToolTipExtractorProperty, tooltipExtractor ?? CreateDefaultTextTooltipExtractor(key));
         }
 
         return column;
@@ -1344,23 +2322,24 @@ public partial class MainWindow : Window
         _ => static r => r.NameText,
     };
 
-    private static void OnLibraryCellToolTipOpening(object sender, ToolTipEventArgs e)
+    private void OnLibraryCellToolTipOpening(object sender, ToolTipEventArgs e)
     {
-        if (sender is not FrameworkElement fe || fe.DataContext is not LibraryRow row)
+        if (sender is not DataGridCell cell || cell.DataContext is not LibraryRow row || cell.Column is null)
         {
             e.Handled = true;
             return;
         }
 
-        var extractor = (Func<LibraryRow, string?>?)fe.GetValue(LazyToolTipExtractorProperty);
+        var extractor = (Func<LibraryRow, string?>?)cell.Column.GetValue(LazyToolTipExtractorProperty);
         var tip = extractor?.Invoke(row);
         if (string.IsNullOrEmpty(tip))
         {
+            cell.ToolTip = "";
             e.Handled = true;
             return;
         }
 
-        fe.ToolTip = tip;
+        cell.ToolTip = tip;
     }
 
     private DataGridColumn BuildIconColumn()
@@ -1424,20 +2403,19 @@ public partial class MainWindow : Window
 
         var text = new FrameworkElementFactory(typeof(System.Windows.Controls.TextBlock));
         text.SetBinding(System.Windows.Controls.TextBlock.TextProperty, new Binding(nameof(LibraryRow.StateText)) { Mode = BindingMode.OneWay });
-        text.SetValue(FrameworkElement.ToolTipProperty, "");
-        text.SetValue(LazyToolTipExtractorProperty, (Func<LibraryRow, string?>)(static r => r.StateTooltip));
-        text.AddHandler(FrameworkElement.ToolTipOpeningEvent, new ToolTipEventHandler(OnLibraryCellToolTipOpening));
         text.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         text.SetValue(FrameworkElement.MarginProperty, new Thickness(4, 0, 4, 0));
         border.AppendChild(text);
 
-        return new DataGridTemplateColumn
+        var col = new DataGridTemplateColumn
         {
             Header = Strings.Main_Column_State,
             CellTemplate = new DataTemplate { VisualTree = border },
             CanUserSort = true,
             SortMemberPath = LibraryColumns.State,
         };
+        col.SetValue(LazyToolTipExtractorProperty, (Func<LibraryRow, string?>)(static r => r.StateTooltip));
+        return col;
     }
 
     // ── 资料库右键复制（2026-11-01 用户要求）─────────────────────────────
@@ -1451,6 +2429,8 @@ public partial class MainWindow : Window
 
     // 多选拖动选择（Explorer 风格）
     private LibraryRow? _dragCandidateRow;
+    private LibraryRow? _libraryMultiSelectAnchor;
+    private DeviceAppRow? _deviceAppsLastAnchor;
     private LibraryRow? _lastDragRow;
     private System.Windows.Point _dragStartPoint;
     private bool _dragMoved;
@@ -1480,6 +2460,8 @@ public partial class MainWindow : Window
                 _vm.ToggleLibraryMultiSelect(_contextRow);
             _multiLibraryContextMenu = BuildInstallToMenu(
                 includeSelectionActions: true, isGroupRow: _contextRow.IsGroup);
+            _multiLibraryContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            _multiLibraryContextMenu.PlacementTarget = null;
             LibraryGrid.ContextMenu = _multiLibraryContextMenu;
             return;
         }
@@ -1490,7 +2472,10 @@ public partial class MainWindow : Window
             LibraryGrid.SelectedItem = _contextRow;
             if (_contextRow is not null) _vm!.SelectedLibraryRow = _contextRow;
         }
-        LibraryGrid.ContextMenu = _singleLibraryContextMenu;
+        var singleMenu = EnsureSingleLibraryContextMenu();
+        singleMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        singleMenu.PlacementTarget = null;
+        LibraryGrid.ContextMenu = singleMenu;
         RefreshSingleGroupMenu();
     }
 
@@ -1499,6 +2484,142 @@ public partial class MainWindow : Window
         _contextRow = null;
         if (LibraryGrid.ContextMenu is { } menu) menu.IsOpen = false;
         LibraryGrid.ContextMenu = null;
+    }
+
+    internal static bool IsKeyboardContextMenuOpen(ContextMenuEventArgs e)
+        => e.CursorLeft < 0 && e.CursorTop < 0;
+
+    private void OnLibraryContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (_vm is null)
+        {
+            ClearLibraryContextMenu();
+            e.Handled = true;
+            return;
+        }
+
+        if (IsKeyboardContextMenuOpen(e))
+        {
+            var selected = LibraryGrid.SelectedItem as LibraryRow ?? _vm.SelectedLibraryRow;
+            if (selected is null || selected.IsAppendedSeparator)
+            {
+                ClearLibraryContextMenu();
+                e.Handled = true;
+                return;
+            }
+
+            var hadNullMenu = LibraryGrid.ContextMenu is null;
+            _contextRow = selected;
+            if (_vm.IsMultiSelectMode)
+            {
+                if (!_contextRow.IsGroup && !_contextRow.IsMultiSelected)
+                    _vm.ToggleLibraryMultiSelect(_contextRow);
+                _multiLibraryContextMenu = BuildInstallToMenu(
+                    includeSelectionActions: true, isGroupRow: _contextRow.IsGroup);
+                LibraryGrid.ContextMenu = _multiLibraryContextMenu;
+            }
+            else
+            {
+                LibraryGrid.ContextMenu = EnsureSingleLibraryContextMenu();
+                RefreshSingleGroupMenu();
+            }
+
+            if (hadNullMenu && LibraryGrid.ContextMenu is { } assigned)
+            {
+                e.Handled = true;
+                assigned.PlacementTarget = LibraryGrid;
+                assigned.Placement = System.Windows.Controls.Primitives.PlacementMode.Center;
+                assigned.IsOpen = true;
+            }
+            return;
+        }
+
+        if (_contextRow is null || _contextRow.IsAppendedSeparator)
+            e.Handled = true;
+    }
+
+    /// <summary>P3-03：单个资料库右键菜单惰性单例（首次右键/键盘菜单/退出多选时构造并应用快捷键图标）。</summary>
+    internal ContextMenu SingleLibraryContextMenu => EnsureSingleLibraryContextMenu();
+
+    private ContextMenu EnsureSingleLibraryContextMenu()
+    {
+        if (_singleLibraryContextMenu is not null) return _singleLibraryContextMenu;
+
+        var menu = new ContextMenu();
+        menu.PreviewKeyDown += OnContextMenuPreviewKeyDown;
+        menu.Opened += OnSingleLibraryContextMenuOpened;
+        RegisterName("SingleLibraryContextMenu", menu);
+        AutomationProperties.SetAutomationId(menu, "SingleLibraryContextMenu");
+
+        MenuItem MakeLeaf(string tag, string header, RoutedEventHandler click)
+        {
+            var item = new MenuItem { Header = header, Tag = tag };
+            item.Click += click;
+            return item;
+        }
+
+        MenuItem MakeNamed(string name, string header, string tag, RoutedEventHandler? click = null, object? toolTip = null)
+        {
+            var item = new MenuItem { Header = header, Tag = tag };
+            if (toolTip is not null) item.ToolTip = toolTip;
+            if (click is not null) item.Click += click;
+            RegisterName(name, item);
+            AutomationProperties.SetAutomationId(item, name);
+            return item;
+        }
+
+        _singleForceInstallMenu = MakeNamed("SingleForceInstallMenu", Strings.Main_Menu_ForceInstall, "I", OnForceInstallClick);
+        _singleInstallToMenu = MakeNamed("SingleInstallToMenu", Strings.Main_Toolbar_InstallTo, "T");
+        _singleInstallOptionsMenu = MakeNamed("SingleInstallOptionsMenu", Strings.Main_Menu_InstallOptions, "K", OnInstallOptionsClick);
+
+        var copyParent = MakeNamed("SingleCopyParentMenu", Strings.Main_Menu_Copy, "C");
+        copyParent.Items.Add(MakeLeaf("B", Strings.Main_Menu_CopyBundleId, OnCopyBundleId));
+        copyParent.Items.Add(MakeLeaf("N", Strings.Main_Menu_CopyName, OnCopyName));
+        copyParent.Items.Add(MakeLeaf("V", Strings.Main_Menu_CopyVersion, OnCopyVersion));
+        copyParent.Items.Add(MakeLeaf("O", Strings.Main_Menu_CopyMinOs, OnCopyMinOs));
+        copyParent.Items.Add(new Separator());
+        _singleCopyFileNameMenu = MakeNamed("SingleCopyFileNameMenu", Strings.Main_Menu_CopyFileName, "F", OnCopyFileName);
+        copyParent.Items.Add(_singleCopyFileNameMenu);
+        _singleCopyFilePathMenu = MakeNamed("SingleCopyFilePathMenu", Strings.Main_Menu_CopyFilePath, "P", OnCopyFilePath);
+        copyParent.Items.Add(_singleCopyFilePathMenu);
+        copyParent.Items.Add(new Separator());
+        copyParent.Items.Add(MakeLeaf("R", Strings.Main_Menu_CopyRow, OnCopyRow));
+
+        _singleOpenFilePathMenu = MakeNamed("SingleOpenFilePathMenu", Strings.Main_Menu_OpenFilePath, "E", OnOpenFilePath, Strings.Main_Menu_OpenFilePathToolTip);
+        _singleAddAccountToMyVaultMenu = MakeNamed("SingleAddAccountToMyVaultMenu", Strings.Main_Menu_AddPackageAccountToMine, "A", OnAddPackageAccountToMyVaultClick);
+
+        _singleJoinGroupMenu = MakeNamed("SingleJoinGroupMenu", Strings.Main_Menu_AddToGroup, "G");
+        _singleNewGroupMenu = MakeNamed("SingleNewGroupMenu", Strings.Main_Menu_NewGroup, "W", OnNewGroupClick);
+        _singleManageGroupsMenu = MakeNamed("SingleManageGroupsMenu", Strings.Main_Menu_ManageGroups, "M", OnManageGroupsClick);
+        _singleRemoveGroupMenu = MakeNamed("SingleRemoveGroupMenu", Strings.Main_Menu_RemoveFromGroup, "X", OnRemoveFromGroupClick);
+
+        var toggleMissing = new MenuItem { Tag = "H" };
+        toggleMissing.SetBinding(MenuItem.HeaderProperty, new Binding(nameof(MainViewModel.MissingFilterMenuText)) { Source = _vm });
+        toggleMissing.Click += OnToggleMissingClick;
+        var deleteMissing = MakeLeaf("D", Strings.Main_Menu_DeleteMissingRecords, OnDeleteMissingRecordsClick);
+        var enterMultiSelect = MakeNamed("SingleEnterMultiSelectMenu", Strings.Main_Menu_EnterMultiSelect, "L", OnToggleMultiSelectClick);
+
+        menu.Items.Add(_singleForceInstallMenu);
+        menu.Items.Add(_singleInstallToMenu);
+        menu.Items.Add(_singleInstallOptionsMenu);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(copyParent);
+        menu.Items.Add(_singleOpenFilePathMenu);
+        menu.Items.Add(_singleAddAccountToMyVaultMenu);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(_singleJoinGroupMenu);
+        menu.Items.Add(_singleNewGroupMenu);
+        menu.Items.Add(_singleManageGroupsMenu);
+        menu.Items.Add(_singleRemoveGroupMenu);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(toggleMissing);
+        menu.Items.Add(deleteMissing);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(enterMultiSelect);
+
+        MenuShortcutIcons.ApplyFromTags(menu);
+        _singleLibraryContextMenu = menu;
+        return menu;
     }
 
     private void OnSingleLibraryContextMenuOpened(object sender, RoutedEventArgs e)
@@ -1548,44 +2669,83 @@ public partial class MainWindow : Window
     private void RefreshSingleGroupMenu()
     {
         if (_vm is null) return;
+        var menu = EnsureSingleLibraryContextMenu();
+        var forceInstall = _singleForceInstallMenu!;
+        var installTo = _singleInstallToMenu!;
+        var installOptions = _singleInstallOptionsMenu!;
+        var copyFileName = _singleCopyFileNameMenu!;
+        var copyFilePath = _singleCopyFilePathMenu!;
+        var openFilePath = _singleOpenFilePathMenu!;
+        var addAccountToMine = _singleAddAccountToMyVaultMenu!;
+        var joinGroup = _singleJoinGroupMenu!;
+        var newGroup = _singleNewGroupMenu!;
+        var manageGroups = _singleManageGroupsMenu!;
+        var removeGroup = _singleRemoveGroupMenu!;
+
         var target = _contextRow;
         var isGroupRow = target?.IsGroup == true;
         var hasFileRow = target is { IsGroup: false };
-        SingleForceInstallMenu.Visibility = hasFileRow ? Visibility.Visible : Visibility.Collapsed;
-        SingleInstallToMenu.Visibility = hasFileRow ? Visibility.Visible : Visibility.Collapsed;
-        SingleInstallToMenu.IsEnabled = hasFileRow && _vm.HasSelectedDevice;
-        SingleInstallOptionsMenu.Visibility = hasFileRow ? Visibility.Visible : Visibility.Collapsed;
-        SingleInstallOptionsMenu.IsEnabled = hasFileRow && _vm.HasSelectedDevice;
-        SingleInstallToMenu.Items.Clear();
+        forceInstall.Visibility = hasFileRow ? Visibility.Visible : Visibility.Collapsed;
+        installTo.Visibility = hasFileRow ? Visibility.Visible : Visibility.Collapsed;
+        installTo.Items.Clear();
         if (hasFileRow)
         {
-            PopulateInstallToItems(SingleInstallToMenu);
-            MenuShortcutIcons.ApplyFromTags(SingleInstallToMenu);
+            PopulateInstallToItems(installTo);
+            MenuShortcutIcons.ApplyFromTags(installTo);
         }
-        SingleJoinGroupMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
-        SingleNewGroupMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
-        SingleManageGroupsMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
-        SingleRemoveGroupMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
-        SingleCopyFileNameMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
-        SingleCopyFilePathMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
-        SingleOpenFilePathMenu.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
+        installTo.IsEnabled = hasFileRow && installTo.Items.Count > 0;
+        installOptions.Visibility = hasFileRow ? Visibility.Visible : Visibility.Collapsed;
+        installOptions.IsEnabled = hasFileRow && _vm.HasSelectedDevice;
+        joinGroup.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
+        newGroup.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
+        manageGroups.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
+        removeGroup.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
+        copyFileName.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
+        copyFilePath.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
+        openFilePath.Visibility = isGroupRow ? Visibility.Collapsed : Visibility.Visible;
+        addAccountToMine.Visibility = hasFileRow ? Visibility.Visible : Visibility.Collapsed;
+        if (hasFileRow)
+        {
+            var preview = _vm.PreviewAddPackageAccount(target);
+            switch (preview)
+            {
+                case IdeviceGui.Services.Security.VaultAddAccountKind.AddedAppleId:
+                case IdeviceGui.Services.Security.VaultAddAccountKind.AddedAppleIdAndAutoDsid:
+                case IdeviceGui.Services.Security.VaultAddAccountKind.AddedDsid:
+                    addAccountToMine.IsEnabled = true;
+                    addAccountToMine.ToolTip = Strings.Main_Menu_AddPackageAccountToMineToolTip;
+                    break;
+                case IdeviceGui.Services.Security.VaultAddAccountKind.AlreadyMine:
+                    addAccountToMine.IsEnabled = false;
+                    addAccountToMine.ToolTip = Strings.Main_Menu_AddPackageAccountAlreadyMine;
+                    break;
+                case IdeviceGui.Services.Security.VaultAddAccountKind.DecryptFailed:
+                    addAccountToMine.IsEnabled = false;
+                    addAccountToMine.ToolTip = Strings.Settings_Security_VaultDecryptWarning;
+                    break;
+                default:
+                    addAccountToMine.IsEnabled = false;
+                    addAccountToMine.ToolTip = Strings.Main_Menu_AddPackageAccountNoRecord;
+                    break;
+            }
+        }
         if (!isGroupRow)
         {
-            SingleJoinGroupMenu.Items.Clear();
+            joinGroup.Items.Clear();
             foreach (var option in _vm.GroupFilterOptions.Skip(1))
             {
                 var name = option.Name;
                 var item = new MenuItem { Header = name };
                 item.Click += (_, _) => _vm.AddSelectedToGroup(name);
-                SingleJoinGroupMenu.Items.Add(item);
+                joinGroup.Items.Add(item);
             }
-            if (SingleJoinGroupMenu.Items.Count == 0)
-                SingleJoinGroupMenu.Items.Add(new MenuItem { Header = Strings.Main_Menu_NoGroups, IsEnabled = false });
-            SingleRemoveGroupMenu.IsEnabled =
+            if (joinGroup.Items.Count == 0)
+                joinGroup.Items.Add(new MenuItem { Header = Strings.Main_Menu_NoGroups, IsEnabled = false });
+            removeGroup.IsEnabled =
                 !IsAllGroupActive() &&
                 hasFileRow;
         }
-        NormalizeMenuSeparators(SingleLibraryContextMenu);
+        NormalizeMenuSeparators(menu);
     }
 
     private bool IsAllGroupActive()
@@ -1599,8 +2759,84 @@ public partial class MainWindow : Window
     private void OnForceInstallClick(object sender, RoutedEventArgs e)
     {
         var row = ContextRow;
-        if (row is null || row.IsGroup) return;
-        _vm?.ForceInstallToCurrentDevice(row);
+        if (row is null || row.IsGroup || _vm is null) return;
+        ConfirmAndForceInstall(row);
+    }
+
+    private void OnAddPackageAccountToMyVaultClick(object sender, RoutedEventArgs e)
+    {
+        var row = ContextRow;
+        if (row is null || row.IsGroup || _vm is null) return;
+        _vm.AddPackageAccountToMyVault(row);
+    }
+
+    private void ConfirmAndForceInstall(LibraryRow row)
+    {
+        if (_vm is null || _vm.SelectedDevice is not { } queue) return;
+        var confirm = AppDialog.Show(
+            this,
+            Strings.Format(nameof(Strings.Main_Confirm_ForceInstallFormat), queue.Device.ShortName, row.Name),
+            Strings.Main_Confirm_ActionTitle,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm == MessageBoxResult.Yes)
+            _vm.ForceInstallToCurrentDevice(row);
+    }
+
+    private void ConfirmAndRemoveFromActiveGroup()
+    {
+        if (_vm is null || IsAllGroupActive()) return;
+        var count = _vm.IsMultiSelectMode ? _vm.MultiSelectedCount : (_vm.SelectedLibraryRow is { IsGroup: false } ? 1 : 0);
+        if (count <= 0) return;
+        var confirm = AppDialog.Show(
+            this,
+            Strings.Format(nameof(Strings.Main_Confirm_RemoveFromGroupFormat), _vm.ActiveGroupName, count),
+            Strings.Main_Confirm_ActionTitle,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm == MessageBoxResult.Yes)
+            _vm.RemoveSelectedFromActiveGroup();
+    }
+
+    private void ConfirmAndDeleteMissingRecords()
+    {
+        if (_vm is null) return;
+        var confirm = AppDialog.Show(
+            this,
+            Strings.Main_Confirm_DeleteMissing,
+            Strings.Main_Confirm_ActionTitle,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm == MessageBoxResult.Yes)
+            SafeFireAndForget.RunHandler(() => _vm.DeleteMissingRecordsAsync(), "删除不存在文件的记录");
+    }
+
+    private void ConfirmAndUninstallDeviceApp(DeviceAppRow row)
+    {
+        if (_vm is null || _vm.SelectedDevice is not { } queue) return;
+        var confirm = AppDialog.Show(
+            this,
+            Strings.Format(nameof(Strings.Main_Confirm_UninstallSingleFormat), queue.Device.ShortName, row.Name),
+            Strings.Main_Confirm_ActionTitle,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm == MessageBoxResult.Yes)
+            _vm.UninstallDeviceApp(row);
+    }
+
+    private void ConfirmAndUninstallSelectedDeviceApps()
+    {
+        if (_vm is null || _vm.SelectedDevice is not { } queue) return;
+        var count = _vm.DeviceAppsSelectedCount;
+        if (count <= 0) return;
+        var confirm = AppDialog.Show(
+            this,
+            Strings.Format(nameof(Strings.Main_Confirm_UninstallBatchFormat), queue.Device.ShortName, count),
+            Strings.Main_Confirm_ActionTitle,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (confirm == MessageBoxResult.Yes)
+            _vm.UninstallSelectedDeviceApps();
     }
 
     private void OnCopyBundleId(object sender, RoutedEventArgs e) => CopyToClipboard(LibraryCopy.BundleId(ContextRow), "BundleId");
@@ -1643,9 +2879,13 @@ public partial class MainWindow : Window
 
             try
             {
-                var result = await IdeviceShared.ShellFolderOpener.RevealAsync(path, "--reveal-path");
-                if (!result.Ok)
-                    _vm.ShowError(Strings.Format(nameof(Strings.Main_Status_OpenFilePathFailedFormat), path));
+                var result = await IdeviceShared.ShellFolderOpener.RevealAsync(path);
+                if (!result.Ok && !result.SkippedBusy)
+                {
+                    _vm.ShowError(result.LowIntegrityBlocked
+                        ? Strings.Format(nameof(Strings.Main_Status_OpenFilePathLowIntegrityFormat), path)
+                        : Strings.Format(nameof(Strings.Main_Status_OpenFilePathFailedFormat), path));
+                }
             }
             catch (Exception ex)
             {
@@ -1682,9 +2922,10 @@ public partial class MainWindow : Window
     private ContextMenu BuildMoreDeviceContextMenu()
     {
         var menu = new ContextMenu { Placement = PlacementMode.Bottom };
-        MenuItem BoundInfoItem(string path, RoutedEventHandler? click = null)
+        menu.PreviewKeyDown += OnContextMenuPreviewKeyDown;
+        MenuItem BoundInfoItem(string path, RoutedEventHandler? click = null, string? tag = null)
         {
-            var item = new MenuItem { IsEnabled = click is not null };
+            var item = new MenuItem { IsEnabled = click is not null, Tag = tag };
             item.SetBinding(HeaderedItemsControl.HeaderProperty, new Binding(path));
             if (click is not null) item.Click += click;
             return item;
@@ -1695,28 +2936,55 @@ public partial class MainWindow : Window
         menu.Items.Add(BoundInfoItem("SelectedDevice.Device.ManufacturerMenuText"));
         menu.Items.Add(BoundInfoItem("SelectedDevice.Device.BatterySerialMenuText"));
         menu.Items.Add(new Separator());
-        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.EcidHexMenuText", OnCopyDeviceEcidHex));
-        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.EcidDecimalMenuText", OnCopyDeviceEcidDecimal));
-        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.SerialMenuText", OnCopyDeviceSerial));
-        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.UdidMenuText", OnCopyDeviceUdid));
-        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.ModelNumberMenuText", OnCopyDeviceModelNumber));
-        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.HardwareModelMenuText", OnCopyDeviceHardwareModel));
+        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.EcidHexMenuText", OnCopyDeviceEcidHex, "H"));
+        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.EcidDecimalMenuText", OnCopyDeviceEcidDecimal, "E"));
+        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.SerialMenuText", OnCopyDeviceSerial, "S"));
+        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.UdidMenuText", OnCopyDeviceUdid, "U"));
+        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.ModelNumberMenuText", OnCopyDeviceModelNumber, "M"));
+        menu.Items.Add(BoundInfoItem("SelectedDevice.Device.HardwareModelMenuText", OnCopyDeviceHardwareModel, "W"));
+        menu.Items.Add(new Separator());
+        var checkEnvItem = new MenuItem
+        {
+            Header = Strings.DeviceInfo_Menu_CheckEnvironment,
+            Tag = "V",
+        };
+        checkEnvItem.SetBinding(IsEnabledProperty, new Binding("SelectedDevice.CanCheckEnvironment") { FallbackValue = false });
+        checkEnvItem.Click += OnCheckDeviceEnvironmentClick;
+        menu.Items.Add(checkEnvItem);
+
+        var envStatusItem = new MenuItem { IsEnabled = false };
+        envStatusItem.SetBinding(HeaderedItemsControl.HeaderProperty, new Binding("SelectedDevice.EnvironmentStatusMenuText"));
+        envStatusItem.SetBinding(VisibilityProperty, new Binding("SelectedDevice.HasEnvironmentStatus")
+        {
+            Converter = new BooleanToVisibilityConverter(),
+            FallbackValue = Visibility.Collapsed,
+        });
+        menu.Items.Add(envStatusItem);
+        MenuShortcutIcons.ApplyFromTags(menu);
         return menu;
+    }
+
+    private void OnCheckDeviceEnvironmentClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is not { SelectedDevice: { } device } vm) return;
+        SafeFireAndForget.RunHandler(() => vm.CheckDeviceEnvironmentAsync(device), "检测设备环境");
     }
 
     private void OnLibraryModeContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         if (sender is not Button button || button.ContextMenu is not null) return;
         var menu = new ContextMenu();
-        var small = new MenuItem { Header = Strings.Main_Library_RowHeightSmall };
+        menu.PreviewKeyDown += OnContextMenuPreviewKeyDown;
+        var small = new MenuItem { Header = Strings.Main_Library_RowHeightSmall, Tag = "S" };
         small.Click += OnRowHeightSmall;
-        var medium = new MenuItem { Header = Strings.Main_Library_RowHeightMedium };
+        var medium = new MenuItem { Header = Strings.Main_Library_RowHeightMedium, Tag = "M" };
         medium.Click += OnRowHeightMedium;
-        var large = new MenuItem { Header = Strings.Main_Library_RowHeightLarge };
+        var large = new MenuItem { Header = Strings.Main_Library_RowHeightLarge, Tag = "L" };
         large.Click += OnRowHeightLarge;
         menu.Items.Add(small);
         menu.Items.Add(medium);
         menu.Items.Add(large);
+        MenuShortcutIcons.ApplyFromTags(menu);
         button.ContextMenu = menu;
         // P2-16：WPF ContextMenuService 在 ContextMenuOpening 前已读取原 ContextMenu（null），
         // 仅赋值本次右键不会弹出；显式接管并打开，后续右键由已赋值的 ContextMenu 自动接管。
@@ -1744,22 +3012,7 @@ public partial class MainWindow : Window
 
     /// <summary>立即尝试写剪贴板并读回比对；成功 true（失败不抛、不提示）。</summary>
     private static bool TryCopySilently(string text)
-    {
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            try
-            {
-                Clipboard.SetDataObject(text, copy: true);
-                if (Clipboard.GetText() == text) return true;
-            }
-            catch (Exception)
-            {
-                // 剪贴板被其他进程占用等：继续尝试
-            }
-        }
-
-        return false;
-    }
+        => SafeClipboard.TrySetText(text, maxAttempts: 2, verifyReadBack: true);
 
     private void OnCopyDeviceEcidHex(object sender, RoutedEventArgs e) =>
         CopySilently(SelectedDevice?.Device.EcidHex);
@@ -1788,27 +3041,12 @@ public partial class MainWindow : Window
     {
         if (_vm is null || string.IsNullOrWhiteSpace(text)) return;
 
-        try
-        {
-            Clipboard.SetText(text);
-        }
-        catch (Exception ex)
-        {
+        if (!SafeClipboard.TrySetText(text, out var ex) && ex is not null)
             _vm.ShowError(Strings.Format(nameof(Strings.Main_Status_CopyFailedFormat), what, ex.GetType().Name, ex.Message));
-        }
     }
 
     private static T? FindAncestor<T>(DependencyObject? start) where T : DependencyObject
-    {
-        var current = start;
-        while (current is not null)
-        {
-            if (current is T match) return match;
-            current = VisualTreeHelper.GetParent(current);
-        }
-
-        return null;
-    }
+        => WpfTreeHelper.FindVisualParent<T>(start);
 
     /// <summary>
     /// 导出日志（2026-11-01 用户要求）：默认目录**程序目录**、默认名 `日志-yyyyMMdd-HHmmss.txt`；
@@ -1845,11 +3083,387 @@ public partial class MainWindow : Window
         return null;
     }
 
+    private void UpdateFilterButtonIndicator()
+    {
+        if (_vm is null) return;
+        // 用户要求：只要存在自定义筛选条件，圆点常亮（不随总开关勾选状态隐藏）
+        var hasActive = _vm.CaptureAdvancedFilter().HasAnyActiveCondition();
+        QuickFilterMenuHost.UpdateFilterButtonIndicator(
+            AdvancedFilterButton,
+            Strings.Main_Library_AdvancedFilterButton,
+            hasActive,
+            activeTag: null);
+    }
+
     private void OnAdvancedFilterClick(object sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        var window = new AdvancedFilterWindow(_vm.CaptureAdvancedFilter(), state => _vm.ApplyAdvancedFilter(state), this);
+        QuickFilterMenuHost.OpenAt(AdvancedFilterButton, BuildQuickFilterMenu(), UpdateFilterButtonIndicator);
+    }
+
+    private ContextMenu BuildQuickFilterMenu()
+    {
+        var menu = new ContextMenu();
+        var snapshot = _vm!.CaptureAdvancedFilter();
+
+        // 1. Independently active controls moved from toolbar into the filter menu
+        var compatOptions = _vm.CompatFilterOptions
+            .Select(opt => new QuickFilterOption<CompatFilterMode>(opt.Mode, opt.Label))
+            .ToArray();
+        QuickFilterMenuHost.AddSingleChoiceSubmenu(
+            menu,
+            Strings.Filter_Quick_CompatSection,
+            Strings.Main_Library_CompatFilterToolTip,
+            "K",
+            compatOptions,
+            _vm.CompatFilterMode,
+            captured =>
+            {
+                _vm.CompatFilterMode = captured;
+                UpdateFilterButtonIndicator();
+            });
+
+        var bundleOptions = _vm.BundleDisplayOptions
+            .Select(opt => new QuickFilterOption<LibraryBundleDisplayMode>(opt.Mode, opt.Label))
+            .ToArray();
+        QuickFilterMenuHost.AddSingleChoiceSubmenu(
+            menu,
+            Strings.Filter_Quick_BundleModeSection,
+            Strings.Main_Library_BundleModeToolTip,
+            "B",
+            bundleOptions,
+            _vm.LibraryBundleDisplayMode,
+            captured =>
+            {
+                _vm.LibraryBundleDisplayMode = captured;
+                UpdateFilterButtonIndicator();
+            });
+
+        menu.Items.Add(new Separator());
+
+        if (!snapshot.Enabled && snapshot.HasAnyActiveCondition())
+            QuickFilterMenuHost.AddMasterSwitchOffNotice(menu, Strings.Filter_Quick_MasterSwitchOff);
+
+        int? ToggleMultiSelect(AdvancedFilterColumn column, string value, bool isChecked)
+        {
+            var next = _vm!.CaptureAdvancedFilter();
+            if (!next.ToggleQuickSelected(column, value, isChecked))
+                return null;
+            _vm.ApplyAdvancedFilter(next);
+            return next.GetQuickSelected(column).Count;
+        }
+
+        var selectedRoots = snapshot.GetQuickSelected(AdvancedFilterColumn.ScanRoot);
+        var rootOptions = _vm.GetScanRootFilterOptions(selectedRoots);
+        if (rootOptions.Length > 0 || snapshot.IsQuickColumnInOtherGroup(AdvancedFilterColumn.ScanRoot))
+        {
+            QuickFilterMenuHost.AddMultiChoiceSubmenu(
+                menu,
+                Strings.Filter_Col_ScanRoot,
+                "R",
+                rootOptions,
+                selectedRoots,
+                snapshot.IsQuickColumnInOtherGroup(AdvancedFilterColumn.ScanRoot),
+                Strings.Filter_Quick_ConfiguredInOtherGroup,
+                (value, isChecked) => ToggleMultiSelect(AdvancedFilterColumn.ScanRoot, value, isChecked),
+                StringComparer.Ordinal);
+        }
+
+        QuickFilterMenuHost.AddMultiChoiceSubmenu(
+            menu,
+            Strings.Main_Column_Origin,
+            "O",
+            AdvancedFilterWindow.GetOriginOptions(),
+            snapshot.GetQuickSelected(AdvancedFilterColumn.Origin),
+            snapshot.IsQuickColumnInOtherGroup(AdvancedFilterColumn.Origin),
+            Strings.Filter_Quick_ConfiguredInOtherGroup,
+            (value, isChecked) => ToggleMultiSelect(AdvancedFilterColumn.Origin, value, isChecked),
+            StringComparer.Ordinal);
+
+        QuickFilterMenuHost.AddMultiChoiceSubmenu(
+            menu,
+            Strings.Main_DeviceApps_ColCryptStatus,
+            "E",
+            AdvancedFilterWindow.GetCryptStatusOptions(),
+            snapshot.GetQuickSelected(AdvancedFilterColumn.CryptStatus),
+            snapshot.IsQuickColumnInOtherGroup(AdvancedFilterColumn.CryptStatus),
+            Strings.Filter_Quick_ConfiguredInOtherGroup,
+            (value, isChecked) => ToggleMultiSelect(AdvancedFilterColumn.CryptStatus, value, isChecked),
+            StringComparer.Ordinal);
+
+        QuickFilterMenuHost.AddMultiChoiceSubmenu(
+            menu,
+            Strings.Filter_Col_PurchaserAccountState,
+            "P",
+            AdvancedFilterWindow.GetPurchaserAccountStateOptions(),
+            snapshot.GetQuickSelected(AdvancedFilterColumn.PurchaserAccountState),
+            snapshot.IsQuickColumnInOtherGroup(AdvancedFilterColumn.PurchaserAccountState),
+            Strings.Filter_Quick_ConfiguredInOtherGroup,
+            (value, isChecked) => ToggleMultiSelect(AdvancedFilterColumn.PurchaserAccountState, value, isChecked),
+            StringComparer.Ordinal);
+
+        QuickFilterMenuHost.AddMultiChoiceSubmenu(
+            menu,
+            Strings.Main_Column_Arch,
+            "A",
+            AdvancedFilterWindow.GetArchOptions(),
+            snapshot.GetQuickSelected(AdvancedFilterColumn.Arch),
+            snapshot.IsQuickColumnInOtherGroup(AdvancedFilterColumn.Arch),
+            Strings.Filter_Quick_ConfiguredInOtherGroup,
+            (value, isChecked) => ToggleMultiSelect(AdvancedFilterColumn.Arch, value, isChecked),
+            StringComparer.Ordinal);
+
+        var familySub = BuildDeviceFamilyFilterSubmenu(
+            snapshot.GetQuickDeviceFamily(),
+            snapshot.IsQuickColumnInOtherGroup(AdvancedFilterColumn.DeviceFamily));
+        familySub.Tag = "D";
+        menu.Items.Add(familySub);
+
+        QuickFilterMenuHost.AddMultiChoiceSubmenu(
+            menu,
+            Strings.Main_Column_State,
+            "S",
+            AdvancedFilterWindow.GetStateOptions(),
+            snapshot.GetQuickSelected(AdvancedFilterColumn.State),
+            snapshot.IsQuickColumnInOtherGroup(AdvancedFilterColumn.State),
+            Strings.Filter_Quick_ConfiguredInOtherGroup,
+            (value, isChecked) => ToggleMultiSelect(AdvancedFilterColumn.State, value, isChecked),
+            StringComparer.Ordinal);
+
+        menu.Items.Add(new Separator());
+
+        var sizePresets = BuildStandardSizePresets();
+
+        bool ApplySizeRange(AdvancedFilterColumn column, string min, string max, bool maxExclusive)
+        {
+            var next = _vm!.CaptureAdvancedFilter();
+            if (!next.TrySetQuickSizeRange(column, min, max, out _, maxExclusive))
+            {
+                _vm.ShowError(Strings.Filter_Quick_InvalidSizeRange);
+                return false;
+            }
+            _vm.ApplyAdvancedFilter(next);
+            return true;
+        }
+
+        var (appMin, appMax) = snapshot.GetQuickSizeRange(AdvancedFilterColumn.AppSizeMb);
+        QuickFilterMenuHost.AddSizeRangeSubmenu(
+            menu,
+            Strings.Main_Column_AppSize,
+            "U",
+            sizePresets,
+            appMin,
+            appMax,
+            snapshot.GetQuickSizeMaxExclusive(AdvancedFilterColumn.AppSizeMb),
+            snapshot.IsQuickColumnInOtherGroup(AdvancedFilterColumn.AppSizeMb),
+            Strings.Filter_Quick_ConfiguredInOtherGroup,
+            Strings.Filter_Quick_SizeMinHint,
+            Strings.Filter_Quick_SizeMaxHint,
+            Strings.Filter_Quick_SizeApply,
+            (min, max, maxExclusive) => ApplySizeRange(AdvancedFilterColumn.AppSizeMb, min, max, maxExclusive));
+
+        var (fileMin, fileMax) = snapshot.GetQuickSizeRange(AdvancedFilterColumn.FileSizeMb);
+        QuickFilterMenuHost.AddSizeRangeSubmenu(
+            menu,
+            Strings.Main_Column_FileSize,
+            "Z",
+            sizePresets,
+            fileMin,
+            fileMax,
+            snapshot.GetQuickSizeMaxExclusive(AdvancedFilterColumn.FileSizeMb),
+            snapshot.IsQuickColumnInOtherGroup(AdvancedFilterColumn.FileSizeMb),
+            Strings.Filter_Quick_ConfiguredInOtherGroup,
+            Strings.Filter_Quick_SizeMinHint,
+            Strings.Filter_Quick_SizeMaxHint,
+            Strings.Filter_Quick_SizeApply,
+            (min, max, maxExclusive) => ApplySizeRange(AdvancedFilterColumn.FileSizeMb, min, max, maxExclusive));
+
+        menu.Items.Add(new Separator());
+
+        QuickFilterMenuHost.AddClearAndAdvancedFooter(
+            menu,
+            Strings.Filter_Quick_Clear,
+            snapshot.HasActiveQuickFilters(),
+            () =>
+            {
+                var next = _vm!.CaptureAdvancedFilter();
+                next.ClearQuickFilters();
+                _vm.ApplyAdvancedFilter(next);
+            },
+            Strings.Filter_Quick_AdvancedDialog,
+            OpenAdvancedFilterDialog);
+
+        QuickFilterMenuHost.FinalizeMenu(menu, MenuShortcutIcons.ApplyFromTags);
+        return menu;
+    }
+
+    private void OpenAdvancedFilterDialog()
+    {
+        if (_vm is null) return;
+        var current = _vm.CaptureAdvancedFilter();
+        var selectedRoots = current.Groups
+            .SelectMany(g => g.Conditions)
+            .Where(c => c.Column == AdvancedFilterColumn.ScanRoot)
+            .SelectMany(c => c.Selected)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var rootOptions = _vm.GetScanRootFilterOptions(selectedRoots);
+        var window = new AdvancedFilterWindow(current, state => _vm.ApplyAdvancedFilter(state), this, rootOptions);
         window.ShowDialog();
+    }
+
+    private MenuItem BuildDeviceFamilyFilterSubmenu(
+        (string PhoneSide, string PadSide, DeviceFamilyMatchMode MatchMode) current,
+        bool lockedInOtherGroup)
+    {
+        if (lockedInOtherGroup)
+        {
+            return new MenuItem
+            {
+                Header = $"{Strings.Main_Column_DeviceFamily} ({Strings.Filter_Quick_ConfiguredInOtherGroup})",
+                IsEnabled = false,
+            };
+        }
+
+        var active = !string.IsNullOrEmpty(current.PhoneSide) || !string.IsNullOrEmpty(current.PadSide);
+        var parent = new MenuItem { Header = active ? $"{Strings.Main_Column_DeviceFamily} ●" : Strings.Main_Column_DeviceFamily };
+
+        var phoneItems = new List<MenuItem>();
+        var padItems = new List<MenuItem>();
+        var presetOnlyPhone = new MenuItem { Header = Strings.Filter_Quick_DeviceOnlyPhone, IsCheckable = true };
+        var presetOnlyPad = new MenuItem { Header = Strings.Filter_Quick_DeviceOnlyPad, IsCheckable = true };
+        var presetUniversal = new MenuItem { Header = Strings.Filter_Quick_DeviceUniversal, IsCheckable = true };
+        var modeContainsItem = new MenuItem { Header = Strings.Filter_Quick_DeviceModeContains, IsCheckable = true, StaysOpenOnClick = true };
+        var modeExactItem = new MenuItem { Header = Strings.Filter_Quick_DeviceModeExact, IsCheckable = true, StaysOpenOnClick = true };
+        var clearItem = new MenuItem { Header = Strings.Filter_Quick_DeviceClear };
+
+        void SyncDeviceFamilyChecks()
+        {
+            var (phone, pad, mode) = _vm!.CaptureAdvancedFilter().GetQuickDeviceFamily();
+            var isOnlyPhone = phone == AdvancedFilterCondition.DeviceFamilyAny && pad.Length == 0;
+            var isOnlyPad = phone.Length == 0 && pad == AdvancedFilterCondition.DeviceFamilyAny;
+            var isUniversal = phone == AdvancedFilterCondition.DeviceFamilyAny && pad == AdvancedFilterCondition.DeviceFamilyAny;
+
+            presetOnlyPhone.IsChecked = isOnlyPhone;
+            presetOnlyPad.IsChecked = isOnlyPad;
+            presetUniversal.IsChecked = isUniversal;
+            modeContainsItem.IsChecked = mode == DeviceFamilyMatchMode.Contains;
+            modeExactItem.IsChecked = mode == DeviceFamilyMatchMode.Exact;
+
+            foreach (var mi in phoneItems)
+                mi.IsChecked = string.Equals(phone, mi.Tag as string ?? "", StringComparison.Ordinal);
+            foreach (var mi in padItems)
+                mi.IsChecked = string.Equals(pad, mi.Tag as string ?? "", StringComparison.Ordinal);
+
+            var hasAny = phone.Length > 0 || pad.Length > 0;
+            modeContainsItem.IsEnabled = hasAny;
+            modeExactItem.IsEnabled = hasAny;
+            parent.Header = hasAny ? $"{Strings.Main_Column_DeviceFamily} ●" : Strings.Main_Column_DeviceFamily;
+            clearItem.IsEnabled = hasAny;
+        }
+
+        void ApplyFamily(string phone, string pad, DeviceFamilyMatchMode mode)
+        {
+            var next = _vm!.CaptureAdvancedFilter();
+            if (!next.SetQuickDeviceFamily(phone, pad, mode)) return;
+            _vm.ApplyAdvancedFilter(next);
+            SyncDeviceFamilyChecks();
+            UpdateFilterButtonIndicator();
+        }
+
+        void TogglePreset(string phone, string pad)
+        {
+            var cur = _vm!.CaptureAdvancedFilter().GetQuickDeviceFamily();
+            if (cur.PhoneSide == phone && cur.PadSide == pad && cur.MatchMode == DeviceFamilyMatchMode.Exact)
+                ApplyFamily("", "", DeviceFamilyMatchMode.Contains);
+            else
+                ApplyFamily(phone, pad, DeviceFamilyMatchMode.Exact);
+        }
+
+        presetOnlyPhone.Click += (_, _) => TogglePreset(AdvancedFilterCondition.DeviceFamilyAny, "");
+        presetOnlyPad.Click += (_, _) => TogglePreset("", AdvancedFilterCondition.DeviceFamilyAny);
+        presetUniversal.Click += (_, _) => TogglePreset(AdvancedFilterCondition.DeviceFamilyAny, AdvancedFilterCondition.DeviceFamilyAny);
+
+        modeContainsItem.Click += (_, _) =>
+        {
+            var cur = _vm!.CaptureAdvancedFilter().GetQuickDeviceFamily();
+            ApplyFamily(cur.PhoneSide, cur.PadSide, DeviceFamilyMatchMode.Contains);
+        };
+        modeExactItem.Click += (_, _) =>
+        {
+            var cur = _vm!.CaptureAdvancedFilter().GetQuickDeviceFamily();
+            ApplyFamily(cur.PhoneSide, cur.PadSide, DeviceFamilyMatchMode.Exact);
+        };
+
+        var phoneMenu = new MenuItem { Header = Strings.Filter_Family_PhoneSide.Trim() };
+        var padMenu = new MenuItem { Header = Strings.Filter_Family_PadSide.Trim() };
+
+        foreach (var side in AdvancedFilterWindow.PhoneSides)
+        {
+            if (string.Equals(side, AdvancedFilterCondition.DeviceFamilyAny, StringComparison.Ordinal))
+                continue;
+            var captured = side;
+            var item = new MenuItem
+            {
+                Header = string.IsNullOrEmpty(captured) ? Strings.Filter_Quick_DeviceNone : captured,
+                Tag = captured,
+                IsCheckable = true,
+                StaysOpenOnClick = true,
+            };
+            item.Click += (_, _) =>
+            {
+                var cur = _vm!.CaptureAdvancedFilter().GetQuickDeviceFamily();
+                var curPad = cur.PadSide == AdvancedFilterCondition.DeviceFamilyAny ? "" : cur.PadSide;
+                var nextMode = cur.PhoneSide == AdvancedFilterCondition.DeviceFamilyAny || cur.PadSide == AdvancedFilterCondition.DeviceFamilyAny
+                    ? DeviceFamilyMatchMode.Contains
+                    : cur.MatchMode;
+                ApplyFamily(captured, curPad, nextMode);
+            };
+            phoneItems.Add(item);
+            phoneMenu.Items.Add(item);
+        }
+
+        foreach (var side in AdvancedFilterWindow.PadSides)
+        {
+            if (string.Equals(side, AdvancedFilterCondition.DeviceFamilyAny, StringComparison.Ordinal))
+                continue;
+            var captured = side;
+            var item = new MenuItem
+            {
+                Header = string.IsNullOrEmpty(captured) ? Strings.Filter_Quick_DeviceNone : captured,
+                Tag = captured,
+                IsCheckable = true,
+                StaysOpenOnClick = true,
+            };
+            item.Click += (_, _) =>
+            {
+                var cur = _vm!.CaptureAdvancedFilter().GetQuickDeviceFamily();
+                var curPhone = cur.PhoneSide == AdvancedFilterCondition.DeviceFamilyAny ? "" : cur.PhoneSide;
+                var nextMode = cur.PhoneSide == AdvancedFilterCondition.DeviceFamilyAny || cur.PadSide == AdvancedFilterCondition.DeviceFamilyAny
+                    ? DeviceFamilyMatchMode.Contains
+                    : cur.MatchMode;
+                ApplyFamily(curPhone, captured, nextMode);
+            };
+            padItems.Add(item);
+            padMenu.Items.Add(item);
+        }
+
+        clearItem.Click += (_, _) => ApplyFamily("", "", DeviceFamilyMatchMode.Contains);
+
+        parent.Items.Add(presetOnlyPhone);
+        parent.Items.Add(presetOnlyPad);
+        parent.Items.Add(presetUniversal);
+        parent.Items.Add(new Separator());
+        parent.Items.Add(modeContainsItem);
+        parent.Items.Add(modeExactItem);
+        parent.Items.Add(new Separator());
+        parent.Items.Add(phoneMenu);
+        parent.Items.Add(padMenu);
+        parent.Items.Add(new Separator());
+        parent.Items.Add(clearItem);
+
+        SyncDeviceFamilyChecks();
+        return parent;
     }
 
     private void OnExportLogClick(object sender, RoutedEventArgs e)
@@ -1882,10 +3496,21 @@ public partial class MainWindow : Window
         string missingMessage,
         string launchFailedFormatKey,
         string dialogTitle)
+        => SafeFireAndForget.RunHandler(
+            () => LaunchSatelliteGuiAsync(executableFileName, arguments, missingMessage, launchFailedFormatKey, dialogTitle),
+            $"启动 {executableFileName}");
+
+    private async Task LaunchSatelliteGuiAsync(
+        string executableFileName,
+        IReadOnlyList<string> arguments,
+        string missingMessage,
+        string launchFailedFormatKey,
+        string dialogTitle)
     {
-        if (_vm is null) return;
-        var result = IdeviceShared.SatelliteLauncher.Launch(AppContext.BaseDirectory, executableFileName, arguments);
-        if (result.Status == IdeviceShared.SatelliteLaunchStatus.Started) return;
+        if (_vm is null || _closing) return;
+        var result = await IdeviceShared.SatelliteLauncher.LaunchAsync(AppContext.BaseDirectory, executableFileName, arguments)
+            .ConfigureAwait(true);
+        if (_closing || _vm is null || result.Status == IdeviceShared.SatelliteLaunchStatus.Started) return;
 
         var message = result.Status == IdeviceShared.SatelliteLaunchStatus.MissingExecutable
             ? missingMessage
@@ -1922,17 +3547,26 @@ public partial class MainWindow : Window
 
     private void OnOpenIdeviceWebClick(object sender, RoutedEventArgs e)
     {
-        var args = BuildIdeviceWebArguments(
-            UiLanguage.CurrentLanguage,
-            AppPaths.AllowDataDirectoryOverride,
-            AppPaths.DataDirectory,
-            AppPaths.WritableRootDirectory);
-        LaunchSatelliteGui(
-            "IdeviceWeb.exe",
-            args,
-            Strings.Main_IdeviceWeb_MissingExe,
-            nameof(Strings.Main_IdeviceWeb_LaunchFailedFormat),
-            Strings.Main_IdeviceWeb_DialogTitle);
+        var language = UiLanguage.CurrentLanguage;
+        var allowOverride = AppPaths.AllowDataDirectoryOverride;
+        var dataDirectory = AppPaths.DataDirectory;
+        var writableRootDirectory = AppPaths.WritableRootDirectory;
+        SafeFireAndForget.RunHandler(async () =>
+        {
+            if (_vm is null || _closing) return;
+            var args = await Task.Run(() => BuildIdeviceWebArguments(
+                language,
+                allowOverride,
+                dataDirectory,
+                writableRootDirectory)).ConfigureAwait(true);
+            if (_closing || _vm is null) return;
+            await LaunchSatelliteGuiAsync(
+                "IdeviceWeb.exe",
+                args,
+                Strings.Main_IdeviceWeb_MissingExe,
+                nameof(Strings.Main_IdeviceWeb_LaunchFailedFormat),
+                Strings.Main_IdeviceWeb_DialogTitle).ConfigureAwait(true);
+        }, "启动 IdeviceWeb.exe");
     }
 
     internal static IReadOnlyList<string> BuildIdeviceWebArguments(
@@ -2043,6 +3677,10 @@ public partial class MainWindow : Window
             try
             {
                 var device = _vm.SelectedDevice?.Device;
+                if (ShshStatusService.IsUnsupportedProductType(device?.Product))
+                {
+                    _vm.ShowStatus(Strings.Format(nameof(Strings.Main_Shsh_UnsupportedDeviceFormat), device!.ShortName), recordHistory: false);
+                }
                 var ecidArg = ShshStatusService.TryResolveEcidArgument(device);
                 var psi = new ProcessStartInfo
                 {
@@ -2118,6 +3756,7 @@ public partial class MainWindow : Window
     private void ApplyMultiSelectMode()
     {
         if (_vm is null) return;
+        _contextRow = null;
         if (_vm.IsMultiSelectMode)
         {
             LibraryGrid.SelectedItem = null;
@@ -2127,29 +3766,16 @@ public partial class MainWindow : Window
         }
         else
         {
-            LibraryGrid.ContextMenu = _singleLibraryContextMenu;
+            LibraryGrid.ContextMenu = EnsureSingleLibraryContextMenu();
         }
     }
 
     private void OnInstallOptionsClick(object sender, RoutedEventArgs e)
         => OpenInstallToWindow();
 
-    /// <summary>单选/多选右键共用「安装到…」项；仅保留全部设备及各在线设备。</summary>
+    /// <summary>单选/多选右键共用「安装到…」项；仅保留各在线设备。</summary>
     private void PopulateInstallToItems(ItemsControl container)
     {
-        var all = new MenuItem
-        {
-            Header = Strings.Main_Menu_AllDevices,
-            Tag = "A",
-        };
-        var allInstall = new MenuItem { Header = Strings.Main_Menu_Install, Tag = "I" };
-        allInstall.Click += (_, _) => _ = SafeFireAndForget.Run(
-            () => _vm?.EnqueueSelectionToAllOnlineAsync() ?? Task.CompletedTask,
-            "批量入队所有设备");
-        all.Items.Add(allInstall);
-        container.Items.Add(all);
-        container.Items.Add(new Separator());
-
         if (_vm is not null)
         {
             foreach (var device in _vm.Devices.Where(d => d.Device.Online))
@@ -2177,7 +3803,9 @@ public partial class MainWindow : Window
             Tag = "K",
         };
         optionsItem.Click += (_, _) => OpenInstallToWindow();
-        menu.Items.Insert(1, optionsItem);
+        menu.Items.Insert(0, optionsItem);
+        if (menu.Items.Count > 1)
+            menu.Items.Insert(1, new Separator());
 
         if (includeSelectionActions)
         {
@@ -2210,7 +3838,7 @@ public partial class MainWindow : Window
                     Tag = "X",
                     IsEnabled = !IsAllGroupActive(),
                 };
-                remove.Click += (_, _) => _vm?.RemoveSelectedFromActiveGroup();
+                remove.Click += (_, _) => ConfirmAndRemoveFromActiveGroup();
                 menu.Items.Add(remove);
             }
 
@@ -2249,7 +3877,7 @@ public partial class MainWindow : Window
     }
 
     private void OnRemoveFromGroupClick(object sender, RoutedEventArgs e)
-        => _vm?.RemoveSelectedFromActiveGroup();
+        => ConfirmAndRemoveFromActiveGroup();
 
     private void OnManageGroupsClick(object sender, RoutedEventArgs e)
     {
@@ -2266,10 +3894,7 @@ public partial class MainWindow : Window
     }
 
     private void OnDeleteMissingRecordsClick(object sender, RoutedEventArgs e)
-    {
-        if (_vm is null) return;
-        SafeFireAndForget.RunHandler(() => _vm.DeleteMissingRecordsAsync(), "删除不存在文件的记录");
-    }
+        => ConfirmAndDeleteMissingRecords();
 
     private void OnToggleMissingClick(object sender, RoutedEventArgs e) => _vm?.ToggleMissingFiles();
 
@@ -2312,6 +3937,7 @@ public partial class MainWindow : Window
         menu.Items.Add(ScopeItem(Strings.Main_Column_AppSize, "SearchScope.IsAppSize"));
         menu.Items.Add(ScopeItem(Strings.Main_Column_FileSize, "SearchScope.IsFileSize"));
         menu.Items.Add(ScopeItem(Strings.Main_Column_FilePath, "SearchScope.IsFilePath"));
+        menu.Items.Add(ScopeItem(Strings.Main_Library_SearchFieldPurchaserAccount, "SearchScope.IsPurchaserAccount"));
         menu.Items.Add(new Separator());
         menu.Items.Add(new MenuItem { Header = Strings.Main_Search_MatchMode, IsEnabled = false });
 
@@ -2336,11 +3962,20 @@ public partial class MainWindow : Window
 
     private void SetSearchMode(SearchMatchMode mode)
     {
-        _vm.SetSearchMatchMode(mode);
-        if (_modeContainsMenuItem is not null) _modeContainsMenuItem.IsChecked = mode == SearchMatchMode.Contains;
-        if (_modePrefixMenuItem is not null) _modePrefixMenuItem.IsChecked = mode == SearchMatchMode.Prefix;
-        if (_modeExactMenuItem is not null) _modeExactMenuItem.IsChecked = mode == SearchMatchMode.Exact;
-
+        if (_modeContainsMenuItem is not null && _modePrefixMenuItem is not null && _modeExactMenuItem is not null)
+        {
+            SearchOptionsMenuHelper.ApplyMatchModeSelection(
+                _modeContainsMenuItem,
+                _modePrefixMenuItem,
+                _modeExactMenuItem,
+                (TextSearchMatchMode)_vm.SearchMatchMode,
+                (TextSearchMatchMode)mode,
+                next => _vm.SetSearchMatchMode((SearchMatchMode)next));
+        }
+        else if (_vm.SearchMatchMode != mode)
+        {
+            _vm.SetSearchMatchMode(mode);
+        }
         if (SearchOptionsButton.ContextMenu is { } menu) menu.IsOpen = false;
     }
 
@@ -2359,6 +3994,7 @@ public partial class MainWindow : Window
         // 防抖在 ViewModel 里做（>1000 行才默认 60 ms 延迟，日常即时；可单测）
         var measureC11 = PerfProbeLog.IsEnabled;
         var tC11 = measureC11 ? Stopwatch.GetTimestamp() : 0L;
+        if (measureC11) Volatile.Write(ref _lastSearchInputTs, tC11);
         _vm.LibrarySearchText = SearchBox.Text;
         if (measureC11)
         {
@@ -2396,13 +4032,15 @@ public partial class MainWindow : Window
 
         var measure = PerfProbeLog.IsEnabled;
         var t0 = measure ? Stopwatch.GetTimestamp() : 0L;
+        if (measure) Volatile.Write(ref _lastSortClickTs, t0);
 
         // 2026-11-01 用户定：第一次点该列按列默认方向（数值列降序 / 文本列升序），同列再点则反向
         var descending = LibraryPrefs.NextDescending(_vm.LibrarySort, field);
 
         // 审查 N1：先真正排序（写 _vm.LibrarySort），再同步 ▲/▼，否则箭头读的是旧方向
+        _pendingJumpBucketIndex = -1;
         _vm.SetLibrarySort(field, descending);
-        ApplySortIndicators(e.Column);
+        ApplySortIndicators();
         if (measure)
         {
             PerfProbeLog.WritePhase(
@@ -2411,8 +4049,8 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>把 ▲/▼ 指示器同步到指定列（其余列清空）。</summary>
-    private void ApplySortIndicators(DataGridColumn? sortedColumn)
+    /// <summary>把 ▲/▼ 指示器同步到当前排序列（其余列清空）。</summary>
+    private void ApplySortIndicators()
     {
         if (_vm is null) return;
 
@@ -2421,8 +4059,6 @@ public partial class MainWindow : Window
         {
             if (!_columnKeys.TryGetValue(column, out var key)) continue;
             if (!Enum.TryParse<LibrarySortField>(ToSortField(key), out var field)) continue;
-
-            if (sortedColumn is not null && !ReferenceEquals(column, sortedColumn)) continue;
 
             column.SortDirection = field == sort.Field
                 ? (sort.Descending
@@ -2436,7 +4072,7 @@ public partial class MainWindow : Window
     private void SyncSortIndicatorsFromViewModel()
     {
         if (_vm is null) return;
-        ApplySortIndicators(sortedColumn: null);
+        ApplySortIndicators();
     }
 
     private static string ToSortField(string key) => key switch
@@ -2479,15 +4115,39 @@ public partial class MainWindow : Window
 
     private void OnLibraryModeClick(object sender, RoutedEventArgs e)
     {
-        if (_vm is null || !_vm.IsDeviceAppsMode) return;
+        if (_vm is null || (!_vm.IsDeviceAppsMode && !_vm.Backups.IsActive)) return;
+        _vm.Backups.IsActive = false;
         _vm.IsDeviceAppsMode = false;
         ApplyLeftMode();
     }
 
     private void OnDeviceAppsModeClick(object sender, RoutedEventArgs e)
     {
-        if (_vm is null || _vm.IsDeviceAppsMode) return;
+        if (_vm is null || (_vm.IsDeviceAppsMode && !_vm.Backups.IsActive)) return;
+        _vm.Backups.IsActive = false;
         _vm.IsDeviceAppsMode = true;
+        ApplyLeftMode();
+    }
+
+    private void OnBackupsModeClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null || _vm.Backups.IsActive) return;
+        _vm.IsDeviceAppsMode = false;
+        _vm.Backups.IsActive = true;
+        ApplyLeftMode();
+    }
+
+    private void OnDeviceAppsSubModeClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null || !_vm.IsDeviceAppsMode || _vm.Backups.IsActive) return;
+        _vm.SetDeviceFilesSubMode(false);
+        ApplyLeftMode();
+    }
+
+    private void OnDeviceFilesSubModeClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null || !_vm.IsDeviceAppsMode || _vm.Backups.IsActive) return;
+        _vm.SetDeviceFilesSubMode(true);
         ApplyLeftMode();
     }
 
@@ -2496,11 +4156,11 @@ public partial class MainWindow : Window
         if (_vm is null) return;
         ClearDeviceAppArmed();
         _vm.ToggleDeviceAppsMultiSelectMode();
-        DeviceAppsGrid.SelectedItem = null;
+        if (_deviceAppsGrid is { } grid) grid.SelectedItem = null;
     }
 
     private void OnUninstallSelectedDeviceAppsClick(object sender, RoutedEventArgs e)
-        => _vm?.UninstallSelectedDeviceApps();
+        => ConfirmAndUninstallSelectedDeviceApps();
 
     private void OnSelectAllDeviceAppsClick(object sender, RoutedEventArgs e)
         => _vm?.SelectAllDeviceApps();
@@ -2508,32 +4168,247 @@ public partial class MainWindow : Window
     private void OnClearDeviceAppsSelectionClick(object sender, RoutedEventArgs e)
         => _vm?.ClearDeviceAppsSelection();
 
+    private void OnInstallActiveGroupClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null || !_vm.IsCustomGroupSelected) return;
+        SafeFireAndForget.RunHandler(() => RunGroupInstallFlowAsync(this, _vm, _vm.ActiveGroupName), "整组安装");
+    }
+
+    internal static async Task RunGroupInstallFlowAsync(Window owner, MainViewModel vm, string groupName)
+    {
+        var device = vm.SelectedDevice?.Device;
+        if (device is null)
+        {
+            AppDialog.Show(owner, Strings.Group_Install_NoDevice, Strings.Main_Group_InstallAll, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var (_, available, missing) = vm.GetGroupInstallPreview(groupName);
+        if (available == 0)
+        {
+            AppDialog.Show(owner, Strings.Group_Install_Empty, Strings.Main_Group_InstallAll, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var confirmMsg = Strings.Format(nameof(Strings.Group_Install_ConfirmFormat), groupName, available, device.ShortName, missing);
+        var answer = AppDialog.ShowWithCheckbox(
+            owner,
+            confirmMsg,
+            Strings.Main_Group_InstallAll,
+            Strings.Group_Install_SkipInstalledSameVersion,
+            defaultChecked: true,
+            out var skipInstalledSameVersion,
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes) return;
+
+        var (err, enqueued, skippedMissing, skippedInstalled, failed) = await vm.EnqueueGroupInstallAsync(groupName, skipInstalledSameVersion).ConfigureAwait(true);
+        // 增-06：异步探盘期间用户可能关掉了分组管理窗，弹窗前检查 owner 可见/已加载，否则回退 MainWindow
+        var dialogOwner = owner is { IsLoaded: true, IsVisible: true } ? owner : Application.Current?.MainWindow;
+        if (err is not null)
+        {
+            if (dialogOwner is not null)
+                AppDialog.Show(dialogOwner, err, Strings.Main_Group_InstallAll, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (dialogOwner is not null)
+            AppDialog.Show(
+                dialogOwner,
+                Strings.Format(nameof(Strings.Group_Install_SummaryFormat), groupName, enqueued, skippedMissing, skippedInstalled, failed),
+                Strings.Main_Group_InstallAll,
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+    }
+
+    private void OnExportDeviceAppsToGroupClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null) return;
+        var device = _vm.SelectedDevice?.Device;
+        if (device is null)
+        {
+            AppDialog.Show(this, Strings.Group_Export_NoDevice, Strings.Group_Export_Title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var defaultName = $"{device.ShortName} - {DateTime.Now:yyyy-MM-dd}";
+        var nameDialog = new GroupNameWindow(Strings.Group_Export_Title, defaultName) { Owner = this };
+        if (nameDialog.ShowDialog() != true) return;
+
+        var (err, exported, missing, missingNames) = _vm.ExportDeviceAppsToGroup(nameDialog.GroupName);
+        if (err is not null)
+        {
+            AppDialog.Show(this, err, Strings.Group_Export_Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var summary = Strings.Format(nameof(Strings.Group_Export_SummaryFormat), nameDialog.GroupName.Trim(), exported, missing);
+        if (missing > 0)
+        {
+            summary += Environment.NewLine + Environment.NewLine + Strings.Group_Export_MissingListHeader + Environment.NewLine;
+            summary += string.Join(Environment.NewLine, missingNames.Take(10).Select(n => "  • " + n));
+            if (missingNames.Count > 10)
+                summary += Environment.NewLine + Strings.Format(nameof(Strings.Group_Export_MoreSuffixFormat), missingNames.Count - 10);
+        }
+
+        AppDialog.Show(this, summary, Strings.Group_Export_Title, MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
     private void OnStopAndSaveScanClick(object sender, RoutedEventArgs e)
         => _vm?.RequestStopAndSaveScan();
 
+    /// <summary>P1-02：首次切换到设备应用模式时才从 DataTemplate 实例化 DeviceAppsGrid 并挂载到宿主。</summary>
+    private DataGrid? EnsureDeviceAppsGridCreated()
+    {
+        if (_deviceAppsGrid is not null) return _deviceAppsGrid;
+        if (TryFindResource("DeviceAppsGridTemplate") is not DataTemplate template) return null;
+
+        var measure = PerfProbeLog.IsEnabled;
+        var t0 = measure ? Stopwatch.GetTimestamp() : 0L;
+        var grid = (DataGrid)template.LoadContent();
+        // DataTemplate.LoadContent 脱离模板上下文时不会立即激活模板内的 DataContext 绑定；
+        // 这里显式绑定到 MainViewModel，保证懒创建后 RowHeight / ItemsSource 与原先内联 DataGrid 语义一致。
+        if (_vm is { } vm)
+        {
+            grid.DataContext = vm;
+            grid.SetBinding(DataGrid.RowHeightProperty, new Binding(nameof(MainViewModel.LibraryRowHeight)) { Source = vm });
+            grid.SetBinding(ItemsControl.ItemsSourceProperty, new Binding(nameof(MainViewModel.DeviceApps)) { Source = vm });
+        }
+        grid.Visibility = Visibility.Collapsed;
+        DeviceAppsHost.Content = grid;
+        _deviceAppsGrid = grid;
+        _deviceAppsScrollViewer = null;
+        RegisterName("DeviceAppsGrid", grid);
+        if (_vm is not null)
+        {
+            var vis = _vm.ShowHorizontalScrollBar ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
+            ScrollViewer.SetHorizontalScrollBarVisibility(grid, vis);
+        }
+        grid.IsEnabledChanged += OnDeviceAppsGridIsEnabledChanged;
+        grid.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(OnDeviceAppsThumbDragStarted), handledEventsToo: true);
+        grid.AddHandler(Thumb.DragDeltaEvent, new DragDeltaEventHandler(OnDeviceAppsScrollThumbDragDelta), handledEventsToo: true);
+        grid.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler(OnDeviceAppsThumbDragCompleted), handledEventsToo: true);
+        ApplyHighPerformanceScrollingPolicy();
+        ApplyIconColumnWidth();
+        if (measure)
+        {
+            PerfProbeLog.WritePhase(
+                "B2-LazyDeviceAppsGrid",
+                $"elapsed_us={PerfProbeLog.ElapsedUs(t0, Stopwatch.GetTimestamp())} columns={grid.Columns.Count}");
+        }
+        return grid;
+    }
+
+    /// <summary>P1-02：首次切换到备份模式时才实例化 AppBackupView 并挂载到宿主。</summary>
+    private AppBackupView? EnsureBackupsViewCreated()
+    {
+        if (_backupsView is not null) return _backupsView;
+        if (_vm is null) return null;
+
+        var measure = PerfProbeLog.IsEnabled;
+        var t0 = measure ? Stopwatch.GetTimestamp() : 0L;
+        var view = new AppBackupView
+        {
+            Name = "BackupsView",
+            DataContext = _vm.Backups,
+            Visibility = Visibility.Collapsed,
+        };
+        BackupsHost.Content = view;
+        _backupsView = view;
+        RegisterName("BackupsView", view);
+        if (measure)
+        {
+            PerfProbeLog.WritePhase(
+                "B2-LazyBackupsView",
+                $"elapsed_us={PerfProbeLog.ElapsedUs(t0, Stopwatch.GetTimestamp())}");
+        }
+        return view;
+    }
+
+    /// <summary>P1-02：首次切换到「此设备 / 文件」子模式时才实例化 DeviceFilesView 并挂载到宿主。</summary>
+    private DeviceFilesView? EnsureDeviceFilesViewCreated()
+    {
+        if (_deviceFilesView is not null) return _deviceFilesView;
+        if (_vm is null) return null;
+
+        var measure = PerfProbeLog.IsEnabled;
+        var t0 = measure ? Stopwatch.GetTimestamp() : 0L;
+        var view = new DeviceFilesView
+        {
+            Name = "DeviceFilesView",
+            DataContext = _vm.DeviceFiles,
+            Visibility = Visibility.Collapsed,
+        };
+        DeviceFilesHost.Content = view;
+        _deviceFilesView = view;
+        RegisterName("DeviceFilesView", view);
+        if (measure)
+        {
+            PerfProbeLog.WritePhase(
+                "B2-LazyDeviceFilesView",
+                $"elapsed_us={PerfProbeLog.ElapsedUs(t0, Stopwatch.GetTimestamp())}");
+        }
+        return view;
+    }
+
     private void ApplyLeftMode()
     {
-        var deviceMode = _vm?.IsDeviceAppsMode == true;
-        LibraryModeButton.Tag = deviceMode ? null : "Active";
+        var backupsMode = _vm?.Backups.IsActive == true;
+        var deviceMode = !backupsMode && _vm?.IsDeviceAppsMode == true;
+        var deviceFilesMode = deviceMode && _vm?.IsDeviceFilesSubMode == true;
+        var deviceAppsMode = deviceMode && !deviceFilesMode;
+        var libraryMode = !backupsMode && !deviceMode;
+        LibraryModeButton.Tag = libraryMode ? "Active" : null;
         DeviceAppsModeButton.Tag = deviceMode ? "Active" : null;
-        var libraryControls = deviceMode ? Visibility.Collapsed : Visibility.Visible;
-        BundleModeCombo.Visibility = libraryControls;
+        BackupsModeButton.Tag = backupsMode ? "Active" : null;
+        var libraryControls = libraryMode ? Visibility.Visible : Visibility.Collapsed;
         LibrarySearchBorder.Visibility = libraryControls;
         AdvancedFilterGroupBorder.Visibility = libraryControls;
         AdvancedFilterToggle.Visibility = libraryControls;
         AdvancedFilterButton.Visibility = libraryControls;
-        CompatFilterCombo.Visibility = libraryControls;
         LibraryCountBadge.Visibility = libraryControls;
         LibraryCount.Visibility = libraryControls;
         MultiSelectButton.Visibility = libraryControls;
         GroupFilterCombo.Visibility = libraryControls;
-        var deviceControls = deviceMode ? Visibility.Visible : Visibility.Collapsed;
-        DeviceAppsMultiSelectButton.Visibility = deviceControls;
-        DeviceAppsCountBadge.Visibility = deviceControls;
+        DeviceSubModeGroupBorder.Visibility = deviceMode ? Visibility.Visible : Visibility.Collapsed;
+        DeviceAppsSubModeButton.Tag = deviceAppsMode ? "Active" : null;
+        DeviceFilesSubModeButton.Tag = deviceFilesMode ? "Active" : null;
+        var deviceAppsControls = deviceAppsMode ? Visibility.Visible : Visibility.Collapsed;
+        DeviceAppsMultiSelectButton.Visibility = deviceAppsControls;
+        ExportDeviceAppsToGroupButton.Visibility = deviceAppsControls;
+        DeviceAppsCountBadge.Visibility = deviceAppsControls;
+        var backupControls = backupsMode ? Visibility.Visible : Visibility.Collapsed;
+        BackupsAdvancedFilterGroupBorder.Visibility = backupControls;
+        BackupsSearchBorder.Visibility = backupControls;
+        BackupsCountBadge.Visibility = backupControls;
+        if (backupsMode)
+            UpdateBackupsFilterButtonIndicator();
+        JumpBar.Visibility = (backupsMode || deviceFilesMode) ? Visibility.Collapsed : Visibility.Visible;
         LibraryToolbar.InvalidateMeasure();
-        LibraryGrid.Visibility = deviceMode ? Visibility.Collapsed : Visibility.Visible;
-        DeviceAppsGrid.Visibility = deviceMode ? Visibility.Visible : Visibility.Collapsed;
-        if (!deviceMode)
+        LibraryGrid.Visibility = libraryMode ? Visibility.Visible : Visibility.Collapsed;
+        // P1-02：首次进入设备应用 / 设备文件 / 备份模式时才创建并挂载对应视图。
+        var deviceGrid = deviceAppsMode ? EnsureDeviceAppsGridCreated() : _deviceAppsGrid;
+        var deviceFilesView = deviceFilesMode ? EnsureDeviceFilesViewCreated() : _deviceFilesView;
+        var backupsView = backupsMode ? EnsureBackupsViewCreated() : _backupsView;
+        DeviceAppsHost.Visibility = deviceAppsMode ? Visibility.Visible : Visibility.Collapsed;
+        if (deviceGrid is not null)
+            deviceGrid.Visibility = deviceAppsMode ? Visibility.Visible : Visibility.Collapsed;
+        DeviceFilesHost.Visibility = deviceFilesMode ? Visibility.Visible : Visibility.Collapsed;
+        if (deviceFilesView is not null)
+            deviceFilesView.Visibility = deviceFilesMode ? Visibility.Visible : Visibility.Collapsed;
+        BackupsHost.Visibility = backupsMode ? Visibility.Visible : Visibility.Collapsed;
+        if (backupsView is not null)
+            backupsView.Visibility = backupsMode ? Visibility.Visible : Visibility.Collapsed;
+        if (deviceFilesMode || _deviceFilesView is not null)
+            _vm?.DeviceFiles.SetViewActive(deviceFilesMode);
+        ResetLibraryDragState();
+        ResetDeviceAppDragState();
+        ClearLibraryContextMenu();
+        if (!libraryMode)
+        {
+            _pendingJumpBucketIndex = -1;
+        }
+        if (!deviceAppsMode)
         {
             ClearDeviceAppArmed();
             _vm?.ExitDeviceAppsMultiSelect();
@@ -2552,29 +4427,65 @@ public partial class MainWindow : Window
 
     private void OnDeviceAppsPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (_vm is null) return;
+        if (_vm is null || _deviceAppsGrid is not { } grid) return;
         var row = FindDataContext<DeviceAppRow>(e.OriginalSource);
         if (row is null) return;
 
         // 设备应用页多选：与资料库同样的拖动范围选择；未拖动时在 MouseUp 才切换选中。
         if (_vm.IsDeviceAppsMultiSelectMode)
         {
+            if (MultiSelectInputHelper.IsShiftClick(Keyboard.Modifiers))
+            {
+                ClearDeviceAppArmed();
+                grid.SelectedItem = null;
+                _vm.EnterDeviceAppsMultiSelectRange(_deviceAppsLastAnchor ?? grid.SelectedItem as DeviceAppRow, row);
+                _deviceAppsLastAnchor = row;
+                RefreshDeviceAppsSelectionBindings();
+                e.Handled = true;
+                return;
+            }
             ClearDeviceAppArmed();
-            DeviceAppsGrid.SelectedItem = null;
+            grid.SelectedItem = null;
             _deviceAppDragCandidate = row;
             _lastDeviceAppDragRow = null;
-            _deviceAppDragStartPoint = e.GetPosition(DeviceAppsGrid);
+            _deviceAppDragStartPoint = e.GetPosition(grid);
             _deviceAppDragMoved = false;
-            DeviceAppsGrid.CaptureMouse();
+            _deviceAppsLastAnchor = row;
+            grid.CaptureMouse();
             e.Handled = true;
             return;
         }
 
+        if (MultiSelectInputHelper.IsCtrlClick(Keyboard.Modifiers))
+        {
+            ClearDeviceAppArmed();
+            var previous = grid.SelectedItem as DeviceAppRow;
+            grid.SelectedItem = null;
+            _vm.EnterDeviceAppsMultiSelectWithPair(previous, row);
+            _deviceAppsLastAnchor = row;
+            RefreshDeviceAppsSelectionBindings();
+            e.Handled = true;
+            return;
+        }
+
+        if (MultiSelectInputHelper.IsShiftClick(Keyboard.Modifiers))
+        {
+            ClearDeviceAppArmed();
+            var previous = grid.SelectedItem as DeviceAppRow ?? _deviceAppsLastAnchor;
+            grid.SelectedItem = null;
+            _vm.EnterDeviceAppsMultiSelectRange(previous, row);
+            _deviceAppsLastAnchor = row;
+            RefreshDeviceAppsSelectionBindings();
+            e.Handled = true;
+            return;
+        }
+
+        _deviceAppsLastAnchor = row;
         var now = Environment.TickCount64;
         if (ReferenceEquals(row, _deviceAppArmed) && DoubleClickState.IsSecondClick(_deviceAppArmedAtMs, now))
         {
             ClearDeviceAppArmed();
-            _vm.UninstallDeviceApp(row);
+            ConfirmAndUninstallDeviceApp(row);
             e.Handled = true;
             return;
         }
@@ -2591,25 +4502,32 @@ public partial class MainWindow : Window
 
     private void OnDeviceAppsPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (_vm is null) return;
-        var row = FindDataContext<DeviceAppRow>(e.OriginalSource);
+        if (_vm is null || _deviceAppsGrid is not { } grid) return;
+        var rowContainer = FindAncestor<DataGridRow>(e.OriginalSource as DependencyObject);
+        var row = rowContainer?.Item as DeviceAppRow;
         if (row is null)
         {
-            DeviceAppsGrid.ContextMenu = null;
+            if (grid.ContextMenu is { } openMenu) openMenu.IsOpen = false;
+            grid.ContextMenu = null;
+            e.Handled = true;
             return;
         }
 
-        // 右键行本身也参与多选：多选模式下右键未选中项先选中，再给出“卸载选中”。
-        if (_vm.IsDeviceAppsMultiSelectMode && !row.IsMultiSelected)
+        // 与资料库右键手感统一：按下仅更新选中态并挂上菜单，由 WPF 在右键抬起时于指针处弹出。
+        if (_vm.IsDeviceAppsMultiSelectMode)
         {
-            _vm.ToggleDeviceAppMultiSelect(row);
-            RefreshDeviceAppsSelectionBindings();
+            if (!row.IsMultiSelected)
+            {
+                _vm.ToggleDeviceAppMultiSelect(row);
+                RefreshDeviceAppsSelectionBindings();
+            }
+        }
+        else if (rowContainer is not null && !rowContainer.IsSelected)
+        {
+            grid.SelectedItem = row;
         }
 
-        DeviceAppsGrid.ContextMenu = BuildDeviceAppsContextMenu(row);
-        DeviceAppsGrid.ContextMenu.PlacementTarget = DeviceAppsGrid;
-        DeviceAppsGrid.ContextMenu.IsOpen = true;
-        e.Handled = true;
+        grid.ContextMenu = BuildDeviceAppsContextMenu(row);
     }
 
     private ContextMenu BuildDeviceAppsContextMenu(DeviceAppRow row)
@@ -2621,8 +4539,45 @@ public partial class MainWindow : Window
             Header = Strings.Main_DeviceApps_MenuUninstallThis,
             Tag = "U",
         };
-        single.Click += (_, _) => _vm?.UninstallDeviceApp(row);
+        single.Click += (_, _) => ConfirmAndUninstallDeviceApp(row);
         menu.Items.Add(single);
+
+        var backupItem = new MenuItem
+        {
+            Header = Strings.Main_DeviceApps_MenuBackupData,
+            Tag = "B",
+        };
+        backupItem.Click += (_, _) => OnBackupDeviceAppClick(row);
+        menu.Items.Add(backupItem);
+
+        var extractItem = new MenuItem
+        {
+            Header = Strings.Main_DeviceApps_MenuExtractIpa,
+            Tag = "E",
+        };
+        extractItem.Click += (_, _) => OnExtractDeviceAppIpaClick(row);
+        menu.Items.Add(extractItem);
+
+        menu.Items.Add(new Separator());
+        var copyParent = new MenuItem
+        {
+            Header = Strings.Main_Menu_Copy,
+            Tag = "C",
+        };
+        var copyBundleId = new MenuItem { Header = Strings.Main_Menu_CopyBundleId, Tag = "B" };
+        copyBundleId.Click += (_, _) => CopySilently(row.BundleId);
+        var copyName = new MenuItem { Header = Strings.Main_Menu_CopyName, Tag = "N" };
+        copyName.Click += (_, _) => CopySilently(row.Name);
+        var copyVersion = new MenuItem { Header = Strings.Main_Menu_CopyVersion, Tag = "V" };
+        copyVersion.Click += (_, _) => CopySilently(row.VersionText);
+        var copyRow = new MenuItem { Header = Strings.Main_Menu_CopyRow, Tag = "R" };
+        copyRow.Click += (_, _) => CopySilently($"{row.Name}\t{row.BundleId}\t{row.VersionText}");
+        copyParent.Items.Add(copyBundleId);
+        copyParent.Items.Add(copyName);
+        copyParent.Items.Add(copyVersion);
+        copyParent.Items.Add(new Separator());
+        copyParent.Items.Add(copyRow);
+        menu.Items.Add(copyParent);
 
         if (_vm?.IsDeviceAppsMultiSelectMode == true)
         {
@@ -2633,7 +4588,7 @@ public partial class MainWindow : Window
                 Tag = "D",
                 IsEnabled = selected > 0,
             };
-            batch.Click += (_, _) => _vm?.UninstallSelectedDeviceApps();
+            batch.Click += (_, _) => ConfirmAndUninstallSelectedDeviceApps();
             menu.Items.Add(batch);
 
             menu.Items.Add(new Separator());
@@ -2695,16 +4650,53 @@ public partial class MainWindow : Window
         return menu;
     }
 
+    private void OnBackupDeviceAppClick(DeviceAppRow row)
+    {
+        var device = _vm?.SelectedDevice?.Device;
+        if (_vm is null || device is null)
+        {
+            AppDialog.Show(this, Strings.Backups_Error_NoDevice, Strings.Backups_Dialog_BackupTitle, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var message = Strings.Format(nameof(Strings.Backups_Dialog_BackupBodyFormat), row.Name, row.BundleId, device.ShortName);
+        var answer = AppDialog.ShowWithCheckbox(
+            this,
+            message,
+            Strings.Backups_Dialog_BackupTitle,
+            Strings.Backups_Dialog_IncludeCaches,
+            defaultChecked: false,
+            out var includeCaches,
+            MessageBoxButton.OKCancel,
+            MessageBoxImage.Question);
+        if (answer != MessageBoxResult.OK) return;
+
+        SafeFireAndForget.RunHandler(() => _vm.Backups.BackupAppAsync(device, row, includeCaches), "备份应用数据");
+    }
+
+    private void OnExtractDeviceAppIpaClick(DeviceAppRow row)
+    {
+        var device = _vm?.SelectedDevice?.Device;
+        if (_vm is null || device is null)
+        {
+            AppDialog.Show(this, Strings.Backups_Error_NoDevice, Strings.Main_DeviceApps_MenuExtractIpa, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        SafeFireAndForget.RunHandler(() => _vm.Backups.ExtractIpaAsync(device, row), "提取 IPA");
+    }
+
     private void RefreshDeviceAppsSelectionBindings()
     {
         // 属性通知由 VM 发出；这里只清掉 DataGrid 的系统选中态，避免蓝底与自绘蓝底叠在一起。
-        DeviceAppsGrid.SelectedItem = null;
+        if (_deviceAppsGrid is { } grid) grid.SelectedItem = null;
     }
 
     private void OnDeviceAppsPreviewMouseMove(object sender, MouseEventArgs e)
     {
         if (_deviceAppDragCandidate is null || e.LeftButton != MouseButtonState.Pressed || _vm is null) return;
-        var pos = e.GetPosition(DeviceAppsGrid);
+        if (_deviceAppsGrid is not { } grid) return;
+        var pos = e.GetPosition(grid);
         if (!_deviceAppDragMoved)
         {
             if (Math.Abs(pos.X - _deviceAppDragStartPoint.X) < SystemParameters.MinimumHorizontalDragDistance &&
@@ -2712,14 +4704,13 @@ public partial class MainWindow : Window
                 return;
             if (!_vm.BeginDeviceAppDragSelection(_deviceAppDragCandidate))
             {
-                _deviceAppDragCandidate = null;
-                DeviceAppsGrid.ReleaseMouseCapture();
+                ResetDeviceAppDragState();
                 return;
             }
             _deviceAppDragMoved = true;
         }
 
-        var current = FindRowAtPoint(DeviceAppsGrid, pos)?.Item as DeviceAppRow;
+        var current = FindRowAtPoint(grid, pos)?.Item as DeviceAppRow;
         if (current is not null && !ReferenceEquals(current, _lastDeviceAppDragRow))
         {
             _lastDeviceAppDragRow = current;
@@ -2732,14 +4723,34 @@ public partial class MainWindow : Window
     {
         var candidate = _deviceAppDragCandidate;
         var moved = _deviceAppDragMoved;
+        ResetDeviceAppDragState();
+        if (candidate is null || _vm is null) return;
+        if (!moved) _vm.ToggleDeviceAppMultiSelect(candidate);
+        if (_deviceAppsGrid is { } grid) grid.SelectedItem = null;
+        e.Handled = true;
+    }
+
+    private void OnDeviceAppsLostMouseCapture(object sender, MouseEventArgs e)
+    {
         _deviceAppDragCandidate = null;
         _lastDeviceAppDragRow = null;
         _deviceAppDragMoved = false;
-        if (DeviceAppsGrid.IsMouseCaptured) DeviceAppsGrid.ReleaseMouseCapture();
-        if (candidate is null || _vm is null) return;
-        if (!moved) _vm.ToggleDeviceAppMultiSelect(candidate);
-        DeviceAppsGrid.SelectedItem = null;
-        e.Handled = true;
+    }
+
+    private void ResetDeviceAppDragState()
+    {
+        _deviceAppDragCandidate = null;
+        _lastDeviceAppDragRow = null;
+        _deviceAppDragMoved = false;
+        if (_deviceAppsGrid is { IsMouseCaptured: true } grid) grid.ReleaseMouseCapture();
+    }
+
+    private void ResetLibraryDragState()
+    {
+        _dragCandidateRow = null;
+        _lastDragRow = null;
+        _dragMoved = false;
+        if (LibraryGrid.IsMouseCaptured) LibraryGrid.ReleaseMouseCapture();
     }
 
     private void ClearDeviceAppArmed()
@@ -2792,8 +4803,19 @@ public partial class MainWindow : Window
                     LibraryGrid.SelectedItem = row;
                     _vm.SelectedLibraryRow = row;
                 }
+                var measureC9 = PerfProbeLog.IsEnabled;
+                var tC9 = measureC9 ? Stopwatch.GetTimestamp() : 0L;
                 _vm.ToggleLibraryGroup(row);
                 IdeviceShared.ThemeEffects.SyncHoverAfterLayout(LibraryGrid);
+                if (measureC9)
+                {
+                    PerfFrameProbe.MeasureToNextFrame(
+                        Dispatcher,
+                        "group-toggle-e2e",
+                        "C9-GroupToggle-E2E",
+                        tC9,
+                        $"rows={_vm.LibraryRows.Count}");
+                }
                 e.Handled = true;
             }
             else if (_vm.IsMultiSelectMode)
@@ -2807,17 +4829,52 @@ public partial class MainWindow : Window
         // 多选模式：单击只切换选中；按下后移动超过阈值则改为拖动范围选择（Explorer 风格）。
         if (_vm.IsMultiSelectMode)
         {
+            if (MultiSelectInputHelper.IsShiftClick(Keyboard.Modifiers))
+            {
+                ClearArmedRow();
+                LibraryGrid.SelectedItem = null;
+                _vm.EnterLibraryMultiSelectRange(_libraryMultiSelectAnchor ?? _vm.SelectedLibraryRow, row);
+                _libraryMultiSelectAnchor = row;
+                e.Handled = true;
+                return;
+            }
             ClearArmedRow();
             LibraryGrid.SelectedItem = null;
             _dragCandidateRow = row;
             _lastDragRow = null;
             _dragStartPoint = e.GetPosition(LibraryGrid);
             _dragMoved = false;
+            _libraryMultiSelectAnchor = row;
             LibraryGrid.CaptureMouse();
             e.Handled = true;
             return;
         }
 
+        if (MultiSelectInputHelper.IsCtrlClick(Keyboard.Modifiers))
+        {
+            ClearArmedRow();
+            var previous = _vm.SelectedLibraryRow ?? LibraryGrid.SelectedItem as LibraryRow;
+            LibraryGrid.SelectedItem = null;
+            _vm.EnterLibraryMultiSelectWithPair(previous, row);
+            _libraryMultiSelectAnchor = row;
+            ApplyMultiSelectMode();
+            e.Handled = true;
+            return;
+        }
+
+        if (MultiSelectInputHelper.IsShiftClick(Keyboard.Modifiers))
+        {
+            ClearArmedRow();
+            var previous = _vm.SelectedLibraryRow ?? LibraryGrid.SelectedItem as LibraryRow ?? _libraryMultiSelectAnchor;
+            LibraryGrid.SelectedItem = null;
+            _vm.EnterLibraryMultiSelectRange(previous, row);
+            _libraryMultiSelectAnchor = row;
+            ApplyMultiSelectMode();
+            e.Handled = true;
+            return;
+        }
+
+        _libraryMultiSelectAnchor = row;
         var column = FindColumnFromSource(e.OriginalSource);
 
         var now = Environment.TickCount64;
@@ -2930,6 +4987,29 @@ public partial class MainWindow : Window
     private JobViewModel? _queueArmedJob;
     private long _queueArmedAtMs;
 
+    private void OnWindowPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm?.SelectedDevice is not { SelectedJob: not null } device) return;
+        if (e.OriginalSource is not DependencyObject source) return;
+        if (IsDescendantOfElement(source, QueueGroupBox)) return;
+
+        device.SelectedJob = null;
+    }
+
+    private static bool IsDescendantOfElement(DependencyObject? source, DependencyObject ancestor)
+    {
+        var current = source;
+        while (current is not null)
+        {
+            if (ReferenceEquals(current, ancestor)) return true;
+            DependencyObject? parent = null;
+            if (current is Visual || current is System.Windows.Media.Media3D.Visual3D)
+                parent = VisualTreeHelper.GetParent(current);
+            current = parent ?? LogicalTreeHelper.GetParent(current);
+        }
+        return false;
+    }
+
     private void OnQueuePreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (_vm?.SelectedDevice is not { } device) return;
@@ -2938,7 +5018,11 @@ public partial class MainWindow : Window
         var current = e.OriginalSource as DependencyObject;
         while (current is not null and not ListBoxItem)
             current = VisualTreeHelper.GetParent(current);
-        if ((current as ListBoxItem)?.DataContext is not JobViewModel job) return;
+        if ((current as ListBoxItem)?.DataContext is not JobViewModel job)
+        {
+            device.SelectedJob = null;
+            return;
+        }
 
         var now = Environment.TickCount64;
         if (ReferenceEquals(job, _queueArmedJob) && DoubleClickState.IsSecondClick(_queueArmedAtMs, now))
@@ -3022,7 +5106,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var resp = await UpdaterClient.AutoCheckAsync();
+            var resp = await UpdaterClient.AutoCheckAsync(ct: _windowCts.Token);
             if (_closing || !resp.Ok || resp.State is null)
                 return;
 
@@ -3086,5 +5170,189 @@ public partial class MainWindow : Window
         {
             _vm.EndOpenSettings();
         }
+    }
+
+    private ContextMenu? BuildDeviceTabContextMenu(object item)
+    {
+        if (_vm is null || item is not DeviceQueueViewModel queueVm)
+            return null;
+
+        var device = queueVm.Device;
+        var udid = device.Udid;
+        var displayName = string.IsNullOrWhiteSpace(device.Name) ? udid : device.Name;
+        var isOnline = queueVm.IsOnline;
+        var menu = new ContextMenu();
+
+        MenuItem AddPowerItem(string header, bool requiresOnline, Action onClick)
+        {
+            var mi = new MenuItem
+            {
+                Header = header,
+                IsEnabled = !requiresOnline || isOnline,
+            };
+            if (requiresOnline && !isOnline)
+            {
+                mi.ToolTip = Strings.DeviceTab_OfflineActionDisabled;
+                ToolTipService.SetShowOnDisabled(mi, true);
+            }
+            mi.Click += (_, _) => onClick();
+            menu.Items.Add(mi);
+            return mi;
+        }
+
+        AddPowerItem(Strings.DeviceTab_Restart, requiresOnline: true, () =>
+        {
+            var confirm = AppDialog.Show(
+                this,
+                Strings.Format(nameof(Strings.DeviceTab_ConfirmRestart), displayName),
+                Strings.DeviceTab_Restart,
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes) return;
+            _ = SafeFireAndForget.Run(
+                () => _vm.ExecuteDevicePowerActionAsync(udid, displayName, Strings.DeviceTab_Restart, DevicePowerService.RestartAsync),
+                "重启设备");
+        });
+
+        AddPowerItem(Strings.DeviceTab_Shutdown, requiresOnline: true, () =>
+        {
+            var confirm = AppDialog.Show(
+                this,
+                Strings.Format(nameof(Strings.DeviceTab_ConfirmShutdown), displayName),
+                Strings.DeviceTab_Shutdown,
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.Yes) return;
+            _ = SafeFireAndForget.Run(
+                () => _vm.ExecuteDevicePowerActionAsync(udid, displayName, Strings.DeviceTab_Shutdown, DevicePowerService.ShutdownAsync),
+                "关机设备");
+        });
+
+        AddPowerItem(Strings.DeviceTab_Sleep, requiresOnline: true, () =>
+        {
+            _ = SafeFireAndForget.Run(
+                () => _vm.ExecuteDevicePowerActionAsync(udid, displayName, Strings.DeviceTab_Sleep, DevicePowerService.SleepAsync),
+                "休眠设备");
+        });
+
+        AddPowerItem(Strings.DeviceTab_Rename, requiresOnline: true, () =>
+        {
+            var newName = ShowRenameDeviceDialog(device.Name);
+            if (string.IsNullOrWhiteSpace(newName)) return;
+            var trimmed = newName.Trim();
+            _ = SafeFireAndForget.Run(
+                () => _vm.ExecuteDevicePowerActionAsync(
+                    udid,
+                    displayName,
+                    Strings.DeviceTab_Rename,
+                    (toolDir, id, ct) => DevicePowerService.RenameAsync(toolDir, id, trimmed, ct),
+                    renameTo: trimmed),
+                "重命名设备");
+        });
+
+        AddPowerItem(Strings.DeviceTab_OpenSsh, requiresOnline: true, () =>
+        {
+            _ = SafeFireAndForget.Run(
+                () => _vm.OpenSshTerminalAsync(udid, displayName),
+                "打开 SSH 终端");
+        });
+
+        menu.Items.Add(new Separator());
+
+        var fullBackupItem = new MenuItem
+        {
+            Header = Strings.Backups_Toolbar_FullBackup,
+            IsEnabled = isOnline && !_vm.Backups.IsBusy,
+            ToolTip = isOnline ? Strings.Backups_Toolbar_FullBackupToolTip : Strings.DeviceTab_OfflineActionDisabled,
+        };
+        if (!isOnline) ToolTipService.SetShowOnDisabled(fullBackupItem, true);
+        fullBackupItem.Click += (_, _) =>
+            SafeFireAndForget.RunHandler(() => AppBackupView.RunFullBackupFlowAsync(this, _vm.Backups, device), "全量备份设备应用");
+        menu.Items.Add(fullBackupItem);
+
+        menu.Items.Add(new Separator());
+
+        var copyUdid = new MenuItem { Header = Strings.DeviceTab_CopyUdid };
+        copyUdid.Click += (_, _) => CopyToClipboard(udid, "UDID");
+        menu.Items.Add(copyUdid);
+
+        var refresh = new MenuItem { Header = Strings.DeviceTab_Refresh };
+        refresh.Click += (_, _) =>
+        {
+            if (_vm.RefreshDevicesCommand.CanExecute(null))
+                _vm.RefreshDevicesCommand.Execute(null);
+        };
+        menu.Items.Add(refresh);
+
+        QuickFilterMenuHost.FinalizeMenu(menu, applyIcons: null, attachShortcuts: false);
+        return menu;
+    }
+
+    private string? ShowRenameDeviceDialog(string currentName)
+    {
+        var dialog = new Window
+        {
+            Title = Strings.DeviceTab_RenameTitle,
+            Owner = this,
+            Width = 360,
+            SizeToContent = SizeToContent.Height,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+        };
+        AppTheme.EnsureForWindow(dialog);
+        dialog.SetResourceReference(ForegroundProperty, "Theme_TextPrimaryBrush");
+
+        var root = new StackPanel { Margin = new Thickness(16) };
+        var prompt = new TextBlock
+        {
+            Text = Strings.DeviceTab_RenamePrompt,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        prompt.SetResourceReference(TextBlock.ForegroundProperty, "Theme_TextPrimaryBrush");
+        root.Children.Add(prompt);
+
+        var input = new TextBox
+        {
+            Text = currentName ?? string.Empty,
+            MaxLength = 128,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        root.Children.Add(input);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+        };
+        var okButton = new Button
+        {
+            Content = Strings.Dialog_OK,
+            MinWidth = 72,
+            Margin = new Thickness(0, 0, 8, 0),
+            IsDefault = true,
+            IsEnabled = !string.IsNullOrWhiteSpace(input.Text),
+        };
+        var cancelButton = new Button
+        {
+            Content = Strings.Dialog_Cancel,
+            MinWidth = 72,
+            IsCancel = true,
+        };
+        input.TextChanged += (_, _) => okButton.IsEnabled = !string.IsNullOrWhiteSpace(input.Text);
+        okButton.Click += (_, _) => dialog.DialogResult = true;
+        buttons.Children.Add(okButton);
+        buttons.Children.Add(cancelButton);
+        root.Children.Add(buttons);
+
+        dialog.Content = root;
+        dialog.Loaded += (_, _) =>
+        {
+            input.Focus();
+            input.SelectAll();
+        };
+
+        return dialog.ShowDialog() == true ? input.Text : null;
     }
 }

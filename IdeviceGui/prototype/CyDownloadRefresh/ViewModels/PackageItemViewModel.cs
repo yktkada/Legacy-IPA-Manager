@@ -5,6 +5,7 @@ using CyDownloadRefresh.Core.Deb;
 using CyDownloadRefresh.Core.Index;
 using CyDownloadRefresh.Resources;
 using CyDownloadRefresh.Views;
+using IdeviceShared;
 
 namespace CyDownloadRefresh.ViewModels;
 
@@ -14,11 +15,6 @@ internal sealed class PackageItemViewModel : ObservableObject, IMultiSelectRow
     private static readonly Thickness BottomBorderThickness = new(0, 0, 0, 1);
     private static readonly Thickness MemberMargin = new(18, 0, 4, 0);
     private static readonly Thickness NormalMargin = new(4, 0, 4, 0);
-    private static readonly Thickness HeaderTopMargin = new(0, 2, 0, 0);
-    private static readonly Thickness HeaderBottomMargin = new(0, 0, 0, 2);
-    private static readonly CornerRadius ZeroCornerRadius = new(0);
-    private static readonly CornerRadius HeaderTopCornerRadius = new(1.5, 1.5, 0, 0);
-    private static readonly CornerRadius HeaderBottomCornerRadius = new(0, 0, 1.5, 1.5);
 
     private bool _isMultiSelected;
     private bool _isCached;
@@ -31,25 +27,19 @@ internal sealed class PackageItemViewModel : ObservableObject, IMultiSelectRow
         RepoPriority = repoPriority;
         _isCached = isCached;
         ParsedVersion = DebianVersion.TryParse(row.Version, out var parsed) ? parsed : null;
+        CompatibilityRange = FirmwareCompatibility.Parse(row.Depends, row.PreDepends);
         MinIosSortValue = TryParseSortableVersion(row.MinIos);
         SizeText = FormatBytes(row.Size);
         InstalledSizeText = row.InstalledSize is > 0 ? FormatBytes(row.InstalledSize * 1024) : "";
         MinIosText = string.IsNullOrWhiteSpace(row.MinIos) ? "" : row.MinIos;
         DisplayName = string.IsNullOrWhiteSpace(row.Name) ? row.PackageId : row.Name;
-        SearchText = string.Join(
-            '\n',
-            row.PackageId,
-            DisplayName,
-            row.Version,
-            row.Section ?? "",
-            row.Author ?? "",
-            row.Description ?? "");
         BucketIndex = AlphabetBuckets.ClassifyIndex(DisplayName);
     }
 
     public PackageRow Row { get; }
     public int RepoPriority { get; }
     public DebianVersion? ParsedVersion { get; }
+    public FirmwareRange CompatibilityRange { get; }
     public Version? MinIosSortValue { get; }
     public string PackageId => Row.PackageId;
     public string DisplayName { get; }
@@ -70,7 +60,6 @@ internal sealed class PackageItemViewModel : ObservableObject, IMultiSelectRow
     public string Website => Row.Website ?? "";
     public string Depiction => Row.Depiction ?? "";
     public string Filename => Row.Filename ?? "";
-    public string SearchText { get; }
     public int BucketIndex { get; }
 
     public bool IsGroupHeader { get; private set; }
@@ -82,45 +71,25 @@ internal sealed class PackageItemViewModel : ObservableObject, IMultiSelectRow
 
     public bool IsCollapsibleGroup => IsGroupHeader && GroupCount > 1;
     public string VersionsText => IsCollapsibleGroup ? Strings.Format(nameof(Strings.Browse_GroupCountFormat), GroupCount) : "";
+    public string VersionDisplayText => IsCollapsibleGroup ? $"{Version} ({GroupCount})" : Version;
     public Visibility ShowGroupCollapsedChevron => IsCollapsibleGroup && IsCollapsed ? Visibility.Visible : Visibility.Collapsed;
     public Visibility ShowGroupExpandedChevron => IsCollapsibleGroup && !IsCollapsed ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility ShowCachedIcon => _isCached && !IsCollapsibleGroup ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ShowCachedIcon => _isCached ? Visibility.Visible : Visibility.Collapsed;
 
     public Thickness TitleMargin => IsGroupMember ? MemberMargin : NormalMargin;
     public FontWeight TitleFontWeight => IsCollapsibleGroup ? FontWeights.SemiBold : FontWeights.Normal;
     public Thickness EffectiveRowBorderThickness => IsGroupEnd ? BottomBorderThickness : ZeroThickness;
 
-    public Visibility RowHeaderDotVisibility =>
-        (IsCollapsibleGroup && IsCollapsed) ? Visibility.Visible : Visibility.Collapsed;
-
-    public Visibility RowHeaderBarVisibility =>
-        ((IsCollapsibleGroup && !IsCollapsed) || IsGroupMember) ? Visibility.Visible : Visibility.Collapsed;
-
-    public CornerRadius RowHeaderBarCornerRadius
-    {
-        get
-        {
-            if (IsCollapsibleGroup && !IsCollapsed) return HeaderTopCornerRadius;
-            if (!IsGroupMember) return ZeroCornerRadius;
-            if (IsGroupStart && !IsGroupEnd) return ZeroCornerRadius;
-            if (!IsGroupStart && IsGroupEnd) return HeaderBottomCornerRadius;
-            if (IsGroupStart && IsGroupEnd) return HeaderBottomCornerRadius;
-            return ZeroCornerRadius;
-        }
-    }
-
-    public Thickness RowHeaderBarMargin
-    {
-        get
-        {
-            if (IsCollapsibleGroup && !IsCollapsed) return HeaderTopMargin;
-            if (!IsGroupMember) return ZeroThickness;
-            if (IsGroupStart && !IsGroupEnd) return ZeroThickness;
-            if (!IsGroupStart && IsGroupEnd) return HeaderBottomMargin;
-            if (IsGroupStart && IsGroupEnd) return HeaderBottomMargin;
-            return ZeroThickness;
-        }
-    }
+    public string RowIndicator
+        => GroupTreeBuilder.ComputeIndicatorName(
+            isGroup: IsGroupHeader,
+            isCollapsible: IsCollapsibleGroup,
+            isCollapsed: IsCollapsed,
+            groupCount: GroupCount,
+            isGroupMember: IsGroupMember,
+            hasGroupHeaderAbove: true,
+            isGroupStart: IsGroupStart,
+            isGroupEnd: IsGroupEnd);
 
     public void ResetFlatVisual()
     {
@@ -130,6 +99,7 @@ internal sealed class PackageItemViewModel : ObservableObject, IMultiSelectRow
         GroupCount = 1;
         IsGroupStart = false;
         IsGroupEnd = false;
+        OnPropertyChanged(nameof(RowIndicator));
     }
 
     public void SetGroupHeaderVisual(int groupCount, bool isCollapsed)
@@ -140,6 +110,7 @@ internal sealed class PackageItemViewModel : ObservableObject, IMultiSelectRow
         GroupCount = Math.Max(1, groupCount);
         IsGroupStart = false;
         IsGroupEnd = false;
+        OnPropertyChanged(nameof(RowIndicator));
     }
 
     public void SetGroupMemberVisual(bool isStart, bool isEnd)
@@ -150,6 +121,7 @@ internal sealed class PackageItemViewModel : ObservableObject, IMultiSelectRow
         GroupCount = 1;
         IsGroupStart = isStart;
         IsGroupEnd = isEnd;
+        OnPropertyChanged(nameof(RowIndicator));
     }
 
     public static int CompareVersionDescending(PackageItemViewModel a, PackageItemViewModel b)
@@ -171,14 +143,7 @@ internal sealed class PackageItemViewModel : ObservableObject, IMultiSelectRow
     }
 
     private static Version? TryParseSortableVersion(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        var clean = raw.Trim();
-        if (System.Version.TryParse(clean, out var parsed)) return parsed;
-        return int.TryParse(clean, NumberStyles.None, CultureInfo.InvariantCulture, out var major)
-            ? new Version(major, 0)
-            : null;
-    }
+        => IdeviceShared.VersionComparers.TryParseDotVersion(raw, out var parsed) ? parsed : null;
 
     public bool IsCached
     {
@@ -247,14 +212,7 @@ internal sealed class PackageItemViewModel : ObservableObject, IMultiSelectRow
     }
 
     public static string FormatBytes(long? bytes)
-    {
-        if (bytes is null or < 0) return Strings.Common_Unknown;
-        var v = bytes.Value;
-        if (v < 1024) return string.Create(CultureInfo.InvariantCulture, $"{v} B");
-        if (v < 1024 * 1024) return string.Create(CultureInfo.InvariantCulture, $"{v / 1024.0:0.#} KB");
-        if (v < 1024L * 1024 * 1024) return string.Create(CultureInfo.InvariantCulture, $"{v / (1024.0 * 1024.0):0.##} MB");
-        return string.Create(CultureInfo.InvariantCulture, $"{v / (1024.0 * 1024.0 * 1024.0):0.##} GB");
-    }
+        => bytes is null or < 0 ? Strings.Common_Unknown : IdeviceShared.ByteSizeFormatter.FormatAuto(bytes.Value);
 
     public override string ToString() => $"{DisplayName} ({PackageId} {Version})";
 }

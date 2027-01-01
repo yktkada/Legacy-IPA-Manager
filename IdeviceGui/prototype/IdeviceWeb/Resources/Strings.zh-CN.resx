@@ -4,9 +4,9 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
-  <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve"><value>Legacy IPA Manager 局域网网页服务已在运行中。</value></data>
+  <data name="App_SingleInstance_AlreadyRunning" xml:space="preserve"><value>LAN Service 已在运行中。</value></data>
   <data name="App_SingleInstance_CreateFailedFormat" xml:space="preserve"><value>单实例互斥体创建失败：{0}</value></data>
-  <data name="App_Title" xml:space="preserve"><value>Legacy IPA Manager - 局域网网页服务</value></data>
+  <data name="App_Title" xml:space="preserve"><value>LAN Service</value></data>
   <data name="App_WritableRootFailedFormat" xml:space="preserve"><value>无法写入程序目录：{0}</value></data>
   <data name="Dialog_Cancel" xml:space="preserve"><value>取消</value></data>
   <data name="Dialog_No" xml:space="preserve"><value>否</value></data>
@@ -21,10 +21,10 @@
   <data name="Main_Action_Start" xml:space="preserve"><value>启动服务</value></data>
   <data name="Main_Action_Stop" xml:space="preserve"><value>停止服务</value></data>
   <data name="Main_CopiedFeedback" xml:space="preserve"><value>已复制到剪贴板</value></data>
-  <data name="Main_Feature_Library" xml:space="preserve"><value>本机 IPA 资料库（局域网只读开放）</value></data>
-  <data name="Main_Feature_Ota" xml:space="preserve"><value>启用 HTTPS OTA 安装（iOS 7.1+ 自签根证书，依赖本机资料库）</value></data>
-  <data name="Main_Feature_Remote" xml:space="preserve"><value>Remote 索引下载到电脑（需 PIN 鉴权）</value></data>
-  <data name="Main_Feature_Repo" xml:space="preserve"><value>局域网 Cydia 软件源（/repo 只读开放）</value></data>
+  <data name="Main_Feature_Library" xml:space="preserve"><value>本机 IPA 资料库，局域网只读开放</value></data>
+  <data name="Main_Feature_Ota" xml:space="preserve"><value>启用 HTTPS OTA 安装：使用 iOS 7.1+ 自签根证书，依赖本机 IPA 资料库</value></data>
+  <data name="Main_Feature_Remote" xml:space="preserve"><value>Remote 索引下载到电脑，需 PIN 鉴权</value></data>
+  <data name="Main_Feature_Repo" xml:space="preserve"><value>局域网 Cydia 软件源，/repo 路径只读开放</value></data>
   <data name="Main_Firewall_AllowedFeedback" xml:space="preserve"><value>已添加 Windows 防火墙入站放行规则。</value></data>
   <data name="Main_Firewall_CheckFailed" xml:space="preserve"><value>无法自动检查 Windows 防火墙状态，请点击右侧按钮尝试放行或手动确认入站规则。</value></data>
   <data name="Main_Firewall_CancelledFeedback" xml:space="preserve"><value>已取消防火墙提权授权。</value></data>
@@ -54,7 +54,7 @@
   <data name="Web_Lib_Empty" xml:space="preserve"><value>没有匹配的 IPA 安装包。</value></data>
   <data name="Web_Lib_File" xml:space="preserve"><value>文件名</value></data>
   <data name="Web_Lib_Home" xml:space="preserve"><value>首页</value></data>
-  <data name="Web_Lib_ItmsHttpNote" xml:space="preserve"><value>电脑端未开启 HTTPS OTA，请开启 OTA 并安装根证书描述文件后再使用在线安装（也可直接下载 IPA）。</value></data>
+  <data name="Web_Lib_ItmsHttpNote" xml:space="preserve"><value>电脑端未开启 HTTPS OTA，请开启 OTA 并安装根证书描述文件后再使用在线安装；也可以直接下载 IPA。</value></data>
   <data name="Web_Lib_ItmsInstall" xml:space="preserve"><value>OTA 安装</value></data>
   <data name="Web_Lib_MinOs" xml:space="preserve"><value>最低 iOS</value></data>
   <data name="Web_Lib_Next" xml:space="preserve"><value>下一页</value></data>
@@ -66,7 +66,7 @@
   <data name="Web_Lib_OtaPinPrompt" xml:space="preserve"><value>请输入电脑端写操作 PIN 以生成 OTA 安装链接：</value></data>
   <data name="Web_Lib_OtaReadyTitle" xml:space="preserve"><value>OTA 安装就绪</value></data>
   <data name="Web_Lib_OtaSection" xml:space="preserve"><value>OTA 无线安装（iOS 7.1+）</value></data>
-  <data name="Web_Lib_OtaSignHint" xml:space="preserve"><value>OTA 安装需企业/Ad-Hoc（含本机 UDID）签名，或已越狱并安装 AppSync。</value></data>
+  <data name="Web_Lib_OtaSignHint" xml:space="preserve"><value>OTA 安装需企业或 Ad-Hoc 签名且包含本机 UDID，或设备已越狱并安装 AppSync。</value></data>
   <data name="Web_Lib_Prev" xml:space="preserve"><value>上一页</value></data>
   <data name="Web_Lib_Search" xml:space="preserve"><value>搜索</value></data>
   <data name="Web_Lib_SearchPlaceholder" xml:space="preserve"><value>名称 / Bundle ID / 版本</value></data>
@@ -91,21 +91,22 @@
   <data name="Web_Remote_AlreadyQueuedFormat" xml:space="preserve"><value>{0} 已在电脑端下载队列中。</value></data>
   <data name="Web_Remote_BackToList" xml:space="preserve"><value>返回 Remote 索引</value></data>
   <data name="Web_Remote_Category" xml:space="preserve"><value>分类</value></data>
-  <data name="Web_Remote_DbMissing" xml:space="preserve"><value>未找到 index.db，请先在电脑端打开 IdeviceIndex。</value></data>
-  <data name="Web_Remote_DownloadSection" xml:space="preserve"><value>发送到电脑端下载（IdeviceIndex）</value></data>
+  <data name="Web_Remote_DbMissing" xml:space="preserve"><value>未找到 index.db，请先在电脑端打开 IPA Browser。</value></data>
+  <data name="Web_Remote_DownloadSection" xml:space="preserve"><value>发送到电脑端下载（IPA Browser）</value></data>
   <data name="Web_Remote_Empty" xml:space="preserve"><value>没有匹配的 Remote 索引条目。</value></data>
   <data name="Web_Remote_EnqueuedFormat" xml:space="preserve"><value>已加入电脑端下载队列：{0}</value></data>
-  <data name="Web_Remote_ErrAria2NotReady" xml:space="preserve"><value>电脑端 IdeviceIndex 的 aria2 下载引擎未就绪。</value></data>
-  <data name="Web_Remote_ErrIndexNotRunning" xml:space="preserve"><value>电脑端未运行 IdeviceIndex，请先打开索引工具。</value></data>
+  <data name="Web_Remote_ErrAria2NotReady" xml:space="preserve"><value>电脑端 IPA Browser 的 aria2 下载引擎未就绪。</value></data>
+  <data name="Web_Remote_ErrIndexNotRunning" xml:space="preserve"><value>电脑端未运行 IPA Browser，请先打开索引工具。</value></data>
+  <data name="Web_Remote_ErrIndexTimeout" xml:space="preserve"><value>IPA Browser 响应超时，请确认索引工具仍在运行后重试。</value></data>
   <data name="Web_Remote_ErrPipeFailedFormat" xml:space="preserve"><value>发送下载任务失败（{0}）。</value></data>
-  <data name="Web_Remote_PinPrompt" xml:space="preserve"><value>请输入电脑端写操作 PIN 以将此条目加入 IdeviceIndex 下载队列：</value></data>
+  <data name="Web_Remote_PinPrompt" xml:space="preserve"><value>请输入电脑端写操作 PIN 以将此条目加入 IPA Browser 下载队列：</value></data>
   <data name="Web_Remote_SendToPcBtn" xml:space="preserve"><value>下载到电脑</value></data>
   <data name="Web_Remote_Sources" xml:space="preserve"><value>可用源数</value></data>
   <data name="Web_Remote_SourcesCountFormat" xml:space="preserve"><value>{0} 个源</value></data>
   <data name="Web_Remote_Title" xml:space="preserve"><value>Remote 索引</value></data>
   <data name="Web_Remote_UnlockBtn" xml:space="preserve"><value>验证 PIN</value></data>
   <data name="Web_Repo_AddToCydia" xml:space="preserve"><value>添加到 Cydia</value></data>
-  <data name="Web_Repo_DbMissing" xml:space="preserve"><value>未找到 Cydia 存档库，请先使用 CyDownloadRefresh 缓存软件源包。</value></data>
+  <data name="Web_Repo_DbMissing" xml:space="preserve"><value>未找到 Cydia 存档库，请先使用 CyDownload 缓存软件源包。</value></data>
   <data name="Web_Repo_DownloadDeb" xml:space="preserve"><value>下载 .deb</value></data>
   <data name="Web_Repo_Empty" xml:space="preserve"><value>本地缓存池暂无可用 .deb 包。</value></data>
   <data name="Web_Repo_SearchPlaceholder" xml:space="preserve"><value>包名 / 显示名 / 版本</value></data>
@@ -120,11 +121,11 @@
   <data name="About_VersionFormat" xml:space="preserve"><value>版本 {0}</value></data>
   <data name="Main_Action_About" xml:space="preserve"><value>关于</value></data>
   <data name="Web_Repo_Title" xml:space="preserve"><value>局域网 Cydia 软件源</value></data>
-  <data name="Main_Feature_RequirePinForRead" xml:space="preserve"><value>资料库与 Remote 浏览也要求验证 PIN（Cydia 源仍开放给客户端）</value></data>
+  <data name="Main_Feature_RequirePinForRead" xml:space="preserve"><value>资料库与 Remote 浏览同样要求 PIN，Cydia 源仍向客户端开放</value></data>
   <data name="Main_HttpSniffingHint" xml:space="preserve"><value>明文提示：未开启 OTA HTTPS 时，PIN 登录与会话 Cookie 走明文 HTTP；仅建议在可信局域网使用。</value></data>
   <data name="Web_Nav_HttpWarning" xml:space="preserve"><value>安全提示：当前为局域网明文 HTTP，PIN 与会话令牌存在同网段嗅探风险。</value></data>
   <data name="Web_Nav_PinSectionTitle" xml:space="preserve"><value>验证访问（PIN）</value></data>
-  <data name="Web_Nav_ReadProtectedHint" xml:space="preserve"><value>已启用资料库与 Remote 只读保护，请输入电脑端 PIN 后查看（Cydia 源仍保持开放）。</value></data>
+  <data name="Web_Nav_ReadProtectedHint" xml:space="preserve"><value>已启用资料库与 Remote 只读保护，请输入电脑端 PIN 后查看；Cydia 源仍保持开放。</value></data>
   <data name="About_CheckNow" xml:space="preserve"><value>立即检查</value></data>
   <data name="About_Checking" xml:space="preserve"><value>正在检查更新…</value></data>
   <data name="About_UpToDateFormat" xml:space="preserve"><value>当前已是最新版本（{0}）。</value></data>
@@ -140,4 +141,7 @@
 当前版本：{1}
 
 是否立即打开发布页面查看更新？</value></data>
+<data name="Web_ServiceUnavailable" xml:space="preserve"><value>服务暂时不可用，请稍后重试。</value></data>
+  <data name="Web_Auth_PinRequired" xml:space="preserve"><value>未授权：需要验证 PIN。</value></data>
+  <data name="Web_Login_InvalidPin" xml:space="preserve"><value>PIN 无效。</value></data>
 </root>

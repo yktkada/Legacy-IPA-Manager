@@ -64,4 +64,14 @@ public static class SatelliteLauncher
             return new SatelliteLaunchResult(SatelliteLaunchStatus.Failed, psi.FileName, ex.Message);
         }
     }
+
+    public static Task<SatelliteLaunchResult> LaunchAsync(
+        string baseDirectory,
+        string executableFileName,
+        IEnumerable<string>? arguments = null,
+        CancellationToken cancellationToken = default)
+    {
+        var argsCopy = arguments?.ToArray();
+        return Task.Run(() => Launch(baseDirectory, executableFileName, argsCopy), cancellationToken);
+    }
 }

@@ -324,5 +324,53 @@ public sealed class DependencyResolverTests
         Assert.True(result.Success);
         Assert.Equal("1.0", result.ToDownload.Single(item => item.PackageId == "dep").Version);
     }
+
+    [Fact]
+    public void Resolve_WithCachedParsing_HandlesPreDependsProvidesAndBacktracking()
+    {
+        var source = new InMemoryPackageSource()
+            .Add(Pkg("app", "1.0", preDepends: "prelib (>= 1.0)", depends: "virt-ui (>= 2.0), branch"))
+            .Add(Pkg("prelib", "1.2"))
+            .Add(Pkg("ui-impl", "2.1", provides: "virt-ui (= 2.1)"))
+            .Add(Pkg("branch", "2.0", depends: "missing-dep"))
+            .Add(Pkg("branch", "1.0", depends: "prelib (>= 1.0), virt-ui (= 2.1)"));
+
+        var result = Resolver(source).Resolve(["app"]);
+
+        Assert.True(result.Success);
+        Assert.Equal(
+            ["app", "branch", "prelib", "ui-impl"],
+            result.ToDownload.Select(x => x.PackageId).OrderBy(x => x, StringComparer.Ordinal));
+        Assert.Equal("1.0", result.ToDownload.Single(x => x.PackageId == "branch").Version);
+    }
+
+    [Fact]
+    public void Dependencies_PreferOfficialRepos_WithFallbackAndLatestTargetPreserved()
+    {
+        var source = new InMemoryPackageSource()
+            .Add(Pkg("tweak-any", "1.0", depends: "com.saurik.substrate.safemode", repo: "bigboss"), repoPriority: 2)
+            .Add(Pkg("tweak-strict", "1.0", depends: "com.saurik.substrate.safemode (>= 0.9.6005)", repo: "bigboss"), repoPriority: 2)
+            .Add(Pkg("com.saurik.substrate.safemode", "0.9.6001", repo: "saurik"), repoPriority: 1)
+            .Add(Pkg("com.saurik.substrate.safemode", "0.9.6005", repo: "aptgs"), repoPriority: 3)
+            .Add(Pkg("com.cokepokes.phantom", "5.3.8-6", repo: "bigboss"), repoPriority: 2)
+            .Add(Pkg("com.cokepokes.phantom", "6.1.2-5", repo: "cokepokes"), repoPriority: 5);
+
+        var anyRes = Resolver(source).Resolve(["tweak-any"]);
+        Assert.True(anyRes.Success);
+        var smAny = anyRes.ToDownload.Single(x => x.PackageId == "com.saurik.substrate.safemode");
+        Assert.Equal("saurik", smAny.Package.Repo);
+        Assert.Equal("0.9.6001", smAny.Version);
+
+        var strictRes = Resolver(source).Resolve(["tweak-strict"]);
+        Assert.True(strictRes.Success);
+        var smStrict = strictRes.ToDownload.Single(x => x.PackageId == "com.saurik.substrate.safemode");
+        Assert.Equal("aptgs", smStrict.Package.Repo);
+        Assert.Equal("0.9.6005", smStrict.Version);
+
+        var targetRes = Resolver(source).Resolve(["com.cokepokes.phantom"]);
+        Assert.True(targetRes.Success);
+        Assert.Equal("cokepokes", targetRes.ToDownload.Single().Package.Repo);
+        Assert.Equal("6.1.2-5", targetRes.ToDownload.Single().Version);
+    }
 }
 

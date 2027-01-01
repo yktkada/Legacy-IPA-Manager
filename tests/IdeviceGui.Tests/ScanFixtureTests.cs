@@ -1,5 +1,6 @@
 using System.IO;
 using IdeviceGui.Services.Data;
+using IdeviceGui.Services.Scanning;
 using Xunit;
 
 namespace IdeviceGui.Tests;
@@ -34,7 +35,7 @@ public sealed class ScanFixtureTests
         var row = harness.Row("a.ipa");
         Assert.Equal(1, result.Added);
         Assert.Equal(ParseStates.Ok, row.ParseState);
-        Assert.Equal(1, row.ParseVersion);
+        Assert.Equal(IpaScanner.CurrentParseVersion, row.ParseVersion);
         Assert.True(row.ExistsFlag);
         Assert.Equal("com.example.alpha", row.BundleId);
         Assert.Equal("1.2", row.Version);
@@ -75,7 +76,7 @@ public sealed class ScanFixtureTests
         var rows = harness.Rows();
         Assert.Single(rows);
         Assert.Equal(before.Id, rows[0].Id);
-        Assert.Equal(1, rows[0].ParseVersion);
+        Assert.Equal(IpaScanner.CurrentParseVersion, rows[0].ParseVersion);
         Assert.Equal("com.example.alpha", rows[0].BundleId);
         Assert.Equal(Path.GetFullPath(harness.Ws.Full("new.ipa")), Path.GetFullPath(rows[0].FilePath));
     }

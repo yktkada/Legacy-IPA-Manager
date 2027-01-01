@@ -20,7 +20,7 @@ namespace IdeviceShared
 {
     /// <summary>
     /// Frozen Material/Fluent vector geometry singletons (compiled cleanly into both apps).
-    /// Rendered only in Fluent templates; Legacy templates omit icon presenters cleanly.
+    /// Rendered in Fluent templates.
     /// </summary>
     public static class ThemeIcons
     {
@@ -93,6 +93,8 @@ namespace IdeviceShared
         public static Geometry About => _about ??= G("M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z");
         private static Geometry? _network;
         public static Geometry Network => _network ??= G("M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,19.93C7.05,19.44 4,16.08 4,12C4,11.38 4.08,10.79 4.21,10.21L9,15V16A2,2 0 0,0 11,18M17.9,17.39C17.64,16.58 16.9,16 16,16H15V13A1,1 0 0,0 14,12H8V10H10A1,1 0 0,0 11,9V7H13A2,2 0 0,0 15,5V4.59C17.93,5.78 20,8.65 20,12C20,14.08 19.2,15.97 17.9,17.39Z");
+        private static Geometry? _lanService;
+        public static Geometry LanService => _lanService ??= G("M7,3H17V9H13V12H19V15H22V21H14V15H17V14H7V15H10V21H2V15H5V12H11V9H7V3ZM9,5V7H15V5H9ZM4,17V19H8V17H4ZM16,17V19H20V17H16Z");
         private static Geometry? _panelRight;
         public static Geometry PanelRight => _panelRight ??= G("M19,3H5A2,2 0 0,0 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V5A2,2 0 0,0 19,3M14,19H5V5H14V19M19,19H16V5H19V19Z");
         private static Geometry? _browseDots;
@@ -192,6 +194,26 @@ namespace IdeviceShared
                 typeof(bool),
                 typeof(ThemeEffects),
                 new PropertyMetadata(false, OnFastSubmenuHoverChanged));
+
+        public static readonly DependencyProperty ContextMenuShadowPaddingProperty =
+            DependencyProperty.RegisterAttached(
+                "ContextMenuShadowPadding",
+                typeof(Thickness),
+                typeof(ThemeEffects),
+                new PropertyMetadata(default(Thickness), OnContextMenuShadowPaddingChanged));
+
+        public static Thickness GetContextMenuShadowPadding(DependencyObject obj) => (Thickness)obj.GetValue(ContextMenuShadowPaddingProperty);
+        public static void SetContextMenuShadowPadding(DependencyObject obj, Thickness value) => obj.SetValue(ContextMenuShadowPaddingProperty, value);
+
+        public static readonly DependencyProperty SubmenuShadowPaddingProperty =
+            DependencyProperty.RegisterAttached(
+                "SubmenuShadowPadding",
+                typeof(Thickness),
+                typeof(ThemeEffects),
+                new PropertyMetadata(default(Thickness), OnSubmenuShadowPaddingChanged));
+
+        public static Thickness GetSubmenuShadowPadding(DependencyObject obj) => (Thickness)obj.GetValue(SubmenuShadowPaddingProperty);
+        public static void SetSubmenuShadowPadding(DependencyObject obj, Thickness value) => obj.SetValue(SubmenuShadowPaddingProperty, value);
 
         public static readonly DependencyProperty PopupPassThroughProperty =
             DependencyProperty.RegisterAttached(
@@ -784,7 +806,13 @@ namespace IdeviceShared
         public static void UpdateFixedColumnGrippers(DataGrid grid)
         {
             var headers = new List<DataGridColumnHeader>();
-            CollectVisualChildren(grid, headers);
+            // OPT-11：优先定位 DataGridColumnHeadersPresenter，仅遍历表头子树 O(columns)，
+            // 避免全树扫描大量已实现的数据行与单元格。
+            var presenter = FindVisualChild<DataGridColumnHeadersPresenter>(grid);
+            if (presenter is not null)
+                CollectVisualChildren(presenter, headers);
+            else
+                CollectVisualChildren(grid, headers);
             foreach (var header in headers)
             {
                 if (header.Column is null) continue;
@@ -816,36 +844,13 @@ namespace IdeviceShared
         }
 
         private static T? FindVisualParent<T>(DependencyObject? cur) where T : DependencyObject
-        {
-            while (cur is not null)
-            {
-                if (cur is T match) return match;
-                cur = VisualTreeHelper.GetParent(cur);
-            }
-            return null;
-        }
+            => WpfTreeHelper.FindVisualParent<T>(cur);
 
         private static void CollectVisualChildren<T>(DependencyObject root, List<T> results) where T : DependencyObject
-        {
-            var count = VisualTreeHelper.GetChildrenCount(root);
-            for (var i = 0; i < count; i++)
-            {
-                var child = VisualTreeHelper.GetChild(root, i);
-                if (child is T match) results.Add(match);
-                CollectVisualChildren(child, results);
-            }
-        }
+            => WpfTreeHelper.CollectVisualChildren(root, results);
 
         private static T? FindVisualAncestor<T>(DependencyObject? child) where T : DependencyObject
-        {
-            var cur = child is null ? null : VisualTreeHelper.GetParent(child);
-            while (cur is not null)
-            {
-                if (cur is T match) return match;
-                cur = VisualTreeHelper.GetParent(cur);
-            }
-            return null;
-        }
+            => WpfTreeHelper.FindVisualAncestor<T>(child);
 
         private static void OnSmartWheelScrollingChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
@@ -923,6 +928,387 @@ namespace IdeviceShared
                 cur = VisualTreeHelper.GetParent(cur);
             }
             return null;
+        }
+
+        private static readonly DependencyProperty ContextMenuOffsetHookedProperty =
+            DependencyProperty.RegisterAttached("ContextMenuOffsetHooked", typeof(bool), typeof(ThemeEffects), new PropertyMetadata(false));
+
+        private static readonly DependencyProperty ContextMenuOffsetAdjustedProperty =
+            DependencyProperty.RegisterAttached("ContextMenuOffsetAdjusted", typeof(bool), typeof(ThemeEffects), new PropertyMetadata(false));
+
+        private static readonly DependencyProperty SubmenuOffsetHookedProperty =
+            DependencyProperty.RegisterAttached("SubmenuOffsetHooked", typeof(bool), typeof(ThemeEffects), new PropertyMetadata(false));
+
+        private static readonly DependencyProperty SubmenuOffsetAdjustedProperty =
+            DependencyProperty.RegisterAttached("SubmenuOffsetAdjusted", typeof(bool), typeof(ThemeEffects), new PropertyMetadata(false));
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativePoint
+        {
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetCursorPos(out NativePoint lpPoint);
+
+        public static (double HorizontalOffset, double VerticalOffset) ComputeContextMenuOffsets(
+            double cursorX,
+            double cursorY,
+            double menuLeft,
+            double menuTop,
+            double menuWidth,
+            double menuHeight,
+            Thickness shadowPadding)
+        {
+            var flippedUp = cursorY > menuTop + (menuHeight * 0.5);
+            var flippedLeft = cursorX > menuLeft + (menuWidth * 0.5);
+            var hOffset = flippedLeft ? shadowPadding.Right : -shadowPadding.Left;
+            var vOffset = flippedUp ? shadowPadding.Bottom : -shadowPadding.Top;
+            return (hOffset, vOffset);
+        }
+
+        public static (double HorizontalOffset, double VerticalOffset) ComputeContextMenuOffsetsForTarget(
+            PlacementMode placement,
+            Rect targetBounds,
+            Rect menuBounds,
+            Thickness shadowPadding)
+        {
+            double hOffset = 0;
+            double vOffset = 0;
+            var targetCenterX = targetBounds.Left + (targetBounds.Width * 0.5);
+            var menuCenterX = menuBounds.Left + (menuBounds.Width * 0.5);
+
+            switch (placement)
+            {
+                case PlacementMode.Bottom:
+                case PlacementMode.Top:
+                {
+                    var flippedUp = menuBounds.Bottom <= targetBounds.Top + 2 ||
+                                    (menuBounds.Top < targetBounds.Top && menuBounds.Bottom < targetBounds.Bottom);
+                    vOffset = flippedUp ? shadowPadding.Bottom : -shadowPadding.Top;
+
+                    var alignedRight = Math.Abs(menuBounds.Right - targetBounds.Right) <
+                                       Math.Abs(menuBounds.Left - targetBounds.Left) - 1;
+                    hOffset = alignedRight ? shadowPadding.Right : -shadowPadding.Left;
+                    break;
+                }
+                case PlacementMode.Right:
+                case PlacementMode.Left:
+                {
+                    var flippedLeft = menuBounds.Right <= targetBounds.Left + 2 || menuCenterX < targetCenterX;
+                    hOffset = flippedLeft ? shadowPadding.Right : -shadowPadding.Left;
+
+                    var alignedBottom = Math.Abs(menuBounds.Bottom - targetBounds.Bottom) <
+                                        Math.Abs(menuBounds.Top - targetBounds.Top) - 1;
+                    vOffset = alignedBottom ? shadowPadding.Bottom : -shadowPadding.Top;
+                    break;
+                }
+                case PlacementMode.Relative:
+                case PlacementMode.RelativePoint:
+                {
+                    hOffset = -shadowPadding.Left;
+                    vOffset = -shadowPadding.Top;
+                    break;
+                }
+            }
+
+            return (hOffset, vOffset);
+        }
+
+        private static void OnContextMenuShadowPaddingChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is not ContextMenu menu) return;
+            if ((bool)menu.GetValue(ContextMenuOffsetHookedProperty)) return;
+            menu.SetValue(ContextMenuOffsetHookedProperty, true);
+
+            menu.Opened += OnContextMenuOpenedForShadowOffset;
+            menu.Closed += OnContextMenuClosedForShadowOffset;
+        }
+
+        private static void OnContextMenuOpenedForShadowOffset(object sender, RoutedEventArgs e)
+        {
+            if (sender is not ContextMenu menu) return;
+            var padding = GetContextMenuShadowPadding(menu);
+            if (padding == default) return;
+
+            try
+            {
+                var source = PresentationSource.FromVisual(menu);
+                var transform = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+                var menuTopLeftDip = transform.Transform(menu.PointToScreen(new Point(0, 0)));
+                double hOffset;
+                double vOffset;
+
+                if (menu.Placement is PlacementMode.MousePoint or PlacementMode.Mouse)
+                {
+                    if (!GetCursorPos(out var rawCursor)) return;
+                    var cursorDip = transform.Transform(new Point(rawCursor.X, rawCursor.Y));
+                    (hOffset, vOffset) = ComputeContextMenuOffsets(
+                        cursorDip.X,
+                        cursorDip.Y,
+                        menuTopLeftDip.X,
+                        menuTopLeftDip.Y,
+                        menu.ActualWidth,
+                        menu.ActualHeight,
+                        padding);
+                }
+                else if (menu.Placement is PlacementMode.Bottom or PlacementMode.Top or PlacementMode.Left or PlacementMode.Right or PlacementMode.Relative or PlacementMode.RelativePoint &&
+                         menu.PlacementTarget is FrameworkElement target && target.IsLoaded)
+                {
+                    var targetP1 = transform.Transform(target.PointToScreen(new Point(0, 0)));
+                    var targetP2 = transform.Transform(target.PointToScreen(new Point(target.ActualWidth, target.ActualHeight)));
+                    var targetRect = new Rect(
+                        new Point(Math.Min(targetP1.X, targetP2.X), Math.Min(targetP1.Y, targetP2.Y)),
+                        new Point(Math.Max(targetP1.X, targetP2.X), Math.Max(targetP1.Y, targetP2.Y)));
+                    var menuRect = new Rect(menuTopLeftDip, new Size(menu.ActualWidth, menu.ActualHeight));
+                    (hOffset, vOffset) = ComputeContextMenuOffsetsForTarget(menu.Placement, targetRect, menuRect, padding);
+                }
+                else
+                {
+                    return;
+                }
+
+                menu.SetValue(ContextMenuOffsetAdjustedProperty, true);
+                menu.HorizontalOffset = hOffset;
+                menu.VerticalOffset = vOffset;
+            }
+            catch (InvalidOperationException)
+            {
+                // Visual may not be connected to a presentation source during teardown/tests.
+            }
+        }
+
+        public static (double HorizontalOffset, double VerticalOffset) ComputeSubmenuOffsets(
+            Rect targetBounds,
+            Rect submenuBounds,
+            Thickness shadowPadding,
+            double parentInset = 4.0,
+            double desiredGap = 0.5,
+            double verticalInset = 4.0)
+        {
+            var targetCenterX = targetBounds.Left + (targetBounds.Width * 0.5);
+            var submenuCenterX = submenuBounds.Left + (submenuBounds.Width * 0.5);
+            var flippedLeft = submenuBounds.Right <= targetBounds.Left + 2 || submenuCenterX < targetCenterX;
+
+            var hOffset = flippedLeft
+                ? shadowPadding.Right - parentInset - desiredGap
+                : parentInset + desiredGap - shadowPadding.Left;
+
+            var alignedBottom = Math.Abs(submenuBounds.Bottom - targetBounds.Bottom) <
+                                Math.Abs(submenuBounds.Top - targetBounds.Top) - 1;
+            var vOffset = alignedBottom
+                ? shadowPadding.Bottom + verticalInset
+                : -(shadowPadding.Top + verticalInset);
+
+            return (hOffset, vOffset);
+        }
+
+        private static void OnSubmenuShadowPaddingChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is not Popup popup) return;
+            if ((bool)popup.GetValue(SubmenuOffsetHookedProperty)) return;
+            popup.SetValue(SubmenuOffsetHookedProperty, true);
+
+            popup.Opened += OnSubmenuPopupOpenedForShadowOffset;
+            popup.Closed += OnSubmenuPopupClosedForShadowOffset;
+        }
+
+        private static void OnSubmenuPopupOpenedForShadowOffset(object? sender, EventArgs e)
+        {
+            if (sender is not Popup popup || popup.Child is not FrameworkElement child || popup.PlacementTarget is not FrameworkElement target)
+                return;
+
+            var padding = GetSubmenuShadowPadding(popup);
+            if (padding == default || !target.IsLoaded)
+                return;
+
+            try
+            {
+                var source = PresentationSource.FromVisual(child);
+                var transform = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+                var childP1 = transform.Transform(child.PointToScreen(new Point(0, 0)));
+                var childSize = new Size(child.ActualWidth, child.ActualHeight);
+                var targetP1 = transform.Transform(target.PointToScreen(new Point(0, 0)));
+                var targetP2 = transform.Transform(target.PointToScreen(new Point(target.ActualWidth, target.ActualHeight)));
+                var targetRect = new Rect(
+                    new Point(Math.Min(targetP1.X, targetP2.X), Math.Min(targetP1.Y, targetP2.Y)),
+                    new Point(Math.Max(targetP1.X, targetP2.X), Math.Max(targetP1.Y, targetP2.Y)));
+                var submenuRect = new Rect(childP1, childSize);
+                var (hOffset, vOffset) = ComputeSubmenuOffsets(targetRect, submenuRect, padding);
+
+                popup.SetValue(SubmenuOffsetAdjustedProperty, true);
+                popup.HorizontalOffset = hOffset;
+                popup.VerticalOffset = vOffset;
+            }
+            catch (InvalidOperationException)
+            {
+                // Visual may not be connected to a presentation source during teardown/tests.
+            }
+        }
+
+        private static void OnSubmenuPopupClosedForShadowOffset(object? sender, EventArgs e)
+        {
+            if (sender is not Popup popup) return;
+            if (!(bool)popup.GetValue(SubmenuOffsetAdjustedProperty)) return;
+            popup.SetValue(SubmenuOffsetAdjustedProperty, false);
+            popup.HorizontalOffset = 0;
+            popup.VerticalOffset = 0;
+        }
+
+        private static void OnContextMenuClosedForShadowOffset(object sender, RoutedEventArgs e)
+        {
+            if (sender is not ContextMenu menu) return;
+            if (!(bool)menu.GetValue(ContextMenuOffsetAdjustedProperty)) return;
+            menu.SetValue(ContextMenuOffsetAdjustedProperty, false);
+            menu.HorizontalOffset = 0;
+            menu.VerticalOffset = 0;
+        }
+
+        public static readonly DependencyProperty IndeterminateProgressBarProperty =
+            DependencyProperty.RegisterAttached(
+                "IndeterminateProgressBar",
+                typeof(bool),
+                typeof(ThemeEffects),
+                new PropertyMetadata(false, OnIndeterminateProgressBarChanged));
+
+        public static bool GetIndeterminateProgressBar(DependencyObject obj) => (bool)obj.GetValue(IndeterminateProgressBarProperty);
+        public static void SetIndeterminateProgressBar(DependencyObject obj, bool value) => obj.SetValue(IndeterminateProgressBarProperty, value);
+
+        private static readonly DependencyProperty IndeterminateHookedProperty =
+            DependencyProperty.RegisterAttached("IndeterminateHooked", typeof(bool), typeof(ThemeEffects), new PropertyMetadata(false));
+
+        private static readonly DependencyProperty IndeterminateTrackProperty =
+            DependencyProperty.RegisterAttached("IndeterminateTrack", typeof(FrameworkElement), typeof(ThemeEffects), new PropertyMetadata(null));
+
+        private static readonly DependencyProperty IndeterminateLastWidthProperty =
+            DependencyProperty.RegisterAttached("IndeterminateLastWidth", typeof(double), typeof(ThemeEffects), new PropertyMetadata(-1d));
+
+        private static void OnIndeterminateProgressBarChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            if (d is not FrameworkElement bar) return;
+            if (e.NewValue is not true)
+            {
+                StopIndeterminateAnimation(bar);
+                return;
+            }
+
+            if (!(bool)bar.GetValue(IndeterminateHookedProperty))
+            {
+                bar.SetValue(IndeterminateHookedProperty, true);
+                bar.Loaded += OnIndeterminateBarStateChanged;
+                bar.IsVisibleChanged += OnIndeterminateBarVisibleChanged;
+                bar.Unloaded += OnIndeterminateBarUnloaded;
+            }
+
+            EnsureIndeterminateTrackHook(bar);
+            UpdateIndeterminateAnimation(bar);
+        }
+
+        private static void EnsureIndeterminateTrackHook(FrameworkElement bar)
+        {
+            var nextTrack = VisualTreeHelper.GetParent(bar) as FrameworkElement;
+            var prevTrack = bar.GetValue(IndeterminateTrackProperty) as FrameworkElement;
+            if (ReferenceEquals(prevTrack, nextTrack))
+                return;
+
+            if (prevTrack is not null)
+                prevTrack.SizeChanged -= OnIndeterminateTrackSizeChanged;
+
+            bar.SetValue(IndeterminateTrackProperty, nextTrack);
+            if (nextTrack is not null)
+                nextTrack.SizeChanged += OnIndeterminateTrackSizeChanged;
+        }
+
+        private static void OnIndeterminateTrackSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (sender is FrameworkElement track)
+            {
+                var count = VisualTreeHelper.GetChildrenCount(track);
+                for (var i = 0; i < count; i++)
+                {
+                    if (VisualTreeHelper.GetChild(track, i) is FrameworkElement child && GetIndeterminateProgressBar(child))
+                        UpdateIndeterminateAnimation(child);
+                }
+            }
+        }
+
+        private static void OnIndeterminateBarStateChanged(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement bar)
+            {
+                EnsureIndeterminateTrackHook(bar);
+                UpdateIndeterminateAnimation(bar);
+            }
+        }
+
+        private static void OnIndeterminateBarVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (sender is FrameworkElement bar)
+            {
+                EnsureIndeterminateTrackHook(bar);
+                UpdateIndeterminateAnimation(bar);
+            }
+        }
+
+        private static void OnIndeterminateBarUnloaded(object sender, RoutedEventArgs e)
+        {
+            if (sender is FrameworkElement bar)
+                StopIndeterminateAnimation(bar);
+        }
+
+        private static void UpdateIndeterminateAnimation(FrameworkElement bar)
+        {
+            if (!bar.IsVisible || !GetIndeterminateProgressBar(bar))
+            {
+                StopIndeterminateAnimation(bar);
+                return;
+            }
+
+            var track = VisualTreeHelper.GetParent(bar) as FrameworkElement;
+            var trackWidth = track?.ActualWidth ?? 0d;
+            if (trackWidth <= 1d)
+            {
+                StopIndeterminateAnimation(bar);
+                return;
+            }
+
+            var lastWidth = (double)bar.GetValue(IndeterminateLastWidthProperty);
+            if (lastWidth > 0d && Math.Abs(trackWidth - lastWidth) < 1d && bar.RenderTransform is TranslateTransform)
+                return;
+
+            bar.SetValue(IndeterminateLastWidthProperty, trackWidth);
+
+            var barWidth = Math.Clamp(trackWidth * 0.30d, 40d, 180d);
+            if (barWidth > trackWidth * 0.65d)
+                barWidth = Math.Max(16d, trackWidth * 0.5d);
+            bar.Width = barWidth;
+
+            var translate = bar.RenderTransform as TranslateTransform;
+            if (translate is null || translate.IsFrozen)
+            {
+                translate = new TranslateTransform(-barWidth, 0d);
+                bar.RenderTransform = translate;
+            }
+
+            var durationMs = Math.Clamp(950d + trackWidth * 0.9d, 1100d, 1900d);
+            var animation = new DoubleAnimation(-barWidth, trackWidth, TimeSpan.FromMilliseconds(durationMs))
+            {
+                RepeatBehavior = RepeatBehavior.Forever,
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+            };
+            translate.BeginAnimation(TranslateTransform.XProperty, animation, HandoffBehavior.SnapshotAndReplace);
+        }
+
+        private static void StopIndeterminateAnimation(FrameworkElement bar)
+        {
+            bar.SetValue(IndeterminateLastWidthProperty, -1d);
+            if (bar.RenderTransform is TranslateTransform translate && !translate.IsFrozen)
+            {
+                translate.BeginAnimation(TranslateTransform.XProperty, null);
+                translate.X = 0d;
+            }
         }
 
         private static T? FindVisualChild<T>(DependencyObject? root) where T : DependencyObject

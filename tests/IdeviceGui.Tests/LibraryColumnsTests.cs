@@ -25,6 +25,25 @@ public sealed class LibraryColumnsTests
         Assert.Equal(Strings.Main_Column_AppSize, LibraryColumns.Defaults.Single(c => c.Key == LibraryColumns.AppSize).Header);
         Assert.Equal(LibraryColumns.FilePath, keys[^1]);
 
+        var expectedWidths = new Dictionary<string, double>
+        {
+            [LibraryColumns.Installed] = 24,
+            [LibraryColumns.Icon] = 32,
+            [LibraryColumns.Name] = 163,
+            [LibraryColumns.Origin] = 97,
+            [LibraryColumns.AppSize] = 80,
+            [LibraryColumns.Version] = 71,
+            [LibraryColumns.MinOs] = 74,
+            [LibraryColumns.DeviceFamily] = 115,
+            [LibraryColumns.BundleId] = 150,
+            [LibraryColumns.Arch] = 103,
+            [LibraryColumns.FileSize] = 71,
+            [LibraryColumns.State] = 50,
+            [LibraryColumns.FilePath] = 220,
+        };
+        foreach (var spec in LibraryColumns.Defaults)
+            Assert.Equal(expectedWidths[spec.Key], spec.DefaultWidth);
+
         // 2026-11-28 用户定：勾列加宽至 24px（表头去左右留白）
         var installed = LibraryColumns.Defaults.Single(c => c.Key == LibraryColumns.Installed);
         Assert.Equal(24, installed.DefaultWidth);
@@ -207,7 +226,7 @@ public sealed class LibraryColumnsTests
 
         Assert.Equal(120, states.Single(s => s.Key == LibraryColumns.Name).Width);   // MinWidth=120
         Assert.Equal(600, states.Single(s => s.Key == LibraryColumns.Arch).Width);   // 上限 600
-        Assert.Equal(120, states.Single(s => s.Key == LibraryColumns.State).Width);  // 坏宽度 → 默认 120
+        Assert.Equal(50, states.Single(s => s.Key == LibraryColumns.State).Width);   // 坏宽度 → 默认 50
     }
 
     [Fact]
@@ -263,4 +282,23 @@ public sealed class LibraryColumnsTests
         Assert.All(unknown, s => Assert.True(s.Visible));
     }
 
+    [Fact]
+    public void 当前版本v7_保留已存列宽不被新默认覆盖()
+    {
+        using var workspace = new TestWorkspace("grid-cols-v7-keep");
+        using var db = AppDatabase.Open(workspace.Full("library.db"));
+
+        var savedRaw = "[{\"key\":\"installed\",\"width\":24,\"visible\":true}," +
+                       "{\"key\":\"icon\",\"width\":44,\"visible\":true}," +
+                       "{\"key\":\"name\",\"width\":170,\"visible\":true}," +
+                       "{\"key\":\"origin\",\"width\":110,\"visible\":true}]";
+        SettingsStore.SetString(db, LibraryColumns.GridColumnsKey, savedRaw);
+        SettingsStore.SetString(db, LibraryColumns.GridColumnsVersionKey, LibraryColumns.LayoutVersion.ToString());
+
+        var loaded = LibraryColumns.Load(db);
+
+        Assert.Equal(44, loaded.Single(s => s.Key == LibraryColumns.Icon).Width);
+        Assert.Equal(170, loaded.Single(s => s.Key == LibraryColumns.Name).Width);
+        Assert.Equal(110, loaded.Single(s => s.Key == LibraryColumns.Origin).Width);
+    }
 }

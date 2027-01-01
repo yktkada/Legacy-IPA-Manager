@@ -1,39 +1,77 @@
-# Legacy IPA Manager v1.3.0
+# Legacy IPA Manager v1.4.0
 
-## 简体中文
+[简体中文](#140-zh) | [English](#140-english)
 
-本更新带来了多项重要的新功能，同时包含大量性能优化，bug修复与其他改进。
+<a id="140-zh"></a>
+### 简体中文
 
-此版本将 Legacy IPA Manager 扩展为完整的伴生工具套件——新增离线 Cydia `.deb` 管理、SHSH 备份查询、局域网 Web/OTA 服务与独立更新检查工具，同时完成 10 万行级资料库性能专项优化、单文件 SQLite 图标库迁移以及全套件安全与稳定性加固。
+本更新对设备维护、批量备份与命令行体验作出了诸多改进。Legacy IPA Manager 现在不仅能管理本地 IPA 资料库和并发安装应用，还可以直接备份与恢复应用数据、浏览设备文件、一键打开设备 SSH 终端、在 CyDownload 中管理设备上的插件，并通过全新的统一命令行工具 `lim.exe` 完成自动化操作。同时，还进一步完善了筛选与统计操作、界面一致性、多语言文案以及大资料库响应速度，并支持安装了 iOS 3.1.3 或更新版本的旧设备。
 
-### 更新亮点
-- **全新伴生工具套件**：新增 **`CyDownloadRefresh.exe`**（离线 Cydia 源浏览、Debian 依赖解析与 `.deb` 下载）、**`SHSHChecker.exe`**（带入当前设备自动查 SHSH 与 `--pipe` JSON 模式）、**`IdeviceWeb.exe`**（局域网只读资料库/OTA 安装、本地 `/repo` 与远程下载 `/remote`）及 **`IdeviceUpdater.exe`**（按需更新检查组件，MSIX 商店版自动禁用）。
-- **10 万行级性能优化与单文件 `icons.db`**：新增两阶段渐进启动上屏（>500 行先 200 行首屏 + 3 ms 时间片后台无缝接管，消除 `Reset` 卡顿），将海量散列图标小文件迁移至单文件 SQLite `data\icons.db`（配合字节上限 LRU 内存缓存与视口外释放），并新增自适应搜索防抖、增量差分刷新、空闲控件预热、`data\startup-prefs.ini` 启动缓存与 7 天历史日志自动清理。
-- **远程索引与局域网安全加固**：`IdeviceIndex` 远程更新默认强制 HTTPS 与 `.db.sha256` 校验并隔离 `aria2c` RPC 密钥；`IdeviceWeb` 新增明文 HTTP 风险提示、只读 PIN 可选开关、`/remote` CSRF 防护以及按目录隔离的防火墙放行。
-- **架构共享与稳定性提升**：抽离 `IdeviceShared.Core` / `IdeviceShared.Wpf` 共享类库，限制离线 IPA 解析 Mach-O Fat 头数量，禁用 SHSH HTTP 客户端自动重定向，为延迟 `quick_check` 失败补全自动备份损坏库与重建闭环，统一全套件 Fluent/经典实时主题与便携隔离，并将 `SHA256SUMS.txt` 统一为 UTF-8 编码。
-- **双版本 `.tar.zst` 下载**：
-  - `Legacy-IPA-Manager-1.3.0.tar.zst` — 框架依赖版（**推荐**，需安装 .NET 10 Desktop Runtime）
-  - `Legacy-IPA-Manager-1.3.0--self-contained.tar.zst` — 独立包含依赖版（内置 .NET 10 运行时，解压即用）
+**Legacy IPA Manager（主程序）**
 
-- **完整更新日志**：[CHANGELOG.md](CHANGELOG.md)
-- **使用指南**：[使用指南.md](使用指南.md)
+- 新增应用数据备份与恢复功能，支持对已越狱设备上的第三方应用执行数据备份、恢复、全量备份和 IPA 提取
+- 为「此设备」页签添加了只读文件浏览与导出视图，同时接入 AFC、AFC2 与 `house_arrest` 通道，可切换查看已安装应用或设备文件
+- 为设备页签增添了右键菜单，内含多种实用功能；
+- 为「更多设备信息」弹窗添加了设备环境检测按钮，可检测 AFC2、OpenSSH 与 AppSync 安装状态
+- 识别和跳过不兼容的 iOS 1.x（Protocol v1）早期设备；
+- 完善了「来源凭证」与「加密状态」的识别与显示，新增简洁模式架构展示；
+- 支持自动高亮使用您的 Apple ID 购买的 App，您输入的 Apple ID 信息由 DPAPI 加密库保护；
+- 设备应用页现在将显示更多信息，例如入库勾选状态与加密状态；
+- 重做了快速筛选功能；
+- 新增的「设置 → 统计」功能可查看各筛选维度下的库存数量与磁盘占用；
+- 改进多选操作：`Ctrl` + 点击某项可自动进入多选模式并选中该项；为高危操作增添了保护，并移除向全部在线设备批量安装入口
+- 重做底部进度条，优化大列表滚动时的预览与响应体验
+- 新增 32 位设备架构兼容过滤，同时补齐 iOS 11+ `arm64` 判定与 iPhone 6 放宽 4 英寸开关
+- 支持将设备已安装的应用一键导出为分组并整组安装
+- 新增独立 `devices.db` 用来缓存设备容量与外壳颜色，设备页签现在会同步显示外壳色
+- 为设备应用页添加了可排序的应用大小与数据大小列，并补齐空状态与图标占位
+- 支持按住 `Alt` 显示快捷键徽标，新增页签拖拽排序、同包双击切换与横向滚动条开关
+- 新增延迟滚动预览，拖动滚动条时会显示双行气泡，并可配置刷新间隔与速度阈值
+- 移除了打开目录时的自动 UAC 提权，低完整性提示现在支持勾选不再显示
+
+**CyDownload**
+
+- 新增「设备」页签，可查看已安装插件、刷新并管理软件状态，并与主程序统一分组管理与列表体验
+- 设备页签右键菜单新增一键打开独立 SSH 终端窗口功能
+- 新增通过 USB SSH 自动引导安装 AFC2 的功能，并支持任意插件在 AFC2 与 SSH 通道间自动回退推送
+- 支持现场打包生成用于旧版刷机越狱环境的 `sshdeb.tar` 集成包
+- 将 Cydia Downloader 统一更名为 CyDownload
+- 新增多源并行同步与切源缓存，依赖求解会优先选用官方源并支持版本约束回退
+- 添加了自动下载、列表筛选、可配置双击动作与推送后动作
+
+**`lim.exe`**
+
+- 新增随主程序分发的统一命令行工具 `lim.exe`，覆盖设备、应用、资料库、插件、索引、备份与 SHSH 查询
+- 支持 `--json` 结构化输出与中英双语提示，提供 dry-run 预览、批量操作、历史记录与进程内交互式会话 `lim shell`
+- 同步了主程序与 CyDownload 的常用功能，新增分组管理、资料库维护、统计、多维筛选、Apple ID 加密库管理与插件分组导出
+
+**IPA Browser、SHSH Checker、LAN Service 与 Update Checker**
+
+- 精简窗口标题与工具提示，并统一了名称（`IPA Browser`、`SHSH Checker`、`LAN Service`、`Update Checker`）
+- `IPA Browser` 优化分页跳转索引、查重容器预分配与增量导入等热点操作，完善了多选与滚动预览体验
+- 为 `IPA Browser` 添加了差集刷新功能，并支持从主程序直接打开下载器
+- 优化了 `LAN Service` 的索引与计数缓存，并完善远程下载联动
+
+**通用与性能**
+
+- 移除了旧版 Legacy 主题
+- 全面精修了 7 个工程的双语文案
+- 进一步优化加载、扫描、启动与图标访问，并改进了安全性
+- 提供了 6 个无版本根目录启动壳，程序主体文件统一迁入 `bin` 目录
+- 内置了 `usbmuxd` 组件，主程序启用 ReadyToRun 编译以加快启动
+- 统一了浅色与深色 Fluent 主题的边框圆角、悬停选中按下对比度与滚动条样式
+- 优化中文拼音排序预热、设备并行探测与两段式列表回读，提升首屏与批量入队响应速度
+- 修复了多轮排查发现的崩溃、竞态、筛选往返、菜单定位、启动图解析与下载取消等问题
+- 修复了部分 iTunes 下载包中购买账号无法读取的问题，并兼容更多元数据键名
+- 为「我的账号」补齐了主题画刷映射，修复命中后来源列文字显示空白的问题
+- 新增购买账号搜索与「购买账号状态」高级筛选，支持解析 FairPlay `sinf.user`（DSID）
+- 为资料库右键菜单添加了「将此包账号添加为我的账号」入口，并在设置页新增手动与自动关联 DSID 管理
+- 新增解析版本自动检测，升级后会对旧版本记录在后台按行断点补扫
 
 ---
 
-## English
+### Downloads / 下载说明
 
-This update brings several major new features, along with extensive performance optimizations, bug fixes, and other improvements.
-
-It expands Legacy IPA Manager into a complete desktop suite with offline Cydia `.deb` management, SHSH blob lookup, a local LAN Web/OTA server, and an opt-in standalone update checker, alongside a full 100k-row performance overhaul, single-file SQLite icon storage, and broad security/reliability hardening.
-
-### Highlights
-- **New Companion Suite**: Added **`CyDownloadRefresh.exe`** (offline Cydia APT browser, Debian dependency resolver & `.deb` downloader), **`SHSHChecker.exe`** (prefilled SHSH blob lookup + `--pipe` JSON mode), **`IdeviceWeb.exe`** (LAN read-only library/OTA server, local `/repo`, and `/remote` trigger), and **`IdeviceUpdater.exe`** (on-demand GitHub Releases update checker; disabled in MSIX Store builds).
-- **100k-Row Performance & Single-File `icons.db`**: Added two-stage progressive startup rendering (immediate 200-row first screen + 3 ms time-sliced background takeover without `Reset` stalls), migrated loose icon files into single-file SQLite `data\icons.db` with byte-bounded LRU memory caching and off-viewport release, plus adaptive search debounce, incremental delta updates, idle control warmup, `data\startup-prefs.ini` startup caching, and 7-day log cleanup.
-- **Safer Remote Updates & LAN Controls**: Enforced HTTPS + `.db.sha256` index verification by default in `IdeviceIndex`, isolated `aria2c` RPC secrets into config files, and added plaintext HTTP notices, optional read-only PIN gating, CSRF protection on `/remote`, and isolated LAN firewall rules in `IdeviceWeb`.
-- **Stability, Shared Architecture & Portability**: Extracted `IdeviceShared.Core` / `IdeviceShared.Wpf`, capped Mach-O fat header counts during IPA parsing, disabled HTTP auto-redirects on SHSH clients, added automatic corrupt-DB backup & rebuild on deferred `quick_check` failure, unified Fluent/Classic live theme switching and portable storage across all tools, and switched `SHA256SUMS.txt` to UTF-8.
-- **Updated `.tar.zst` Downloads**:
-  - `Legacy-IPA-Manager-1.3.0.tar.zst` — **Recommended** (requires .NET 10 Desktop Runtime)
-  - `Legacy-IPA-Manager-1.3.0--self-contained.tar.zst` — Self-contained (includes .NET 10 runtime)
-
-- **Full Changelog**: [CHANGELOG.md](CHANGELOG.md)
-- **User Guide**: [USER-GUIDE.md](USER-GUIDE.md)
+- `Legacy-IPA-Manager-1.4.0.zip` — 框架依赖版（推荐，需系统预装 .NET 10 Desktop Runtime） / Framework-dependent (recommended; requires .NET 10 Desktop Runtime)
+- `Legacy-IPA-Manager-1.4.0--self-contained.zip` — 自包含版（内置 .NET 10 运行时，解压即用） / Self-contained (bundles .NET 10 runtime)
+- Each archive contains a single `Legacy IPA Manager/` root folder with `SHA256SUMS.txt` inside.

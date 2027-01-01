@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Security.Cryptography;
 using CyDownloadRefresh.Core.Deb;
 using CyDownloadRefresh.Core.Export;
@@ -14,6 +15,7 @@ using CyDownloadRefresh.Infrastructure;
 using CyDownloadRefresh.Resources;
 using CyDownloadRefresh.ViewModels;
 using Xunit;
+using IdeviceShared;
 
 namespace IdeviceGui.Tests.CyDownloadTests;
 
@@ -324,6 +326,10 @@ public sealed class CyAuditFixTests
         browse.SearchText = "Special";
         timer.FlushAll();
 
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (browse.VisiblePackages.Count != 200 && DateTime.UtcNow < deadline)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+
         Assert.Equal(200, browse.VisiblePackages.Count);
         Assert.Single(notifications);
         Assert.Equal(NotifyCollectionChangedAction.Reset, notifications[0]);
@@ -473,6 +479,308 @@ public sealed class CyAuditFixTests
         Assert.True(File.Exists(partialPath));
         var json = await File.ReadAllTextAsync(partialPath, TestContext.Current.CancellationToken);
         Assert.Contains("\"a\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Cy1_And_CyReview1_BrowseViewModel_LanguageSwitchKeepsAllSectionSemantics()
+    {
+        using var workspace = new CyTestWorkspace();
+        using var database = ArchiveDatabase.Open(workspace.Full("archive.db"));
+        var repository = new PackageRepository(database);
+        var repo = new RepoDescriptor { Name = "r", BaseUrl = "http://r.invalid", Layout = RepoLayout.Flat };
+        repository.Import(repo,
+        [
+            new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = "com.test.one", ["Name"] = "One", ["Version"] = "1.0", ["Architecture"] = "iphoneos-arm", ["Section"] = "Tweaks",
+            }),
+            new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = "com.test.two", ["Name"] = "Two", ["Version"] = "1.0", ["Architecture"] = "iphoneos-arm", ["Section"] = "Utilities",
+            }),
+        ], "iphoneos-arm", DateTimeOffset.UtcNow);
+
+        var logDir = workspace.Full("logs");
+        Directory.CreateDirectory(logDir);
+        using var log = new FileLog(Path.Combine(logDir, "cy.log"));
+        using var browse = new BrowseViewModel(database, repository, new LibraryStore(database), log, new FakeUiTimer(), () => new AppSettings(), _ => { });
+
+        using (Strings.UseCultureScope(CultureInfo.GetCultureInfo("zh-CN")))
+        {
+            await browse.LoadSourcesAsync("r");
+            await browse.LoadPackagesForSelectedSourceAsync();
+            Assert.Equal(2, browse.VisiblePackages.Count);
+        }
+        using (Strings.UseCultureScope(CultureInfo.GetCultureInfo("en-US")))
+        {
+            browse.RefreshLocalized();
+            browse.SearchText = "";
+            Assert.Equal(2, browse.VisiblePackages.Count);
+        }
+    }
+
+    [Fact]
+    public async Task Cy2_HttpDownloader_ThrottlesProgressReportsAndSendsFinalValue()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var payload = new byte[512 * 1024]; // 512 KB (> 6 x 80 KB chunks)
+        using var handler = new LocalBytesHandler(payload);
+        using var http = new HttpClient(handler);
+        var downloader = new HttpDownloader(http);
+        var reports = new List<DownloadProgress>();
+        var progress = new InlineProgress(reports.Add);
+        using var dest = new MemoryStream();
+
+        var res = await downloader.DownloadToStreamAsync("https://example.invalid/big.deb", dest, new HttpDownloadOptions(), progress, ct);
+        Assert.Equal(payload.Length, res.Bytes);
+        Assert.True(reports.Count >= 1 && reports.Count <= 3, $"期望节流后 1–3 次上报，实际 {reports.Count}");
+        Assert.Equal(payload.Length, reports[^1].BytesReceived);
+    }
+
+    [Fact]
+    public async Task Cy4_BrowseViewModel_CachesLoadedSourceItemsAcrossTabSwitches()
+    {
+        using var workspace = new CyTestWorkspace();
+        using var database = ArchiveDatabase.Open(workspace.Full("archive.db"));
+        var repository = new PackageRepository(database);
+        var repoA = new RepoDescriptor { Name = "srcA", BaseUrl = "http://a.invalid", Layout = RepoLayout.Flat };
+        var repoB = new RepoDescriptor { Name = "srcB", BaseUrl = "http://b.invalid", Layout = RepoLayout.Flat };
+        repository.Import(repoA,
+        [
+            new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = "com.a.one", ["Name"] = "Alpha", ["Version"] = "1.0", ["Architecture"] = "iphoneos-arm", ["Section"] = "Tweaks",
+            }),
+        ], "iphoneos-arm", DateTimeOffset.UtcNow);
+        repository.Import(repoB,
+        [
+            new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = "com.b.one", ["Name"] = "Beta", ["Version"] = "1.0", ["Architecture"] = "iphoneos-arm", ["Section"] = "Utilities",
+            }),
+        ], "iphoneos-arm", DateTimeOffset.UtcNow);
+
+        var logDir = workspace.Full("logs");
+        Directory.CreateDirectory(logDir);
+        using var log = new FileLog(Path.Combine(logDir, "cy.log"));
+        using var browse = new BrowseViewModel(database, repository, new LibraryStore(database), log, new FakeUiTimer(), () => new AppSettings(), _ => { });
+
+        await browse.LoadSourcesAsync("srcA");
+        await browse.LoadPackagesForSelectedSourceAsync();
+        var firstInstance = Assert.Single(browse.VisiblePackages);
+
+        browse.SelectedSource = browse.Sources.Single(s => s.Name == "srcB");
+        await browse.LoadPackagesForSelectedSourceAsync();
+        Assert.Equal("Beta", Assert.Single(browse.VisiblePackages).DisplayName);
+
+        browse.SelectedSource = browse.Sources.Single(s => s.Name == "srcA");
+        await browse.LoadPackagesForSelectedSourceAsync();
+        var secondInstance = Assert.Single(browse.VisiblePackages);
+        Assert.Same(firstInstance, secondInstance); // CY-4: 命中缓存直接复用 VM 实例
+    }
+
+    [Fact]
+    public async Task CyAudit_Supp9_BrowseViewModel_AggregatePartialMatchFlatAndMultiSelectEquivalence()
+    {
+        using var workspace = new CyTestWorkspace();
+        using var database = ArchiveDatabase.Open(workspace.Full("archive.db"));
+        var repository = new PackageRepository(database);
+        var repo = new RepoDescriptor { Name = "eq", BaseUrl = "http://eq.invalid", Layout = RepoLayout.Flat };
+        repository.Import(repo,
+        [
+            new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = "com.eq.alpha", ["Name"] = "Alpha Old", ["Version"] = "1.0", ["Architecture"] = "iphoneos-arm", ["Section"] = "Tweaks",
+            }),
+            new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = "com.eq.alpha", ["Name"] = "Alpha Mid", ["Version"] = "2.0", ["Architecture"] = "iphoneos-arm", ["Section"] = "Utilities",
+            }),
+            new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = "com.eq.alpha", ["Name"] = "Alpha New", ["Version"] = "3.0", ["Architecture"] = "iphoneos-arm", ["Section"] = "Tweaks",
+            }),
+            new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = "com.eq.beta", ["Name"] = "Beta One", ["Version"] = "1.0", ["Architecture"] = "iphoneos-arm", ["Section"] = "Tweaks",
+            }),
+            new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = "com.eq.gamma", ["Name"] = "Gamma V1", ["Version"] = "1.0", ["Architecture"] = "iphoneos-arm", ["Section"] = "Tweaks",
+            }),
+            new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = "com.eq.gamma", ["Name"] = "Gamma V2", ["Version"] = "2.0", ["Architecture"] = "iphoneos-arm", ["Section"] = "Tweaks",
+            }),
+        ], "iphoneos-arm", DateTimeOffset.UtcNow);
+
+        var logDir = workspace.Full("logs");
+        Directory.CreateDirectory(logDir);
+        using var log = new FileLog(Path.Combine(logDir, "cy.log"));
+        var timer = new FakeUiTimer();
+        var settings = new AppSettings();
+        using var browse = new BrowseViewModel(
+            database,
+            repository,
+            new LibraryStore(database),
+            log,
+            timer,
+            () => settings,
+            _ => { },
+            update => settings = update(settings));
+
+        await browse.LoadSourcesAsync("eq");
+        await browse.LoadPackagesForSelectedSourceAsync();
+
+        // 1. 聚合模式：同 PackageId 按版本降序取头，组计数准确
+        browse.AggregateVersions = true;
+        Assert.Equal(3, browse.VisiblePackages.Count);
+        var alphaHead = browse.VisiblePackages.Single(p => p.PackageId == "com.eq.alpha");
+        Assert.Equal("3.0", alphaHead.Version);
+        Assert.True(alphaHead.IsGroupHeader);
+        Assert.Equal(3, alphaHead.GroupCount);
+        var betaHead = browse.VisiblePackages.Single(p => p.PackageId == "com.eq.beta");
+        Assert.False(betaHead.IsGroupHeader);
+        Assert.Equal(1, betaHead.GroupCount);
+
+        // 2. 按版本数排序：首次点击默认降序（3 -> 2 -> 1），再点升序（1 -> 2 -> 3）
+        browse.ToggleSort(BrowseSortField.Versions);
+        Assert.Equal(["com.eq.alpha", "com.eq.gamma", "com.eq.beta"], browse.VisiblePackages.Select(p => p.PackageId));
+        browse.ToggleSort(BrowseSortField.Versions);
+        Assert.Equal(["com.eq.beta", "com.eq.gamma", "com.eq.alpha"], browse.VisiblePackages.Select(p => p.PackageId));
+
+        // 3. 部分命中组：按 Section=Tweaks 过滤后 alpha 只剩 2 个版本；再搜 "Mid" 无结果，改回全部节后搜 "Alpha Mid" 单命中退化为平铺行
+        browse.SelectedSection = "Tweaks";
+        var alphaTweaks = browse.VisiblePackages.Single(p => p.PackageId == "com.eq.alpha");
+        Assert.True(alphaTweaks.IsGroupHeader);
+        Assert.Equal(2, alphaTweaks.GroupCount);
+
+        browse.SelectedSection = Strings.Browse_AllSections;
+        browse.SearchText = "Alpha Mid";
+        timer.FlushAll();
+        var onlyMid = Assert.Single(browse.VisiblePackages);
+        Assert.Equal("2.0", onlyMid.Version);
+        Assert.False(onlyMid.IsGroupHeader);
+
+        // 4. 多选保留与清空：筛选保留已选中的可见行，切换搜索词再切回，未命中行被清理
+        browse.ClearSearch();
+        browse.ToggleMultiSelectMode();
+        var targetBeta = browse.VisiblePackages.Single(p => p.PackageId == "com.eq.beta");
+        var targetGamma = browse.VisiblePackages.Single(p => p.PackageId == "com.eq.gamma");
+        browse.ToggleRowMultiSelection(targetBeta);
+        browse.ToggleRowMultiSelection(targetGamma);
+        Assert.Equal(2, browse.MultiSelectedCount);
+
+        browse.SearchText = "Beta";
+        timer.FlushAll();
+        Assert.Single(browse.VisiblePackages);
+        Assert.True(browse.VisiblePackages[0].IsMultiSelected);
+        Assert.Equal(1, browse.MultiSelectedCount);
+
+        browse.ClearSearch();
+        Assert.Equal(1, browse.MultiSelectedCount);
+        Assert.True(browse.VisiblePackages.Single(p => p.PackageId == "com.eq.beta").IsMultiSelected);
+        Assert.False(browse.VisiblePackages.Single(p => p.PackageId == "com.eq.gamma").IsMultiSelected);
+
+        // 5. 平铺模式：6 条全展开且无组头
+        browse.AggregateVersions = false;
+        Assert.Equal(6, browse.VisiblePackages.Count);
+        Assert.All(browse.VisiblePackages, p => Assert.False(p.IsGroupHeader));
+    }
+
+    [Fact]
+    public async Task CyAudit_Supp6_LoadPackages_DoesNotOverwriteSearchChangedDuringLoad()
+    {
+        using var workspace = new CyTestWorkspace();
+        using var database = ArchiveDatabase.Open(workspace.Full("archive.db"));
+        var repository = new PackageRepository(database);
+        var repo = new RepoDescriptor { Name = "race", BaseUrl = "http://race.invalid", Layout = RepoLayout.Flat };
+        var stanzas = Enumerable.Range(0, 600)
+            .Select(i => new ControlStanza(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Package"] = $"com.race.pkg{i:D4}",
+                ["Name"] = i == 42 ? "NeedleTarget" : $"Filler Package {i}",
+                ["Version"] = "1.0",
+                ["Architecture"] = "iphoneos-arm",
+                ["Section"] = "Tweaks",
+            }))
+            .ToList();
+        repository.Import(repo, stanzas, "iphoneos-arm", DateTimeOffset.UtcNow);
+
+        var logDir = workspace.Full("logs");
+        Directory.CreateDirectory(logDir);
+        using var log = new FileLog(Path.Combine(logDir, "cy.log"));
+        var timer = new FakeUiTimer();
+        var settings = new AppSettings();
+        using var browse = new BrowseViewModel(
+            database,
+            repository,
+            new LibraryStore(database),
+            log,
+            timer,
+            () => settings,
+            _ => { },
+            update => settings = update(settings));
+
+        await browse.LoadSourcesAsync("race");
+        // 发起加载后立即改写搜索词（模拟用户在大源读取期间输入），完成后不得被旧 initWork 覆盖成 600 行
+        var loadTask = browse.LoadPackagesForSelectedSourceAsync();
+        browse.SearchText = "NeedleTarget";
+        await loadTask;
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (browse.VisiblePackages.Count != 1 && DateTime.UtcNow < deadline)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+
+        var hit = Assert.Single(browse.VisiblePackages);
+        Assert.Equal("NeedleTarget", hit.DisplayName);
+    }
+
+    [Fact]
+    public async Task CyAudit_Supp10_ArchiveDatabase_ConcurrentDispose_ExitsCleanlyWhenWriteLockHeld()
+    {
+        using var workspace = new CyTestWorkspace();
+        var db = ArchiveDatabase.Open(workspace.Full("archive.db"));
+        var writeEntered = new ManualResetEventSlim(false);
+        var releaseWrite = new ManualResetEventSlim(false);
+
+        var writerTask = Task.Run(() =>
+        {
+            db.Write(_ =>
+            {
+                writeEntered.Set();
+                releaseWrite.Wait(TimeSpan.FromSeconds(5));
+                return 0;
+            });
+        }, TestContext.Current.CancellationToken);
+
+        Assert.True(writeEntered.Wait(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+
+        // 写锁被短时占用：两个并发 Dispose 须等写锁释放后安全完成，无死锁、无未释放异常
+        var dispose1 = Task.Run(db.Dispose, TestContext.Current.CancellationToken);
+        var dispose2 = Task.Run(db.Dispose, TestContext.Current.CancellationToken);
+        await Task.Delay(80, TestContext.Current.CancellationToken);
+        releaseWrite.Set();
+
+        await Task.WhenAll(writerTask, dispose1, dispose2).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    private sealed class InlineProgress(Action<DownloadProgress> onReport) : IProgress<DownloadProgress>
+    {
+        public void Report(DownloadProgress value) => onReport(value);
+    }
+
+    private sealed class LocalBytesHandler(byte[] payload) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var resp = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(payload),
+            };
+            resp.Content.Headers.ContentLength = payload.Length;
+            return Task.FromResult(resp);
+        }
     }
 
     private sealed class FakeUiTimer : IUiTimer

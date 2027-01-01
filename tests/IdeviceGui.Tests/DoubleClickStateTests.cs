@@ -1,5 +1,6 @@
 using IdeviceGui.ViewModels.Library;
 using Xunit;
+using IdeviceShared;
 
 namespace IdeviceGui.Tests;
 

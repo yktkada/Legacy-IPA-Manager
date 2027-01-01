@@ -40,12 +40,12 @@ public partial class App : Application
         var options = StartupOptions.Parse(e.Args);
         if (options.AllowTestDataDir)
             AppPaths.AllowDataDirectoryOverride = true;
-        if (!string.IsNullOrWhiteSpace(options.LibraryDbPath))
-            AppPaths.LibraryDbPathOverride = options.LibraryDbPath;
-        if (!string.IsNullOrWhiteSpace(options.ArchiveDbPath))
-            AppPaths.ArchiveDbPathOverride = options.ArchiveDbPath;
-        if (!string.IsNullOrWhiteSpace(options.IndexDbPath))
-            AppPaths.IndexDbPathOverride = options.IndexDbPath;
+        if (!TryApplyDbPathOverride(options.LibraryDbPath, "--library-db", p => AppPaths.LibraryDbPathOverride = p))
+            return;
+        if (!TryApplyDbPathOverride(options.ArchiveDbPath, "--archive-db", p => AppPaths.ArchiveDbPathOverride = p))
+            return;
+        if (!TryApplyDbPathOverride(options.IndexDbPath, "--index-db", p => AppPaths.IndexDbPathOverride = p))
+            return;
 
         UiLanguage.Apply(options.LanguageArg, UiLanguage.SystemSetting);
 
@@ -100,8 +100,7 @@ public partial class App : Application
         AppDialog.ConfigureLabels(Strings.Dialog_OK, Strings.Dialog_Cancel, Strings.Dialog_Yes, Strings.Dialog_No);
         AppTheme.Initialize(this, settings.ToThemeConfig());
 
-        var earlyLogs = new List<string>();
-        var earlyLogLock = new Lock();
+        var earlyLogs = new EarlyLogBuffer();
         void LogStartup(string msg)
         {
             var vm = Volatile.Read(ref _viewModel);
@@ -110,59 +109,69 @@ public partial class App : Application
                 vm.AppendLog(msg);
                 return;
             }
-            var stamped = $"[{DateTime.Now:HH:mm:ss}] {msg}";
-            _fileLogger?.Write(stamped);
-            lock (earlyLogLock)
-            {
-                earlyLogs.Add(msg);
-            }
+
+            // 未创建 ViewModel 前只入内存缓冲，待回放到 VM 日志通道后统一落盘一次。
+            earlyLogs.Add(msg);
         }
 
-        _certManager = new CertManager(AppPaths.CertsDirectory, LogStartup);
-        var security = new LanSecurityService();
-        var libraryStore = new LibraryReadStore(AppPaths.LibraryDbPath, AppPaths.IconsDirectory);
-        var repoStore = new RepoReadStore(AppPaths.ArchiveDbPath, AppPaths.ArchivePoolDirectory);
-        var indexStore = new IndexReadStore(AppPaths.IndexDbPath);
-        var indexPipeClient = new IndexPipeClient(log: LogStartup);
-
-        _serverHost = new KestrelServerHost(
-            _certManager,
-            security,
-            LogStartup,
-            libraryStore,
-            repoStore,
-            indexStore,
-            indexPipeClient);
-        var viewModel = new WebStatusViewModel(
-            settings,
-            AppPaths.SettingsPath,
-            _serverHost,
-            security,
-            line => _fileLogger?.Write(line),
-            lines => _fileLogger?.WriteBatch(lines));
-        Volatile.Write(ref _viewModel, viewModel);
-
-        lock (earlyLogLock)
+        try
         {
-            foreach (var msg in earlyLogs)
-                viewModel.AppendLog(msg);
-            earlyLogs.Clear();
+            _certManager = new CertManager(AppPaths.CertsDirectory, LogStartup);
+            var security = new LanSecurityService();
+            var libraryStore = new LibraryReadStore(AppPaths.LibraryDbPath, AppPaths.IconsDirectory);
+            var repoStore = new RepoReadStore(AppPaths.ArchiveDbPath, AppPaths.ArchivePoolDirectory, LogStartup);
+            var indexStore = new IndexReadStore(AppPaths.IndexDbPath);
+            var indexPipeClient = new IndexPipeClient(log: LogStartup);
+
+            _serverHost = new KestrelServerHost(
+                _certManager,
+                security,
+                LogStartup,
+                libraryStore,
+                repoStore,
+                indexStore,
+                indexPipeClient);
+            var viewModel = new WebStatusViewModel(
+                settings,
+                AppPaths.SettingsPath,
+                _serverHost,
+                security,
+                line => _fileLogger?.Write(line),
+                lines => _fileLogger?.WriteBatch(lines));
+            Volatile.Write(ref _viewModel, viewModel);
+
+            earlyLogs.ReplayTo(viewModel.AppendLog);
+
+            _mainWindow = new Views.MainWindow(
+                viewModel,
+                onExitRequested: () => _ = ExitApplicationAsync(),
+                autoCheckForUpdates: true);
+            MainWindow = _mainWindow;
+
+            RegisterActivationListener();
+
+            if (options.StartMinimized)
+                _mainWindow.WindowState = WindowState.Minimized;
+            _mainWindow.Show();
+
+            if (options.AutoStartServer)
+                _ = AutoStartServerAsync(viewModel);
         }
-
-        _mainWindow = new Views.MainWindow(
-            viewModel,
-            onExitRequested: () => _ = ExitApplicationAsync(),
-            autoCheckForUpdates: true);
-        MainWindow = _mainWindow;
-
-        RegisterActivationListener();
-
-        if (options.StartMinimized)
-            _mainWindow.WindowState = WindowState.Minimized;
-        _mainWindow.Show();
-
-        if (options.AutoStartServer)
-            _ = AutoStartServerAsync(viewModel);
+        catch (Exception ex)
+        {
+            // R2 P3-5：启动阶段在 ViewModel 创建前失败时，把尚未回放的早期日志兜底直写文件。
+            // ReplayTo 会在回放时清空缓冲，已回放给 VM 的日志不会重复写入；空日志由日志器忽略。
+            var fileLogger = _fileLogger;
+            if (fileLogger is not null)
+            {
+                var pendingEarlyLogs = new List<string>();
+                earlyLogs.ReplayTo(pendingEarlyLogs.Add);
+                if (pendingEarlyLogs.Count > 0)
+                    fileLogger.WriteBatch(pendingEarlyLogs);
+            }
+            WebFileLogger.WriteCrashLog(AppPaths.CrashLogPath, "Startup", ex);
+            throw;
+        }
     }
 
     private async Task AutoStartServerAsync(WebStatusViewModel viewModel)
@@ -170,7 +179,7 @@ public partial class App : Application
         var ok = await viewModel.ToggleServerAsync().ConfigureAwait(true);
         if (!ok)
         {
-            _fileLogger?.Write($"[{DateTime.Now:HH:mm:ss}] [Web] Auto-start (--start) failed; exiting with code 3.");
+            _fileLogger?.Write($"[{DateTime.Now:HH:mm:ss}] [Web] 自动启动（--start）失败；即将以退出码 3 退出。");
             Shutdown(3);
         }
     }
@@ -299,7 +308,7 @@ public partial class App : Application
         if (Interlocked.Exchange(ref _isExiting, 1) != 0)
             return;
 
-        _fileLogger?.Write($"[{DateTime.Now:HH:mm:ss}] [Web] Exiting application...");
+        _fileLogger?.Write($"[{DateTime.Now:HH:mm:ss}] [Web] 正在退出应用…");
         try
         {
             if (_serverHost is not null)
@@ -330,7 +339,7 @@ public partial class App : Application
             catch { /* best-effort: shutdown handle/cert/mutex teardown */ }
             try { _singleInstance?.ReleaseMutex(); } catch { /* best-effort: shutdown handle/cert/mutex teardown */ }
             try { _singleInstance?.Dispose(); } catch { /* best-effort: shutdown handle/cert/mutex teardown */ }
-            _fileLogger?.Write($"[{DateTime.Now:HH:mm:ss}] [Web] Application exited.");
+            _fileLogger?.Write($"[{DateTime.Now:HH:mm:ss}] [Web] 应用已退出。");
             Shutdown(0);
         }
     }
@@ -375,11 +384,62 @@ public partial class App : Application
         }
     }
 
-    private static void RedirectTempDirectory(string tempDir)
+    private bool TryApplyDbPathOverride(string? rawPath, string argName, Action<string> apply)
     {
-        Directory.CreateDirectory(tempDir);
-        Environment.SetEnvironmentVariable("TEMP", tempDir);
-        Environment.SetEnvironmentVariable("TMP", tempDir);
-        Environment.SetEnvironmentVariable("SQLITE_TMPDIR", tempDir);
+        if (string.IsNullOrWhiteSpace(rawPath))
+            return true;
+
+        if (!AppPaths.TryValidateDbPathOverride(rawPath, out var normalized, out var reason))
+        {
+            var msg = $"Invalid path rejected for {argName} ({reason}): {rawPath}";
+            WebFileLogger.WriteCrashLog(AppPaths.CrashLogPath, "Startup.InvalidDbPathRejected", new ArgumentException(msg));
+            MessageBox.Show(msg, Strings.App_Title, MessageBoxButton.OK, MessageBoxImage.Error);
+            Shutdown(2);
+            return false;
+        }
+
+        apply(normalized);
+        return true;
+    }
+
+    private static void RedirectTempDirectory(string tempDir)
+        => _ = TempDirectoryRedirect.Apply(tempDir);
+}
+
+/// <summary>
+/// 启动早期日志缓冲：ViewModel 尚未创建时仅收集消息，创建后一次性回放给 VM 日志通道，
+/// 避免早期日志既直写文件又经 VM 通道再次落盘造成重复。
+/// </summary>
+internal sealed class EarlyLogBuffer
+{
+    private readonly Lock _lock = new();
+    private readonly List<string> _entries = [];
+
+    public void Add(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return;
+
+        lock (_lock)
+        {
+            _entries.Add(message);
+        }
+    }
+
+    public void ReplayTo(Action<string> sink)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+
+        string[] snapshot;
+        lock (_lock)
+        {
+            if (_entries.Count == 0)
+                return;
+            snapshot = _entries.ToArray();
+            _entries.Clear();
+        }
+
+        foreach (var entry in snapshot)
+            sink(entry);
     }
 }

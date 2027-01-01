@@ -139,6 +139,78 @@ public sealed class DataRecoveryAndLiveThemeTests
             Environment.SetEnvironmentVariable(AppPaths.DataDirectoryEnvVar, prevData);
         }
     }
+
+    // ── F16/F15：ThemeConfig.TryParseFontSize / ClampFontSizeForRowHeight ──────
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("NaN")]
+    [InlineData("-Infinity")]
+    [InlineData("Infinity")]
+    [InlineData("9.5")]
+    [InlineData("16.5")]
+    [InlineData("abc")]
+    public void ThemeConfig_TryParseFontSize_InvalidOrOutOfRange_ReturnsFalseWithDefault(string? raw)
+    {
+        Assert.False(GuiThemeConfig.TryParseFontSize(raw, out var value));
+        Assert.Equal(GuiThemeConfig.DefaultFontSize, value);
+    }
+
+    [Theory]
+    [InlineData("10", 10.0)]
+    [InlineData("12.3", 12.5)]
+    [InlineData("12.2", 12.0)]
+    [InlineData("14.0", 14.0)]
+    [InlineData("16", 16.0)]
+    [InlineData(" 12.4 ", 12.5)]
+    public void ThemeConfig_TryParseFontSize_ValidInput_NormalizesToHalfStep(string raw, double expected)
+    {
+        Assert.True(GuiThemeConfig.TryParseFontSize(raw, out var value));
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [InlineData(16.0, 28.0, 16.0)]        // 行高 28：16 无需钳制
+    [InlineData(12.0, 28.0, 12.0)]
+    [InlineData(16.0, 14.0, 9.0)]         // 行高 14：maxFit=9.0 下限兜底
+    [InlineData(12.0, 16.0, 10.5)]        // 行高 16：maxFit=10.5
+    [InlineData(12.3, 28.0, 12.5)]        // 入参先按 0.5 步长规范化
+    [InlineData(16.0, 0.0, 16.0)]         // 非正 / 非有限行高不钳制
+    [InlineData(16.0, double.NaN, 16.0)]
+    [InlineData(16.0, double.PositiveInfinity, 16.0)]
+    [InlineData(double.NaN, 28.0, 12.0)]  // 非有限字号回落默认值
+    public void ThemeConfig_ClampFontSizeForRowHeight_ClampsAndNormalizes(
+        double fontSize, double rowHeight, double expected)
+        => Assert.Equal(expected, GuiThemeConfig.ClampFontSizeForRowHeight(fontSize, rowHeight));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("legacy")]
+    [InlineData("LEGACY")]
+    [InlineData("classic")]
+    [InlineData("unknown")]
+    [InlineData(" \"Fluent\" ")]
+    public void ThemeConfig_SoftCompat_LegacyOrUnknownStyle_NormalizesToFluent_AndPreservesOtherFields(string? rawStyle)
+    {
+        Assert.Equal(GuiThemeConfig.StyleFluent, GuiThemeConfig.NormalizeStyle(rawStyle));
+
+        var normalized = new GuiThemeConfig(
+            rawStyle!,
+            GuiThemeConfig.ColorDark,
+            MicaEnabled: false,
+            ClickSpringEnabled: false,
+            FontSize: 13.0).Normalize();
+
+        Assert.Equal(GuiThemeConfig.StyleFluent, normalized.Style);
+        Assert.Equal(GuiThemeConfig.ColorDark, normalized.ColorMode);
+        Assert.False(normalized.MicaEnabled);
+        Assert.False(normalized.ClickSpringEnabled);
+        Assert.Equal(13.0, normalized.FontSize);
+    }
 }
 
 [Collection("WpfUiSmoke")]
@@ -174,19 +246,62 @@ public sealed class LiveThemeUiTests
                     GuiAppTheme.ApplySemanticBrushes(dict, isDark: false, isFluent: true);
                     Assert.False(GuiAppTheme.IsDarkMode);
                     Assert.Equal(2, fired);
-
-                    GuiAppTheme.SetActiveConfigForTesting(new GuiThemeConfig(GuiThemeConfig.StyleLegacy, GuiThemeConfig.ColorLight, false, false));
-                    GuiAppTheme.ApplyThemeDictionary(dict, isFluent: false);
-                    GuiAppTheme.ApplySemanticBrushes(dict, isDark: false, isFluent: false);
-                    Assert.False(GuiAppTheme.IsFluent);
-                    Assert.False(GuiAppTheme.IsDarkMode);
-                    Assert.Equal(3, fired);
                 }
                 finally
                 {
                     GuiAppTheme.ThemeChanged -= Handler;
                     GuiAppTheme.SetActiveConfigForTesting(prev);
                 }
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                done.Set();
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        done.Wait(TestContext.Current.CancellationToken);
+        if (failure is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    // ── F16/F15：AppTheme.ApplyFontSizeResources 按行高钳制 GridFontSize ─────────
+
+    [Fact]
+    public void AppTheme_ApplyFontSizeResources_WritesFontSizeAndRowHeightClampedGridFontSize_OnSta()
+    {
+        Exception? failure = null;
+        using var done = new ManualResetEventSlim(false);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var resources = new ResourceDictionary();
+
+                // 行高 28.0：字号 16 在 maxFit=19.5 内，不钳制
+                GuiAppTheme.ApplyFontSizeResources(resources, 16.0, gridRowHeight: 28.0);
+                Assert.Equal(16.0, Assert.IsType<double>(resources[GuiAppTheme.FontSizeResourceKey]));
+                Assert.Equal(16.0, Assert.IsType<double>(resources[GuiAppTheme.GridFontSizeResourceKey]));
+                Assert.Equal(GuiThemeConfig.ClampFontSizeForRowHeight(16.0, 28.0), (double)resources[GuiAppTheme.GridFontSizeResourceKey]!);
+
+                // 行高 14.0：网格字号被钳制到 9.0，而全局字号仍保持 16.0
+                GuiAppTheme.ApplyFontSizeResources(resources, 16.0, gridRowHeight: 14.0);
+                Assert.Equal(16.0, Assert.IsType<double>(resources[GuiAppTheme.FontSizeResourceKey]));
+                Assert.Equal(9.0, Assert.IsType<double>(resources[GuiAppTheme.GridFontSizeResourceKey]));
+
+                // 未提供行高：GridFontSize 与规范化后的全局字号一致
+                GuiAppTheme.ApplyFontSizeResources(resources, 11.3, gridRowHeight: null);
+                Assert.Equal(11.5, Assert.IsType<double>(resources[GuiAppTheme.FontSizeResourceKey]));
+                Assert.Equal(11.5, Assert.IsType<double>(resources[GuiAppTheme.GridFontSizeResourceKey]));
+
+                // 非有限字号回落默认值
+                GuiAppTheme.ApplyFontSizeResources(resources, double.NaN, gridRowHeight: 28.0);
+                Assert.Equal(GuiThemeConfig.DefaultFontSize, Assert.IsType<double>(resources[GuiAppTheme.FontSizeResourceKey]));
+                Assert.Equal(GuiThemeConfig.DefaultFontSize, Assert.IsType<double>(resources[GuiAppTheme.GridFontSizeResourceKey]));
             }
             catch (Exception ex)
             {

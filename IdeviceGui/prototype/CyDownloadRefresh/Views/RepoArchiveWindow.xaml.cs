@@ -11,6 +11,7 @@ public partial class RepoArchiveWindow : Window
     {
         ArgumentNullException.ThrowIfNull(summary);
         AppTheme.EnsureForWindow(this);
+        AppTheme.EnsureDeferredThemeMerged(this);
         InitializeComponent();
 
         RepoHeaderText.Text = string.Format(CultureInfo.InvariantCulture, Strings.RepoArchive_HeaderFormat, summary.RepoName);

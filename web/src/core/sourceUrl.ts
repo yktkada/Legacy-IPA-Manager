@@ -74,10 +74,28 @@ export function buildIndexCandidateUrls(
   return [`${stem}/Packages.gz`, `${stem}/Packages.bz2`, `${stem}/Packages`];
 }
 
+const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/g;
+
+export function stripControlChars(value: string): string {
+  return value.replace(CONTROL_CHARS_RE, '');
+}
+
 export function buildDebUrl(baseUrl: string, filename: string): string {
-  if (!filename) return '';
-  if (/^https?:\/\//i.test(filename)) return filename;
-  const root = baseUrl.replace(/\/+$/, '');
-  const rel = filename.replace(/^\.\//, '').replace(/^\/+/, '');
-  return `${root}/${rel}`;
+  const cleanFile = stripControlChars(filename).trim();
+  if (!cleanFile) return '';
+  if (/^https?:\/\//i.test(cleanFile)) return cleanFile;
+
+  const cleanBase = stripControlChars(baseUrl).trim().replace(/\/+$/, '');
+  const rel = cleanFile.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
+  // Validate only the path portion (before any '?' or '#') against '..' traversal segments;
+  // matches desktop behavior while keeping valid query/fragment suffixes intact if present.
+  const hashIdx = rel.indexOf('#');
+  const queryIdx = rel.indexOf('?');
+  const pathPart =
+    hashIdx >= 0 || queryIdx >= 0
+      ? rel.slice(0, Math.min(hashIdx >= 0 ? hashIdx : rel.length, queryIdx >= 0 ? queryIdx : rel.length))
+      : rel;
+  const segments = pathPart.split('/');
+  if (segments.some((s) => s === '..')) return '';
+  return `${cleanBase}/${rel}`;
 }

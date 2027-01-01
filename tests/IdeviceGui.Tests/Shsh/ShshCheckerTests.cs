@@ -12,6 +12,8 @@ using SHSHCheckerWin.Core;
 using SHSHCheckerWin.Pipe;
 using Xunit;
 using ShshStartupOptions = SHSHCheckerWin.StartupOptions;
+using ProcessRunner = IdeviceShared.ProcessRunner;
+using ProcessRunOptions = IdeviceShared.ProcessRunOptions;
 
 namespace IdeviceGui.Tests.Shsh;
 
@@ -178,7 +180,7 @@ public sealed class ShshCheckerTests
         });
 
         Assert.NotNull(arm64Snap);
-        Assert.Equal("SHSHChecker - Legacy IPA Manager", arm64Snap!.Title);
+        Assert.Equal("SHSH Checker", arm64Snap!.Title);
         Assert.Equal("0x0000011F71FB04CB", arm64Snap.EcidText);
         Assert.True(arm64Snap.Arm64Checked);
         Assert.False(arm64Snap.Arm64eChecked);
@@ -186,11 +188,111 @@ public sealed class ShshCheckerTests
         Assert.False(arm64Snap.CydiaButtonEnabled);
 
         Assert.NotNull(arm64eSnap);
-        Assert.Equal("SHSHChecker - Legacy IPA Manager", arm64eSnap!.Title);
+        Assert.Equal("SHSH Checker", arm64eSnap!.Title);
         Assert.Equal("0x0011223344556677", arm64eSnap.EcidText);
         Assert.True(arm64eSnap.Arm64Checked);
         Assert.True(arm64eSnap.Arm64eChecked);
         Assert.Equal("iPhone11,2", arm64eSnap.SelectedProductType);
+    }
+
+    [Fact]
+    public void BuildExternalShshUrl_HandlesEmptyHexAndDecimalEcid()
+    {
+        Assert.Equal("https://shsh.host/", MainForm.BuildExternalShshUrl(MainForm.ExternalShshSite.ShshHost, ""));
+        Assert.Equal("https://tsssaver.1conan.com/", MainForm.BuildExternalShshUrl(MainForm.ExternalShshSite.TssSaver, "invalid"));
+
+        Assert.Equal(
+            "https://shsh.host/1234567890123",
+            MainForm.BuildExternalShshUrl(MainForm.ExternalShshSite.ShshHost, "1234567890123"));
+        Assert.Equal(
+            "https://stor.tsssaver.1conan.com/tsssaver/shsh/1234567890123/",
+            MainForm.BuildExternalShshUrl(MainForm.ExternalShshSite.TssSaver, "1234567890123"));
+
+        Assert.Equal(
+            "https://shsh.host/1234605616436508552",
+            MainForm.BuildExternalShshUrl(MainForm.ExternalShshSite.ShshHost, "0x1122334455667788"));
+        Assert.Equal(
+            "https://stor.tsssaver.1conan.com/tsssaver/shsh/1234605616436508552/",
+            MainForm.BuildExternalShshUrl(MainForm.ExternalShshSite.TssSaver, "0x1122334455667788"));
+    }
+
+    [Fact]
+    public void TryExtractExecutablePathFromCommand_ParsesQuotedAndUnquotedExe()
+    {
+        Assert.True(MainForm.TryExtractExecutablePathFromCommand(
+            "\"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe\" --single-argument %1",
+            out var chrome));
+        Assert.Equal(@"C:\Program Files\Google\Chrome\Application\chrome.exe", chrome);
+
+        Assert.True(MainForm.TryExtractExecutablePathFromCommand(
+            @"C:\Browser\edge.exe %1",
+            out var edge));
+        Assert.Equal(@"C:\Browser\edge.exe", edge);
+
+        Assert.False(MainForm.TryExtractExecutablePathFromCommand("", out _));
+        Assert.False(MainForm.TryExtractExecutablePathFromCommand("cmd.bat %1", out _));
+        Assert.False(MainForm.TryExtractExecutablePathFromCommand("\"C:\\unclosed.exe", out _));
+    }
+
+    [Fact]
+    public void IsLowIntegrityProcess_ReturnsWithoutThrowing()
+    {
+        var _ = MainForm.IsLowIntegrityProcess();
+    }
+
+    [Fact]
+    public void TryOpenHttpsUrlWithFallback_AvoidsDoubleLaunchOnNonZeroExit_AndFallsBackOnThrow()
+    {
+        // 1. Low integrity returns K215 immediately without calling either launcher.
+        var shellCalls = 0;
+        var fallbackCalls = 0;
+        var low = MainForm.TryOpenHttpsUrlWithFallback(
+            "https://shsh.host/123",
+            isLowIntegrity: () => true,
+            lowIntegrityMessage: () => "LOW_INTEGRITY",
+            shellLauncher: _ => { shellCalls++; return (true, 0, null); },
+            fallbackLauncher: _ => { fallbackCalls++; return (true, null); });
+        Assert.False(low.Ok);
+        Assert.Equal("LOW_INTEGRITY", low.Error);
+        Assert.Equal(0, shellCalls);
+        Assert.Equal(0, fallbackCalls);
+
+        // 2. ShellExecute launched a process that exited non-zero -> must NOT double-launch fallback browser.
+        shellCalls = 0;
+        fallbackCalls = 0;
+        var nonZero = MainForm.TryOpenHttpsUrlWithFallback(
+            "https://shsh.host/123",
+            isLowIntegrity: () => false,
+            lowIntegrityMessage: () => "LOW_INTEGRITY",
+            shellLauncher: _ => { shellCalls++; return (true, unchecked((int)0x80000003), null); },
+            fallbackLauncher: _ => { fallbackCalls++; return (true, null); });
+        Assert.False(nonZero.Ok);
+        Assert.Contains("0x80000003", nonZero.Error);
+        Assert.Equal(1, shellCalls);
+        Assert.Equal(0, fallbackCalls);
+
+        // 3. ShellExecute failed to start -> fallback browser IS invoked.
+        shellCalls = 0;
+        fallbackCalls = 0;
+        var threw = MainForm.TryOpenHttpsUrlWithFallback(
+            "https://shsh.host/123",
+            isLowIntegrity: () => false,
+            lowIntegrityMessage: () => "LOW_INTEGRITY",
+            shellLauncher: _ => { shellCalls++; return (false, null, "Access denied"); },
+            fallbackLauncher: _ => { fallbackCalls++; return (true, null); });
+        Assert.True(threw.Ok);
+        Assert.Null(threw.Error);
+        Assert.Equal(1, shellCalls);
+        Assert.Equal(1, fallbackCalls);
+
+        // 4. Rejects non-HTTPS URLs.
+        var badUrl = MainForm.TryOpenHttpsUrlWithFallback(
+            "http://example.com",
+            isLowIntegrity: () => false,
+            lowIntegrityMessage: () => "LOW_INTEGRITY",
+            shellLauncher: _ => (true, 0, null),
+            fallbackLauncher: _ => (true, null));
+        Assert.False(badUrl.Ok);
     }
 
     [Fact]
@@ -436,6 +538,77 @@ public sealed class ShshCheckerTests
             ecidAfter = ecidBox.Text;
         });
         Assert.Equal("0x0000011F71FB04CB", ecidAfter);
+    }
+
+    [Fact]
+    public async Task CydiaClient_CachesManifestAcrossDownloads_AndDownloaderHandlesConcurrentSameName()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var manifestGets = 0;
+        var tssPosts = 0;
+        using var handler = new StubHttpMessageHandler(req =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (req.Method == HttpMethod.Get && url.Contains("manifest.xml", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref manifestGets);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("<?xml version=\"1.0\"?><plist><dict><key>ECID</key><string>$ECID$</string></dict></plist>", Encoding.UTF8, "text/xml"),
+                };
+            }
+            if (req.Method == HttpMethod.Post)
+            {
+                Interlocked.Increment(ref tssPosts);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("STATUS=0&MESSAGE=SUCCESS&REQUEST_STRING=<?xml version=\"1.0\"?><plist><dict><key>iBSS</key><data>AAAA</data></dict></plist>", Encoding.UTF8, "text/plain"),
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var cydia = new CydiaClient(handler: handler);
+        var backup = new CydiaBackup("iPhone4,1", "5.1.1", "9B206", "8940", "8");
+        var r1 = await cydia.DownloadAsync(111UL, backup, ct);
+        var r2 = await cydia.DownloadAsync(222UL, backup, ct);
+        Assert.True(r1.Success);
+        Assert.True(r2.Success);
+        Assert.Equal(1, manifestGets); // SH-8: 同一 (build, chip, board) 只拉取一次清单
+        Assert.Equal(2, tssPosts);
+
+        // SH-2: 并发下载同文件名不能互相覆盖
+        using var ws = new TestWorkspace("shsh-concurrent-same-name");
+        var jobs = Enumerable.Range(0, 6)
+            .Select(i => new ShshJob("iPhone4,1", "5.1.1", "dup.shsh", Tag: i))
+            .ToList();
+        var batch = await ShshDownloader.RunAsync(
+            jobs,
+            async (job, token) =>
+            {
+                await Task.Delay(15, token);
+                return new ShshContent(true, "ok", Encoding.UTF8.GetBytes($"payload-{job.Tag}"));
+            },
+            ws.Root,
+            ct: ct);
+        Assert.Equal(6, batch.Succeeded);
+        Assert.Empty(batch.Failures);
+        Assert.Equal(6, batch.Saved.Select(s => s.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(5, batch.Renamed);
+    }
+
+    [Fact]
+    public async Task I4Client_UploadShsh_ToleratesWhitespaceInSuccessJson()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var handler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{ \"success\" : true , \"message\" : \"ok\" }", Encoding.UTF8, "application/json"),
+        });
+        using var client = new I4Client(handler: handler);
+        var info = new ShshFileInfo(123456UL, "iPhone4,1", "6.1.3", "10B329", "0011", IsShsh2: false, HasBbTicket: false);
+        var result = await client.UploadShshFileAsync(info, Encoding.UTF8.GetBytes("<plist/>"), ct);
+        Assert.True(result.Success);
     }
 
     private sealed class ThrowingTextWriter : TextWriter

@@ -47,10 +47,8 @@
                     <Image x:Name="AppIconImage" Width="48" Height="48" Margin="0,0,14,0"
                            RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center" />
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Legacy IPA Manager" FontSize="15.5" FontWeight="SemiBold"
+                        <TextBlock Text="{x:Static res:Strings.Settings_HeaderTitle}" FontSize="15.5" FontWeight="SemiBold"
                                    Foreground="{DynamicResource Theme_TextPrimaryBrush}" />
-                        <TextBlock Text="{x:Static res:Strings.Settings_Subtitle}" FontSize="12" Margin="0,2,0,0"
-                                   Foreground="{DynamicResource Theme_TextSecondaryBrush}" TextWrapping="Wrap" />
                         <TextBlock x:Name="CurrentVersionText" FontSize="12" Margin="0,2,0,0"
                                    Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
                     </StackPanel>

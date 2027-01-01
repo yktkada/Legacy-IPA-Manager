@@ -26,7 +26,6 @@ public sealed class UiRenderContrastTests
     {
         yield return [GuiThemeConfig.StyleFluent, GuiThemeConfig.ColorLight];
         yield return [GuiThemeConfig.StyleFluent, GuiThemeConfig.ColorDark];
-        yield return [GuiThemeConfig.StyleLegacy, GuiThemeConfig.ColorLight];
     }
 
     [Theory]

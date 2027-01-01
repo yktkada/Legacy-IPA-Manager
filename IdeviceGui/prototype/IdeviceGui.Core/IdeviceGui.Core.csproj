@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>IdeviceGui.Core</AssemblyName>
+    <RootNamespace>IdeviceGui</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\IdeviceShared.Core\IdeviceShared.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdeviceGui" />
+    <InternalsVisibleTo Include="lim" />
+    <InternalsVisibleTo Include="IdeviceGui.Tests" />
+  </ItemGroup>
+
+  <!-- 与 GUI 共用同一份 MSIX/便携可写根解析（本工程编译为 IdeviceGui.Services.MsixRuntime，见 Shared/MsixRuntime.cs 的 #else 分支）。 -->
+  <ItemGroup>
+    <Compile Include="..\Shared\MsixRuntime.cs" Link="Services\MsixRuntime.cs" />
+  </ItemGroup>
+
+</Project>

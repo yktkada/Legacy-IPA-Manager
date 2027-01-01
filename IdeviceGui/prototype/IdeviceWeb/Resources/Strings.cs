@@ -120,6 +120,9 @@ public static class Strings
     public static string Web_Lib_SummaryFormat => Get(nameof(Web_Lib_SummaryFormat));
     public static string Web_Lib_Title => Get(nameof(Web_Lib_Title));
     public static string Web_Lib_Version => Get(nameof(Web_Lib_Version));
+    public static string Web_ServiceUnavailable => Get(nameof(Web_ServiceUnavailable));
+    public static string Web_Auth_PinRequired => Get(nameof(Web_Auth_PinRequired));
+    public static string Web_Login_InvalidPin => Get(nameof(Web_Login_InvalidPin));
     public static string Web_Nav_ComingSoon => Get(nameof(Web_Nav_ComingSoon));
     public static string Web_Nav_Disabled => Get(nameof(Web_Nav_Disabled));
     public static string Web_Nav_HttpWarning => Get(nameof(Web_Nav_HttpWarning));
@@ -143,6 +146,7 @@ public static class Strings
     public static string Web_Remote_EnqueuedFormat => Get(nameof(Web_Remote_EnqueuedFormat));
     public static string Web_Remote_ErrAria2NotReady => Get(nameof(Web_Remote_ErrAria2NotReady));
     public static string Web_Remote_ErrIndexNotRunning => Get(nameof(Web_Remote_ErrIndexNotRunning));
+    public static string Web_Remote_ErrIndexTimeout => Get(nameof(Web_Remote_ErrIndexTimeout));
     public static string Web_Remote_ErrPipeFailedFormat => Get(nameof(Web_Remote_ErrPipeFailedFormat));
     public static string Web_Remote_PinPrompt => Get(nameof(Web_Remote_PinPrompt));
     public static string Web_Remote_SendToPcBtn => Get(nameof(Web_Remote_SendToPcBtn));

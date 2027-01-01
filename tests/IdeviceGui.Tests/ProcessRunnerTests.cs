@@ -1,6 +1,8 @@
 using System.Diagnostics;
-using IdeviceGui.Services;
 using Xunit;
+using ProcessRunner = IdeviceShared.ProcessRunner;
+using ProcessRunOptions = IdeviceShared.ProcessRunOptions;
+using ProcessStopReason = IdeviceShared.ProcessStopReason;
 
 namespace IdeviceGui.Tests;
 

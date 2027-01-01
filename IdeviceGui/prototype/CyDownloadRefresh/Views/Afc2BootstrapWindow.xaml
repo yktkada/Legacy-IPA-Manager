@@ -1,0 +1,159 @@
+<Window x:Class="CyDownloadRefresh.Views.Afc2BootstrapWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:res="clr-namespace:CyDownloadRefresh.Resources"
+        xmlns:local="clr-namespace:CyDownloadRefresh.Views"
+        Title="{Binding WindowTitle}"
+        Width="660" Height="600"
+        MinWidth="540" MinHeight="500"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <local:ConnectedIosDeviceDisplayConverter x:Key="DeviceDisplayConverter" />
+    </Window.Resources>
+    <DockPanel Margin="{DynamicResource Theme_DialogMargin}" UseLayoutRounding="True">
+        <!-- Bottom action bar -->
+        <Grid DockPanel.Dock="Bottom" Margin="{DynamicResource Theme_DialogButtonBarMargin}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="{Binding StatusText}" ToolTip="{Binding StatusText}"
+                       VerticalAlignment="Center" Margin="0,0,12,0"
+                       Foreground="{DynamicResource Theme_TextSecondaryBrush}"
+                       TextTrimming="CharacterEllipsis" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="{Binding StartButtonText}"
+                        Style="{DynamicResource Theme_AccentButtonStyle}"
+                        MinWidth="104" Padding="14,0" Command="{Binding StartBootstrapCommand}" />
+                <Button Content="{x:Static res:Strings.Afc2_Button_Cancel}"
+                        Width="82" Margin="8,0,0,0" Command="{Binding CancelCommand}" />
+                <Button Content="{x:Static res:Strings.Dialog_Close}"
+                        Width="82" Margin="8,0,0,0" IsCancel="True" Click="OnCloseClick" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Main content -->
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Description -->
+            <TextBlock Grid.Row="0" Text="{Binding DescriptionText}"
+                       TextWrapping="Wrap" Margin="0,0,0,10"
+                       Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+
+            <!-- Device selection -->
+            <Grid Grid.Row="1" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{x:Static res:Strings.Afc2_Label_Device}" VerticalAlignment="Center" />
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Devices}" SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
+                          Margin="0,0,8,0"
+                          IsEnabled="{Binding IsUsbDeviceMode}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Converter={StaticResource DeviceDisplayConverter}}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Grid.Column="2" Content="{x:Static res:Strings.Afc2_Button_Refresh}"
+                        Style="{DynamicResource Theme_ToolbarButtonStyle}"
+                        Padding="10,0" Command="{Binding RefreshDevicesCommand}" />
+            </Grid>
+
+            <!-- Channel auto-probe hint -->
+            <Border Grid.Row="2"
+                    Visibility="{Binding HasChannelStatus, Converter={StaticResource BoolToVisibility}}"
+                    Margin="120,0,0,8" Padding="8,4" CornerRadius="4"
+                    Background="{DynamicResource Theme_BadgeBgBrush}"
+                    BorderBrush="{DynamicResource Theme_BadgeBorderBrush}" BorderThickness="1">
+                <TextBlock Text="{Binding ChannelStatusText}"
+                           FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource Theme_TextSecondaryBrush}" />
+            </Border>
+
+            <!-- Manual host option -->
+            <Grid Grid.Row="3" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="72" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{x:Static res:Strings.Afc2_Label_Connection}" VerticalAlignment="Center" />
+                <CheckBox Grid.Column="1" Content="{x:Static res:Strings.Afc2_Label_ManualHost}"
+                          IsChecked="{Binding UseManualHost, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox Grid.Column="2" Text="{Binding ManualHost, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                         IsEnabled="{Binding UseManualHost}" />
+                <TextBox Grid.Column="4" Text="{Binding PortText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            </Grid>
+
+            <!-- Credentials -->
+            <Grid Grid.Row="4" Margin="0,0,0,8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{x:Static res:Strings.Afc2_Label_Username}" VerticalAlignment="Center" />
+                <TextBox Grid.Column="1" Text="{Binding Username, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Grid.Column="3" Text="{x:Static res:Strings.Afc2_Label_Password}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <PasswordBox Grid.Column="4" x:Name="SshPasswordBox" VerticalContentAlignment="Center" PasswordChanged="OnPasswordChanged" />
+            </Grid>
+
+            <!-- Install mode & restart option -->
+            <Grid Grid.Row="5" Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="120" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0" Text="{x:Static res:Strings.Afc2_Label_InstallMode}" VerticalAlignment="Top" Margin="0,2,0,0" />
+                <StackPanel Grid.Column="1">
+                    <RadioButton Content="{x:Static res:Strings.Afc2_Mode_AutoSmart}"
+                                 Visibility="{Binding IsGenericPushMode, Converter={StaticResource BoolToVisibility}}"
+                                 IsChecked="{Binding IsAutoSmartMode, Mode=TwoWay}" Margin="0,0,0,4" />
+                    <RadioButton Content="{x:Static res:Strings.Afc2_Mode_DpkgImmediate}"
+                                 IsChecked="{Binding IsDpkgImmediateMode, Mode=TwoWay}" Margin="0,0,0,4" />
+                    <RadioButton Content="{x:Static res:Strings.Afc2_Mode_AutoInstall}"
+                                 IsChecked="{Binding IsAutoInstallMode, Mode=TwoWay}" Margin="0,0,0,6" />
+                    <CheckBox Content="{x:Static res:Strings.Afc2_Option_RunUiCache}"
+                              IsChecked="{Binding RunUiCache, Mode=TwoWay}" Margin="0,0,0,4" />
+                    <CheckBox Content="{x:Static res:Strings.Afc2_Option_AutoRestart}"
+                              IsEnabled="{Binding IsUsbDeviceMode}"
+                              IsChecked="{Binding AutoRestart, Mode=TwoWay}" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Progress -->
+            <ProgressBar Grid.Row="6" Minimum="0" Maximum="100" Value="{Binding ProgressPercent, Mode=OneWay}"
+                         Height="8" Margin="0,0,0,8" />
+
+            <!-- Log output -->
+            <GroupBox Grid.Row="7" Header="{x:Static res:Strings.Afc2_Label_Log}"
+                      Style="{DynamicResource Theme_SectionCardStyle}">
+                <ListBox ItemsSource="{Binding LogLines}"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         FontFamily="Consolas"
+                         FontSize="12"
+                         ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+            </GroupBox>
+        </Grid>
+    </DockPanel>
+</Window>

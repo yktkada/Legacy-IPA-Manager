@@ -270,6 +270,57 @@ public sealed class IdeviceUpdaterTests
     }
 
     [Fact]
+    [Trait("Category", "Unit")]
+    public async Task UpdaterClient_NoUpdaterDaemonEnv_SuppressesAutoStart_WhileOverrideWins()
+    {
+        var ct = TestContext.Current.CancellationToken;
+
+        // Pure helper checks (parallel-safe via injected env getter)
+        Assert.False(UpdaterClient.ResolveAutoStartDaemon(true, null, _ => "1"));
+        Assert.False(UpdaterClient.ResolveAutoStartDaemon(true, null, _ => " 1 "));
+        Assert.True(UpdaterClient.ResolveAutoStartDaemon(true, null, _ => "0"));
+        Assert.True(UpdaterClient.ResolveAutoStartDaemon(true, null, _ => null));
+        Assert.False(UpdaterClient.ResolveAutoStartDaemon(false, null, _ => null));
+        Assert.True(UpdaterClient.ResolveAutoStartDaemon(false, true, _ => "1"));
+        Assert.False(UpdaterClient.ResolveAutoStartDaemon(true, false, _ => null));
+
+        // End-to-end SendRequestAsync check inside [Collection("ProcessEnv")]
+        var prevEnv = Environment.GetEnvironmentVariable(UpdaterClient.NoUpdaterDaemonEnvVar);
+        var prevOverride = UpdaterClient.OverrideAutoStartDaemonForTests.Value;
+        var missingPipe = $"IdeviceGui.Updater.NoAuto.{Guid.NewGuid():N}";
+        var missingExe = Path.Combine(AppContext.BaseDirectory, "NonExistentUpdater_NoAuto_12345.exe");
+        try
+        {
+            Environment.SetEnvironmentVariable(UpdaterClient.NoUpdaterDaemonEnvVar, "1");
+            UpdaterClient.OverrideAutoStartDaemonForTests.Value = null;
+
+            var suppressed = await UpdaterClient.SendRequestAsync(
+                "get_state",
+                pipeName: missingPipe,
+                updaterExePath: missingExe,
+                autoStartDaemon: true,
+                ct: ct);
+            Assert.False(suppressed.Ok);
+            Assert.Equal("Updater daemon not running", suppressed.Error);
+
+            UpdaterClient.OverrideAutoStartDaemonForTests.Value = true;
+            var overridden = await UpdaterClient.SendRequestAsync(
+                "get_state",
+                pipeName: missingPipe,
+                updaterExePath: missingExe,
+                autoStartDaemon: true,
+                ct: ct);
+            Assert.False(overridden.Ok);
+            Assert.Equal($"Missing {UpdaterClient.ExecutableName}", overridden.Error);
+        }
+        finally
+        {
+            UpdaterClient.OverrideAutoStartDaemonForTests.Value = prevOverride;
+            Environment.SetEnvironmentVariable(UpdaterClient.NoUpdaterDaemonEnvVar, prevEnv);
+        }
+    }
+
+    [Fact]
     public void IdeviceUpdater_Resources_HaveMatchingEnglishAndChineseKeys()
     {
         var rm = new ResourceManager("IdeviceUpdater.Resources.Strings", typeof(UpdaterStrings).Assembly);
@@ -343,7 +394,7 @@ public sealed class IdeviceUpdaterUiTests
 {
     [Theory]
     [InlineData(UpdaterThemeConfig.StyleFluent, UpdaterThemeConfig.ColorLight, "zh-CN")]
-    [InlineData(UpdaterThemeConfig.StyleLegacy, UpdaterThemeConfig.ColorLight, "en")]
+    [InlineData(UpdaterThemeConfig.StyleFluent, UpdaterThemeConfig.ColorDark, "en")]
     public void IdeviceUpdater_SettingsWindow_StaSmoke_RendersAndPersistsViaPipe(
         string style,
         string colorMode,

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using IdeviceShared;
 using Microsoft.Data.Sqlite;
 
 namespace IdeviceWeb.Data;
@@ -41,48 +42,86 @@ internal sealed record LibraryPageResult(
 internal sealed class LibraryReadStore
 {
     private const long ScanRootsCacheTtlMs = 5_000;
+    private const long TotalCountCacheTtlMs = 5_000;
+    internal const int TotalCountCacheLimit = 64;
 
     private readonly string _dbPath;
     private readonly string _iconsDirectory;
+    private readonly string _connectionString;
+    private readonly bool _isUnsafePath;
     private readonly Lock _scanRootsLock = new();
     private string? _cachedScanRootsStamp;
     private IReadOnlyList<string>? _cachedScanRoots;
     private bool _cachedScanRootsHasValue;
     private long _cachedScanRootsExpiresAtMs;
     private int _scanRootsQueryCount;
+    private readonly Lock _totalCountCacheLock = new();
+    private readonly Dictionary<(string Stamp, string Query), TotalCountCacheEntry> _totalCountCache = new();
+    private long _totalCountCacheSequence;
+    private int _totalCountQueryCount;
+
+    private readonly record struct TotalCountCacheEntry(int Count, long ExpiresAtMs, long Sequence);
 
     internal int ScanRootsQueryCount => Volatile.Read(ref _scanRootsQueryCount);
+    internal int TotalCountQueryCount => Volatile.Read(ref _totalCountQueryCount);
+    internal int TotalCountCacheEntryCount
+    {
+        get
+        {
+            lock (_totalCountCacheLock)
+                return _totalCountCache.Count;
+        }
+    }
 
     public LibraryReadStore(string dbPath, string iconsDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dbPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(iconsDirectory);
-        _dbPath = Path.GetFullPath(dbPath);
-        _iconsDirectory = Path.GetFullPath(iconsDirectory);
+        var unsafeInput = RepoReadStore.IsUncPath(dbPath) || RepoReadStore.IsUncPath(iconsDirectory);
+        _dbPath = unsafeInput ? dbPath : Path.GetFullPath(dbPath);
+        _iconsDirectory = unsafeInput ? iconsDirectory : Path.GetFullPath(iconsDirectory);
+        _isUnsafePath = unsafeInput || RepoReadStore.IsUncPath(_dbPath) || RepoReadStore.IsUncPath(_iconsDirectory);
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = _dbPath,
+            Mode = SqliteOpenMode.ReadOnly,
+            Pooling = true,
+        }.ToString();
     }
 
-    public bool IsAvailable => File.Exists(_dbPath);
+    public bool IsAvailable =>
+        !_isUnsafePath
+        && PathBoundary.IsPresentNonReparseFile(_dbPath);
 
     public LibraryPageResult QueryPage(string? query, string? sortBy, bool desc, int page, int pageSize = 30)
     {
         var safePage = Math.Max(1, page);
         var safePageSize = Math.Clamp(pageSize, 1, 100);
+        var emptyPage = new LibraryPageResult([], 0, 1, safePageSize, 1);
         if (!IsAvailable)
-            return new LibraryPageResult([], 0, 1, safePageSize, 1);
+            return emptyPage;
 
         var orderExpr = ResolveOrderExpression(sortBy);
         var direction = desc ? "DESC" : "ASC";
+        var stamp = ComputeDbFileStamp(_dbPath);
 
         using var conn = OpenReadOnlyConnection();
+        if (!SqlitePrimitives.TableExists(conn, "Packages"))
+            return emptyPage;
+
         var (whereSql, likePattern) = BuildWhereClause(query);
+        var normalizedQuery = string.IsNullOrWhiteSpace(query) ? string.Empty : query.Trim();
 
         int totalCount;
-        using (var countCmd = conn.CreateCommand())
+        if (!TryGetCachedTotalCount(stamp, normalizedQuery, Environment.TickCount64, out totalCount))
         {
+            using var countCmd = conn.CreateCommand();
             countCmd.CommandText = $"SELECT COUNT(*) FROM Packages {whereSql};";
             if (likePattern is not null)
                 countCmd.Parameters.AddWithValue("@q", likePattern);
+            Interlocked.Increment(ref _totalCountQueryCount);
             totalCount = Convert.ToInt32(countCmd.ExecuteScalar());
+            StoreCachedTotalCount(stamp, normalizedQuery, totalCount, Environment.TickCount64);
         }
 
         var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)safePageSize));
@@ -135,6 +174,9 @@ internal sealed class LibraryReadStore
         if (!IsAvailable || id <= 0) return null;
 
         using var conn = OpenReadOnlyConnection();
+        if (!SqlitePrimitives.TableExists(conn, "Packages"))
+            return null;
+
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT Id, DisplayName, FileName, BundleId, Version, Build, MinOs, Sdk,
@@ -177,6 +219,9 @@ internal sealed class LibraryReadStore
         if (!IsAvailable || id <= 0) return false;
 
         using var conn = OpenReadOnlyConnection();
+        if (!SqlitePrimitives.TableExists(conn, "Packages"))
+            return false;
+
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT FilePath, FileName
@@ -191,21 +236,17 @@ internal sealed class LibraryReadStore
 
         var rawPath = reader.IsDBNull(0) ? string.Empty : reader.GetString(0);
         var rawName = reader.IsDBNull(1) ? string.Empty : reader.GetString(1);
-        if (string.IsNullOrWhiteSpace(rawPath) || !Path.IsPathRooted(rawPath)) return false;
-
-        var fullPath = Path.GetFullPath(rawPath);
-        if (fullPath.StartsWith(@"\\", StringComparison.Ordinal))
-            return false;
-        if (!string.Equals(Path.GetExtension(fullPath), ".ipa", StringComparison.OrdinalIgnoreCase))
-            return false;
-        if (!File.Exists(fullPath))
-            return false;
-
-        var canonicalPath = ResolveCanonicalFilePath(fullPath);
-        if (canonicalPath is null || !string.Equals(Path.GetExtension(canonicalPath), ".ipa", StringComparison.OrdinalIgnoreCase))
+        if (!TryNormalizeCandidateIpaPath(rawPath, out var fullPath))
             return false;
 
         var roots = GetEnabledScanRootsSnapshot(conn);
+        if (roots is not null && !IsPathUnderAnyRoot(fullPath, roots))
+            return false;
+
+        var canonicalPath = ResolveCanonicalFilePath(fullPath, roots);
+        if (canonicalPath is null || RepoReadStore.IsUncPath(canonicalPath) || !string.Equals(Path.GetExtension(canonicalPath), ".ipa", StringComparison.OrdinalIgnoreCase))
+            return false;
+
         if (roots is not null && !IsPathUnderAnyRoot(canonicalPath, roots))
             return false;
 
@@ -214,29 +255,84 @@ internal sealed class LibraryReadStore
         return true;
     }
 
+    private static bool TryNormalizeCandidateIpaPath(string rawPath, out string fullPath)
+    {
+        fullPath = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawPath) || RepoReadStore.IsUncPath(rawPath) || !Path.IsPathRooted(rawPath))
+            return false;
+
+        try
+        {
+            var candidate = Path.GetFullPath(rawPath);
+            if (RepoReadStore.IsUncPath(candidate))
+                return false;
+            if (!string.Equals(Path.GetExtension(candidate), ".ipa", StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!File.Exists(candidate))
+                return false;
+
+            fullPath = candidate;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            fullPath = string.Empty;
+            return false;
+        }
+    }
+
     private static string NormalizeRootPrefix(string root)
     {
         var full = Path.GetFullPath(root.Trim());
         return Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
     }
 
-    private static string? ResolveCanonicalFilePath(string fullPath)
+    private static string? FindMatchingRootPrefix(string fullPath, IReadOnlyList<string> normalizedRootPrefixes)
+    {
+        foreach (var prefix in normalizedRootPrefixes)
+        {
+            if (fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return prefix;
+        }
+        return null;
+    }
+
+    private static bool HasReparsePoint(string path)
+        => PathBoundary.IsReparsePointOrError(path);
+
+    private static string? ResolveCanonicalFilePath(string fullPath, IReadOnlyList<string>? roots)
     {
         try
         {
-            var info = new FileInfo(fullPath);
-            if (!string.IsNullOrEmpty(info.LinkTarget))
+            var initialBoundary = roots is not null ? FindMatchingRootPrefix(fullPath, roots) : null;
+            var parentDir = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(parentDir) && PathBoundary.TryFindReparsePoint(parentDir, initialBoundary, out _))
+                return null;
+
+            if (HasReparsePoint(fullPath))
             {
+                var info = new FileInfo(fullPath);
+                if (string.IsNullOrEmpty(info.LinkTarget))
+                    return null;
                 var target = info.ResolveLinkTarget(returnFinalTarget: true);
                 if (target is null || !target.Exists)
                     return null;
-                return Path.GetFullPath(target.FullName);
+                fullPath = Path.GetFullPath(target.FullName);
+                if (PathBoundary.IsUncOrDeviceNamespacePath(fullPath))
+                    return null;
+                if (HasReparsePoint(fullPath))
+                    return null;
+                var targetBoundary = roots is not null ? FindMatchingRootPrefix(fullPath, roots) : null;
+                var targetParent = Path.GetDirectoryName(fullPath);
+                if (!string.IsNullOrEmpty(targetParent) && PathBoundary.TryFindReparsePoint(targetParent, targetBoundary, out _))
+                    return null;
             }
+
             return fullPath;
         }
         catch
         {
-            // best-effort: treat inaccessible link target as invalid download path
+            // best-effort: treat inaccessible link target or reparse point as invalid download path
             return null;
         }
     }
@@ -265,6 +361,47 @@ internal sealed class LibraryReadStore
             _cachedScanRootsExpiresAtMs = updatedAtMs + ScanRootsCacheTtlMs;
         }
         return loaded;
+    }
+
+    private bool TryGetCachedTotalCount(string stamp, string normalizedQuery, long nowMs, out int count)
+    {
+        lock (_totalCountCacheLock)
+        {
+            if (_totalCountCache.TryGetValue((stamp, normalizedQuery), out var entry) && nowMs < entry.ExpiresAtMs)
+            {
+                count = entry.Count;
+                return true;
+            }
+        }
+        count = 0;
+        return false;
+    }
+
+    private void StoreCachedTotalCount(string stamp, string normalizedQuery, int count, long nowMs)
+    {
+        lock (_totalCountCacheLock)
+        {
+            var key = (stamp, normalizedQuery);
+            _totalCountCacheSequence++;
+            if (!_totalCountCache.ContainsKey(key) && _totalCountCache.Count >= TotalCountCacheLimit)
+            {
+                var oldestKey = default((string Stamp, string Query));
+                var oldestSequence = long.MaxValue;
+                var found = false;
+                foreach (var (existingKey, existingEntry) in _totalCountCache)
+                {
+                    if (existingEntry.Sequence < oldestSequence)
+                    {
+                        oldestSequence = existingEntry.Sequence;
+                        oldestKey = existingKey;
+                        found = true;
+                    }
+                }
+                if (found)
+                    _totalCountCache.Remove(oldestKey);
+            }
+            _totalCountCache[key] = new TotalCountCacheEntry(count, nowMs + TotalCountCacheTtlMs, _totalCountCacheSequence);
+        }
     }
 
     private static string ComputeDbFileStamp(string dbPath)
@@ -328,6 +465,9 @@ internal sealed class LibraryReadStore
         if (!IsAvailable || id <= 0) return false;
 
         using var conn = OpenReadOnlyConnection();
+        if (!SqlitePrimitives.TableExists(conn, "Packages"))
+            return false;
+
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
             SELECT IconKey
@@ -343,13 +483,7 @@ internal sealed class LibraryReadStore
 
     private SqliteConnection OpenReadOnlyConnection()
     {
-        var cs = new SqliteConnectionStringBuilder
-        {
-            DataSource = _dbPath,
-            Mode = SqliteOpenMode.ReadOnly,
-            Cache = SqliteCacheMode.Shared
-        }.ToString();
-        var conn = new SqliteConnection(cs);
+        var conn = new SqliteConnection(_connectionString);
         conn.Open();
         return conn;
     }
@@ -357,7 +491,7 @@ internal sealed class LibraryReadStore
     private bool TryResolveIconPath(string? iconKey, out string iconPath)
     {
         iconPath = string.Empty;
-        if (string.IsNullOrWhiteSpace(iconKey)) return false;
+        if (_isUnsafePath || string.IsNullOrWhiteSpace(iconKey)) return false;
         var trimmed = iconKey.Trim();
         if (trimmed.Length > 128) return false;
 
@@ -367,17 +501,31 @@ internal sealed class LibraryReadStore
                 return false;
         }
 
-        var candidate = Path.GetFullPath(Path.Combine(_iconsDirectory, trimmed + ".png"));
-        var prefix = _iconsDirectory.EndsWith(Path.DirectorySeparatorChar)
-            ? _iconsDirectory
-            : _iconsDirectory + Path.DirectorySeparatorChar;
-        if (!candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-            return false;
-        if (!File.Exists(candidate))
-            return false;
+        try
+        {
+            if (HasReparsePoint(_iconsDirectory))
+                return false;
 
-        iconPath = candidate;
-        return true;
+            var candidate = Path.GetFullPath(Path.Combine(_iconsDirectory, trimmed + ".png"));
+            if (RepoReadStore.IsUncPath(candidate))
+                return false;
+            var prefix = _iconsDirectory.EndsWith(Path.DirectorySeparatorChar)
+                ? _iconsDirectory
+                : _iconsDirectory + Path.DirectorySeparatorChar;
+            if (!candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return false;
+            if (!PathBoundary.IsPresentNonReparseFile(candidate))
+                return false;
+
+            iconPath = candidate;
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or UnauthorizedAccessException or IOException)
+        {
+            // PathTooLongException derives from IOException and is covered here as well.
+            iconPath = string.Empty;
+            return false;
+        }
     }
 
     private static (string WhereSql, string? LikePattern) BuildWhereClause(string? query)

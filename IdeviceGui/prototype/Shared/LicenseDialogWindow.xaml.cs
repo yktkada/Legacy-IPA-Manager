@@ -14,7 +14,12 @@ internal sealed record LicenseDialogOptions(
     string MissingPathFormat,
     string? OpenFileFailedFormat = null,
     string? CopyButtonText = null,
-    string? CopiedStatusText = null);
+    string? CopiedStatusText = null,
+    string? OpenFolderLowIntegrityFormat = null,
+    string? OpenFolderFailedFormat = null)
+{
+    public string? BodyFilePath { get; init; }
+}
 
 public partial class LicenseDialogWindow : Window
 {
@@ -22,6 +27,10 @@ public partial class LicenseDialogWindow : Window
     private readonly string _missingPathFormat;
     private readonly string? _openFileFailedFormat;
     private readonly string? _copiedStatusText;
+    private readonly string? _openFolderLowIntegrityFormat;
+    private readonly string? _openFolderFailedFormat;
+    private readonly string? _bodyFilePath;
+    private bool _closed;
 
     internal LicenseDialogWindow(LicenseDialogOptions options)
     {
@@ -41,6 +50,12 @@ public partial class LicenseDialogWindow : Window
         _missingPathFormat = options.MissingPathFormat;
         _openFileFailedFormat = options.OpenFileFailedFormat;
         _copiedStatusText = options.CopiedStatusText;
+        _openFolderLowIntegrityFormat = options.OpenFolderLowIntegrityFormat;
+        _openFolderFailedFormat = options.OpenFolderFailedFormat;
+        _bodyFilePath = options.BodyFilePath;
+        Closed += (_, _) => _closed = true;
+        if (!string.IsNullOrWhiteSpace(_bodyFilePath))
+            Loaded += OnLoadedAsync;
 
         if (string.IsNullOrWhiteSpace(options.ActionButtonText) || string.IsNullOrWhiteSpace(options.ActionPath))
         {
@@ -60,6 +75,21 @@ public partial class LicenseDialogWindow : Window
         CloseButton.Content = options.CloseButtonText;
     }
 
+    private async void OnLoadedAsync(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_bodyFilePath)) return;
+        try
+        {
+            var text = await Task.Run(() => TryReadText(_bodyFilePath));
+            if (!_closed && text is not null)
+                BodyTextBox.Text = text;
+        }
+        catch
+        {
+            // Keep fallback body text if background read fails.
+        }
+    }
+
     internal static void ShowPrimaryLicense(
         Window? owner,
         string title,
@@ -73,21 +103,21 @@ public partial class LicenseDialogWindow : Window
         string? copiedStatusText = null)
     {
         var licensePath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "LICENSE"));
-        var body = File.Exists(licensePath)
-            ? TryReadText(licensePath) ?? fallbackBodyText
-            : fallbackBodyText;
 
         var dialog = new LicenseDialogWindow(new LicenseDialogOptions(
             Title: title,
             HeaderText: headerText,
-            BodyText: body,
+            BodyText: fallbackBodyText,
             ActionButtonText: actionButtonText,
             ActionPath: licensePath,
             CloseButtonText: closeButtonText,
             MissingPathFormat: missingPathFormat,
             OpenFileFailedFormat: openFileFailedFormat,
             CopyButtonText: copyButtonText,
-            CopiedStatusText: copiedStatusText))
+            CopiedStatusText: copiedStatusText)
+        {
+            BodyFilePath = licensePath,
+        })
         {
             Owner = owner,
         };
@@ -103,7 +133,9 @@ public partial class LicenseDialogWindow : Window
         string closeButtonText,
         string missingPathFormat,
         string? copyButtonText = null,
-        string? copiedStatusText = null)
+        string? copiedStatusText = null,
+        string? openFolderLowIntegrityFormat = null,
+        string? openFolderFailedFormat = null)
     {
         var licensesDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "LICENSES"));
         var dialog = new LicenseDialogWindow(new LicenseDialogOptions(
@@ -115,7 +147,9 @@ public partial class LicenseDialogWindow : Window
             CloseButtonText: closeButtonText,
             MissingPathFormat: missingPathFormat,
             CopyButtonText: copyButtonText,
-            CopiedStatusText: copiedStatusText))
+            CopiedStatusText: copiedStatusText,
+            OpenFolderLowIntegrityFormat: openFolderLowIntegrityFormat,
+            OpenFolderFailedFormat: openFolderFailedFormat))
         {
             Owner = owner,
         };
@@ -147,14 +181,10 @@ public partial class LicenseDialogWindow : Window
         {
             if (Directory.Exists(_actionPath))
             {
-#if IDEVICEINDEX || CYDOWNLOADREFRESH
-                const string elevatedSwitch = "--open-folder";
-#else
-                const string elevatedSwitch = "--reveal-path";
-#endif
-                var result = await ShellFolderOpener.RevealAsync(_actionPath, elevatedSwitch);
-                if (!result.Ok)
-                    StatusTextBlock.Text = string.Format(_missingPathFormat, Path.GetFileName(_actionPath));
+                var result = await ShellFolderOpener.RevealAsync(_actionPath);
+                if (!result.Ok && !result.SkippedBusy)
+                    StatusTextBlock.Text = FormatOpenFolderFailure(
+                        result, _actionPath, _missingPathFormat, _openFolderLowIntegrityFormat, _openFolderFailedFormat);
             }
             else if (string.IsNullOrEmpty(Path.GetExtension(_actionPath)))
             {
@@ -163,7 +193,7 @@ public partial class LicenseDialogWindow : Window
             }
             else
             {
-                Process.Start(new ProcessStartInfo(_actionPath)
+                using var proc = Process.Start(new ProcessStartInfo(_actionPath)
                 {
                     UseShellExecute = true,
                     WorkingDirectory = Path.GetDirectoryName(_actionPath) ?? Environment.SystemDirectory,
@@ -195,7 +225,7 @@ public partial class LicenseDialogWindow : Window
                 UseShellExecute = true,
                 WorkingDirectory = Environment.SystemDirectory,
             };
-            _ = (processStarter ?? Process.Start)(startInfo);
+            using var proc = (processStarter ?? Process.Start)(startInfo);
             errorMessage = null;
             return true;
         }
@@ -204,6 +234,26 @@ public partial class LicenseDialogWindow : Window
             errorMessage = ex.Message;
             return false;
         }
+    }
+
+    internal static string FormatOpenFolderFailure(
+        ShellRevealResult result,
+        string folderPath,
+        string missingPathFormat,
+        string? lowIntegrityFormat,
+        string? failedFormat)
+    {
+        if (result.LowIntegrityBlocked)
+        {
+            return !string.IsNullOrWhiteSpace(lowIntegrityFormat)
+                ? string.Format(lowIntegrityFormat, folderPath)
+                : $"Low Integrity: {folderPath}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(failedFormat))
+            return string.Format(failedFormat, folderPath);
+
+        return string.Format(missingPathFormat, Path.GetFileName(folderPath));
     }
 
     internal static string FormatOpenFileFailure(string? format, string filePath, string? errorMessage)

@@ -3,9 +3,11 @@ using System.Windows;
 using System.Windows.Media;
 using IdeviceGui.Resources;
 using IdeviceGui.Services.Data;
+using IdeviceGui.Services.Groups;
 using IdeviceGui.Services.Parsing;
 using IdeviceGui.ViewModels;
 using IdeviceGui.Views;
+using IdeviceShared;
 
 namespace IdeviceGui.ViewModels.Library;
 
@@ -35,7 +37,17 @@ internal sealed record CompatConflict(string Reason);
 /// 不重建集合（硬约束 #8）、不丢选中与滚动位置。
 /// </para>
 /// </summary>
-internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
+internal enum LibraryRowIndicator
+{
+    None,
+    Dot,
+    BarTop,
+    BarMiddle,
+    BarBottom,
+    BarSingle,
+}
+
+internal sealed class LibraryRow : ObservableObject, IMultiSelectRow, ICompatRow, IGroupLibraryRow
 {
     private long _appSize;
     private long _fileSize;
@@ -50,9 +62,31 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
 
     /// <summary>设备族文案是否用 Retina（设置键 Grid.DeviceFamilyRetinaText，默认 true；关 = 用 R）。</summary>
     internal static bool UseRetinaText { get; set; } = true;
+
+    /// <summary>加密状态列简洁模式（设置键 Security.SimpleCryptDisplay，默认 false）。</summary>
+    internal static bool SimpleCryptDisplay { get; set; }
+
+    /// <summary>架构列简洁模式（设置键 Library.SimpleArchDisplay，默认 false）：仅折叠 v7/v7f/v7s 为 v7。</summary>
+    internal static bool SimpleArchDisplay { get; set; }
+    private static int _securityDisplayGeneration;
+    private int _originTextGen = -1;
+    internal static Func<long, (string? AppleId, string? PurchaseDate)?>? PackageMetaLookup { get; set; }
+    internal static Func<bool>? HasMyAppleIdsLookup { get; set; }
+    internal static Func<string?, bool>? IsMyAppleIdLookup { get; set; }
+    internal static Func<long, bool>? IsMyPackageAccountLookup { get; set; }
+
+    internal static void AdvanceSecurityDisplayGeneration() => Interlocked.Increment(ref _securityDisplayGeneration);
+
+    internal void RefreshSecurityDisplay()
+    {
+        _originTextCache = null;
+        OnPropertyChanged(nameof(OriginText));
+        OnPropertyChanged(nameof(OriginForegroundBrush));
+    }
     private string _bundleId = "";
     private string _arch = "";
     private string _archText = "";
+    private string _archSimpleText = "";
     private string _parseState = ParseStates.Pending;
     private string? _parseError;
     private string? _iconKey;
@@ -372,6 +406,24 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         }
     }
 
+    public LibraryRowIndicator RowIndicator => GroupTreeBuilder.ComputeIndicatorKind(
+        isGroup: IsGroup,
+        isCollapsible: IsGroup,
+        isCollapsed: _isCollapsed,
+        groupCount: IsGroup ? 2 : _groupCount,
+        isGroupMember: _isGroupMember,
+        hasGroupHeaderAbove: false,
+        isGroupStart: _isGroupStart,
+        isGroupEnd: _isGroupEnd) switch
+    {
+        RowIndicatorKind.Dot => LibraryRowIndicator.Dot,
+        RowIndicatorKind.BarTop => LibraryRowIndicator.BarTop,
+        RowIndicatorKind.BarMiddle => LibraryRowIndicator.BarMiddle,
+        RowIndicatorKind.BarBottom => LibraryRowIndicator.BarBottom,
+        RowIndicatorKind.BarSingle => LibraryRowIndicator.BarSingle,
+        _ => LibraryRowIndicator.None,
+    };
+
     public Visibility RowHeaderDotVisibility =>
         (IsGroup && _isCollapsed) ? Visibility.Visible : Visibility.Collapsed;
 
@@ -427,6 +479,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         OnPropertyChanged(nameof(GroupIconBrush));
         OnPropertyChanged(nameof(StateBorderBackground));
         OnPropertyChanged(nameof(StateBorderBrush));
+        OnPropertyChanged(nameof(OriginForegroundBrush));
     }
 
     private void NotifyRowAppearanceChanged()
@@ -443,6 +496,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
 
     private void NotifyRowHeaderChanged()
     {
+        OnPropertyChanged(nameof(RowIndicator));
         OnPropertyChanged(nameof(RowHeaderDotVisibility));
         OnPropertyChanged(nameof(RowHeaderBarVisibility));
         OnPropertyChanged(nameof(RowHeaderBarCornerRadius));
@@ -522,7 +576,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         }
     }
 
-    /// <summary>无 UI 订阅者时可在后台线程静默写入组边界标记，避免 100k 新建行在 UI 线程触发通知（P2-14）。</summary>
+    /// <summary>无 UI 订阅者时可在 UI 线程提交阶段静默写入组边界标记，避免 100k 新建行触发通知（P2-14）。</summary>
     internal bool TrySetGroupFlagsSilent(bool isGroupMember, bool isGroupStart, bool isGroupEnd)
     {
         if (HasPropertyChangedSubscribers) return false;
@@ -561,7 +615,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
 
     public string FileName { get => _fileName; set => SetProperty(ref _fileName, value ?? ""); }
 
-    /// <summary>所属扫描根（`Packages.ScanRootId`；0 = 不属于任何根，如「添加文件…」临时行）。</summary>
+    /// <summary>所属扫描根（`Packages.ScanRootId`；0 = 不属于任何扫描根）。</summary>
     public long ScanRootId { get => _scanRootId; set => SetProperty(ref _scanRootId, value); }
 
     private long _scanRootId;
@@ -610,7 +664,14 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
                 return _filePathTextCache = _filePath;
             }
 
-            var rest = _filePath[_rootPath.Length..].TrimStart('\\', '/');
+            var rootLen = _rootPath.Length;
+            var rootEndsWithSep = _rootPath[rootLen - 1] is '\\' or '/';
+            if (!rootEndsWithSep && _filePath.Length > rootLen && _filePath[rootLen] is not ('\\' or '/'))
+            {
+                return _filePathTextCache = _filePath;
+            }
+
+            var rest = _filePath[rootLen..].TrimStart('\\', '/');
             return _filePathTextCache = (rest.Length == 0 ? _rootLabel : _rootLabel + "\\" + rest);
         }
     }
@@ -710,6 +771,8 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     public string DeviceFamilyText { get => _deviceFamilyText; set => SetProperty(ref _deviceFamilyText, value); }
 
     private string _originKind = "";
+    private string _cryptState = "";
+    private string _cryptDetail = "";
 
     /// <summary>IPA 来源（PackageOrigin 常量；2026-11-05）。</summary>
     public string OriginKind
@@ -726,24 +789,143 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
         }
     }
 
-    /// <summary>来源列显示：组行不显示；文件行三选一。</summary>
+    /// <summary>Mach-O FairPlay 加密状态协议词（v3 新增；空/unknown 时退化兼容旧库 OriginKind）。</summary>
+    public string CryptState
+    {
+        get => _cryptState;
+        set
+        {
+            if (SetProperty(ref _cryptState, value))
+            {
+                _originTextCache = null;
+                OnPropertyChanged(nameof(OriginText));
+            }
+        }
+    }
+
+    /// <summary>Mach-O cryptid 细节（用于 hover 提示）。</summary>
+    public string CryptDetail
+    {
+        get => _cryptDetail;
+        set => SetProperty(ref _cryptDetail, value);
+    }
+
+    /// <summary>来源/加密状态统一单列显示（受 SimpleCryptDisplay 简洁模式控制）。</summary>
     public string OriginText
     {
         get
         {
             var culture = Strings.Culture ?? CultureInfo.CurrentUICulture;
+            var gen = Volatile.Read(ref _securityDisplayGeneration);
             var cached = Volatile.Read(ref _originTextCache);
-            if (cached is not null && Equals(_originTextCulture, culture))
+            if (cached is not null && Equals(_originTextCulture, culture) && _originTextGen == gen)
                 return cached;
-            var value = PackageOrigin.DisplayText(_originKind);
+            var value = AppSecurityStatusFormatter.FormatCell(
+                MachOCryptInfo.ParseProtocolToken(_cryptState),
+                _originKind,
+                SimpleCryptDisplay,
+                SecurityLabelsProvider.Current(),
+                _cryptDetail);
             _originTextCulture = culture;
+            _originTextGen = gen;
             Volatile.Write(ref _originTextCache, value);
             return value;
         }
     }
 
+    /// <summary>来源列文字颜色：购买者 Apple ID 或 FairPlay sinf.user 命中本人身份时变绿（主题自适应对比度）。</summary>
+    public Brush OriginForegroundBrush
+    {
+        get
+        {
+            if (IsGroup) return AppTheme.ResolveThemeBrush(AppTheme.TextPrimaryBrushKey);
+            if (IsMyPackageAccountLookup is { } isMyPackage)
+            {
+                return isMyPackage(Id)
+                    ? AppTheme.ResolveThemeBrush(AppTheme.SuccessTextBrushKey)
+                    : AppTheme.ResolveThemeBrush(AppTheme.TextPrimaryBrushKey);
+            }
+            var meta = PackageMetaLookup?.Invoke(Id);
+            var hasMy = HasMyAppleIdsLookup?.Invoke() == true;
+            var isMy = hasMy && IsMyAppleIdLookup?.Invoke(meta?.AppleId) == true;
+            return AppSecurityStatusFormatter.IsMyAccountHighlight(meta?.AppleId, hasMy, isMy)
+                ? AppTheme.ResolveThemeBrush(AppTheme.SuccessTextBrushKey)
+                : AppTheme.ResolveThemeBrush(AppTheme.TextPrimaryBrushKey);
+        }
+    }
+
+    /// <summary>按需生成来源/加密列 hover 提示（包含 cryptid 切片、文件凭证与 AppleIdVault 购买者比对）。</summary>
+    internal string? BuildOriginToolTip()
+    {
+        if (IsGroup) return null;
+        var hasProvision = string.Equals(_originKind, PackageOrigin.Resigned, StringComparison.OrdinalIgnoreCase);
+        var hasScInfo = string.Equals(_originKind, PackageOrigin.Original, StringComparison.OrdinalIgnoreCase);
+        var meta = PackageMetaLookup?.Invoke(Id);
+        var hasMy = HasMyAppleIdsLookup?.Invoke() == true;
+        var isMy = hasMy && IsMyAppleIdLookup?.Invoke(meta?.AppleId) == true;
+        return AppSecurityStatusFormatter.BuildToolTip(
+            _cryptDetail,
+            hasProvision,
+            hasScInfo,
+            meta?.AppleId,
+            meta?.PurchaseDate,
+            hasMy,
+            isMy,
+            SecurityLabelsProvider.Current());
+    }
+
     /// <summary>高级筛选用的语言无关规范键。</summary>
     public string OriginFilterKey => PackageOrigin.CanonicalText(_originKind);
+
+    private static readonly AppSecurityLabels CanonicalMixedLabels = new(
+        Encrypted: "加密",
+        PartiallyEncrypted: "部分加密",
+        Decrypted: "已解密",
+        Unencrypted: "未加密",
+        OriginOriginal: "原始",
+        OriginResigned: "重签名",
+        OriginUnknown: "未知",
+        Multiple: "多种",
+        PurchaserMatchFormat: "",
+        PurchaserMismatchFormat: "",
+        PurchaserUnknownFormat: "",
+        PurchaserMissing: "",
+        PurchaseDateFormat: "",
+        MetadataReliabilityNote: "",
+        Decrypted32Only: "仅32位解密",
+        Decrypted64Only: "仅64位解密");
+
+    /// <summary>
+    /// 凭证维度筛选（<c>原始 App Store</c> / <c>已重签名</c> / <c>已解密</c>［无凭证］），
+    /// 与 <see cref="MatchesCryptStatusFilter"/> 严格正交、零重叠。
+    /// </summary>
+    internal bool MatchesOriginFilter(HashSet<string> selected)
+    {
+        if (selected.Count == 0) return false;
+        var originKey = PackageOrigin.CanonicalText(_originKind);
+        return originKey.Length > 0 && selected.Contains(originKey);
+    }
+
+    /// <summary>加密状态维度筛选用语言无关规范键（与 <see cref="MatchesCryptStatusFilter"/> 同源）。</summary>
+    internal string CryptStatusFilterKey => MachOCryptInfo.ParseProtocolToken(_cryptState) switch
+    {
+        MachOCryptState.Encrypted => "加密",
+        MachOCryptState.Decrypted => "已解密",
+        MachOCryptState.Unencrypted => "未加密",
+        MachOCryptState.Mixed => AppSecurityStatusFormatter.ClassifyMixed(_cryptDetail, in CanonicalMixedLabels),
+        _ => "",
+    };
+
+    /// <summary>
+    /// 加密状态维度筛选（<c>加密</c> / <c>仅32位解密</c> / <c>仅64位解密</c> / <c>部分加密</c> / <c>已解密</c> / <c>未加密</c>），
+    /// 仅按 Mach-O <c>cryptid</c> 判定，语言无关。
+    /// </summary>
+    internal bool MatchesCryptStatusFilter(HashSet<string> selected)
+    {
+        if (selected.Count == 0) return false;
+        var key = CryptStatusFilterKey;
+        return key.Length > 0 && selected.Contains(key);
+    }
 
     public string BundleId { get => _bundleId; set => SetProperty(ref _bundleId, value); }
     public string Arch
@@ -754,6 +936,7 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
             if (SetProperty(ref _arch, value))
             {
                 _archText = FormatArch(_arch);
+                _archSimpleText = ArchTextFormatter.SimplifyArch(_archText);
                 OnPropertyChanged(nameof(ArchText));
                 OnPropertyChanged(nameof(ArchFilterKey));
             }
@@ -762,53 +945,19 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
 
     /// <summary>
     /// 架构列的显示文案（2026-11-02 用户定）：32 位去掉 `arm` 前缀（`v6/v7/v7s/v7f`），`arm64` 保留；
-    /// 固定顺序 **v6 → v7 → v7f → v7s → arm64 → 未知**，去重。
+    /// 固定顺序 **v6 → v7 → v7f → v7s → arm64 → 未知**，去重；
+    /// 开启 <see cref="SimpleArchDisplay"/> 时仅将 <c>v7/v7f/v7s</c> 折叠为单个 <c>v7</c>。
     /// </summary>
-    public string ArchText => _archText;
+    public string ArchText => SimpleArchDisplay ? _archSimpleText : _archText;
 
-    /// <summary>高级筛选用的语言无关规范键。</summary>
-    public string ArchFilterKey => ArchText;
+    /// <summary>高级筛选与统计用的语言无关规范键（始终保留完整 v6/v7/v7f/v7s/arm64）。</summary>
+    public string ArchFilterKey => _archText;
 
-    private const int ArchCacheMaxEntries = 256;
-    private static readonly char[] ArchSeparators = { ',', ';', '，', '；', ' ' };
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> ArchFormatCache = new(StringComparer.Ordinal);
+    /// <summary>切换架构简洁显示开关后刷新显示通知（不改变筛选键）。</summary>
+    internal void RefreshArchDisplay() => OnPropertyChanged(nameof(ArchText));
 
-    internal static string FormatArch(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return "";
-        if (ArchFormatCache.TryGetValue(raw, out var cached)) return cached;
-
-        var tokens = raw
-            .Split(ArchSeparators, StringSplitOptions.RemoveEmptyEntries)
-            .Select(t => t.Trim())
-            .Where(t => t.Length > 0)
-            .Select(t => t.Equals("arm64", StringComparison.OrdinalIgnoreCase)
-                ? "arm64"
-                : t.StartsWith("arm", StringComparison.OrdinalIgnoreCase) ? t[3..] : t)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        static int Rank(string token) => token.ToLowerInvariant() switch
-        {
-            "v6" => 0,
-            "v7" => 1,
-            "v7f" => 2,
-            "v7s" => 3,
-            "arm64" => 4,
-            _ => 5,
-        };
-
-        tokens.Sort((left, right) =>
-        {
-            var rank = Rank(left).CompareTo(Rank(right));
-            return rank != 0 ? rank : string.Compare(left, right, StringComparison.OrdinalIgnoreCase);
-        });
-
-        var formatted = string.Join(", ", tokens);
-        if (ArchFormatCache.Count >= ArchCacheMaxEntries) ArchFormatCache.Clear();
-        ArchFormatCache.TryAdd(raw, formatted);
-        return formatted;
-    }
+    /// <summary>委派到 Core 的 <see cref="ArchTextFormatter"/>（GUI 与无头 CLI 共用同一实现）。</summary>
+    internal static string FormatArch(string? raw) => ArchTextFormatter.FormatArch(raw);
     public string ParseState
     {
         get => _parseState;
@@ -1019,6 +1168,8 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
             DeviceFamilyText = DeviceAdaptation.Describe(DeviceFamily, launchJson, UseRetinaText);
         }
         OriginKind = row.OriginKind ?? "";
+        CryptState = row.CryptState ?? "";
+        CryptDetail = row.CryptDetail ?? "";
         BundleId = row.BundleId ?? "";
         Arch = row.Arch ?? "";
         ParseState = row.ParseState;
@@ -1057,13 +1208,8 @@ internal sealed class LibraryRow : ObservableObject, IMultiSelectRow
     }
 
     /// <summary>体积的"数值 + 单位"两部分（复审 C1：范围拼接不再靠拆字符串，避免改格式时静默错位）。</summary>
-    internal static (string Value, string Unit) FormatBytesParts(long bytes) => bytes switch
-    {
-        >= 1024L * 1024 * 1024 => ((bytes / 1024.0 / 1024.0 / 1024.0).ToString("0.00"), "GB"),
-        >= 1024 * 1024 => ((bytes / 1024.0 / 1024.0).ToString("0.0"), "MB"),
-        >= 1024 => ((bytes / 1024.0).ToString("0.0"), "KB"),
-        _ => (bytes.ToString(), "B"),
-    };
+    internal static (string Value, string Unit) FormatBytesParts(long bytes)
+        => IdeviceShared.ByteSizeFormatter.FormatParts(bytes);
 
     internal static string FormatBytes(long bytes)
     {

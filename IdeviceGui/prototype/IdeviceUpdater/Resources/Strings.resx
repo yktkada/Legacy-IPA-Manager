@@ -13,7 +13,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="App_Title" xml:space="preserve">
-    <value>Legacy IPA Manager - Update Settings</value>
+    <value>Update Checker</value>
   </data>
   <data name="App_WritableRootFailedFormat" xml:space="preserve">
     <value>Data directory is not writable: {0}</value>
@@ -31,10 +31,10 @@
     <value>Yes</value>
   </data>
   <data name="Settings_Title" xml:space="preserve">
-    <value>Update Settings - Legacy IPA Manager</value>
+    <value>Update Settings</value>
   </data>
-  <data name="Settings_Subtitle" xml:space="preserve">
-    <value>Shared update checker and network proxy settings for all suite tools</value>
+  <data name="Settings_HeaderTitle" xml:space="preserve">
+    <value>Update Checker</value>
   </data>
   <data name="Settings_CurrentVersionFormat" xml:space="preserve">
     <value>Current Version: {0}</value>
@@ -73,7 +73,7 @@
     <value>Use system proxy</value>
   </data>
   <data name="Settings_ProxyNone" xml:space="preserve">
-    <value>Direct (no proxy)</value>
+    <value>No proxy; connect directly</value>
   </data>
   <data name="Settings_ProxyManual" xml:space="preserve">
     <value>Manual proxy</value>
@@ -115,13 +115,13 @@
     <value>Save failed: {0}</value>
   </data>
   <data name="Settings_InvalidProxyUrl" xml:space="preserve">
-    <value>Please enter a valid proxy URL (e.g. http://127.0.0.1:7890).</value>
+    <value>Please enter a valid proxy URL, e.g. http://127.0.0.1:7890.</value>
   </data>
   <data name="Settings_UnsavedClosePrompt" xml:space="preserve">
     <value>You have unsaved changes. Close without saving?</value>
   </data>
   <data name="Settings_LinkInvalid" xml:space="preserve">
-    <value>Invalid URL (only http/https links are allowed).</value>
+    <value>Invalid URL; only http/https links are allowed.</value>
   </data>
   <data name="Settings_OpenLinkFailedFormat" xml:space="preserve">
     <value>Failed to open link: {0}</value>
@@ -134,5 +134,14 @@
   </data>
   <data name="Settings_Button_Close" xml:space="preserve">
     <value>Cancel</value>
+  </data>
+  <data name="Settings_DaemonUnavailable" xml:space="preserve">
+    <value>Updater daemon unavailable</value>
+  </data>
+  <data name="Settings_BusyWaitHint" xml:space="preserve">
+    <value>Operation in progress, please wait…</value>
+  </data>
+  <data name="Settings_InvalidIntervalDaysFormat" xml:space="preserve">
+    <value>Check interval must be an integer between {0} and {1} days.</value>
   </data>
 </root>

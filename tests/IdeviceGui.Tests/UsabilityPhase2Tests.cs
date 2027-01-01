@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows.Data;
 using System.Windows.Threading;
-using System.Runtime.CompilerServices;
 using IdeviceGui.Services;
 using IdeviceGui.Services.Data;
 using IdeviceGui.Services.Scanning;
@@ -16,18 +15,6 @@ namespace IdeviceGui.Tests;
 
 public sealed class UsabilityPhase2Tests
 {
-    private static string FindRepoRoot([CallerFilePath] string thisFile = "")
-    {
-        var dir = new DirectoryInfo(Path.GetDirectoryName(thisFile)!);
-        while (dir is not null)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "AGENTS.md")))
-                return dir.FullName;
-            dir = dir.Parent;
-        }
-        throw new DirectoryNotFoundException("Could not locate repo root (AGENTS.md).");
-    }
-
     [Fact]
     public void AdvancedFilter_Arch_UsesTokenContains_AndDropsMultipleOption()
     {
@@ -128,7 +115,7 @@ public sealed class UsabilityPhase2Tests
     [Fact]
     public void DataGridStyleContract_KeyBusinessGridsDeclareRowAndCellStyles()
     {
-        var repoRoot = FindRepoRoot();
+        var repoRoot = DesktopE2ETests.ResolveRepoRoot();
 
         var cyMain = File.ReadAllText(Path.Combine(repoRoot, "IdeviceGui", "prototype", "CyDownloadRefresh", "Views", "MainWindow.xaml"));
         var deviceDebStart = cyMain.IndexOf("x:Name=\"DeviceDebGrid\"", StringComparison.Ordinal);

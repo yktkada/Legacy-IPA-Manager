@@ -53,7 +53,7 @@ public sealed class LimCliProcessE2ETests : IDisposable
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "AGENTS.md"))
+            if (File.Exists(Path.Combine(dir.FullName, "Directory.Build.props"))
                 && Directory.Exists(Path.Combine(dir.FullName, "IdeviceGui", "prototype", "LimCli")))
             {
                 return dir.FullName;
